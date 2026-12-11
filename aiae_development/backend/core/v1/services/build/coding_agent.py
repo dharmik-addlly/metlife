@@ -18,7 +18,12 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
-from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AISource,
+)
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.coding_contracts import (
     CodingObservation,
@@ -34,7 +39,11 @@ from core.v1.services.build.coding_tools import (
     tool_context,
 )
 from core.v1.services.build.coding_workspace import CodingWorkspace
-from core.v1.services.build.editing import ProjectRepair, apply_repair
+from core.v1.services.build.editing import (
+    ProjectRepair,
+    SourceAnchorMismatch,
+    apply_repair,
+)
 from core.v1.services.build.model_generation import generate_checked
 from core.v1.services.build.schemas import BuildProject
 from core.v1.services.build.validation import (
@@ -79,6 +88,21 @@ def stalled_turns(session: CodingSession) -> int:
     )
 
 
+def _repeated_source_rejection(session: CodingSession, stalled: int) -> bool:
+    """Detect the same file's failed edits before another model call."""
+    if stalled < 2:
+        return False
+    last = session.observations[-1]
+    rejected = set(json.loads(last.observations_json).get("rejected_edit_paths", ()))
+    return bool(rejected) and any(
+        prior.source_sha256 == last.source_sha256
+        and not rejected.isdisjoint(
+            json.loads(prior.observations_json).get("rejected_edit_paths", ())
+        )
+        for prior in session.observations[-stalled:-1]
+    )
+
+
 def rejected_edit_feedback(journal_path: Path) -> str:
     """Recover recent patch rejection details from the original coding window."""
     if not journal_path.is_file():
@@ -115,27 +139,67 @@ def inspection_streak(session: CodingSession, source_sha256: str | None) -> int:
     return count
 
 
+def _coding_source(source: AISource) -> AISource:
+    """Keep all design values while dropping JSON formatting from coding inputs."""
+    if source.category == "repository_baseline":
+        return replace(
+            source,
+            content="Pinned repository files are available through "
+            "the source inventory, reads and searches; inspect relevant files.",
+        )
+    if source.category in {
+        "data_mapping_feasibility",
+        "data_flow_design",
+        "entity_relationship_design",
+    } and isinstance(source.content, str):
+        try:
+            design = json.loads(source.content)
+        except json.JSONDecodeError:
+            return source  # Older artifacts may be plain-text design documents.
+        compact = json.dumps(design, ensure_ascii=False, separators=(",", ":"))
+        if len(compact) < len(source.content):
+            return replace(source, content=compact)
+    return source
+
+
 def _coding_request(request: AIRequest) -> AIRequest:
     """Apply the coding contract and expose repository bytes through tools only."""
     request = coding_context(request)
     return replace(
         request,
-        sources=tuple(
-            replace(
-                source,
-                content="Pinned repository files are available through "
-                "the source inventory, reads and searches; inspect relevant files.",
-            )
-            if source.category == "repository_baseline"
-            else source
-            for source in request.sources
-        ),
+        sources=tuple(_coding_source(source) for source in request.sources),
         response_schema=CodingTurn,
         system_instruction=request.system_instruction
         + "\n\n"
         + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS),
-        prompt_version=request.prompt_version + "-tools-v2",
+        prompt_version=request.prompt_version + "-tools-v3",
     )
+
+
+def _source_executions(
+    session: CodingSession, source_sha: str, executor_sha: str
+) -> list[dict]:
+    """Reuse only developer checks recorded against these bytes and tools."""
+    return [
+        result
+        for item in session.observations
+        if item.source_sha256 == source_sha
+        and item.executor_sha256 == executor_sha
+        and (result := json.loads(item.observations_json).get("execution"))
+        and result.get("source_sha256") == source_sha
+    ]
+
+
+def _latest_command_outcomes(
+    executions: list[dict], required: set[int]
+) -> dict[int, int]:
+    """A later failure supersedes a successful result on the same source."""
+    return {
+        command["index"]: command["exit_code"]
+        for execution in executions
+        for command in execution["commands"]
+        if command["index"] in required
+    }
 
 
 async def code_with_tools(
@@ -214,22 +278,42 @@ async def code_with_tools(
             started = perf_counter()
             deadline = started + settings.AIAE_BUILD_AGENT_SECONDS
             stalled = stalled_turns(session)
+            if _repeated_source_rejection(session, stalled):
+                raise CodingStalled(
+                    "Coding agent repeated rejected edits to the same file on "
+                    "unchanged source. Recover using the saved snapshot."
+                )
             if stalled >= settings.AIAE_BUILD_AGENT_STALL_TURNS:
                 raise CodingStalled(
                     f"Coding agent stalled for {stalled} turns without progress: "
                     "no committed source change or new check outcome. "
                     "Source and observations retained; revise the diagnosis or task."
                 )
-            streak = inspection_streak(
-                session, files_hash(project.files) if project else None
+            source_sha = files_hash(project.files) if project else None
+            streak = inspection_streak(session, source_sha)
+            executions = (
+                _source_executions(session, source_sha, executor_sha)
+                if source_sha
+                else []
             )
             recent = []
             used = 0
+            seen = set()
             for observation in reversed(session.observations):
                 compact = tool_context(observation.observations_json)
-                if used + len(compact) > 40000 and recent:
+                key = (observation.source_sha256, compact)
+                if key in seen:
+                    continue
+                if used + len(compact) > 24000 and recent:
                     break
-                recent.append(observation.model_dump() | {"observations_json": compact})
+                seen.add(key)
+                recent.append(
+                    {
+                        "sequence": observation.sequence,
+                        "source_sha256": observation.source_sha256,
+                        "observations": json.loads(compact),
+                    }
+                )
                 used += len(compact)
             recent.reverse()
             context = {
@@ -241,6 +325,13 @@ async def code_with_tools(
                 "recent_tool_results": recent,
                 "developer_commands": catalog,
                 "required_finish_commands": sorted(required_commands),
+                "successful_developer_commands": sorted(
+                    index
+                    for index, code in _latest_command_outcomes(
+                        executions, required_commands
+                    ).items()
+                    if code == 0
+                ),
                 "turns_without_progress": stalled,
                 "stall_limit": settings.AIAE_BUILD_AGENT_STALL_TURNS,
             }
@@ -255,7 +346,12 @@ async def code_with_tools(
                 request,
                 messages=(
                     *request.messages,
-                    AIMessage(role="user", text=json.dumps(context)),
+                    AIMessage(
+                        role="user",
+                        text=json.dumps(
+                            context, ensure_ascii=False, separators=(",", ":")
+                        ),
+                    ),
                 ),
             )
             model_started = perf_counter()
@@ -369,23 +465,13 @@ async def code_with_tools(
                         raise ValueError("No implemented source to finish.")
                     await validate(project)
                     sha = files_hash(project.files)
-                    executions = [
-                        json.loads(o.observations_json).get("execution")
-                        for o in session.observations
-                        if o.source_sha256 == sha and o.executor_sha256 == executor_sha
-                    ]
-                    executions.append(observed.get("execution"))
-                    executions = [
-                        e for e in executions if e and e.get("source_sha256") == sha
-                    ]
-                    latest = {
-                        c["index"]: c["exit_code"]
-                        for e in executions
-                        if e and e.get("source_sha256") == sha
-                        for c in e["commands"]
-                        if profile.commands[c["index"]].stage
-                        not in {"setup", "install"}
-                    }
+                    if sha != source_sha:
+                        executions = _source_executions(session, sha, executor_sha)
+                    if (current_check := observed.get("execution")) and (
+                        current_check.get("source_sha256") == sha
+                    ):
+                        executions.append(current_check)
+                    latest = _latest_command_outcomes(executions, required_commands)
                     missing = sorted(required_commands - latest.keys())
                     if (
                         not required_commands
@@ -405,6 +491,8 @@ async def code_with_tools(
                     observed["finish"] = "Independent acceptance remains required."
             except ValueError as error:
                 observed["tool_error"] = str(error)
+                if isinstance(error, SourceAnchorMismatch):
+                    observed["rejected_edit_paths"] = error.paths
             session.memory = turn.memory or session.memory
             execution = observed.get("execution", {})
             progress_key = {

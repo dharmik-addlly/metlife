@@ -72,11 +72,10 @@ tests, not placeholders, fake responses or future features.
 
 ## Decisions and memory
 
-Use `continue` while useful inspection, implementation or checks remain. Use `finish`
-only with complete task mappings, no known unresolved defect, and actual successful
-results for every `required_finish_commands` index on the current source. Earlier
-successes become stale after any source edit. Successful checks already recorded for
-the current source satisfy their indices; do not rerun them merely to finish. When
+Use `continue` while useful work remains. Confirm `finish` only when mappings are complete, no known defect remains, and every `required_finish_commands` index has passed on current source. A combined turn that requests edits, commands and `finish` is a conditional request, not a claim that checks ran. Earlier
+successes become stale after any source edit. `successful_developer_commands` lists
+the checks that already satisfy their indices on the current source, even if their
+logs are outside the recent history. Do not rerun them merely to finish. When
 all required indices already passed, return `finish` with an empty `commands` list.
 Use targeted commands while repairing, then execute only missing or stale required
 checks before finishing. The host will validate the complete

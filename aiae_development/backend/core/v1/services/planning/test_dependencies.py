@@ -86,7 +86,12 @@ def _task_scopes(plan: TaskPlan) -> dict[str, set[str]]:
     return scopes
 
 
-def repair_test_placement(plan: TaskPlan, cases: list[TestPrerequisite]) -> bool:
+def repair_test_placement(
+    plan: TaskPlan,
+    cases: list[TestPrerequisite],
+    *,
+    optional_holds: dict[str, str] | None = None,
+) -> bool:
     """Move early or unassigned tests without changing task scope or dependencies."""
     scopes = _task_scopes(plan)
     prerequisites = {
@@ -137,8 +142,13 @@ def repair_test_placement(plan: TaskPlan, cases: list[TestPrerequisite]) -> bool
     plan.open_decisions = [
         note for note in plan.open_decisions if UNMAPPED_TEST_NOTE not in note
     ] + [
-        f"{case.test_id}{UNMAPPED_TEST_NOTE}{case.reason} Reconcile the approved "
-        "requirements and test baseline, then regenerate the plan before Build."
+        f"{case.test_id}{UNMAPPED_TEST_NOTE}"
+        + (
+            f"Optional check deferred. Blocked until: {hold}"
+            if (hold := (optional_holds or {}).get(case.test_id))
+            else f"{case.reason} Reconcile the approved requirements and test "
+            "baseline, then regenerate the plan before Build."
+        )
         for case in cases
         if case.status == "unmapped"
     ]

@@ -6,7 +6,7 @@
 
 <!-- Purpose: Requests a fixed number of fault experiments mapped to known frozen assertion IDs. -->
 <!-- prompt: create_exactly -->
-Create exactly {count} experiments. expected_test_ids must use keys in this exact mapping: {str_names}
+Create exactly {count} experiments. expected_test_ids must use keys from this mapping and each selected case must have a real assertion for the tested behavior: {str_names}
 Current source:
 {source_json}
 Frozen suite:
@@ -23,7 +23,7 @@ Proposed mutation:
 {experiment_model_dump_json}
 Mapped frozen assertions:
 {selected_suite_model_dump_json}
-Actual control result:
+Recorded control result, not proof of equivalence:
 {check_model_dump_json}
 <!-- /prompt -->
 
@@ -32,7 +32,7 @@ Actual control result:
 <!-- Purpose: Requests one revised experiment for the same behavior when the previous design was inconclusive or equivalent. -->
 <!-- prompt: return_exactly_one_corrected_experiment_the_previous -->
 {agentpromptname_build_sensitivity}
-Return exactly ONE corrected experiment. The previous design was inconclusive or independently evidenced as equivalent. Target the SAME original test IDs and behavioral obligation. Use anchors from the original source. Repair the fault design or mapping using actual diagnostics. Keep source/tests intact and the mutant lint/build valid.
+Return exactly ONE corrected experiment. Redesign only an experiment with a correctable execution or mapping issue, or one independently shown equivalent. Do not redesign away a recorded coverage gap or unknown verdict. Target the SAME original test IDs and behavioral obligation. Use anchors from the original source. Repair the fault design or mapping using actual diagnostics. Keep source/tests intact and the mutant lint/build valid.
 <!-- /prompt -->
 
 ## Baseline source 2
@@ -47,6 +47,6 @@ Previous design:
 {experiment_model_dump_json}
 Actual negative-control outcome:
 {check_model_dump_json}
-Independent equivalence review, if available:
+Independent equivalence review, if available. Its absence is not evidence of equivalence:
 {else_none}
 <!-- /prompt -->

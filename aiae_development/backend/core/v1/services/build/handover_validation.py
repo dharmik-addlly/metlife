@@ -81,6 +81,7 @@ def qualify_handover_entries(
     cases_in_evidence = [
         *qa["verification"]["cases"],
         *qa["verification"]["platform_cases"],
+        *qa.get("deferred_cases", []),
     ]
     actual_links = {
         row["test_id"]: set(row["requirement_ids"]) for row in cases_in_evidence

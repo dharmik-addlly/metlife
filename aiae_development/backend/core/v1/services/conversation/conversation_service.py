@@ -26,7 +26,6 @@ from utils.v1.constant import (
     EVENT_CONVERSATION_CREATED,
     EVENT_CONVERSATION_REOPENED,
     EVENT_CONVERSATION_RESOLVED,
-    PROJECT_CONVERSATION_VIEW_KEY,
 )
 from utils.v1.enum import ConversationStatus, LifecycleStage, RoleKey
 from utils.v1.errors import (
@@ -35,6 +34,7 @@ from utils.v1.errors import (
     ConflictError,
     NotFoundError,
 )
+from utils.v1.section_access import is_project_conversation
 
 _STATUS_ROLES = {
     RoleKey.BUSINESS_OWNER,
@@ -123,7 +123,7 @@ class ConversationService:
             )
             current_stage = LifecycleStage(scope.system.current_stage)
             project_chat = (
-                request.view_key == PROJECT_CONVERSATION_VIEW_KEY
+                is_project_conversation(request.view_key)
                 and version_id == scope.system.working_version_id
             )
             if current_stage is not request.stage_key and not project_chat:

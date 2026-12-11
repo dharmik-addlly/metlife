@@ -50,6 +50,7 @@ from core.v1.services.build.task_scope import coding_verification
 from core.v1.services.build.verification_integrity import (
     validate_case_links,
     verification_case_citations,
+    verification_case_references,
 )
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from model.api.v1.code_change import CodeReviewAssessment
@@ -418,11 +419,18 @@ async def check_verification(
         )
     required_cases = (review_case_ids or set()) if partitions_reviewed else cases
     citations = verification_case_citations(suite, required_cases)
+    references = verification_case_references(suite, required_cases)
     if citations:
         focus += render_prompt(
             "build/model_generation_messages",
             "quote_each_native_case",
             case_paths=json.dumps({key: path for key, (path, _) in citations.items()}),
+        )
+    if any(references.values()):
+        focus += render_prompt(
+            "build/model_generation_messages",
+            "native_case_references",
+            references=json.dumps(references, ensure_ascii=False),
         )
     await review_artifact(
         provider,
@@ -438,5 +446,6 @@ async def check_verification(
             for case in suite.platform_cases
         },
         coverage_citations=citations,
+        coverage_references=references,
         retry_invalid_response=True,
     )

@@ -2,7 +2,7 @@
 
 <!-- Purpose: Reviews verification evidence for the selected candidate. -->
 <!-- prompt: verification -->
-VerificationSuite: review TEST CODE ONLY. The application is generated later, so
+VerificationSuite: VerificationSuite: review TEST CODE ONLY. Assess mounted delivery files only as subjects of tests for explicit approved deliverables. The application is generated later, so
   do not demand its implementation files, HTML, README or dependency manifests inside
   the protected test suite. Tests may inspect the separately mounted application's
   declared deliverables when the approved requirement explicitly concerns those files,
@@ -18,14 +18,12 @@ VerificationSuite: review TEST CODE ONLY. The application is generated later, so
 <!-- Purpose: Reviews plan evidence for the selected candidate. -->
 <!-- prompt: plan -->
 Implementation plans: each task outcome is observable, each source quote actually
-  supports its linked criteria, all individual obligations are covered, dependencies
-  are genuine and readiness/blockers are independent of UI classification.
+  supports its linked criteria, all individual obligations are covered, dependencies are genuine through the entire prerequisite chain and readiness/blockers are independent of UI classification.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews scope and traceability in the proposed screen inventory. -->
 <!-- prompt: prototype_plan -->
-Trace each acceptance criterion to a proposed interaction or a justified nonvisual
-outcome. Assess the screen plan at design level. Reserve implementation findings
+Trace each acceptance criterion to a proposed interaction or a justified nonvisual outcome or a justified blocked disposition with no invented UI. Assess the screen plan at design level. Reserve implementation findings
 for review of the generated HTML.
 <!-- /prompt -->
 
@@ -34,17 +32,18 @@ for review of the generated HTML.
 Trace distinct acceptance outcomes even when they share a citation. Allow
 synthetic credential entry for an approved sign-in journey. Flag invented setup
 screens, operator tools or claims that a simulated action ran in production.
+
+Check actual rendered behavior when browser evidence is supplied. Otherwise identify static observations as static, and do not count a tour or inspection overlay as a verified state change.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews story evidence for the selected candidate. -->
 <!-- prompt: stories -->
-Stories: independently deliverable scope, actionable implementation detail, stable
-  traceability, and observable scenarios without invented thresholds.
+Stories: check one coherent, independently deliverable capability per story, stable evidence links, concrete inputs and observable results, and conditional outcomes for decisions still open. Do not demand unknown parameters.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews test-case evidence for the selected candidate. -->
 <!-- prompt: tests -->
-Tests: every story and scenario, concrete steps and results, and supported negative,
+Tests: every assigned story and scenario in the current review scope, concrete steps and results, and supported negative,
   boundary, edge, failure, permission, consent, and recovery behavior.
 For test-case baselines, check business/technical audience against who executes the
   steps and observes the expected result. Business cases need meaningful workflow
@@ -62,7 +61,7 @@ unsupported by the approved scope and review feedback.
 
 <!-- Purpose: Reviews sources evidence for the selected candidate. -->
 <!-- prompt: sources -->
-Sources: exact observed objects and columns; narrative descriptions, supplied samples,
+Sources: exact observed objects and columns, plus required described or unavailable data at its actual evidence status; narrative descriptions, supplied samples,
   and operational access must remain distinct.
   A dashboard or workspace that reads existing operational records has a data
   dependency even when it creates no new source. Do not request its classification
@@ -74,16 +73,18 @@ Sources: exact observed objects and columns; narrative descriptions, supplied sa
 Mapping and feasibility: every source field is mapped or explicitly excluded, every
   requirement is assessed, application-created records are represented, and missing
   data or decisions prevent unsupported feasibility claims.
+
+A field read, copied, stored or retained in raw form is not excluded. Flag a relevant missing mapping and cite the actual consuming outcome.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews flow evidence for the selected candidate. -->
 <!-- prompt: flow -->
-Flow: every branch reaches a valid end state; permission, eligibility, and approval
+Flow: each branch reaches an evidenced outcome, including a valid hold or blocked state where applicable; permission, eligibility, and approval
   checks precede dependent effects and are rechecked after a hold when required.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews er evidence for the selected candidate. -->
 <!-- prompt: er -->
 ER design: preserve approved mappings and entities, keep independent lifecycles
-  separate, and do not assert unverified keys, joins, identity, or cardinality.
+  separate, and do not assert unverified keys, joins, identity or cardinality as supported. Accept explicitly proposed or unknown cases when allowed and explained by the approved evidence.
 <!-- /prompt -->

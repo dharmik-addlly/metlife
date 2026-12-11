@@ -2,6 +2,7 @@
 
 import unittest
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from sqlalchemy import func, select
@@ -56,6 +57,27 @@ class NotificationTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTest
 
     async def asyncTearDown(self):
         await self.close_foundation_database()
+
+    async def test_projection_notifies_only_on_actual_changes(self):
+        with patch.object(
+            service, "signal_recipient", new_callable=AsyncMock
+        ) as signal:
+            args = (
+                self.session,
+                self.admin.workspace_id,
+                self.project.id,
+                {self.admin.user_id},
+            )
+            fields = dict(
+                key="live-test", kind="approval_required", title="Review needed"
+            )
+            await service.put(*args, **fields)
+            await service.put(*args, **fields)
+            signal.assert_awaited_once_with(
+                self.session, self.admin.workspace_id, self.admin.user_id
+            )
+            await service.put(*args, **{**fields, "title": "Ready for review"})
+            self.assertEqual(signal.await_count, 2)
 
     async def person(self, role="reviewer"):
         user = User(
@@ -266,6 +288,7 @@ class NotificationTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTest
             await self.session.scalars(
                 select(Notification).where(
                     Notification.kind == "human_input_required",
+                    Notification.system_id == self.project.id,
                 )
             )
         )
@@ -593,7 +616,11 @@ class NotificationTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTest
         detail = await service.notification_detail(self.session, principal, item["id"])
         self.assertEqual(len(detail["sections"]), 1)
         self.assertEqual(detail["sections"][0]["label"], "Data flow")
-        self.assertIn("data/flow", detail["sections"][0]["href"])
+        self.assertEqual(
+            detail["href"], f"/systems/{self.project.id}/data/flow?version=1"
+        )
+        self.assertEqual(detail["href"], detail["sections"][0]["href"])
+        self.assertFalse(detail["opens_details"])
         self.assertIn("This section", detail["message"])
         counts = await service.counts(self.session, principal, self.project.id)
         self.assertEqual(counts["needs_action"], 1)
@@ -604,6 +631,90 @@ class NotificationTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTest
             select(Notification).where(Notification.id.in_(item["notification_ids"]))
         )
         self.assertTrue(all(row.read_at for row in rows))
+
+    async def test_review_stays_one_item_through_partial_approval_and_history(self):
+        user, principal = await self.person()
+        first = await self.review(user)
+        second = Approval(
+            approval_group_id=first.approval_group_id,
+            system_id=self.project.id,
+            system_version_id=self.project.working_version_id,
+            gate_key=first.gate_key,
+            subject_type="artifact",
+            subject_id=first.subject_id,
+            required_role_key="technical_owner",
+            assigned_user_ids=[str(user.id)],
+            requested_by_id=self.admin.user_id,
+            status="pending",
+        )
+        self.session.add(second)
+        await self.session.flush()
+        await service.refresh(self.session, principal)
+        await service.read_all(self.session, principal, self.project.id)
+        rows = {
+            notice.subject_id: notice
+            for notice in await self.session.scalars(
+                select(Notification).where(
+                    Notification.kind == "approval_required",
+                    Notification.user_id == user.id,
+                )
+            )
+        }
+        first.status = "approved"
+        first.approver_id = user.id
+        first.decided_at = datetime.now(UTC)
+        old_read = datetime.now(UTC) - timedelta(days=2)
+        rows[first.id].read_at = old_read
+        rows[second.id].read_at = None
+        await self.session.flush()
+
+        async def reviews(**options):
+            page = await service.list_notifications(
+                self.session, principal, system_id=self.project.id, **options
+            )
+            return [
+                item for item in page["items"] if item["kind"] == "approval_required"
+            ]
+
+        inbox = await reviews(unread_only=True)
+        self.assertEqual(len(inbox), 1)
+        self.assertEqual(
+            set(inbox[0]["notification_ids"]), {row.id for row in rows.values()}
+        )
+        self.assertEqual(inbox[0]["state"], "active")
+        self.assertTrue(inbox[0]["requires_action"])
+        self.assertEqual(await reviews(view="history"), [])
+        detail = await service.notification_detail(
+            self.session, principal, rows[first.id].id
+        )
+        self.assertEqual(detail["state"], "active")
+        self.assertEqual(len(detail["sections"]), 1)
+        self.assertTrue(detail["sections"][0]["href"].endswith("?version=1"))
+
+        second.status = "approved"
+        second.approver_id = user.id
+        second.decided_at = datetime.now(UTC)
+        await self.session.flush()
+        self.assertEqual(
+            [(item["state"], item["section_revision"]) for item in await reviews()],
+            [("resolved", 1)],
+        )
+        self.assertEqual(
+            await service.counts(self.session, principal, self.project.id),
+            {"unread": 1, "needs_action": 0},
+        )
+        rows[second.id].read_at = old_read
+        await self.session.flush()
+        self.assertEqual(await reviews(), [])
+        self.assertEqual(len(await reviews(view="history")), 1)
+
+        await self.review(user, revision=2)
+        page = await reviews()
+        self.assertEqual(
+            [(item["state"], item["section_revision"]) for item in page],
+            [("active", 2)],
+        )
+        self.assertEqual(len(await reviews(view="history")), 1)
 
     async def test_actionable_reviews_are_separate_per_section_and_revalidated_on_open(
         self,
@@ -665,6 +776,7 @@ class NotificationTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTest
             self.session, principal, pending["id"]
         )
         self.assertIsNone(detail["href"])
+        self.assertTrue(detail["opens_details"])
 
     async def test_read_items_move_to_history_after_24_hours_unread_items_remain(self):
         now = datetime.now(UTC)

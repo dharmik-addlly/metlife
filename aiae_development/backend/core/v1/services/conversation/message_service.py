@@ -27,10 +27,10 @@ from model.api.v1.conversation import (
 from model.database.v1 import Artifact, AuditEvent, Execution, Message
 from utils.v1.constant import (
     EVENT_CONVERSATION_MESSAGE_CREATED,
-    PROJECT_CONVERSATION_VIEW_KEY,
 )
 from utils.v1.enum import ConversationStatus, MessageKind, MessageSenderType
 from utils.v1.errors import BadRequestError, ConflictError, NotFoundError
+from utils.v1.section_access import is_project_conversation
 
 
 class MessageService:
@@ -82,7 +82,7 @@ class MessageService:
             assert conversation is not None
             if ConversationStatus(conversation.status) is not ConversationStatus.OPEN:
                 raise ConflictError("Messages require an open conversation.")
-            if conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY:
+            if is_project_conversation(conversation.view_key):
                 if (
                     conversation.system_version_id
                     != locked_scope.system.working_version_id
@@ -127,7 +127,7 @@ class MessageService:
                 is_required=None,
             )
             if (
-                conversation.view_key == PROJECT_CONVERSATION_VIEW_KEY
+                is_project_conversation(conversation.view_key)
                 and RESPONSE_SEPARATOR in request.body
                 and is_attached_review_turn(request.body)
             ):

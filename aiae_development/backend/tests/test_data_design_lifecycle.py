@@ -11,6 +11,7 @@ from sqlalchemy import select
 from config.v1.metiq_config import gemini_config
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.services.agents.jobs import AgentRunWorker
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -260,6 +261,70 @@ def model_result():
 class DataDesignLifecycleTests(RequirementsLifecycleCase):
     """Exercise the actual agent graph, persistence and role based decisions."""
 
+    async def test_mapping_and_review_receive_saved_business_answers(self) -> None:
+        await self._complete_requirements()
+        project_chat = Conversation(
+            system_id=self.system.id,
+            system_version_id=self.system.working_version_id,
+            created_by_id=self.principal.user_id,
+            stage_key=LifecycleStage.REQUIREMENTS,
+            view_key=f"{PROJECT_CONVERSATION_VIEW_KEY}:requirement_baseline",
+            status="open",
+        )
+        self.session.add(project_chat)
+        await self.session.flush()
+        self.session.add(
+            Message(
+                conversation_id=project_chat.id,
+                sender_id=self.principal.user_id,
+                sender_type="user",
+                message_kind="comment",
+                sequence_no=1,
+                body="Only in-app reminders.",
+                review_answer_body=(
+                    "Question 1 · Business requirements version 1\n"
+                    "Which reminder channels should be supported?\n\nResponse:\n"
+                    "Only in-app reminders."
+                ),
+            )
+        )
+        await self.session.commit()
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+
+        original_generate = self.provider.generate
+        review_requests = []
+
+        async def generate(request):
+            if request.response_schema is ArtifactQualityReview:
+                review_requests.append(request)
+            return await original_generate(request)
+
+        with patch.object(self.provider, "generate", side_effect=generate):
+            response = await self.client.post(
+                f"/systems/{self.system.id}/agent-stream",
+                json={"action": "start_data_design"},
+            )
+
+        self.assertEqual(
+            parse_sse(response.text)[-1][0], "waiting_for_data_mapping_approval"
+        )
+        mapping_draft = next(
+            request
+            for request in self.provider.requests
+            if request.response_schema is MappingFeasibilityDesign
+        )
+        mapping_review = next(
+            request
+            for request in review_requests
+            if "mappings" in json.loads(request.sources[-1].content)
+        )
+        for request in (mapping_draft, mapping_review):
+            messages = "\n".join(message.text for message in request.messages)
+            self.assertIn("Which reminder channels should be supported?", messages)
+            self.assertIn('"answer": "Only in-app reminders."', messages)
+            self.assertIn('"answer": "India"', messages)
+            self.assertIn("ask only for the missing or conflicting detail", messages)
+
     async def test_mapping_repairs_local_defects_before_review_and_reuses_draft(
         self,
     ) -> None:
@@ -502,7 +567,8 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         repairs = [
             r
             for r in self.provider.requests
-            if r.response_schema is DataSourceCatalog and len(r.messages) > 1
+            if r.response_schema is DataSourceCatalog
+            and "Integrity:" in r.messages[-1].text
         ]
         self.assertEqual(len(repairs), 1)
         feedback = repairs[0].messages[-1].text
@@ -516,10 +582,13 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             [data_sources_result(), mapping_result(), mapping_result()]
         )
         blocked = False
+        mapping_focus = render_prompt(
+            "data_design/generation_messages", "data_mapping_review_focus"
+        )
 
         async def review(provider, request, output, **kwargs):
             nonlocal blocked
-            focused = "For EACH distinct contact decision" in kwargs.get("focus", "")
+            focused = kwargs.get("focus") == mapping_focus
             if isinstance(output, MappingFeasibilityDesign) and focused and not blocked:
                 blocked = True
                 raise QualityReviewError(
@@ -552,7 +621,8 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         repairs = [
             r
             for r in self.provider.requests
-            if r.response_schema is MappingFeasibilityDesign and len(r.messages) > 1
+            if r.response_schema is MappingFeasibilityDesign
+            and "Review decision history is absent" in r.messages[-1].text
         ]
         self.assertEqual(len(repairs), 1)
         self.assertIn("Review decision history is absent", repairs[0].messages[-1].text)
@@ -1018,7 +1088,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             }
         )
         rejected = await self._decide_data(review_thread, "flow", fresh_flow)
-        self.assertIn("workflow_failed", dict(parse_sse(rejected.text)), rejected.text)
+        self.assertEqual(rejected.status_code, 403, rejected.text)
         self.principal = admin.model_copy(
             update={
                 "user_id": reviewer.user_id,

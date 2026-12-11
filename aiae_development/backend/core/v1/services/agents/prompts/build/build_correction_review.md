@@ -16,9 +16,7 @@ before marking each item resolved. Earlier verdicts and passing test counts are
 deliberately absent; they cannot establish closure.
 
 Assess every catalog identity exactly once. Resolved requires satisfying every
-applicable clause, not merely finding a matching word or class name. If any clause
-is false or lacks necessary proof, mark open, explain the specific remaining defect
-and cite the relevant current source. Record material feedback omitted from the
+applicable clause, not merely finding a matching word or class name. If any clause is false or lacks necessary proof, mark open. Cite the relevant current source and distinguish demonstrated failure from missing evidence. Record material feedback omitted from the
 catalog as ordinary findings. Do not invent extra features or policies.
 
 Earlier feedback describes an earlier candidate. Re-evaluate its reproduction through

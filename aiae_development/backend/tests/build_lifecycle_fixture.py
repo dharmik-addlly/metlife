@@ -30,6 +30,8 @@ from utils.v1.enum import ArtifactClassification, LifecycleStage, RoleKey
 
 class BuildLifecycleCase(RequirementsLifecycleCase):
     open_build_question = None
+    additional_build_questions = ()
+    build_cases = None
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
@@ -60,7 +62,7 @@ class BuildLifecycleCase(RequirementsLifecycleCase):
                 )
             )
             await self.session.flush()
-            fixture = build_evidence()
+            fixture = build_evidence(cases=self.build_cases)
             identities = {}
             inputs = []
             self.input_artifacts = []
@@ -85,7 +87,10 @@ class BuildLifecycleCase(RequirementsLifecycleCase):
                     bundle = schema.model_validate_json(content)
                     if kind == "implementation_plan" and self.open_build_question:
                         bundle.plan.tasks[0].readiness = "proposed"
-                        bundle.plan.tasks[0].open_decisions = [self.open_build_question]
+                        bundle.plan.tasks[0].open_decisions = [
+                            self.open_build_question,
+                            *self.additional_build_questions,
+                        ]
                     for item in bundle.inputs:
                         actual = identities[item.artifact_id]
                         item.artifact_id = actual["artifact_id"]

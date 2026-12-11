@@ -1,3 +1,4 @@
+import { reviewChatTurn, suggestedReviewAnswer } from "../src/Components/System/Lifecycle/reviewNoteAnswers.js";
 import { reviewNoteContext } from "../src/Components/System/Lifecycle/requirementNotes.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -43,4 +44,19 @@ test("counts actionable questions separately from notes in the reviewed version"
     { label: "Clarification 1", text: "Role permissions await a decision." },
   ] }];
   assert.deepEqual(reviewCounts(applyReviewAnswers(items, [record])), { open: 1, answered: 1, notes: 1 });
+});
+
+test("a suggestion is usable only for its exact attached question", () => {
+  const reply = "Question: When  are tasks due soon?\nSuggested answer: Use three calendar days.";
+  assert.equal(suggestedReviewAnswer(reply, "When are tasks due soon?"), "Use three calendar days.");
+  assert.equal(suggestedReviewAnswer(reply, "Who can archive a task?"), "");
+  assert.equal(suggestedReviewAnswer("Use three calendar days.", "When are tasks due soon?"), "");
+});
+
+test("review-linked chat shows only the user's text with a separate question reference", () => {
+  assert.deepEqual(reviewChatTurn(record.body), {
+    heading: "Question 3 · Field mapping version 2", question: "Who approves it?", text: "The Data Owner.",
+  });
+  assert.equal(reviewChatTurn("Discussion:\nWhat is mapped?"), null);
+  assert.equal(reviewChatTurn(record.body.replace("Who approves it?", "Who approves it?\n\nQuestion 4 · Field mapping version 2\nWho runs review?")), null);
 });

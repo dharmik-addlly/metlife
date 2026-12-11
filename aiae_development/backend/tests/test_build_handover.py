@@ -24,12 +24,55 @@ from core.v1.services.build.handover import (
 from core.v1.services.build.handover_preview import spreadsheet_preview
 from core.v1.services.build.model_generation import BuildProvider, generate_checked
 from core.v1.services.build.runtime_selection import initial_request
+from core.v1.services.build.schemas import DeferredAcceptanceCase
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
 from tests.test_build import project, verification
+from utils.v1.errors import ConflictError
 
 
 class HandoverTests(unittest.TestCase):
+    def test_deferred_optional_case_stays_visible_as_not_run(self):
+        baseline = (
+            "TC-001: REQ-001: Check the endpoint.\n"
+            "## TC-002 · Check held action\n- **Requirements:** REQ-001\n"
+            "- **Mandatory:** No\n- **Preconditions:**\n"
+            "- Blocked until: Governance approves the policy.\n- **Steps:**\n1. Act.\n"
+        )
+        bundle = SimpleNamespace(
+            verification=verification(),
+            task_results=[],
+            checks=[
+                SimpleNamespace(
+                    test_reports={
+                        "acceptance/test.xml": (
+                            '<testsuite><testcase name="test_home"/></testsuite>'
+                        )
+                    }
+                )
+            ],
+            deferred_cases=[
+                DeferredAcceptanceCase(
+                    test_id="TC-002",
+                    requirement_ids=["REQ-001"],
+                    reason="Governance approves the policy.",
+                )
+            ],
+        )
+        _, deferred = list(
+            csv.DictReader(StringIO(case_csv(bundle, baseline, scope=None)))
+        )
+        self.assertEqual(deferred["Test ID"], "TC-002")
+        self.assertEqual(deferred["Automated result"], "not_run")
+        self.assertEqual(deferred["Notes"], "Governance approves the policy.")
+        self.assertEqual(acceptance_results(bundle)[1]["automated_result"], "not_run")
+        with self.assertRaisesRegex(ConflictError, "approved test holds"):
+            case_csv(
+                bundle,
+                baseline.replace("**Mandatory:** No", "**Mandatory:** Yes"),
+                scope=None,
+            )
+
     def test_dataset_workbook_exports_literal_values(self):
         content = json.dumps(
             {
@@ -86,6 +129,7 @@ class HandoverTests(unittest.TestCase):
             verification=suite,
             project=project(),
             checks=[SimpleNamespace(test_reports={})],
+            deferred_cases=[],
         )
         self.assertEqual(acceptance_results(bundle)[1]["automated_result"], "not_run")
         delivery = {
@@ -119,7 +163,9 @@ class HandoverTests(unittest.TestCase):
                 )
             }
         )
-        bundle = SimpleNamespace(verification=suite, checks=[check], task_results=[])
+        bundle = SimpleNamespace(
+            verification=suite, checks=[check], task_results=[], deferred_cases=[]
+        )
         self.assertEqual(acceptance_results(bundle)[0]["automated_result"], "failed")
         check.test_reports = {
             "acceptance/report.xml": f'<testsuite><testcase name="{name}">'

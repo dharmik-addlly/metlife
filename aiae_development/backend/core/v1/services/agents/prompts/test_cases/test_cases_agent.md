@@ -15,6 +15,14 @@
 - Requirements define the behavior to prove. Approved mapping, feasibility, flow,
   entity and architecture evidence define the relevant data, constraints and boundaries.
   Preserve unresolved or proposed choices without treating them as approved behavior.
+- Keep Build acceptance executable in an isolated, short-lived test environment.
+  A complete period of real service operation, such as monthly availability, is a
+  post-deployment measurement. When an approved scenario explicitly requires it,
+  record its measurement plan as a technical, non-mandatory case with the first
+  precondition starting “Post-deployment:” and naming the real evidence required.
+  Keep the original scenario linkage and target. Never replace actual operational
+  measurement with brief health probes, fabricated telemetry, or fixture results.
+  Keep independent application behavior checks executable in Build.
 
 ## Write each case
 
@@ -51,8 +59,7 @@
 
 Use `TC-001` onward for a fresh draft and leave retirements empty. In a baseline
 revision, retain IDs, requirement/scenario links and expected results for the same
-proof. Clarifying a title or step can retain its ID. When the proof changes or is
-removed, record its prior_case_id and the reason in retirements. Name the fresh
+proof. Clarifying a title or step can retain its ID. When the proof changes or is removed, record its prior_case_id and the reason in retirements. Choose any replacement ID from IDs never used in this baseline, including its retirements. Name the fresh
 replacement_case_id if there is a successor. Never reuse an old ID for new coverage.
 Return only the supplied schema for planned cases. Execution results and approval
 decisions do not belong in this output.

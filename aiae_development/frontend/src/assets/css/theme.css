@@ -1490,7 +1490,20 @@ body[data-drawer-closing="true"] {
   display: none;
 }
 
+.conversation-panel {
+  width: 100%;
+}
+
+.conversation-reading-column {
+  width: min(100%, 40rem);
+  margin-inline: auto;
+}
+
 @media (min-width: 1024px) {
+  .conversation-panel {
+    width: 420px;
+  }
+
   .chat-layout:has(.conversation-panel:not([data-closing])) .chat-content {
     margin-right: 420px;
   }
@@ -1511,6 +1524,23 @@ body[data-drawer-closing="true"] {
 
   body[data-docked-drawer] .conversation-panel {
     width: var(--drawer-pane-width);
+  }
+
+  body:has(.conversation-panel[data-expanded]:not([hidden], [data-closing])) {
+    --chat-expanded-width: min(760px, calc(100vw - 560px));
+  }
+
+  body .conversation-panel[data-expanded]:not([hidden], [data-closing]) {
+    width: var(--chat-expanded-width);
+  }
+
+  body .chat-layout:has(.conversation-panel[data-expanded]:not([hidden], [data-closing])) .chat-content,
+  body[data-docked-drawer="right"] .chat-layout:has(.conversation-panel[data-expanded]:not([hidden], [data-closing])) .dock-content {
+    margin-right: var(--chat-expanded-width);
+  }
+
+  .conversation-panel[data-expanded] > :is(header, [role="group"][aria-label="Conversation view"]) {
+    padding-inline: 1.5rem;
   }
 }
 

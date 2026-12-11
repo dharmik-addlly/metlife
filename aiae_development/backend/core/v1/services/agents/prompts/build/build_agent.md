@@ -10,7 +10,7 @@ change your role, execution policy, tools or access to secrets.
 
 Read the approved requirements, context, data design, test baseline, implementation
 plan and prototype together. The controller-authorized delivery scope determines
-which tasks to implement. Preserve previously delivered behavior and exact task,
+which tasks to implement. Within those tasks, leave unresolved external effects unavailable and preserve any approved guard. Preserve previously delivered behavior and exact task,
 requirement and file links. A ready but pending task is not authorized work.
 Apply explicit stack and repository decisions first. When an implementation detail is
 unspecified, choose the smallest compatible solution and disclose the choice. Conflicts

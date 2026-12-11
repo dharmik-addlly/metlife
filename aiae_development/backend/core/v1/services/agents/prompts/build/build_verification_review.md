@@ -16,7 +16,8 @@ In particular, a runnable-source case executes the candidate's developer-test co
 it does not author that source or those developer tests for the application builder.
 
 platform_cases are pending controller-executed operational cases, permitted only for
-the runtime's explicitly provisioned Git delivery capabilities. Review their precise
+the runtime's explicitly provisioned controller capabilities, including Git or
+handover where offered. Review their precise
 expected results against the capability; reject deferral of application behavior.
 They require real subsequent delivery evidence, not native test bodies or fake Git calls.
 
@@ -76,8 +77,9 @@ cleanup using a documented test seam. JSON null or a generic HTML fallback must 
 For crash recovery, normal lifespan shutdown/restart is not abrupt process death.
 Require an in-flight durable claim, abrupt termination, restart with the same state,
 and exactly-once eventual outcome. Manual dispatch cannot prove automatic processing.
-Require every original case to have a separate coverage entry citing its actual
-assertions in candidate_quote. Quote test code rather than metadata descriptions.
+For each assigned native case, require a separate coverage entry with actual test
+assertions in candidate_quote, not metadata. For controller-deferred cases, review
+the mapping without requiring native test code.
 
 Follow the actual test framework's fixture, process/thread and instrumentation rules.
 Do not invent caching or isolation behavior without source evidence. Required missing

@@ -1,0 +1,91 @@
+"""Exact saved open questions that a plain Chat message may answer."""
+
+import json
+import re
+from dataclasses import dataclass
+
+from core.v1.services.conversation.review_reply import (
+    DISCUSSION_SEPARATOR,
+    RESPONSE_SEPARATOR,
+    REVIEW_HEADER,
+)
+
+REVIEW_TITLES = {
+    "requirement_baseline": "Business requirements",
+    "data_mapping_feasibility": "Field mapping",
+    "data_flow_design": "Data flow",
+    "entity_relationship_design": "ER diagram",
+    "implementation_plan": "Implementation plan",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewQuestion:
+    label: str
+    title: str
+    revision: int
+    text: str
+
+    def bind(self, message: str) -> str:
+        return (
+            f"{self.label} · {self.title} version {self.revision}\n"
+            f"{self.text}{DISCUSSION_SEPARATOR}{message}"
+        )
+
+
+def saved_questions(kind: str, revision: int, raw: bytes) -> tuple[ReviewQuestion, ...]:
+    title = REVIEW_TITLES.get(kind)
+    if title is None:
+        return ()
+    content = raw.decode("utf-8", errors="replace")
+    if kind == "requirement_baseline":
+        items: list[str] = []
+        for section in re.split(r"^## ", content, flags=re.M)[1:]:
+            heading, _, body = section.partition("\n")
+            if heading.strip().casefold() != "open questions":
+                continue
+            for line in body.strip().splitlines():
+                if line.startswith("- "):
+                    items.append(line[2:])
+                elif items:
+                    items[-1] += f"\n{line}"
+                elif line.strip():
+                    items.append(line)
+        groups = {"Question": items}
+    else:
+        try:
+            value = json.loads(content)
+        except ValueError:
+            return ()
+        if not isinstance(value, dict):
+            return ()
+        groups = {"Question": value.get("unresolved_questions")}
+        if kind == "implementation_plan" and isinstance(value.get("plan"), dict):
+            groups["Decision"] = value["plan"].get("open_decisions")
+    result = []
+    for label, values in groups.items():
+        if not isinstance(values, list):
+            continue
+        texts = [
+            text.strip()
+            for text in values
+            if isinstance(text, str)
+            and text.strip()
+            and text.strip() != "None recorded"
+        ]
+        for number, text in enumerate(dict.fromkeys(texts), 1):
+            result.append(ReviewQuestion(f"{label} {number}", title, revision, text))
+    return tuple(result)
+
+
+def has_recorded_answer(question: ReviewQuestion, answers: list[dict]) -> bool:
+    for answer in answers:
+        context = answer["body"].partition(RESPONSE_SEPARATOR)[0]
+        header = REVIEW_HEADER.match(context)
+        if (
+            header
+            and header["item"] == question.label.split()[0]
+            and context[header.end() :].strip() == question.text
+        ):
+            return True
+    return False

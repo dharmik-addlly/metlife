@@ -28,11 +28,13 @@ export function ContentLoadingSkeleton() {
   </div>;
 }
 
+const OUTCOME_LABELS = { completed: "Completed", waiting: "Waiting for your input", failed: "Run stopped", cancelled: "Cancelled" };
+
 /** A persistent, non-modal progress view confined to the current page body. */
-export function RunProgressPanel({ title, steps = [], message, onStop, stopping = false, error }) {
+export function RunProgressPanel({ title, steps = [], message, terminal, onStop, stopping = false, error }) {
   const [host, setHost] = useState(null);
   const attach = useCallback((node) => setHost(node?.closest("[data-content-page]") ?? null), []);
-  const entries = steps.length ? steps : message ? [{ id: "run-status", message, status: "current" }] : [];
+  const entries = steps.length ? steps : !terminal && message ? [{ id: "run-status", message, status: "current" }] : [];
   const historyRef = useRef(null);
   const followProgress = useRef(true);
   useEffect(() => {
@@ -40,17 +42,18 @@ export function RunProgressPanel({ title, steps = [], message, onStop, stopping 
     if (history && followProgress.current) history.scrollTop = history.scrollHeight;
   }, [steps, message, host]);
   const current = entries.findLast((entry) => entry.status === "current");
+  const statusMessage = terminal ? terminal.message : current?.message || message;
   const panel = <div className="content-loading-boundary__overlay" data-run-progress>
-    <section className="content-loader run-progress-panel text-ink" aria-label={title} aria-busy="true">
+    <section className="content-loader run-progress-panel text-ink" aria-label={title} aria-busy={!terminal}>
       <header className="flex shrink-0 items-start gap-3.5 border-b border-line px-6 py-5">
-        <span className="mt-0.5 shrink-0"><Spinner size={32} /></span>
-        <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-primary-ink">AIAE working</p>
+        <span className="mt-0.5 shrink-0" aria-hidden="true">{!terminal ? <Spinner size={32} /> : terminal.status === "completed" ? <CheckIcon className="size-8 text-success-700" /> : <ExclamationTriangleIcon className={`size-8 ${terminal.status === "failed" ? "text-danger-700" : "text-ink-3"}`} />}</span>
+        <div className="min-w-0 flex-1" role="status">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-primary-ink">{terminal ? OUTCOME_LABELS[terminal.status] : "AIAE working"}</p>
           <h2 className="mt-1 type-section-title">{title}</h2>
-          {(current?.message || message) && <p className="mt-1 type-subtitle break-words">{current?.message || message}</p>}
+          {statusMessage && <p className="mt-1 type-subtitle break-words">{statusMessage}</p>}
         </div>
       </header>
-      <div ref={historyRef} className="run-progress-panel__history px-6 py-4" role="region" aria-label="Progress history" tabIndex={0}
+      {(!terminal || entries.length > 0) && <div ref={historyRef} className="run-progress-panel__history px-6 py-4" role="region" aria-label="Progress history" tabIndex={0}
         onScroll={(event) => {
           const history = event.currentTarget;
           followProgress.current = history.scrollHeight - history.scrollTop - history.clientHeight < 40;
@@ -64,12 +67,12 @@ export function RunProgressPanel({ title, steps = [], message, onStop, stopping 
             {entry.status !== "current" && <span className={`shrink-0 text-xs ${entry.status === "done" ? "text-success-700" : "text-danger-700"}`}>{entry.status === "done" ? "Done" : "Stopped"}</span>}
           </li>)}
         </ol>
-        {error && <p role="alert" className="mt-3 text-ui text-danger-700">{error}</p>}
-      </div>
-      <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line px-6 py-3">
+        {!terminal && error && <p role="alert" className="mt-3 text-ui text-danger-700">{error}</p>}
+      </div>}
+      {!terminal && <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line px-6 py-3">
         <p className="text-[11px] leading-4 text-ink-3">You can browse other sections while AIAE works.</p>
         {onStop && <button type="button" className="btn btn--secondary ml-auto" disabled={stopping} onClick={onStop}>{stopping ? "Stop requested" : "Stop"}</button>}
-      </footer>
+      </footer>}
     </section>
   </div>;
   return <div ref={attach}>{host ? createPortal(panel, host) : panel}</div>;

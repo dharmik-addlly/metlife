@@ -17,6 +17,7 @@ from sqlalchemy import (
 )
 
 from model.database.v1.base import GUID, Base, _utcnow
+from utils.v1.constant import MAX_CONVERSATION_VIEW_KEY_LENGTH
 
 
 class Conversation(Base):
@@ -57,7 +58,7 @@ class Conversation(Base):
         nullable=False,
     )
     stage_key = Column(String(40), nullable=False)
-    view_key = Column(String(40), nullable=True)
+    view_key = Column(String(MAX_CONVERSATION_VIEW_KEY_LENGTH), nullable=True)
     status = Column(String(20), nullable=False)
     resolution_summary = Column(Text, nullable=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)

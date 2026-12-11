@@ -14,6 +14,7 @@ from core.v1.services.build.coding_contracts import (
     SourceRead,
     SourceSearch,
 )
+from core.v1.services.build.editing import SourceAnchorMismatch
 from core.v1.services.build.schemas import BuildProject, ProjectFile
 
 
@@ -113,8 +114,9 @@ def replace_source_lines(
         boundary = len(lines) + 1
         for edit in sorted(file_edits, key=lambda item: item.start_line, reverse=True):
             if edit.sha256 != digest:
-                raise ValueError(
-                    f"Source changed in {path}. Read its current lines and SHA."
+                raise SourceAnchorMismatch(
+                    f"Source changed in {path}. Read its current lines and SHA.",
+                    (path,),
                 )
             if not edit.start_line <= edit.end_line < boundary:
                 raise ValueError(

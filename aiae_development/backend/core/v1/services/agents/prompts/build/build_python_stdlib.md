@@ -75,7 +75,6 @@ modify frozen acceptance tests to make an implementation pass.
 For this explicit profile only, protected verification files are top-level test_*.py
 files with helpers included in each file. Do not emit application files, manifests or
 subdirectories in verification. The built-in harness executes unittest assertions.
-Create malformed JSON through json.dumps with ensure_ascii so transport encoding
-succeeds. surrogateescape does not encode lone high surrogates. unittest.mock module
+For a semantic edge case, use json.dumps with ensure_ascii when needed to keep transport encodable. For a JSON syntax error case, send explicitly malformed JSON text encoded as valid transport bytes. surrogateescape does not encode lone high surrogates. unittest.mock module
 attribute patches are process-wide and visible to threads. Do not invent thread-local
 patch semantics or substitute another test framework for this fixed profile.

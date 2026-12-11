@@ -19,3 +19,18 @@ test("diagram and streaming code are kept as inert blocks", () => {
     { type: "code", language: "text", lines: "<p>" },
   ]);
 });
+
+test("a suggested answer separates the question and answer while preserving its rationale", () => {
+  const rationale = "Keep all reminders in one place.";
+  const content = `Question: Which channels? Suggested answer: Use in-app notifications only.\n\n${rationale}`;
+  assert.deepEqual(conversationBlocks(content), [
+    { type: "suggestion", question: "Which channels?", answer: "Use in-app notifications only." },
+    { type: "paragraph", text: rationale },
+  ]);
+  assert.deepEqual(conversationBlocks("**Question:** Which channels?\n\n**Suggested answer:** In-app only."), [
+    { type: "suggestion", question: "Which channels?", answer: "In-app only." },
+  ]);
+  assert.deepEqual(conversationBlocks("Question: Which channels?\nSuggested answer:"), [
+    { type: "paragraph", text: "Question: Which channels? Suggested answer:" },
+  ]);
+});

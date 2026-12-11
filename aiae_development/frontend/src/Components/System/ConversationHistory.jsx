@@ -4,6 +4,7 @@ import ChatLogo from "../../util/ChatLogo";
 import Drawer from "../../util/Drawer";
 import Dropdown from "../../util/Dropdown";
 import { useGetConversationsQuery, useGetProjectChangeRequestsQuery } from "../../features/context/contextApi";
+import { isProjectConversation } from "../../features/context/projectConversation";
 import { stageLabel } from "../../features/systems/systemMappers";
 
 export default function ConversationHistory({ system, stages, onClose, onStartNew, onSelect, onSelectRequest }) {
@@ -53,7 +54,7 @@ export default function ConversationHistory({ system, stages, onClose, onStartNe
               className="w-full rounded-ctl border border-line px-3 py-2.5 text-left hover:border-line-strong hover:bg-n-25">
               <span className="block text-xs text-ink-3">
                 {stageLabel(item.stage_key)} · {item.artifact_id ? `Change request · Version ${item.revision}`
-                  : item.view_key === "project-conversation" ? "Conversation"
+                  : isProjectConversation(item.view_key) ? "Conversation"
                     : item.view_key?.startsWith("build-decisions-") ? "Build decision answers"
                       : item.view_key?.startsWith("cr-") ? "Revision conversation" : "Stage activity"}
               </span>

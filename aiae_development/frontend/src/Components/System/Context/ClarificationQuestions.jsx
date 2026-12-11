@@ -25,6 +25,7 @@ import {
   useLazyGetConversationQuery,
   useLazyGetConversationsQuery,
 } from "../../../features/context/contextApi";
+import { isProjectConversation } from "../../../features/context/projectConversation";
 import { unwrapApi } from "../../../features/auth/authUtils";
 import { selectAuthUser } from "../../../features/auth/authSlice";
 
@@ -198,7 +199,7 @@ function ClarificationQuestionsContent({
       const nextBatch = findLatestQuestionBatch(messages);
       if (nextBatch && contextDraftId && cid === contextConversationId) nextBatch.answered = true;
       if (!conv || (conv.system_version_id && conv.system_version_id !== system.workingVersionId) ||
-        conv.view_key === "project-conversation" ||
+        isProjectConversation(conv.view_key) ||
         (!nextBatch && conv.stage_key !== "context" && cid !== contextConversationId)) return null;
       if (mountedRef.current) {
         setBatch(nextBatch);
@@ -233,7 +234,7 @@ function ClarificationQuestionsContent({
     const list = unwrapApi(res);
     const items = Array.isArray(list) ? list : list?.items ?? [];
     const found = items.find((item) =>
-      item.stage_key === "context" && item.view_key !== "project-conversation" &&
+      item.stage_key === "context" && !isProjectConversation(item.view_key) &&
       (!item.system_version_id || item.system_version_id === system.workingVersionId),
     );
     if (found?.id) {
@@ -311,6 +312,7 @@ function ClarificationQuestionsContent({
         if (TERMINAL.has(run?.status)) {
           clearRun();
           if (run?.status === "failed" || run?.status === "cancelled") {
+            advanceAfterRun.current = undefined;
             setError(run.current_message || `Context run ${run.status}. Run ID: ${id}.`);
           }
           const cid = run?.conversation_id || conversationId;
@@ -426,6 +428,7 @@ function ClarificationQuestionsContent({
     if (editing && !retry && edits.length === 0) return;
     setSubmitting(true);
     setError("");
+    advanceAfterRun.current = contextDraftId ?? null;
     try {
       const payload = await createAgentRun({
         systemId,
@@ -443,8 +446,9 @@ function ClarificationQuestionsContent({
 
       if (!mountedRef.current) return;
       if (run?.conversation_id) saveConversation(run.conversation_id);
-      onContinue?.();
+      if (run?.id) saveRun(run.id);
     } catch (e) {
+      advanceAfterRun.current = undefined;
       setSubmitting(false);
       setError(e?.data?.message || e?.message || "Could not submit answers.");
     }
@@ -638,7 +642,7 @@ function ClarificationQuestionsContent({
               </> : <>
                 {editing && <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => { setEditing(false); setError(""); }}>Cancel</button>}
                 <button type="button" className="btn btn--primary" disabled={busy || sourcesChanged || (editing && (!canEdit || (!edits.length && !unanswered.length)))} onClick={() => submitAnswers()}>
-                  {editing ? "Save and update Context" : "Save answers"}
+                  {submitting ? "Saving answers…" : editing ? "Save and update Context" : "Save answers"}
                 </button>
               </>}
             </div>

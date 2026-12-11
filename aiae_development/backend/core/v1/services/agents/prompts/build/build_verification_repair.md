@@ -41,7 +41,7 @@ Use the actual JUnit evidence to identify an existing matching test. A missing
 report or mapped test fails the case. That test must exercise the real operation and
 verify the original internal outcome under the developer runner. Never claim an
 HTTP status verifies storage.
-Copy candidate files to disposable writable storage for quality-negative experiments;
+For a quality-negative experiment, only use disposable copies where the selected verification runtime explicitly exposes candidate files;
 never mutate protected tests or the original source. Use the exact frozen public URLs
 and supported locator APIs: a CSS selector list cannot contain a text-selector branch.
 

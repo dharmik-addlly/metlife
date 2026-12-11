@@ -80,7 +80,7 @@ behavior when a secret is unset, including test runs. Do not invent a production
 mode flag or a test-mode exception to weaken that requirement. Future task
 cases must be collectible without importing future private feature modules.
 
-Only explicitly provisioned Git controller capabilities may cover platform cases.
+Only explicitly provisioned controller capabilities may cover matching platform cases, including operational Git or handover evidence when the runtime lists it. For isolated HTTP verification, do not require candidate-private files. Use the configured developer-result channel for an original case requiring private proof.
 Retain exact original TC/REQ IDs. Do not defer native UI, API, database, cryptography,
 configuration or developer-test behavior to a Git capability. An operational
 capability proves only its declared fact, not every step of an unrelated workflow.

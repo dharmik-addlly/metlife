@@ -62,6 +62,13 @@ _RECOVERABLE_GENERATION_NODES = {
 }
 
 
+async def _checkpoint_update(
+    update: dict[str, object],
+) -> AsyncIterator[dict[str, object]]:
+    """Replay a settled checkpoint without executing its paused graph nodes."""
+    yield update
+
+
 class AgentGraphStreaming:
     """Prepare and stream new runs, decisions, answers, and retries."""
 
@@ -149,7 +156,7 @@ class AgentGraphStreaming:
         recovery_checkpoint_id: str | None = None,
         resume_interrupted_build: bool = False,
     ) -> AsyncIterator[dict[str, object]]:
-        """Resume only the failed pending task in the current lifecycle thread."""
+        """Resume failed work or replay the current approval/completion state."""
 
         require_initial_scope(expected_state, runtime_context)
         graph = self._require_graph()
@@ -189,6 +196,10 @@ class AgentGraphStreaming:
             or (recovery_checkpoint_id is not None and checkpoint_command is not None),
         )
         failed_tasks = [task for task in snapshot.tasks if task.error is not None]
+        if snapshot.interrupts and not failed_tasks:
+            return _checkpoint_update({"__interrupt__": snapshot.interrupts})
+        if not snapshot.tasks and snapshot.values.get("phase") == "completed":
+            return _checkpoint_update({"__completed__": True})
         interrupted_build = (
             resume_interrupted_build
             and checkpoint_command == command_id

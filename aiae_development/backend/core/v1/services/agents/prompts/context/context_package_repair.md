@@ -7,7 +7,7 @@ Use the supplied material findings, current package and authoritative sources.
 
 Use an exact existing heading to edit its statements. Use old_text=null to append a
 missing obligation. Add a new topic only when no existing heading fits the missing
-evidence. To replace or retract, copy one entire current statement text exactly.
+evidence. To replace or retract, copy one entire current statement text exactly and use its exact heading. Do not guess which record to modify if the supplied heading and text do not identify it uniquely.
 Use statement=null only when retracting an unsupported or contradicted assertion.
 Replacement statements retain all still-supported obligations and valid citations.
 Use the statement's evidence status for its classification, not the heading. In

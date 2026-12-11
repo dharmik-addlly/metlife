@@ -5,6 +5,7 @@ preserves the approved plan and unrelated interface behavior.
 """
 
 import hashlib
+import re
 from dataclasses import replace
 
 from pydantic import Field
@@ -13,6 +14,19 @@ from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypeModel
 from utils.v1.errors import ProviderUnavailableError
+
+
+class InvalidApplicationRevisionError(ProviderUnavailableError):
+    """The returned patch cannot be replayed on its exact source document."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__("provider_invalid_response")
+        self.detail = detail
+
+
+def has_document_end(html: str) -> bool:
+    """Distinguish a complete document boundary from truncated repair input."""
+    return re.search(r"</html\s*>\s*\Z", html, re.I) is not None
 
 
 class HtmlEdit(PrototypeModel):
@@ -49,11 +63,11 @@ def revision_request(request: AIRequest, candidate: PrototypeApplication) -> AIR
                     encode_hexdigest=hashlib.sha256(
                         candidate.html.encode()
                     ).hexdigest(),
-                    candidate_model_dump_json=candidate.model_dump_json(),
+                    candidate_html=candidate.html,
                 ),
             ),
         ),
-        prompt_version=request.prompt_version + "-anchored-repair-v2",
+        prompt_version=request.prompt_version + "-anchored-repair-v3",
     )
 
 
@@ -78,6 +92,4 @@ def apply_revision(
             if html != candidate.html:
                 return candidate.model_copy(update={"html": html})
             detail = "The edits must change the actual finding."
-    error = ProviderUnavailableError("provider_invalid_response")
-    error.detail = detail
-    raise error
+    raise InvalidApplicationRevisionError(detail)

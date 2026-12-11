@@ -1,0 +1,218 @@
+import assert from "node:assert/strict";
+import { resolve, sep } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const origin = "http://localhost:8000";
+const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const project = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
+const base = `/systems/${project}`;
+const notice = (id, version, state, read = false) => ({
+  id, kind: "approval_required", title: "Review and approval required: Business requirements",
+  section: "Business requirements", section_revision: version, state,
+  requires_action: state === "active", system_id: project, project_name: "Lead management",
+  occurred_at: "2026-12-11T10:00:00Z", read_at: read ? "2026-12-11T10:00:00Z" : null,
+  notification_ids: [id], opens_details: true, section_count: 1,
+});
+
+test("notification inbox updates live and opens a current review directly", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, timezoneId: "Asia/Kolkata" });
+    page.setDefaultTimeout(10000);
+    await page.addInitScript(() => {
+      window.EventSource = class extends EventTarget {
+        constructor(url, options) {
+          super();
+          window.notificationStream = this;
+          this.url = url;
+          this.options = options;
+        }
+        close() {}
+      };
+    });
+    const errors = [];
+    const requests = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    let responseGate;
+    let failList = false;
+    const deferList = () => {
+      let release;
+      responseGate = new Promise((done) => { release = done; });
+      return () => { responseGate = null; release(); };
+    };
+    const current = { ...notice("review-v3", 3, "active"), section: "Data flow", notification_ids: ["review-v3", "review-v3-alt"] };
+    const reviewTarget = `${base}/data/flow?version=3`;
+    const artifacts = Object.fromEntries(
+      ["context_package", "requirement_baseline", "data_source_catalog", "data_mapping_feasibility", "data_flow_design"].map((kind) => [
+        kind, { artifact_id: kind, revision: kind === "data_flow_design" ? 3 : 1, conversation_id: `${kind}-thread`,
+          approvals: [{ role: "data_owner", approver_id: "reviewer", status: kind === "data_flow_design" ? "pending" : "approved" }] },
+      ]),
+    );
+    let markPayload;
+    const resolved = notice("review-v2", 2, "resolved");
+    const archived = notice("review-v1", 1, "superseded", true);
+    const pending = [current, resolved];
+    await page.route("**/*", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/v1/")) {
+        const filename = url.pathname.startsWith("/assets/")
+          ? resolve(dist, `.${url.pathname}`) : resolve(dist, "index.html");
+        assert.ok(filename.startsWith(dist + sep));
+        return route.fulfill({ path: filename });
+      }
+      const api = url.pathname.slice("/api/v1".length);
+      const json = (value, status = 200) => route.fulfill({ json: value, status });
+      if (api === "/auth/me") return json({
+        principal: { id: "reviewer", user_id: "reviewer", name: "Project Owner", is_workspace_admin: true },
+      });
+      if (api === base) return json({
+        id: project, display_name: "Lead management", status: "active", current_stage: "requirements",
+        current_user_roles: ["business_owner"], working_version_id: "working",
+      });
+      if (api === `${base}/lifecycle`) return json({ artifacts, runs: [], current_stage: "data_design" });
+      if (api.endsWith("/artifacts/data_flow_design/content")) return json({ steps: [] });
+      if (api.endsWith("/review-answers") || api.endsWith("/change-requests")) return json([]);
+      if (api.endsWith("/versions")) {
+        const artifact = artifacts[api.split("/").at(-2)];
+        return json(artifact ? [artifact] : []);
+      }
+      if (api === "/notifications/unread-count") return json({ unread: pending.filter((item) => !item.read_at).length, needs_action: 1 });
+      if (api === "/notifications") {
+        requests.push(url.searchParams);
+        if (responseGate) await responseGate;
+        if (failList) return json({ message: "Temporary error" }, 503);
+        const items = url.searchParams.get("view") === "history" ? [archived]
+          : url.searchParams.get("unread_only") === "true" ? pending.filter((item) => !item.read_at) : pending;
+        return json({ items, total: items.length, limit: 20, offset: 0 });
+      }
+      if (api === "/notifications/read-all" && request.method() === "POST") {
+        pending.forEach((item) => { item.read_at = new Date().toISOString(); });
+        return route.fulfill({ status: 204 });
+      }
+      if (api === "/notifications/review-v3") return json({
+        ...current, href: reviewTarget, message: "Please review the data flow.", guidance: "Review the revision.",
+        sections: [{ label: current.section, revision: 3, href: reviewTarget }],
+      });
+      if (api === "/notifications/review-v3/read") {
+        markPayload = request.postDataJSON();
+        current.read_at = new Date().toISOString();
+        return route.fulfill({ status: 204 });
+      }
+      if (api === "/notifications/review-v2") return json({
+        ...resolved, title: "Business requirements approved", message: "The review was completed.",
+        guidance: "Continue to Data design.", sections: [{ label: resolved.section, revision: 2 }],
+      });
+      if (api === "/notifications/review-v2/read") {
+        resolved.read_at = new Date().toISOString();
+        return route.fulfill({ status: 204 });
+      }
+      return json({ items: [], total: 0 });
+    });
+
+    await page.goto(`${origin}${base}/context/inputs`);
+    const bell = page.getByRole("button", { name: /^Notifications/ });
+    await bell.waitFor();
+    await page.waitForFunction(() => window.notificationStream);
+    assert.deepEqual(await page.evaluate(() => ({
+      url: new URL(window.notificationStream.url, location.origin).pathname,
+      options: window.notificationStream.options,
+    })), { url: "/api/v1/notifications/events", options: { withCredentials: true } });
+    // A push updates the badge before the panel is opened, without fetching the list.
+    await page.getByRole("button", { name: "Notifications, 2 unread" }).waitFor();
+    const incoming = notice("new-review", 4, "active");
+    pending.unshift(incoming);
+    const push = () => page.evaluate(() => {
+      window.notificationStream.dispatchEvent(new Event("notifications-changed"));
+    });
+    await push();
+    await page.getByRole("button", { name: "Notifications, 3 unread" }).waitFor();
+    assert.equal(requests.length, 0);
+    pending.shift();
+    await push();
+    const releaseInitial = deferList();
+    await bell.click();
+    const inbox = page.getByRole("dialog", { name: "Notifications", exact: true });
+    await inbox.getByRole("status").getByText("Loading notifications").waitFor();
+    assert.equal(await inbox.getByRole("listitem").count(), 0);
+    releaseInitial();
+    await inbox.getByText(/Version 3/).waitFor();
+    assert.equal(await inbox.getByRole("listitem").count(), 2);
+    assert.equal(await inbox.getByText(/Review and approval required/).count(), 0);
+    pending.unshift(incoming);
+    await push();
+    await inbox.getByText(/Version 4/).waitFor();
+    pending.shift();
+    await push();
+    await inbox.getByText(/Version 4/).waitFor({ state: "hidden" });
+    if (process.env.AIAE_NOTIFICATION_SCREENSHOT_DIR) {
+      await page.screenshot({ animations: "disabled", path: resolve(process.env.AIAE_NOTIFICATION_SCREENSHOT_DIR, "aiae-notifications-desktop.png") });
+    }
+
+    const releaseRefresh = deferList();
+    const refresh = inbox.getByRole("button", { name: "Refresh notifications" });
+    await refresh.click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Refresh notifications"]').disabled);
+    assert.equal(await inbox.getByRole("listitem").count(), 2);
+    assert.equal(await inbox.getByRole("status").count(), 0);
+    failList = true;
+    releaseRefresh();
+    await inbox.getByRole("alert").getByText("Could not refresh. Showing the last update.").waitFor();
+    assert.equal(await inbox.getByRole("listitem").count(), 2);
+    failList = false;
+    await inbox.getByRole("button", { name: "Retry" }).click();
+    await inbox.getByRole("alert").waitFor({ state: "hidden" });
+
+    await inbox.getByRole("button", { name: "Notification project scope" }).click();
+    await page.getByRole("menuitemradio", { name: "Current project" }).click();
+    await inbox.getByText(/Version 3/).waitFor();
+    assert.ok(requests.some((request) => request.get("system_id") === project));
+    await inbox.getByRole("button", { name: "History", exact: true }).click();
+    await inbox.getByText(/Version 1/).waitFor();
+    assert.equal(await inbox.getByText(/Version 3/).count(), 0);
+
+    await page.setViewportSize({ width: 390, height: 700 });
+    await inbox.getByRole("button", { name: "Unread", exact: true }).click();
+    await inbox.getByText(/Version 2/).waitFor();
+    const bounds = await inbox.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y + bounds.height <= 700);
+    const scope = inbox.getByRole("button", { name: "Notification project scope" });
+    assert.ok(await scope.getByText("Current project").evaluate((label) => label.scrollWidth <= label.clientWidth));
+    if (process.env.AIAE_NOTIFICATION_SCREENSHOT_DIR) {
+      await page.screenshot({ animations: "disabled", path: resolve(process.env.AIAE_NOTIFICATION_SCREENSHOT_DIR, "aiae-notifications-mobile.png") });
+    }
+    await inbox.getByRole("button", { name: /Business requirements.*Version 2/ }).click();
+    await inbox.getByText("The review was completed.").waitFor();
+    await inbox.getByRole("heading", { name: "Business requirements", exact: true }).waitFor();
+    assert.equal(await page.getByRole("dialog").count(), 1);
+    assert.equal(await page.locator(".workspace-drawer:visible").count(), 0);
+    assert.ok(resolved.read_at);
+    const back = inbox.getByRole("button", { name: "Back to notifications" });
+    assert.equal(await back.evaluate((element) => element === document.activeElement), true);
+    if (process.env.AIAE_NOTIFICATION_SCREENSHOT_DIR) {
+      await page.screenshot({ animations: "disabled", path: resolve(process.env.AIAE_NOTIFICATION_SCREENSHOT_DIR, "aiae-notifications-summary.png") });
+    }
+    await page.keyboard.press("Escape");
+    await inbox.getByRole("button", { name: "Unread", exact: true }).waitFor();
+    assert.equal(await inbox.getByRole("button", { name: "Unread", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.equal(await inbox.getByText("The review was completed.").count(), 0);
+    await inbox.getByRole("button", { name: /Data flow.*Version 3/ }).click();
+    await page.waitForURL(`${origin}${reviewTarget}`);
+    await page.getByRole("region", { name: "Application data flow" }).waitFor();
+    assert.equal(await page.getByRole("dialog", { name: /review and approval required: data flow/i }).count(), 0);
+    assert.deepEqual(markPayload, { notification_ids: current.notification_ids, is_read: true });
+    await bell.and(page.getByRole("button", { name: "Notifications", exact: true })).waitFor();
+    pending.unshift(incoming);
+    await push();
+    await bell.and(page.getByRole("button", { name: "Notifications, 1 unread", exact: true })).waitFor();
+    await bell.click();
+    await inbox.getByRole("button", { name: "Mark all as read" }).click();
+    await bell.and(page.getByRole("button", { name: "Notifications", exact: true })).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

@@ -423,11 +423,28 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             retried[-1]["__interrupt__"][0].value["kind"],
             "clarification_answers",
         )
-        with self.assertRaisesRegex(ConflictError, "no failed agent step"):
-            await self.manager.prepare_retry_stream(
+        with patch.object(self.manager._require_graph(), "astream") as stream:
+            updates = await self.manager.prepare_retry_stream(
                 failed_state,
                 self._runtime(),
             )
+            replayed = [update async for update in updates]
+        self.assertEqual(replayed[-1]["__interrupt__"], retried[-1]["__interrupt__"])
+        stream.assert_not_called()
+
+    async def test_retry_replays_completed_work_without_executing_graph(self):
+        state = self._state("lifecycle")
+        snapshot = SimpleNamespace(
+            values={**state, "phase": "completed"}, metadata={}, tasks=(), interrupts=()
+        )
+        graph = self.manager._require_graph()
+        with (
+            patch.object(graph, "aget_state", return_value=snapshot),
+            patch.object(graph, "astream") as stream,
+        ):
+            updates = await self.manager.prepare_retry_stream(state, self._runtime())
+            self.assertEqual([row async for row in updates], [{"__completed__": True}])
+        stream.assert_not_called()
 
     async def test_retry_by_another_reviewer_rechecks_section_authority(self):
         state = self._state("lifecycle")

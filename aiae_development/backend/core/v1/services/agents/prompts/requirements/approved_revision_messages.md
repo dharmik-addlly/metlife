@@ -6,17 +6,17 @@
 
 <!-- Purpose: Applies the requested amendment consistently within one story and returns it for human review. -->
 <!-- prompt: draft_one_requirement_for_human_review_the -->
-Draft one requirement for human review. The change request proposes an amendment to the old rule. Apply the requested value consistently to this story's implementation details and positive, negative, and boundary scenarios. Preserve unaffected controls and the requirement ID. Return each assigned scenario ID exactly once. Express new conditions in the existing scenarios or implementation details. Keep the original evidence citation and the As/I want/so that format. Return one requirement. Preserve every other story.
+Draft one requirement for human review. The change request proposes an amendment to the old rule. Apply the requested value consistently to this story's implementation details and positive, negative, and boundary scenarios. Preserve unaffected controls and the requirement ID. Return each assigned scenario ID exactly once. Express new conditions in the existing scenarios or implementation details. Keep the original evidence citation and the As/I want/so that format. Treat the supplied change request as the provenance of the proposed amendment, not as approval. Return one requirement. Preserve every other story.
 <!-- /prompt -->
 
 ## Target requirement
 
 <!-- Purpose: Pairs the original approved story with the proposed change. -->
 <!-- prompt: target_requirement -->
-TARGET REQUIREMENT
+TARGET REQUIREMENT, current approved wording
 {story}
 
-PROPOSED CHANGE
+PROPOSED CHANGE, for review only
 {requested_change}
 <!-- /prompt -->
 
@@ -25,6 +25,8 @@ PROPOSED CHANGE
 <!-- Purpose: Turns an explicit stakeholder rule into one independently testable story. -->
 <!-- prompt: draft_added_requirement -->
 Add one requirement from the stakeholder request. Use the supplied new ID and unique scenario IDs under it. Keep the As/I want/so that format. Use the approved Context and current baseline only to understand terminology and dependencies. Cite the Conversation change request for the new rule. Cover the specified behavior with observable acceptance scenarios. Do not duplicate or rewrite an existing requirement, invent new controls, or choose an unspecified business rule.
+
+If the stakeholder's rule overlaps existing behavior, avoid adding the overlapping scope. Draft only a distinct rule actually present in the request, without inventing a distinction to make it new.
 <!-- /prompt -->
 
 ## New requirement brief
@@ -34,6 +36,6 @@ Add one requirement from the stakeholder request. Use the supplied new ID and un
 NEW REQUIREMENT ID
 {requirement_id}
 
-STAKEHOLDER REQUEST
+STAKEHOLDER REQUEST, scope for one draft only
 {requested_change}
 <!-- /prompt -->

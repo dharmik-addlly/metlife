@@ -222,7 +222,7 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                 ]
             )
         turns.append(self.turn(commands=self.indices))
-        with self.assertRaisesRegex(ConflictError, "stalled for 6 turns"):
+        with self.assertRaisesRegex(ConflictError, "rejected edits to the same file"):
             await self.run_agent(
                 turns,
                 settings=BuildConfig(
@@ -232,6 +232,60 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
         self.assertEqual(self.commits[-1][0], self.source)
+        self.assertEqual(self.commits[-1][1]["sequence"], 3)
+
+    async def test_coder_context_compacts_evidence_and_tool_results(self):
+        source = self.request.sources[0]
+        approved = {
+            "steps": [{"text": "日本語  with spaces", "threshold": 0, "optional": None}]
+        }
+        pretty = json.dumps(approved, indent=4)
+        self.request = replace(
+            self.request,
+            sources=(
+                *self.request.sources,
+                replace(source, category="data_flow_design", content=pretty),
+            ),
+        )
+        value, provider, _ = await self.run_agent(
+            [
+                self.turn(reads=[SourceRead(path="app.py")], commands=self.indices),
+                self.turn().model_copy(update={"decision": "finish"}),
+            ]
+        )
+        self.assertEqual(value, self.source)
+        for request in provider.requests:
+            compact = request.sources[-1].content
+            self.assertLess(len(compact), len(pretty))
+            self.assertEqual(json.loads(compact), approved)
+        first = self.saved["observations"][0]
+        context = json.loads(provider.requests[1].messages[-1].text)
+        item = context["recent_tool_results"][0]
+        self.assertEqual(item["observations"], json.loads(first["observations_json"]))
+        self.assertNotIn("model_latency_ms", item)
+        self.assertEqual(context["successful_developer_commands"], self.indices)
+
+    async def test_old_successful_checks_outlive_the_prompt_history(self):
+        self.source.files[0].content = "\n".join(
+            f"# {index} " + "x" * 100 for index in range(420)
+        )
+        value, provider, workspace = await self.run_agent(
+            [
+                self.turn(commands=self.indices),
+                *(
+                    self.turn(reads=[SourceRead(path="app.py", start_line=line)])
+                    for line in (1, 101, 201, 301)
+                ),
+                self.turn().model_copy(update={"decision": "finish"}),
+            ]
+        )
+        context = json.loads(provider.requests[-1].messages[-1].text)
+        sequences = {item["sequence"] for item in context["recent_tool_results"]}
+        self.assertNotIn(0, sequences)
+        self.assertEqual(context["successful_developer_commands"], self.indices)
+        self.assertEqual(len(self.saved["observations"]), 6)
+        self.assertEqual(value, self.source)
+        workspace.execute.assert_awaited_once()
 
     async def test_new_diagnostic_arguments_do_not_count_as_feature_progress(self):
         turns = [
@@ -432,7 +486,7 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(workspace.execute.await_count, 1)
         context = json.loads(provider.requests[1].messages[-1].text)
         self.assertEqual(context["memory"], "Read the existing implementation")
-        self.assertIn("reads", context["recent_tool_results"][0]["observations_json"])
+        self.assertIn("reads", context["recent_tool_results"][0]["observations"])
         self.assertEqual(len(self.saved["observations"]), 2)
 
     async def test_line_edit_recovers_from_a_stale_edit_and_runs_checks(self):
@@ -499,7 +553,7 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         feedback = json.loads(provider.requests[1].messages[-1].text)[
             "recent_tool_results"
         ]
-        self.assertIn("Fix Python syntax", feedback[0]["observations_json"])
+        self.assertIn("Fix Python syntax", feedback[0]["observations"]["tool_error"])
         self.assertIn("if value is None:", value.files[0].content)
         normalize.assert_awaited_once()
         workspace.execute.assert_awaited_once()

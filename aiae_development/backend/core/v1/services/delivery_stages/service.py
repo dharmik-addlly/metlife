@@ -7,6 +7,7 @@ without model rewriting.
 """
 
 import hashlib
+import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
@@ -17,6 +18,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from config.v1.build_config import BuildConfig
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
@@ -31,12 +33,19 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
+from core.v1.services.delivery_stages.architecture_profile import (
+    planned_profile,
+    profile_instructions,
+    record_architecture_profile,
+)
+from core.v1.services.delivery_stages.fixture_repair import format_fixture_feedback
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     SyntheticDataset,
 )
 from core.v1.services.delivery_stages.specs import SPECS
 from core.v1.services.delivery_stages.validation import (
+    approved_fixture_totals,
     validate_architecture,
     validate_dataset,
     validate_fixture_coverage,
@@ -131,7 +140,15 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
-        prompt_version = "architecture-v7" if is_architecture else "synthetic-data-v8"
+        prompt_version = "architecture-v9" if is_architecture else "synthetic-data-v10"
+        profile = (
+            planned_profile(BuildConfig().AIAE_BUILD_PROFILES)
+            if is_architecture
+            else None
+        )
+        instruction = load_agent_prompt(spec.prompt)
+        if is_architecture:
+            instruction += "\n\n" + profile_instructions(profile)
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -169,7 +186,7 @@ class DeliveryStageService:
             )
         )
         request = AIRequest(
-            system_instruction=load_agent_prompt(spec.prompt),
+            system_instruction=instruction,
             messages=(
                 AIMessage(
                     role="user",
@@ -178,7 +195,7 @@ class DeliveryStageService:
                         "create_the_complete_deliverable_from_approved_evidence",
                     ),
                 ),
-                *evidence.review_messages,
+                *evidence.generation_messages,
             ),
             sources=(
                 *generation_inputs,
@@ -187,9 +204,8 @@ class DeliveryStageService:
             response_schema=spec.schema,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=prompt_version,
-            max_output_tokens=32768,
-            # The dataset is a large, already specified JSON payload. Keep most
-            # of the shared reasoning/output budget available for actual rows.
+            # Dataset generation, repair and review use the model's native capacity.
+            max_output_tokens=32768 if is_architecture else None,
             thinking_level="high" if is_architecture else "low",
         )
         dataset_review = (
@@ -198,18 +214,20 @@ class DeliveryStageService:
                 system_instruction=load_agent_prompt(
                     AgentPromptName.SYNTHETIC_DATA_REVIEWER
                 ),
-                messages=(),
+                messages=evidence.decision_messages,
                 sources=tuple(
                     source
                     for source in generation_inputs
                     if source.category == "test_case_baseline"
                 ),
-                prompt_version="synthetic-data-review-v6",
+                prompt_version="synthetic-data-review-v7",
             )
             if not is_architecture and uploaded is None
             else None
         )
         expected_cases: dict[str, str] = {}
+        database_totals = {}
+        data_model = None
         usage = []
 
         def validate(output: ArchitectureDesign | SyntheticDataset) -> None:
@@ -230,20 +248,25 @@ class DeliveryStageService:
                     },
                 )
             else:
-                source = next(
-                    i.source
-                    for i in evidence.additional
-                    if i.source.category == "entity_relationship_design"
-                )
-                report = validate_dataset(
-                    output, EntityRelationshipDesign.model_validate_json(source.content)
-                )
+                assert data_model is not None
+                report = validate_dataset(output, data_model)
                 if not report["ok"]:
                     invalid(str(report["errors"][:30]))
                 if uploaded is None:
-                    validate_fixture_coverage(output, expected_cases)
+                    validate_fixture_coverage(
+                        output, expected_cases, approved_totals=database_totals
+                    )
 
         try:
+            if not is_architecture:
+                design = next(
+                    source
+                    for source in approved_inputs
+                    if source.category == "entity_relationship_design"
+                )
+                data_model = EntityRelationshipDesign.model_validate_json(
+                    design.content
+                )
             if dataset_review is not None:
                 try:
                     expected_cases = case_sections(
@@ -251,6 +274,36 @@ class DeliveryStageService:
                     )
                 except ValueError as error:
                     invalid(str(error))
+                assert data_model is not None
+                database_totals = approved_fixture_totals(
+                    expected_cases,
+                    {entity.entity_id: entity.name for entity in data_model.entities},
+                )
+                if database_totals:
+                    counts = [
+                        {
+                            "test_id": test_id,
+                            "entity_id": check.entity_id,
+                            "expected": check.expected,
+                            "evidence_quote": check.evidence_quote,
+                        }
+                        for test_id, checks in database_totals.items()
+                        for check in checks
+                    ]
+                    request = replace(
+                        request,
+                        messages=(
+                            *request.messages,
+                            AIMessage(
+                                role="user",
+                                text=render_prompt(
+                                    "synthetic_test_data/fixture_messages",
+                                    "database_totals",
+                                    totals=json.dumps(counts, ensure_ascii=False),
+                                ),
+                            ),
+                        ),
+                    )
             if uploaded is None:
                 output = await reviewed_draft(
                     provider,
@@ -269,14 +322,28 @@ class DeliveryStageService:
                         architecture_review_subjects if is_architecture else None
                     ),
                     review_messages=(
-                        evidence.review_messages if is_architecture else None
+                        evidence.generation_messages if is_architecture else None
                     ),
                     review_request=dataset_review,
                     required_coverage_ids=set(expected_cases),
+                    reserve_review_repair=dataset_review is not None,
+                    format_repair_feedback=format_fixture_feedback
+                    if dataset_review is not None
+                    else None,
                 )
             else:
                 output = uploaded
                 await run_in_threadpool(validate, output)
+            if is_architecture:
+                output = record_architecture_profile(
+                    output,
+                    profile,
+                    approved_model_sources=(
+                        source.content
+                        for source in approved_inputs
+                        if isinstance(source.content, str)
+                    ),
+                )
             content = output.model_dump_json()
             result = AIResult(
                 output=output,

@@ -23,7 +23,7 @@ read-only evidence. Selecting or finding a dependency never permits editing it.
   related source and tests. Reuse existing patterns rather than scaffolding replacements.
   Use file/line search evidence to locate behavior; a match does not prove complete
   dependency discovery. Account for context gaps and search limits explicitly in risks.
-  If required changes fall outside editable paths, identify the scope change needed.
+  If required changes fall outside editable paths, identify that dependency in risks and do not include the disallowed edit in steps or files.
 - Include only selected files that a step actually needs. Use `checks` to describe the
   selected provisioned commands; AIAE derives authoritative commands from their profiles.
 - Choose `verification_profile_ids` only from the supplied provisioned profiles. Match

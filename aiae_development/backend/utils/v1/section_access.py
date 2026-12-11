@@ -3,6 +3,7 @@
 from sqlalchemy import select
 
 from model.database.v1 import AgentRun, Artifact
+from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
 from utils.v1.enum import ReviewGate
 from utils.v1.errors import AuthorizationError
 from utils.v1.review_gates import (
@@ -38,6 +39,20 @@ STAGE_GATES = {
     "test": ReviewGate.FINAL_TESTS,
     "final_tests": ReviewGate.FINAL_TESTS,
 }
+
+
+def project_conversation_section(view_key: str | None) -> str | None:
+    prefix = f"{PROJECT_CONVERSATION_VIEW_KEY}:"
+    if not view_key or not view_key.startswith(prefix):
+        return None
+    kind = view_key.removeprefix(prefix)
+    return kind if kind in KIND_GATES else None
+
+
+def is_project_conversation(view_key: str | None) -> bool:
+    return view_key == PROJECT_CONVERSATION_VIEW_KEY or (
+        project_conversation_section(view_key) is not None
+    )
 
 
 def can_edit_section(system, user_id, roles, kind_or_gate):
@@ -93,17 +108,14 @@ async def require_command_editor(session, principal, system_id, payload):
         gate = ReviewGate.CONTEXT
     elif action == "chat":
         conversation = scope.conversation
-        stored_kind = (
-            (conversation.view_key or "").removeprefix("project-conversation:")
-            if conversation
-            and (conversation.view_key or "").startswith("project-conversation:")
-            else None
+        thread_kind = project_conversation_section(
+            conversation.view_key if conversation else data.get("view_key")
         )
-        if stored_kind and data.get("section_kind") not in {None, stored_kind}:
+        if thread_kind and data.get("section_kind") not in {None, thread_kind}:
             raise AuthorizationError(
                 "This conversation belongs to a different section."
             )
-        claimed = stored_kind or data.get("section_kind")
+        claimed = thread_kind or data.get("section_kind")
         stage = (
             conversation.stage_key
             if conversation

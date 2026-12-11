@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from collections.abc import Iterator
 from pathlib import Path
+from string import Formatter
 from unittest.mock import patch
 
 from core.v1.services.agents.prompts import (
@@ -112,6 +113,15 @@ class AgentPromptTests(unittest.TestCase):
         self.assertIn("review TEST CODE ONLY", verification)
         self.assertNotIn("business UAT projection", verification)
 
+    def test_connected_prototype_explains_literal_initial_visibility(self) -> None:
+        """Expose the same initial-visibility rule enforced by the HTML validator."""
+        prompt = load_agent_prompt(AgentPromptName.PROTOTYPE_APPLICATION)
+        self.assertIn('data-screen-id="SCR-002" hidden', prompt)
+        self.assertIn(
+            "CSS-only hiding does not satisfy the initial markup check",
+            " ".join(prompt.split()),
+        )
+
     def test_prompt_content_is_cached(self) -> None:
         load_agent_prompt.cache_clear()
 
@@ -210,6 +220,24 @@ class AgentPromptTests(unittest.TestCase):
         self.assertTrue(rendered.endswith(finding))
         with self.assertRaises(ValueError):
             render_prompt("../secret", "not_allowed")
+
+    def test_every_named_template_renders_with_opaque_data(self) -> None:
+        """Check all named passages, even those selected indirectly by the host."""
+        root = Path(prompt_loader.__file__).parent
+        for path in sorted(root.glob("*/*_messages.md")):
+            document = path.relative_to(root).with_suffix("").as_posix()
+            for name, template in prompt_loader._load_templates(document).items():
+                with self.subTest(document=document, name=name):
+                    values = {
+                        field: f"opaque:{field}:{{not_a_placeholder}}"
+                        for _, field, _, _ in Formatter().parse(template)
+                        if field is not None
+                    }
+                    rendered = render_prompt(document, name, **values)
+                    for value in values.values():
+                        self.assertIn(value, rendered)
+                    self.assertTrue(rendered.strip())
+                    self.assertNotIn("<!-- aiae:space -->", rendered)
 
     def test_runtime_model_boundaries_do_not_include_inline_prompts(self) -> None:
         root = Path(prompt_loader.__file__).parents[4]

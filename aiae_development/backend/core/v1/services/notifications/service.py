@@ -10,9 +10,11 @@ from hashlib import sha256
 from uuid import UUID
 
 from sqlalchemy import String, and_, case, cast, exists, func, or_, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.orm import aliased
 
+from core.v1.services.lifecycle.review_sections import REVIEW_SECTIONS as SECTIONS
+from core.v1.services.notifications.live import signal_recipient
 from model.database.v1 import (
     AccessAssignment,
     AgentRun,
@@ -32,20 +34,6 @@ from utils.v1.errors import NotFoundError
 from utils.v1.project_access import project_open_condition
 from utils.v1.section_access import can_edit_section
 
-SECTIONS = {
-    "context_package": ("Context review", "context/package"),
-    "requirement_baseline": ("Business requirements", "requirements/review"),
-    "data_mapping_feasibility": ("Field mapping", "data/mapping"),
-    "data_flow_design": ("Data flow", "data/flow"),
-    "entity_relationship_design": ("ER diagram", "data/model"),
-    "architecture_design": ("Architecture", "design/architecture"),
-    "test_case_baseline": ("Test cases", "cases/cases"),
-    "html_prototype": ("Interactive prototype", "interactive-prototype/prototype"),
-    "synthetic_dataset": ("Synthetic test data", "synthetic-data/data"),
-    "implementation_plan": ("Implementation plan", "plan/plan"),
-    "build_candidate": ("Code build", "build/tasks"),
-    "final_test_report": ("Application testing", "test/final"),
-}
 GATES = dict(
     zip(
         (
@@ -161,18 +149,32 @@ async def put(
             state="active",
             occurred_at=occurred_at or datetime.now(UTC),
         )
-        await session.execute(
+        excluded = statement.excluded
+        changed = await session.scalar(
             statement.on_conflict_do_update(
                 constraint="uq_notifications_recipient_event",
                 set_={
-                    "state": "active",
-                    "requires_action": actionable,
-                    "title": title[:240],
-                    "href": href,
-                    "details": details or {},
+                    "state": excluded.state,
+                    "requires_action": excluded.requires_action,
+                    "title": excluded.title,
+                    "href": excluded.href,
+                    "details": excluded.details,
                 },
-            )
+                where=or_(
+                    Notification.state.is_distinct_from(excluded.state),
+                    Notification.requires_action.is_distinct_from(
+                        excluded.requires_action
+                    ),
+                    Notification.title.is_distinct_from(excluded.title),
+                    Notification.href.is_distinct_from(excluded.href),
+                    cast(Notification.details, JSONB).is_distinct_from(
+                        cast(excluded.details, JSONB)
+                    ),
+                ),
+            ).returning(Notification.id)
         )
+        if changed is not None:
+            await signal_recipient(session, workspace_id, user_id)
 
 
 async def project_notifications(session, system_id):
@@ -523,8 +525,10 @@ async def project_notifications(session, system_id):
             )
         ).all()
     )
+    changed_recipients = set()
     for row in existing:
         if (row.user_id, row.event_key) not in wanted:
+            changed_recipients.add(row.user_id)
             row.state = (
                 "superseded"
                 if not active
@@ -546,6 +550,8 @@ async def project_notifications(session, system_id):
                 else "resolved"
             )
             row.requires_action = False
+    for user_id in changed_recipients:
+        await signal_recipient(session, project.workspace_id, user_id)
     for user, values in sorted(
         candidates, key=lambda item: (str(item[0]), item[1]["key"])
     ):
@@ -923,7 +929,7 @@ async def drain(session, workspace_id=None):
     return len(events)
 
 
-def visible(principal, system_id=None, unread_only=False):
+def visible(principal, system_id=None):
     assigned = exists(
         select(AccessAssignment.id).where(
             AccessAssignment.user_id == principal.user_id,
@@ -950,8 +956,6 @@ def visible(principal, system_id=None, unread_only=False):
     )
     if system_id:
         statement = statement.where(Notification.system_id == system_id)
-    if unread_only:
-        statement = statement.where(Notification.read_at.is_(None))
     return statement
 
 
@@ -960,29 +964,21 @@ async def refresh(session, principal):
     await session.commit()
 
 
-def feed_statement(principal, system_id=None, unread_only=False, view="inbox"):
-    statement = visible(principal, system_id, unread_only)
-    cutoff = datetime.now(UTC) - timedelta(days=1)
-    archived = and_(Notification.read_at.is_not(None), Notification.read_at <= cutoff)
-    return statement.where(archived if view == "history" else ~archived)
-
-
 def group_key():
-    # Approval roles share one review item only for the same section revision.
+    # Group all roles for the same saved artifact, regardless of their status.
+    # Revision numbers may repeat across project versions.
+    artifact_id = (
+        select(Approval.subject_id)
+        .where(Approval.id == Notification.subject_id)
+        .correlate(Notification)
+        .scalar_subquery()
+    )
     return case(
         (
-            and_(
-                Notification.kind == "approval_required",
-                Notification.state == "active",
-                Notification.requires_action.is_(True),
-            ),
+            Notification.kind == "approval_required",
             func.concat(
                 "review:",
-                cast(Notification.system_id, String),
-                ":",
-                Notification.section,
-                ":",
-                cast(Notification.section_revision, String),
+                cast(func.coalesce(artifact_id, Notification.id), String),
             ),
         ),
         (
@@ -1002,23 +998,59 @@ def group_key():
     )
 
 
+def feed_groups(statement, key, *, view="inbox", unread_only=False):
+    unread = func.bool_or(Notification.read_at.is_(None))
+    action = func.bool_or(
+        and_(Notification.state == "active", Notification.requires_action.is_(True))
+    )
+    archived = and_(
+        ~unread,
+        func.max(Notification.read_at) <= datetime.now(UTC) - timedelta(days=1),
+    )
+    groups = (
+        statement.with_only_columns(
+            key.label("group_id"),
+            func.max(Notification.occurred_at).label("latest"),
+            unread.label("unread"),
+            action.label("needs_action"),
+        )
+        .group_by(key)
+        .having(archived if view == "history" else ~archived)
+    )
+    return groups.having(unread) if unread_only else groups
+
+
+def representative(rows):
+    if rows[0][0].kind != "approval_required":
+        return rows[0]
+    # A completed role must not hide an actionable role on the same review.
+    return max(
+        rows,
+        key=lambda result: (
+            result[0].state == "active" and result[0].requires_action,
+            result[0].state == "resolved",
+        ),
+    )
+
+
 def item_payload(rows):
-    row, name, project_key, actor = rows[0][:4]
+    newest = rows[0][0]
+    row, name, project_key, actor = representative(rows)[:4]
     notifications = [item[0] for item in rows]
     combined = len(notifications) > 1
     return {
         **{
             key: getattr(row, key)
             for key in (
-                "id",
                 "kind",
                 "section",
                 "section_revision",
-                "occurred_at",
                 "state",
                 "requires_action",
             )
         },
+        "id": newest.id,
+        "occurred_at": newest.occurred_at,
         "title": (
             f"Reviewer assignments updated for {len(rows)} sections"
             if combined and row.kind == "assignment_changed"
@@ -1070,11 +1102,9 @@ async def list_notifications(
     view="inbox",
 ):
     await refresh(session, principal)
-    statement = feed_statement(principal, system_id, unread_only, view)
+    statement = visible(principal, system_id)
     key = group_key()
-    groups = statement.with_only_columns(
-        key.label("group_id"), func.max(Notification.occurred_at).label("latest")
-    ).group_by(key)
+    groups = feed_groups(statement, key, view=view, unread_only=unread_only)
     total = await session.scalar(select(func.count()).select_from(groups.subquery()))
     page_keys = list(
         await session.scalars(
@@ -1091,7 +1121,9 @@ async def list_notifications(
             value = result[-1]
             grouped[value].append(result)
     return {
-        "items": [item_payload(grouped[value]) for value in page_keys],
+        "items": [
+            item_payload(grouped[value]) for value in page_keys if grouped[value]
+        ],
         "total": total,
         "limit": limit,
         "offset": offset,
@@ -1100,24 +1132,16 @@ async def list_notifications(
 
 async def counts(session, principal, system_id=None):
     await refresh(session, principal)
-    statement = feed_statement(principal, system_id)
-    key = group_key()
-
-    async def count_matching(query):
-        return await session.scalar(
-            select(func.count()).select_from(
-                query.with_only_columns(key).distinct().subquery()
-            )
+    groups = feed_groups(visible(principal, system_id), group_key()).subquery()
+    unread, needs_action = (
+        await session.execute(
+            select(
+                func.count().filter(groups.c.unread),
+                func.count().filter(groups.c.needs_action),
+            ).select_from(groups)
         )
-
-    return {
-        "unread": await count_matching(statement.where(Notification.read_at.is_(None))),
-        "needs_action": await count_matching(
-            statement.where(
-                Notification.requires_action.is_(True), Notification.state == "active"
-            )
-        ),
-    }
+    ).one()
+    return {"unread": unread, "needs_action": needs_action}
 
 
 async def available_href(session, principal, row, project):
@@ -1184,9 +1208,7 @@ async def available_href(session, principal, row, project):
     return None
 
 
-async def notification_detail(
-    session, principal, notification_id, *, view="inbox", unread_only=False
-):
+async def notification_detail(session, principal, notification_id):
     await refresh(session, principal)
     row = await session.scalar(
         visible(principal).where(Notification.id == notification_id)
@@ -1200,23 +1222,18 @@ async def notification_detail(
         await session.commit()
         await session.refresh(row)
     statement = visible(principal).where(Notification.id == row.id)
-    if (
-        row.kind == "approval_required"
-        and row.state == "active"
-        and row.requires_action
-    ) or (row.kind == "assignment_changed" and not row.requires_action and row.section):
+    if row.kind == "approval_required" or (
+        row.kind == "assignment_changed" and not row.requires_action and row.section
+    ):
         selected_key = await session.scalar(
             select(group_key()).where(Notification.id == row.id)
         )
-        statement = feed_statement(principal, row.system_id, unread_only, view).where(
-            group_key() == selected_key
-        )
+        statement = visible(principal, row.system_id).where(group_key() == selected_key)
     rows = await notification_rows(session, statement)
     if not rows:
-        rows = await notification_rows(
-            session, visible(principal).where(Notification.id == row.id)
-        )
+        raise NotFoundError("Notification not found.")
     item = item_payload(rows)
+    row = representative(rows)[0]
     project = await session.get(System, row.system_id) if row.system_id else None
     details = row.details or {}
     sections = []
@@ -1245,12 +1262,9 @@ async def notification_detail(
                 }
             )
     if row.kind == "approval_required":
-        sections = list(
-            {
-                (section["label"], section["revision"], section["href"]): section
-                for section in sections
-            }.values()
-        )
+        sections = [
+            next((section for section in sections if section["href"]), sections[0])
+        ]
     messages = {
         "approval_required": "This section is available for your review and approval. "
         "Review its content before recording your decision.",
@@ -1303,9 +1317,11 @@ async def notification_detail(
         run = await session.get(AgentRun, row.subject_id)
         if run and run.system_id == row.system_id:
             reason = FAILURE_REASONS.get(run.error_code)
+    destination = sections[0].get("href") if len(sections) == 1 else None
     return {
         **item,
-        "href": sections[0].get("href") if len(sections) == 1 else None,
+        "href": destination,
+        "opens_details": destination is None,
         "message": details.get("message") or messages[row.kind],
         "guidance": guidance,
         "reference": details.get("reference"),
@@ -1328,16 +1344,23 @@ async def mark_read(
     )
     if len(rows) != len(requested):
         raise NotFoundError("Notification not found.")
+    changed = False
     for row in rows:
-        row.read_at = (row.read_at or datetime.now(UTC)) if is_read else None
+        if bool(row.read_at) != is_read:
+            row.read_at = datetime.now(UTC) if is_read else None
+            changed = True
+    if changed:
+        await signal_recipient(session, principal.workspace_id, principal.user_id)
     await session.commit()
 
 
 async def read_all(session, principal, system_id=None):
     ids_query = visible(principal, system_id).with_only_columns(Notification.id)
-    await session.execute(
+    changed = await session.execute(
         update(Notification)
         .where(Notification.id.in_(ids_query), Notification.read_at.is_(None))
         .values(read_at=datetime.now(UTC))
     )
+    if changed.rowcount:
+        await signal_recipient(session, principal.workspace_id, principal.user_id)
     await session.commit()

@@ -181,11 +181,25 @@ def _fixture_count_error(
     check: FixtureCount,
     table: SyntheticTable | None,
     case_text: str | None,
+    selected_rows: set[int] | None,
 ) -> str | None:
     """Check the quoted prerequisite against the matching rows in its entity."""
     label = f"{test_id} {check.entity_id} count for {check.evidence_quote!r}"
     if case_text is not None and check.evidence_quote not in case_text:
-        return f"{label}: quote an exact prerequisite from this case."
+        source = _PRECONDITIONS.search(case_text)
+        approved = (
+            [
+                line.strip().removeprefix("- ")
+                for line in source[1].splitlines()
+                if line.strip()
+            ]
+            if source
+            else []
+        )
+        return (
+            f"{label}: quote an exact prerequisite from this case. "
+            f"Approved text: {approved[:5]}."
+        )
     if table is None:
         return f"{label}: unknown entity."
     if any(f.column not in table.columns for f in check.filters):
@@ -198,14 +212,28 @@ def _fixture_count_error(
         matches = [
             index
             for index, row in enumerate(table.rows, 1)
-            if all(_matches_count_filter(row[col], f) for col, f in predicates)
+            if (selected_rows is None or index in selected_rows)
+            and all(_matches_count_filter(row[col], f) for col, f in predicates)
         ]
     except TypeError, ValueError:
         return f"{label}: use comparable numbers or timezone-consistent ISO dates."
     if len(matches) != check.expected:
+        seed = "shared" if selected_rows is None else "isolated"
+        if not check.filters:
+            guidance = (
+                "Correct the full population loaded for this case. Do not filter "
+                "it to the records visible to one actor."
+            )
+        elif selected_rows is None:
+            guidance = (
+                "Use a dedicated scope or, if the case permits independent setup, "
+                "an isolated seed with the intended rows and related records."
+            )
+        else:
+            guidance = "Correct this case's selected rows and retain related records."
         return (
-            f"{label}: expected {check.expected}, found {len(matches)} across the full "
-            f"table (first matching row numbers: {matches[:8]})."
+            f"{label}: expected {check.expected}, found {len(matches)} in the {seed} "
+            f"seed (first matching dataset row numbers: {matches[:8]}). {guidance}"
         )
     return None
 
@@ -217,6 +245,41 @@ _BREAKDOWN = re.compile(
     r"([^.;\n]+)",
     re.IGNORECASE,
 )
+_DATABASE_TOTAL = re.compile(
+    r"a total of (\d+) ([\w -]+?) exists? "
+    r"(?:across all users )?in the (?:application )?database\.?",
+    re.IGNORECASE,
+)
+
+
+def approved_fixture_totals(
+    tests: Mapping[str, str], entity_names: Mapping[str, str]
+) -> dict[str, list[FixtureCount]]:
+    """Bind explicit database-wide totals to an unambiguous approved entity."""
+    totals: dict[str, list[FixtureCount]] = {}
+    for test_id, text in tests.items():
+        if not (section := _PRECONDITIONS.search(text)):
+            continue
+        for line in section[1].splitlines():
+            quote = line.strip().removeprefix("- ")
+            if not (match := _DATABASE_TOTAL.fullmatch(quote)):
+                continue
+            amount, noun = match.groups()
+            entities = [
+                identity
+                for identity, name in entity_names.items()
+                if noun.casefold() in {name.casefold(), name.casefold() + "s"}
+            ]
+            if len(entities) == 1:
+                totals.setdefault(test_id, []).append(
+                    FixtureCount(
+                        evidence_quote=quote,
+                        entity_id=entities[0],
+                        expected=int(amount),
+                        filters=[],
+                    )
+                )
+    return totals
 
 
 def _quotes_quantity(check: FixtureCount, phrase: str) -> bool:
@@ -227,7 +290,9 @@ def _quotes_quantity(check: FixtureCount, phrase: str) -> bool:
 
 
 def _uncovered_parts(
-    parts: list[str], parent: FixtureCount, checks: list[FixtureCount]
+    parts: list[str],
+    parent: FixtureCount,
+    checks: list[FixtureCount],
 ) -> list[str]:
     """Find categories without a distinct count check inside the parent population."""
     scope = {f.model_dump_json() for f in parent.filters}
@@ -256,7 +321,34 @@ def _uncovered_parts(
     return [part for index, part in enumerate(parts) if not match(index, set())]
 
 
-def _breakdown_errors(item: CaseFixture, case_text: str) -> list[str]:
+def _compact_categories(
+    parts: list[str], table: SyntheticTable
+) -> tuple[str, dict[str, str]] | None:
+    """Find one column and resolve labels to its exact stored values."""
+    labels = {part.split(" ", 1)[1].casefold() for part in parts}
+    if len(labels) != len(parts):
+        return None
+    matches = []
+    for index, name in enumerate(table.columns):
+        values = {
+            row[index]
+            for row in table.rows
+            if index < len(row)
+            and isinstance(row[index], str)
+            and row[index].casefold() in labels
+        }
+        by_label = {value.casefold(): value for value in values}
+        if labels == by_label.keys() and len(values) == len(labels):
+            matches.append((name, by_label))
+    return matches[0] if len(matches) == 1 else None
+
+
+def _breakdown_errors(
+    item: CaseFixture,
+    case_text: str,
+    tables: Mapping[str, SyntheticTable],
+    selected_by_entity: Mapping[str, set[int]] | None,
+) -> list[str]:
     """Require separate, scoped checks for explicit total-and-category seed counts."""
     preconditions = _PRECONDITIONS.search(case_text)
     if not preconditions or not item.rows:
@@ -267,38 +359,80 @@ def _breakdown_errors(item: CaseFixture, case_text: str) -> list[str]:
         parts = re.split(r",\s*(?:and\s+)?|\s+and\s+(?=\d)", enumeration)
         if len(parts) < 2 or not all(re.fullmatch(_QUANTITY, p) for p in parts):
             continue
-        # A mixed list can require joins across entities. Leave it to semantic
-        # review; only enforce complete enumerations of the same named unit.
-        unit = total.split()[-1].casefold().removesuffix("s")
-        if not all(re.search(rf"\b{re.escape(unit)}s?\b", p, re.I) for p in parts):
-            continue
         if sum(int(p.split()[0]) for p in parts) != int(total.split()[0]):
             continue
+        unit = total.split()[-1].casefold().removesuffix("s")
+        repeats_unit = all(
+            re.search(rf"\b{re.escape(unit)}s?\b", p, re.I) for p in parts
+        )
         parents = [c for c in item.count_checks if _quotes_quantity(c, total)]
         if not parents:
             # A standalone numeric prerequisite declares its own total. In prose
             # a quantity can instead be an example, capacity or optional limit.
             # For prose, enforce subtotals once an exact total is claimed.
             line_prefix = preconditions[1][: match.start()].rsplit("\n", 1)[-1]
-            if line_prefix.strip() in {"", "-", "*"}:
+            if repeats_unit and line_prefix.strip() in {"", "-", "*"}:
                 errors.append(
                     f"{item.test_id}: add a scoped count check for {total!r}."
                 )
             continue
-        missing = min(
-            (_uncovered_parts(parts, parent, item.count_checks) for parent in parents),
-            key=len,
-        )
-        if missing:
-            errors.append(
-                f"{item.test_id}: add separate count checks within the scope "
-                f"of {total!r} for: {', '.join(missing)}."
+        candidates = []
+        for parent in parents:
+            table = tables.get(parent.entity_id)
+            category = (
+                _compact_categories(parts, table)
+                if not repeats_unit and table
+                else None
             )
+            if category and table is not None:
+                column, values = category
+                issues = []
+                for part in parts:
+                    amount, label = part.split(" ", 1)
+                    subtotal = FixtureCount(
+                        entity_id=parent.entity_id,
+                        evidence_quote=part,
+                        expected=int(amount),
+                        filters=[
+                            *parent.filters,
+                            FixtureFilter(
+                                column=column,
+                                operator="eq",
+                                value=values[label.casefold()],
+                            ),
+                        ],
+                    )
+                    if issue := _fixture_count_error(
+                        item.test_id,
+                        subtotal,
+                        table,
+                        case_text,
+                        selected_by_entity.get(parent.entity_id, set())
+                        if selected_by_entity is not None
+                        else None,
+                    ):
+                        issues.append(issue)
+                candidates.append(issues)
+            elif repeats_unit:
+                missing = _uncovered_parts(parts, parent, item.count_checks)
+                candidates.append(
+                    [
+                        f"{item.test_id}: add separate count checks within the scope "
+                        f"of {total!r} for: {', '.join(missing)}."
+                    ]
+                    if missing
+                    else []
+                )
+        if candidates:
+            errors.extend(min(candidates, key=len))
     return errors
 
 
 def validate_fixture_coverage(
-    output: SyntheticDataset, tests: set[str] | Mapping[str, str]
+    output: SyntheticDataset,
+    tests: set[str] | Mapping[str, str],
+    *,
+    approved_totals: Mapping[str, Sequence[FixtureCount]] | None = None,
 ) -> None:
     """Bind each generated disposition to the approved cases and actual rows."""
     tables = {table.entity_id: table for table in output.tables}
@@ -313,6 +447,7 @@ def validate_fixture_coverage(
             invalid(f"Use one fixture entry per supplied case, not {item.test_id}.")
         seen.add(item.test_id)
         has_execution_input = item.execution_input is not None
+        global_counts = (approved_totals or {}).get(item.test_id, ())
         if item.disposition != "fixture":
             if (
                 item.rows
@@ -321,6 +456,11 @@ def validate_fixture_coverage(
                 or not (item.reason or "").strip()
             ):
                 invalid(f"{item.test_id} needs only a reason for {item.disposition}.")
+            if global_counts and item.disposition == "no_data":
+                invalid(
+                    f"{item.test_id} has an approved stored dataset prerequisite, "
+                    "not no-data."
+                )
             continue
         if not item.rows and not has_execution_input:
             invalid(f"{item.test_id} needs a stored row or a concrete execution input.")
@@ -334,32 +474,39 @@ def validate_fixture_coverage(
                 )
 
         case_text = tests[item.test_id] if isinstance(tests, Mapping) else None
+        selected_by_entity: dict[str, set[int]] = {}
+        if item.seed_mode == "isolated":
+            for entity, row in rows:
+                selected_by_entity.setdefault(entity, set()).add(row)
         if case_text:
-            count_errors.extend(_breakdown_errors(item, case_text))
-        for check in item.count_checks:
-            table = tables.get(check.entity_id)
-            if table is not None and item.seed_mode == "isolated":
-                table = table.model_copy(
-                    update={
-                        "rows": [
-                            row
-                            for index, row in enumerate(table.rows, 1)
-                            if (table.entity_id, index) in rows
-                        ]
-                    }
+            count_errors.extend(
+                _breakdown_errors(
+                    item,
+                    case_text,
+                    tables,
+                    selected_by_entity if item.seed_mode == "isolated" else None,
                 )
+            )
+        seen_checks = set()
+        for check in (*global_counts, *item.count_checks):
+            if (key := check.model_dump_json()) in seen_checks:
+                continue
+            seen_checks.add(key)
             error = _fixture_count_error(
                 item.test_id,
                 check,
-                table,
+                tables.get(check.entity_id),
                 case_text,
+                selected_by_entity.get(check.entity_id, set())
+                if item.seed_mode == "isolated"
+                else None,
             )
             if error:
                 count_errors.append(error)
     if missing := sorted(set(tests) - seen):
         invalid("Missing fixture dispositions for " + ", ".join(missing) + ".")
     if count_errors:
-        invalid("\n".join(count_errors))
+        invalid("\n".join(dict.fromkeys(count_errors)))
 
 
 def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) -> dict:

@@ -84,7 +84,7 @@ async def revision_selection(
                 in {"requirement_baseline", "implementation_plan", "test_case_baseline"}
             ),
             messages=(
-                *evidence.review_messages,
+                *evidence.generation_messages,
                 AIMessage(
                     role="user",
                     text=render_prompt(

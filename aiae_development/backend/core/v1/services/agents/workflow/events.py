@@ -44,6 +44,23 @@ _SAFE_UPDATE_KEYS = {
     "error_code",
 }
 
+_WAITING_STAGES = {
+    "waiting_for_answers": "clarification",
+    "waiting_for_approval": "context_package",
+    "waiting_for_requirements_approval": "requirements",
+    "waiting_for_test_case_approval": "test_cases",
+    "waiting_for_planning_approval": "planning",
+    "waiting_for_architecture_approval": "architecture",
+    "waiting_for_synthetic_data_approval": "synthetic_data",
+    "waiting_for_final_tests_approval": "final_tests",
+    "waiting_for_build_approval": "build",
+    "waiting_for_prototype_approval": "prototype",
+    "waiting_for_data_sources": "data_design",
+    "waiting_for_data_mapping_approval": "data_mapping",
+    "waiting_for_data_flow_approval": "data_flow",
+    "waiting_for_data_model_approval": "data_model",
+}
+
 
 class AgentEventFormatter:
     """Define the data and behavior for agent event formatter."""
@@ -100,16 +117,23 @@ class AgentEventFormatter:
         """Load and return ordered events for for update."""
         if progress := progress_event(update, system_id, conversation_id):
             return [progress]
+        if update.get("__completed__") is True:
+            return [
+                AgentStreamEvent(
+                    name="workflow_completed",
+                    data=cls._safe_data({}, system_id, conversation_id),
+                )
+            ]
         interrupt_event = cls._interrupt_event(update)
         if interrupt_event is not None:
             return [
                 AgentStreamEvent(
                     name=interrupt_event,
-                    data=cls._safe_data(
-                        {},
-                        system_id,
-                        conversation_id,
-                    ),
+                    data={
+                        **cls._safe_data({}, system_id, conversation_id),
+                        "stage": _WAITING_STAGES[interrupt_event],
+                        "step": interrupt_event,
+                    },
                 )
             ]
 

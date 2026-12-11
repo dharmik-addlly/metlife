@@ -9,7 +9,7 @@ import json
 import re
 from html.parser import HTMLParser
 from itertools import pairwise
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Never
 
 from core.v1.services.agents.prompts import render_prompt
 
@@ -47,7 +47,7 @@ PREVIEW_CSP = (
 )
 
 
-def invalid(detail: str) -> None:
+def invalid(detail: str) -> Never:
     """Return actionable validation feedback to the bounded generation repair loop."""
     error = ProviderUnavailableError("provider_invalid_response")
     error.detail = detail
@@ -465,6 +465,11 @@ def validate_document(
                 "start_with_the_html_doctype_no_preceding",
             )
         )
+    if not re.search(r"</html\s*>", html, re.I):
+        invalid(
+            "The HTML document is incomplete. Return every planned screen and its "
+            "working interactions in one complete document ending with </html>."
+        )
     if not re.search(r"</html\s*>\s*\Z", html, re.I):
         invalid(
             render_prompt(
@@ -486,6 +491,8 @@ def validate_document(
                 "interactive_prototype/validation_messages",
                 "initial_html_must_contain_literal_data_preview",
                 states=f"{sorted(STATES - parser.states)}",
+                unexpected_states=f"{sorted(parser.states - STATES)}",
+                supported_states=", ".join(sorted(STATES)),
             )
         )
     if len(html.encode()) > 500_000:
@@ -504,26 +511,31 @@ def validate_screen(screen: PrototypeScreen, plan: PrototypePlan) -> None:
             f"Unknown screen links: {sorted(parser.targets - known)}. "
             f"Valid targets: {sorted(known)}"
         )
-    required_targets = {
-        action.target_screen_id
+    missing_controls = [
+        f"{spec.screen_id} ({spec.title}), action {action.label!r}: "
+        f'data-screen-target="{action.target_screen_id}"'
         for spec in plan.screens
         if spec.screen_id == screen.screen_id
         for action in spec.interactions
-        if action.target_screen_id
-    }
-    if not required_targets <= parser.targets:
+        if action.target_screen_id and action.target_screen_id not in parser.targets
+    ]
+    if missing_controls:
         invalid(
             render_prompt(
                 "interactive_prototype/validation_messages",
                 "implement_every_planned_cross_screen_navigation_control",
+                join_missing_controls="\n".join(missing_controls),
             )
         )
 
 
 def validate_application(
-    application: PrototypeApplication, plan: PrototypePlan
-) -> None:
-    """Bind the connected document to every planned view without fixing its layout."""
+    application: PrototypeApplication,
+    plan: PrototypePlan,
+    *,
+    defer_rendered_navigation: bool = False,
+) -> list[tuple[str, str]]:
+    """Validate markup and return any transitions that still need a browser check."""
     parser = validate_document(application.html, require_review_controls=False)
     # A shared click router can swallow the native submit before validation runs.
     if parser.has_submit_navigation and any(
@@ -555,13 +567,26 @@ def validate_application(
             )
     if not parser.targets <= known:
         invalid("Application navigation points to an unknown screen.")
-    missing_controls = [
-        f"{spec.screen_id} ({spec.title}), action {action.label!r}: "
-        f'data-screen-target="{action.target_screen_id}"'
+    unverified = [
+        (spec, action.label, action.target_screen_id)
         for spec in plan.screens
         for action in spec.interactions
         if action.target_screen_id
         and action.target_screen_id not in parser.screen_targets.get(spec.screen_id, ())
+    ]
+    scripts = "\n".join(parser.scripts)
+    rendered_targets = (
+        set(
+            re.findall(r"""data-screen-target\s*=\s*['"](SCR-[0-9]{3,})['"]""", scripts)
+        )
+        if defer_rendered_navigation and unverified
+        else set()
+    )
+    missing_controls = [
+        f"{spec.screen_id} ({spec.title}), action {label!r}: "
+        f'data-screen-target="{target}"'
+        for spec, label, target in unverified
+        if target not in rendered_targets
     ]
     if missing_controls:
         invalid(
@@ -573,3 +598,4 @@ def validate_application(
         )
     if "prototypePreview" not in application.html:
         invalid("Expose prototypePreview.navigate; the host owns inspection APIs.")
+    return sorted({(spec.screen_id, target) for spec, _, target in unverified})

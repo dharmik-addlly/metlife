@@ -310,6 +310,7 @@ export function FinalTestReview({ value }) {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(null);
   const selectedResult = selected?.automated_result ?? selected?.status;
+  const deferredCount = value.cases.filter((item) => item.deferred_reason).length;
   const query = search.trim().toLowerCase();
   const cases = value.cases.filter((item) =>
     (!status || item.automated_result === status) &&
@@ -325,7 +326,10 @@ export function FinalTestReview({ value }) {
         <header className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
           <div>
             <h3 className="type-section-title">{value.passed ? "Application tests passed" : "Application tests need attention"}</h3>
-            <p className="type-subtitle mt-1 text-ink-3">{value.passed_cases} of {value.cases.length} checks passed.</p>
+            <p className="type-subtitle mt-1 text-ink-3">
+              {value.passed_cases} of {value.cases.length - deferredCount} checks passed.
+              {deferredCount > 0 && ` ${deferredCount} ${deferredCount === 1 ? "check remains" : "checks remain"} on hold.`}
+            </p>
           </div>
           <StatusIndicator status={value.passed ? "passed" : "needs-attention"}
             label={value.passed ? "Passed" : "Needs attention"} />
@@ -393,7 +397,9 @@ export function FinalTestReview({ value }) {
             {selectedResult === "failed" && <XCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" />}
             {selectedResult === "failed" ? "Failure diagnostics" : "Diagnostics"}
           </h3>
-          {selected.diagnostics?.length ? <div className="divide-y divide-line">
+          {selected.deferred_reason ? <p className="type-subtitle px-4 py-4 text-ink-3">
+            {selected.deferred_reason}
+          </p> : selected.diagnostics?.length ? <div className="divide-y divide-line">
             {selected.diagnostics.map((detail, index) => <pre key={index}
               className="overflow-auto whitespace-pre-wrap break-words bg-n-25 px-4 py-4 font-mono text-xs leading-6 text-ink-2"><code>{detail.message}</code></pre>)}
           </div> : <p className="type-subtitle px-4 py-4 text-ink-3">No diagnostics were recorded.</p>}

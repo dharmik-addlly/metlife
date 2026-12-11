@@ -32,6 +32,7 @@ from core.v1.services.agents.runtime.schemas import (
     StructuredOutput,
     TestCaseBaselineOutput,
 )
+from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -128,7 +129,11 @@ async def generate_chunk(
 
 
 async def generate_stories(
-    provider: AIProvider, request: AIRequest, progress: ProgressReporter | None = None
+    provider: AIProvider,
+    request: AIRequest,
+    progress: ProgressReporter | None = None,
+    *,
+    storage: ArtifactStorage | None = None,
 ) -> AIResult:
     """Plan all capabilities and expand their stories concurrently."""
     started = perf_counter()
@@ -171,6 +176,7 @@ async def generate_stories(
                 plan,
                 require_candidate_quotes=True,
                 retry_invalid_response=True,
+                storage=storage,
                 focus=(
                     render_prompt(
                         "requirements/story_generation_messages",

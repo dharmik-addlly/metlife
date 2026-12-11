@@ -59,8 +59,6 @@ requirements.
   for non_data_requirements; that list does not mean "no NEW data source needed."
 - Put unresolved access, schema, ownership, identity, consent, quality, history,
   retention, and alias questions in source gaps or catalog questions.
-- Use sequential IDs from `SRC-001`. Before returning, reconcile every requirement and
-  every named system, interface, file, destination, reference dataset, worksheet, and
-  field with exactly one source entry, gap, or unresolved question.
+- Use sequential IDs from `SRC-001`. Before returning, reconcile every requirement and every named system, interface, file, destination, reference dataset, worksheet, and field. Avoid duplicate source identities. An identified source may still carry its own evidenced access or field gaps.
 
 Return only the data-source catalog schema.

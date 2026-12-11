@@ -71,7 +71,11 @@ function SystemLayoutContent() {
   const workflow = useLifecycle(systemId, apiSystem?.status);
   const liveState = workflow.currentData;
   const activeWorkflow = liveState?.runs.find((run) => run.action !== "chat" && isActiveRun(run));
-  const progressEvents = useRunProgress(systemId, activeWorkflow?.id);
+  const { steps: progressEvents, terminal } = useRunProgress(systemId, activeWorkflow?.id);
+  const { refetch: refetchLifecycle } = workflow;
+  useEffect(() => {
+    if (terminal) void refetchLifecycle();
+  }, [terminal, refetchLifecycle]);
   const [cancelWorkflow, cancelState] = useCancelAgentRunMutation();
   const [stopError, setStopError] = useState("");
   const workingPath = workingRoute(liveState);
@@ -114,6 +118,8 @@ function SystemLayoutContent() {
   const [navOpen, setNavOpen] = useState(false);
   const [navRoute, setNavRoute] = useState(null);
   const currentRoute = `${moduleId}/${viewId}`;
+  const viewingSavedVersion = Boolean(new URLSearchParams(search).get("version"));
+  const showRunProgress = Boolean(activeWorkflow && currentRoute === workingPath && workingPath !== "build/tasks" && !viewingSavedVersion);
   const drawerOpen = navOpen && navRoute === currentRoute;
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [panel, setPanel] = useState(() => new URLSearchParams(search).get("conversation") === "build" ? { kind: "chat", stage: "build" } : null);
@@ -389,7 +395,7 @@ function SystemLayoutContent() {
   };
 
   const openChangeRequest = (request, conversationId) => {
-    setPanel((current) => ({ ...attachChangeRequest(current, request),
+    setPanel((current) => ({ ...attachChangeRequest(current, request), reviewNotesTarget: undefined,
       ...(conversationId ? { conversationId } : {}) }));
     showDockPane("chat");
   };
@@ -626,10 +632,10 @@ function SystemLayoutContent() {
                 : "workspace-page min-w-0"
             }
           >
-            <div className="flex min-h-0 flex-1 flex-col" inert={Boolean(activeWorkflow && currentRoute === workingPath) || undefined}>
+            <div className="flex min-h-0 flex-1 flex-col" inert={showRunProgress || undefined}>
               {body}
             </div>
-            {activeWorkflow && currentRoute === workingPath && <RunProgressPanel title={lifecycleViews[workingPath]?.title ?? "Clarification questions"} steps={progressEvents} message={activeWorkflow.message}
+            {showRunProgress && <RunProgressPanel title={lifecycleViews[workingPath]?.title ?? "Clarification questions"} steps={progressEvents} message={activeWorkflow.message} terminal={terminal}
               onStop={canInteract(lifecycleViews[workingPath]?.kind ?? "context_package") ? async () => {
                 setStopError("");
                 try { await cancelWorkflow({ systemId, runId: activeWorkflow.id }).unwrap(); }

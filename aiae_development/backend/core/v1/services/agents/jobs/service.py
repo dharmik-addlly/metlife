@@ -62,6 +62,8 @@ class AgentRunService:
         if scope.system.status == SystemStatus.DELETED:
             raise NotFoundError("Project not found.")
         payload = request.model_dump(mode="json")
+        if request.action == "chat" and payload.get("review_artifact_id") is None:
+            payload.pop("review_artifact_id", None)
         if approved_plan_id is not None:
             assert request.action == "start_build"
             payload["_approved_plan_id"] = str(approved_plan_id)
@@ -69,6 +71,10 @@ class AgentRunService:
             payload["_approved_handoff_id"] = str(approved_handoff_id)
         serialized = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         request_hash = hashlib.sha256(serialized).hexdigest()
+        if request.action == "chat" and payload.get("review_intent") is None:
+            # Plain Chat does not need a new queued field. Keep the existing hash
+            # so retrying a request across this change remains idempotent.
+            payload.pop("review_intent", None)
         key_hash = AgentRunService._idempotency_hash(idempotency_key)
         if key_hash is not None:
             existing = await session.scalar(

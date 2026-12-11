@@ -6,6 +6,15 @@ from tests.agent_stream_fakes import AgentStreamApiCase, FakeGraph, parse_sse
 
 
 class AgentStreamApiTests(AgentStreamApiCase):
+    async def test_retry_of_completed_work_emits_completion(self):
+        response = await self._post(
+            {"action": "retry_current_step"}, FakeGraph([{"__completed__": True}])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [name for name, _ in parse_sse(response.text)], ["workflow_completed"]
+        )
+
     async def test_all_actions_emit_ordered_safe_events(self) -> None:
         question_batch_id = uuid4()
         package_id = uuid4()

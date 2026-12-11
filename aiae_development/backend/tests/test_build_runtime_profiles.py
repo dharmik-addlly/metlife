@@ -43,6 +43,28 @@ from utils.v1.errors import ConflictError
 
 
 class RuntimeContractTests(unittest.TestCase):
+    def test_runtime_prompt_selects_the_actual_acceptance_boundary(self):
+        """Do not present an in-process candidate mount as an HTTP fixture."""
+        profile = native_profile("python-pytest")
+        in_process = runtime_instruction(profile)
+        self.assertIn("## In-process acceptance", in_process)
+        self.assertIn("AIAE_PROJECT_DIR", in_process)
+        self.assertNotIn("AIAE_ACCEPTANCE_URL", in_process)
+
+        isolated = runtime_instruction(
+            profile.model_copy(
+                update={
+                    "allow_project_commands": False,
+                    "acceptance_server": ["/work/venv/bin/python", "app.py"],
+                }
+            )
+        )
+        self.assertIn("## Isolated HTTP acceptance", isolated)
+        self.assertIn("AIAE_ACCEPTANCE_URL", isolated)
+        self.assertIn("AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR", isolated)
+        self.assertNotIn("## In-process acceptance", isolated)
+        self.assertNotIn("AIAE_PROJECT_DIR", isolated)
+
     def test_visual_browser_retries_only_a_native_startup_crash_once(self):
         chromium = Mock()
         browser = object()

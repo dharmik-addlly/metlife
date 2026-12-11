@@ -24,8 +24,7 @@ Identify the complete set of questions needed to clarify the Context stage.
   independently.
 - Order blocking scope, safety, compliance, data, authority, and acceptance questions
   first, followed by consequential implementation and delivery questions.
-- Mark a question required only when the governed Context Package cannot be accurate or
-  actionable without its answer.
+- Mark a question required only when a gap blocks an accurate or actionable Context Package. If the answer is needed only for a later technical choice and does not change Context, do not mark it required.
 - For a conflict, state the competing evidence-backed positions in the reason and ask
   the user to choose or reconcile them. Never resolve a conflict by assumption.
 - For missing information, explain the affected behavior or decision in the reason. Do

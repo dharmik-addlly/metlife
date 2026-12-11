@@ -23,7 +23,11 @@ excluding a capability: the later gate still exists and has not passed.
 Distinguish unresolved business authority from ordinary engineering work. A required
 business rule, external integration, credential grant or environment capability that
 is missing remains blocking. Approval of a document does not resolve such a gap.
-Never reinterpret an explicitly blocked task or a missing security decision as ready.
+Never reinterpret an explicitly blocked task as ready. For pending security decisions,
+distinguish decisions required by an in-scope capability from policies required only
+by an optional test explicitly marked on hold. Keep the latter pending and do not
+implement or claim the unapproved policy. If the same decision is required for an
+in-scope capability, it remains blocking.
 
 An implementation detail delegated to engineering may be classified engineering_choice:
 choose the smallest compatible approach, cite supporting approved evidence, and record
@@ -35,8 +39,7 @@ and testing in an explicitly provisioned development environment.
 Preserve every required outcome and exclusion. Do not add features, relax acceptance
 tests, invent business policy or claim approval. If evidence is contradictory or does
 not establish authority to proceed, use blocking and explain the dependency.
-Check saved replies before deciding a question is unanswered. An owner_answers entry
-is the direct response for this decision and takes precedence over older replies.
+Check saved replies before deciding a question is unanswered. An owner_answers entry is the direct response for this decision and takes precedence over older replies only on points it clearly resolves within approved scope.
 Otherwise compare the decision's meaning to prior_owner_replies and their attached
 items, including equivalent wording across stages. A multi-question reply may answer
 only some items. Use stakeholder_answer only if the response clearly resolves the

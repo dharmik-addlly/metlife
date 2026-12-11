@@ -10,7 +10,11 @@ from sqlalchemy import select
 from core.v1.api.agents.delivery_stage_api import router as stage_router
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.api.agents.metrics_api import router as metrics_router
-from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
+from core.v1.services.agents.runtime.quality_review import (
+    ArtifactQualityReview,
+    QualityReviewError,
+)
+from core.v1.services.delivery_stages.fixture_repair import SyntheticDatasetRevision
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
@@ -509,6 +513,37 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         )
         await self.stage(LifecycleStage.SYNTHETIC_DATA)
 
+    async def test_repeated_retry_replays_synthetic_approval_without_generation(self):
+        await self.artifact("test_case_baseline", "## TC-001\nUse fixture input.")
+        await self.prepare_synthetic_stage()
+        self.provider = LifecycleProvider([_agent_result(dataset(), "dataset")])
+        response = await self._stream({"action": "start_synthetic_data"})
+        completed = self._event_data(response, "synthetic_data_completed")
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as generate:
+            for _ in range(2):
+                retry = await self._stream(
+                    {
+                        "action": "retry_current_step",
+                        "conversation_id": completed["conversation_id"],
+                    }
+                )
+                self.assertEqual(retry.status_code, 200, retry.text)
+                self.assertNotIn("workflow_failed", retry.text)
+                waiting = self._event_data(retry, "waiting_for_synthetic_data_approval")
+                self.assertEqual(waiting["stage"], "synthetic_data")
+            generate.assert_not_called()
+        artifacts = await self.session.scalars(
+            select(Artifact.id).where(
+                Artifact.system_id == self.system.id,
+                Artifact.kind == "synthetic_dataset",
+            )
+        )
+        self.assertEqual(
+            [str(key) for key in artifacts], [completed["synthetic_data_artifact_id"]]
+        )
+
     async def test_synthetic_data_repairs_cross_case_counts_in_one_run(self):
         cases = [
             ("TC-001", "Owner 2 has two catalog items.", 2, 2, 1),
@@ -554,10 +589,12 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.assertNotIn("workflow_failed", response.text, response.text)
         draft, repair, review = (call.args[0] for call in generate.call_args_list)
         self.assertIs(draft.response_schema, SyntheticDataset)
-        self.assertIs(repair.response_schema, SyntheticDataset)
+        self.assertIs(repair.response_schema, SyntheticDatasetRevision)
         self.assertIn("expected 2, found 1", repair.messages[-1].text)
         self.assertIn("expected 1, found 2", repair.messages[-1].text)
         self.assertIs(review.response_schema, ArtifactQualityReview)
+        for request in (draft, repair, review):
+            self.assertIsNone(request.max_output_tokens)
         identity = self._event_data(response, "synthetic_data_completed")[
             "synthetic_data_artifact_id"
         ]
@@ -573,6 +610,125 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             )
         )
         self.assertEqual([str(key) for key in saved_ids], [identity])
+
+    async def test_synthetic_data_recovers_missing_database_population_in_one_run(self):
+        quote = (
+            "A total of 50 products exist across all users in the application database."
+        )
+        await self.artifact(
+            "test_case_baseline",
+            f"## TC-001 · Visible products\n- **Preconditions:**\n- {quote}\n",
+        )
+        await self.prepare_synthetic_stage()
+        corrected = dataset()
+        corrected.scenario_coverage = [
+            CaseFixture.model_validate(
+                {
+                    "test_id": "TC-001",
+                    "rows": [{"entity_id": "ENT-002", "row": 1}],
+                }
+            )
+        ]
+        incorrect = corrected.model_copy(deep=True)
+        incorrect.tables[1].rows = incorrect.tables[1].rows[:22]
+        self.provider = LifecycleProvider(
+            [_agent_result(incorrect, "a"), _agent_result(corrected, "b")]
+        )
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as generate:
+            response = await self._stream({"action": "start_synthetic_data"})
+        self.assertNotIn("workflow_failed", response.text, response.text)
+        draft, repair, review = (call.args[0] for call in generate.call_args_list)
+        self.assertIn(quote, draft.messages[-1].text)
+        self.assertIn(
+            "expected 50, found 22 in the shared seed", repair.messages[-1].text
+        )
+        self.assertIs(review.response_schema, ArtifactQualityReview)
+        artifact_id = self._event_data(response, "synthetic_data_completed")[
+            "synthetic_data_artifact_id"
+        ]
+        saved = await self.client.get(
+            f"/systems/{self.system.id}/synthetic-data/{artifact_id}"
+        )
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(len(saved.json()["tables"][1]["rows"]), 50)
+
+    async def test_synthetic_data_keeps_a_repair_for_first_semantic_rejection(self):
+        quote = (
+            "A total of 50 products exist across all users in the application database."
+        )
+        await self.artifact(
+            "test_case_baseline",
+            f"## TC-001 · Review products\n- **Preconditions:**\n- {quote}\n"
+            "- One product is named Priority report.\n",
+        )
+        await self.prepare_synthetic_stage()
+        draft = dataset()
+        draft.scenario_coverage = [
+            CaseFixture.model_validate(
+                {
+                    "test_id": "TC-001",
+                    "rows": [{"entity_id": "ENT-002", "row": 1}],
+                }
+            )
+        ]
+        bad_count = draft.model_copy(deep=True)
+        bad_count.tables[1].rows = bad_count.tables[1].rows[:22]
+        corrected = draft.model_copy(deep=True)
+        corrected.tables[1].rows[0][2] = "Priority report"
+        rejection = QualityReviewError(
+            ArtifactQualityReview.model_validate(
+                {
+                    "coverage": [
+                        {
+                            "evidence": "One product is named Priority report.",
+                            "candidate_location": "/tables/1/rows/0",
+                            "status": "missing",
+                            "explanation": "The named product is absent.",
+                        }
+                    ],
+                    "findings": [
+                        {
+                            "item_key": "TC-001",
+                            "location": "/tables/1/rows/0",
+                            "issue": "The named product is absent.",
+                            "evidence": "Priority report",
+                            "correction": "Name the cited product Priority report.",
+                            "severity": "material",
+                            "confidence": "high",
+                        }
+                    ],
+                    "decision_checks": [],
+                }
+            )
+        )
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(bad_count, "a"),
+                _agent_result(bad_count, "b"),
+                _agent_result(draft, "c"),
+                _agent_result(corrected, "d"),
+            ]
+        )
+        with patch(
+            "core.v1.services.prototype.draft_cache.review_artifact",
+            side_effect=[rejection, _agent_result({}, "e")],
+        ) as review:
+            response = await self._stream({"action": "start_synthetic_data"})
+        self.assertNotIn("workflow_failed", response.text, response.text)
+        self.assertEqual(review.await_count, 2)
+        self.assertEqual(len(self.provider.requests), 4)
+        repair = self.provider.requests[-1].messages[-1].text
+        self.assertIn("Name the cited product Priority report", repair)
+        self.assertNotIn('"coverage"', repair)
+        identity = self._event_data(response, "synthetic_data_completed")[
+            "synthetic_data_artifact_id"
+        ]
+        saved = await self.client.get(
+            f"/systems/{self.system.id}/synthetic-data/{identity}"
+        )
+        self.assertEqual(saved.json()["tables"][1]["rows"][0][2], "Priority report")
 
     async def test_generated_and_uploaded_auth_crud_data_are_validated_and_approved(
         self,

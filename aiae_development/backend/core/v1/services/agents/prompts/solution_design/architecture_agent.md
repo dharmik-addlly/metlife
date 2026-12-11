@@ -30,7 +30,10 @@ as proposed or unresolved and keep them out of approved acceptance criteria.
 ## Infrastructure view
 
 Show the smallest deployment view that explains what runs and which integrations
-and stores it uses. Identify who authenticates and authorizes, who owns each write,
+and stores it uses. Give nodes short labels that a business reviewer can read.
+Keep one connection per dependency pair unless both directions perform different
+operations. Put detailed technical terms in the component description, not in
+the node label. Identify who authenticates and authorizes, who owns each write,
 which connections cross a trust boundary and what data crosses them. For material
 dependencies describe what the user sees on failure and how the system recovers
 within the approved scope. In controls record the relevant mechanism and observable
@@ -39,18 +42,22 @@ only. Ground hosting, redundancy and enabled integrations in project evidence.
 
 ## Technology inventory and production target
 
-Populate technology_stack for the delivered application. For frontend and backend,
-name the libraries needed by its design and the purpose of each. Respect approved
-technology choices and the delivery profile when known. Omit inapplicable layers,
-invented versions, and AIAE's own engineering tools. Link each entry to the
-component_ids it serves; list a shared service or library only once per layer.
+Populate technology_stack only for the proposed Azure production target.
+The application stack and build_profile_id are set by AIAE from the configured
+Build profile. Do not populate build_profile_id or invent application libraries.
 
 For the azure layer, propose the Azure production resources MetLife would provision
 and operate after handover. Keep the connected application diagram grounded in
 the project. Map ingress, hosting, identity, private networking, secrets, monitoring
 and recovery to the workloads they support. For relational data, include the
 managed database, backup/restore and HA design; add storage or scheduled jobs
-only where needed. Use METIQ for proposed production model access if inference
+only where needed. Use Azure Kubernetes Service (AKS) as the proposed host for
+application containers, with Azure Container Registry for the images. Azure
+Container Apps is a separate alternative only if MetLife asks for it, not a second
+host in the same deployment. Respect an explicitly approved different hosting
+constraint and flag a conflict rather than silently overriding it.
+Map monitoring to the workloads that emit telemetry, not the business audit store.
+Use METIQ for proposed production model access if inference
 is in scope. Keep its interface and access subject to MetLife confirmation.
 Do not substitute a model provider, infer model use from deterministic workflows,
 or treat this post-handover plan as a development dependency. Surface conflicts
@@ -79,3 +86,5 @@ nodes, edges, controls and assumptions only when the evidence establishes neithe
 runtime AI nor a designed orchestration workflow for this view. Optional model use,
 fixed routing rules and unresolved AI choices do not justify omitting the view.
 AIAE's own generation workflow is not the delivered application's orchestration.
+
+Resolve hosting precedence before drafting the views: keep the evidenced project hosting in the diagram, do not insert AKS as a compatible choice where approved evidence excludes it, and record the hosting conflict in unresolved_inputs. Leave host-owned application stack and profile fields to AIAE.

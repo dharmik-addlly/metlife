@@ -362,7 +362,7 @@ async def _draft_verification(
                     raise ValueError(
                         "A partition contains at most two self-contained test files. "
                         "Do not implement the application or its developer tests. "
-                        "Invoke those deliverables through AIAE_PROJECT_DIR."
+                        "Use the selected runtime's public verification boundary."
                     )
 
             async def review_part(

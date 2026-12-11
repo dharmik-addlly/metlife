@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.schemas import BuildBundle
-from core.v1.services.build.validation import files_hash
+from core.v1.services.build.validation import deferred_acceptance_cases, files_hash
 from core.v1.services.github.access import access
 from core.v1.services.lifecycle.evidence_queries import (
     approved_input,
@@ -20,6 +20,7 @@ from core.v1.services.lifecycle.evidence_queries import (
 )
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.requirements.case_baseline import post_deployment_cases
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -143,6 +144,19 @@ async def qualified_task_build(
     )
     raw = await ArtifactEvidenceService.read_verified(storage, plan_obj)
     plan = PlanningBundle.model_validate_json(raw)
+    _, baseline_obj = await approved_input(
+        session, system_id, version_id, "test_case_baseline"
+    )
+    baseline = (
+        await ArtifactEvidenceService.read_verified(storage, baseline_obj)
+    ).decode("utf-8")
+    post_deployment = set(post_deployment_cases(baseline))
+    if post_deployment:
+        recorded = [
+            case for case in bundle.deferred_cases if case.test_id in post_deployment
+        ]
+        if recorded != deferred_acceptance_cases(baseline, post_deployment):
+            raise ConflictError("Task evidence omits approved post-deployment checks.")
     tasks = {t.task_id: t for t in plan.plan.tasks}
     approved = tasks.get(task.task_id)
     completed = set(task.completed_task_ids)
@@ -160,6 +174,7 @@ async def qualified_task_build(
             for t in plan.plan.tasks
             if t.task_id in completed | {task.task_id}
             for case in t.test_ids
+            if case not in post_deployment
         }
     ):
         raise ConflictError("Task execution differs from the approved task graph.")

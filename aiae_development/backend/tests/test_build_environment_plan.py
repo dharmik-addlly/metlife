@@ -14,7 +14,11 @@ from pydantic import ValidationError
 from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.build import BuildReader
 from core.v1.services.build.environment_plan import apply_environment_plan
-from core.v1.services.build.runtime_selection import initial_request, select_runtime
+from core.v1.services.build.runtime_selection import (
+    initial_request,
+    same_runtime,
+    select_runtime,
+)
 from core.v1.services.build.schemas import BuildBundle, BuildCheck, ProjectFile
 from model.api.v1.build_runtime import BuildRuntimeSelection, ProjectEnvironmentPlan
 from tests.agent_stream_results import _agent_result
@@ -135,6 +139,18 @@ class ProjectEnvironmentTests(unittest.IsolatedAsyncioTestCase):
             previous,
         )
         self.assertEqual(selected.commands[0].cwd, "client")
+        provider.generate.assert_not_awaited()
+
+        patched_image_profile = base.model_copy(update={"image": "fixture:patched"})
+        selected = await select_runtime(
+            provider,
+            initial_request(build_evidence()),
+            BuildConfig(_env_file=None, AIAE_BUILD_PROFILES=[patched_image_profile]),
+            previous,
+        )
+        self.assertEqual(selected.image, patched_image_profile.image)
+        self.assertEqual(selected.commands, resolved.commands)
+        self.assertTrue(same_runtime(previous, selected))
         provider.generate.assert_not_awaited()
 
         previous.project.files.append(

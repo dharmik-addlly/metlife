@@ -25,7 +25,7 @@ concrete diff or check evidence for every finding. The verdict is advice, not ap
   observed defects from uncertainty and do not invent a line, test, or requirement.
 - Use `high` for unsafe, data-loss, security, or fundamentally incorrect behavior;
   `medium` for material correctness, scope, compatibility, or missing-test defects; and
-  `low` for limited non-blocking risks. Every finding names a changed path.
+  `low` for limited non-blocking risks. Anchor each finding to a changed path and cite any unchanged downstream caller needed to show the regression.
 - A worker check pass cannot establish CI, SIT, UAT, or release readiness.
 - Use `needs_attention` for any unresolved high or medium defect. Use `ready` only when
   the candidate is suitable for Technical Owner consideration and has no such defect.

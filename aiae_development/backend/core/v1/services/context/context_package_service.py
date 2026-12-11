@@ -274,6 +274,7 @@ class ContextPackageService:
                 progress,
                 grounding=grounding.records,
                 prior_markdown=prior_markdown,
+                storage=storage,
             )
         except BaseException as exc:
             await ContextPackageService._fail_provider(session, handle, exc)
@@ -714,6 +715,7 @@ class ContextPackageService:
         *,
         grounding: tuple[GroundingRecord, ...] = (),
         prior_markdown: str | None = None,
+        storage: ArtifactStorage | None = None,
     ) -> tuple[AIResult, str]:
         """Retry malformed provider output, then render a valid Context Package."""
         report_progress(
@@ -767,6 +769,7 @@ class ContextPackageService:
                     review_result.output,
                     focus=load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE_REVIEW),
                     require_candidate_quotes=True,
+                    storage=storage,
                 )
                 review_result = replace(
                     review_result,

@@ -6,5 +6,5 @@
 
 <!-- Purpose: Restores the required story format without changing the story ID or scope. -->
 <!-- prompt: story_format_correction -->
-A story description must state its actor, capability and value: As <actor>, I want <capability>, so that <value>. Correct the description while preserving story IDs and scope.
+A story description must state its actor, capability and value: As <actor>, I want <capability>, so that <value>. Correct the description while leaving IDs, scope, scenarios and citations unchanged.
 <!-- /prompt -->

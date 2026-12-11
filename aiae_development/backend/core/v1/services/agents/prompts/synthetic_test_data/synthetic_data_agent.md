@@ -12,11 +12,9 @@ and preserve unrelated valid rows.
   and field names. Match approved types, required fields, keys and relationships.
   If the approved ER design has no entities, return `tables: []`. Keep any
   case-specific inputs or setup limitations outside the tables. Never invent a table.
-- Plan exact counts before sharing seed rows. Give cases with different visibility,
-  totals or time windows independent users, teams or scopes where the design permits.
-  Fix an as-of time for relative dates in `execution_input`. Recount against all
-  seeded rows visible to that actor, including rows introduced for other cases.
-  Otherwise reuse the fewest rows that preserve each prerequisite.
+- Plan exact counts before sharing records. Reuse only rows that preserve every
+  case's prerequisites. Fix an as-of time for relative dates in `execution_input`
+  using the approved rule, then recount each case after assembling the dataset.
 - Use native JSON numbers, booleans and nulls, ISO dates and times, and valid JSON
   strings for structured fields. Preserve the declared object or array shape.
 
@@ -29,13 +27,26 @@ provide every variant when one case explicitly requires several independent runs
 
 - `fixture`: cite stored records by entity ID and one-based row, or give a concrete
   `execution_input`, or both. Invalid values belong only in execution inputs.
+  Set `seed_mode` explicitly. `shared` loads every dataset row, even rows not cited
+  by the case. Keep it when the case relies on shared state and use a dedicated
+  actor or scope if permitted. Prefer `isolated` for independent exact-count cases
+  whose visible rows would otherwise overlap. It loads only the cited rows, so cite
+  the complete intended population plus required related records. Verify counts
+  against the chosen seed before returning data. Switching modes without changing
+  an incorrect seed does not fix it.
   For each explicit pre-action count expressible on a single stored table, provide
   a `count_checks` entry with the exact prerequisite quote, entity, expected count,
   and AND filters on actual fields for actor scope, status or time boundaries.
-  When a total includes named subtotals, quote the total and each numbered
-  category separately. Each category check inherits the total's scope and adds
-  its own predicates. Use the approved clock and date window for temporal groups.
-  Empty filters count the entire table. Use the business predicates, never an
+  Copy the quote directly from the approved case, not earlier review feedback.
+  The expected number comes from that quote, not the number of rows produced.
+  For a total with named subtotals, include the total's scope. When the labels
+  match values in one column, the application derives those subtotals. For other
+  categories, add a scoped check with its own predicates. Use the approved clock
+  and date window for temporal groups.
+  When a case states a database-wide total and a smaller visible count, seed the
+  full database total for the case, including rows the actor cannot see. An
+  isolated case must cite both the visible and hidden records.
+  Empty filters count the entire seeded entity. Use the business predicates, never an
   arbitrary list of row IDs selected to make a count pass. For joins or runtime
   setup, give concrete linked rows and reproducible setup in execution_input.
   Never encode a result reached only after a test action as a seed count.
@@ -47,6 +58,6 @@ provide every variant when one case explicitly requires several independent runs
 For the last two dispositions, leave rows empty and execution input null.
 Missing sign-off is a runnable precondition when the test verifies denial. Provide
 safe local execution input and do not require external calls.
-Keep definitions for credentials or signatures that the app must issue. Omit
+Keep the approved field definitions and setup needed for credentials or signatures that the application issues. Do not seed those values as already issued unless the approved precondition requires it. Omit
 unavailable rows and their dependents. Reserve `limitations` for dataset-wide
 constraints. Never claim tests ran.

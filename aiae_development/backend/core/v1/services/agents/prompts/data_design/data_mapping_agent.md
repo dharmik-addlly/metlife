@@ -34,8 +34,7 @@ including the reason when target_entities is empty. This is required output meta
   own identity, state, time, and parent association; include each start, completion,
   hold, resume, or transition time named by its purpose; explain its origin in the
   entity purpose.
-- Mark a mapping `confirmed` only when evidence supports source availability and target
-  meaning. Use `suggested` for a plausible proposed target, `conflict` for contradictory
+- For an existing source, mark a mapping `confirmed` only when evidence supports source availability and target meaning. For an expressly authorized application-created source, apply the creation contract rule below instead. Use `suggested` for a plausible proposed target, `conflict` for contradictory
   evidence, and `missing` when the cited source field cannot supply the required target
   meaning. Preserve raw values when semantics are unknown. Use an identity transform
   only for a direct copy; otherwise state the unresolved transformation or null rule
@@ -95,6 +94,9 @@ including the reason when target_entities is empty. This is required output meta
 - For every result other than fully feasible, name the current limitation and the
   specific input or decision that would resolve it. Use plain language and do not
   restate the limitation as a request.
+
+List one answerable decision per entry in `unresolved_questions`. Keep independent
+policies separate and do not repeat the same question for each affected field.
 
 ## Final audit and output
 

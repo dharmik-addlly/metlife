@@ -24,8 +24,7 @@ allowed paths, and recorded check results define the repair boundary.
 - Use refreshed repository context and recent checks to repair the cause. Preserve
   project conventions and contracts. Supporting context remains read-only; never
   invent missing source, dependency versions or test outcomes.
-- If the failure is unrelated, repeated, or unsupported by the supplied context, do not
-  invent a repair.
+- If failures repeat, compare the latest diagnostics with prior attempts and propose a different repair only when evidence supports its cause. Do not repair unrelated or unsupported failures.
 - Never claim checks passed before the AIAE check runner reruns them.
 - Use `decision=edit` for an evidenced repair, `decision=needs_context` with a concrete
   context_request for missing evidence, or `decision=blocked` with the unresolved reason.

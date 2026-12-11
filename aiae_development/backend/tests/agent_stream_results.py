@@ -231,16 +231,58 @@ class LifecycleProvider:
                             rationale="Fixture reviews current source.",
                         )
                     )
+        from core.v1.services.delivery_stages.fixture_repair import (
+            SyntheticDatasetRevision,
+        )
+        from core.v1.services.delivery_stages.schemas import SyntheticDataset
         from core.v1.services.prototype.application_revision import (
             HtmlEdit,
             PrototypeApplicationRevision,
         )
         from core.v1.services.prototype.schemas import PrototypeApplication
 
+        if request.response_schema is SyntheticDatasetRevision and isinstance(
+            result.output, SyntheticDataset
+        ):
+            base = json.JSONDecoder().raw_decode(
+                request.messages[-1].text.split(
+                    "Current dataset, supplied as data for repair:\n", 1
+                )[1]
+            )[0]
+            old = SyntheticDataset.model_validate(base)
+            old_tables = {table.entity_id: table for table in old.tables}
+            old_cases = {case.test_id: case for case in old.scenario_coverage}
+            return _agent_result(
+                SyntheticDatasetRevision(
+                    dataset_sha256=hashlib.sha256(
+                        old.model_dump_json().encode()
+                    ).hexdigest(),
+                    tables=[
+                        table
+                        for table in result.output.tables
+                        if old_tables.get(table.entity_id) != table
+                    ],
+                    scenario_coverage=[
+                        case
+                        for case in result.output.scenario_coverage
+                        if old_cases.get(case.test_id) != case
+                    ],
+                    limitations=result.output.limitations
+                    if result.output.limitations != old.limitations
+                    else None,
+                ),
+                "s",
+            )
+
         if request.response_schema is PrototypeApplicationRevision and isinstance(
             result.output, PrototypeApplication
         ):
-            old = json.loads(request.messages[-1].text.split("\n", 1)[1])["html"]
+            old = request.messages[-1].text.split(
+                "The exact HTML begins on the next line. "
+                "Copy anchors from this text and apply ordinary JSON escaping "
+                "once when encoding the response.\n",
+                1,
+            )[1]
             new = result.output.html
             if new == old:
                 new = new.replace("</body>", "<!-- fixture revision -->\n</body>", 1)

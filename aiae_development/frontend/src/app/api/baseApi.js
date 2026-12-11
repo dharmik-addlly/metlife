@@ -8,6 +8,7 @@ export const baseApi = createApi({
 
   tagTypes: [
     "Notification",
+    "ApprovalInbox",
     "Me",
     "Workspace",
     "WorkspaceMember",

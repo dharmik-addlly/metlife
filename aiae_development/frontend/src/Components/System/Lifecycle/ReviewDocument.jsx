@@ -129,6 +129,15 @@ export function GroundedReply({ body, files, onOpenFile, summary, primarySourceI
 }
 
 function ReplyBlock({ block }) {
+  if (block.type === "suggestion") {
+    return <div className="my-1 min-w-0 rounded-ctl border border-line bg-n-25">
+      <p className="px-3 pt-3 pb-2 text-sm leading-5 font-medium text-ink">{bold(block.question)}</p>
+      <div className="border-t border-line px-3 py-2.5">
+        <p className="mb-1 text-xs leading-4 font-semibold text-ink-2">Suggested answer</p>
+        <p className="text-sm leading-[1.375rem] text-ink">{bold(block.answer)}</p>
+      </div>
+    </div>;
+  }
   if (block.type === "heading") {
     const Title = block.level <= 2 ? "h3" : "h4";
     return <Title className="mt-4 text-sm leading-5 font-semibold text-ink first:mt-0">{bold(block.text)}</Title>;

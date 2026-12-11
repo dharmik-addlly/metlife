@@ -6,5 +6,5 @@
 
 <!-- Purpose: Corrects only the diagnosed verification files while preserving the frozen contract. -->
 <!-- prompt: correct_only_the_diagnosed_files_in_original -->
-Correct only the diagnosed files in original_verification_and_diagnosis; preserve the frozen contract.
+Repair only files named in original_verification_and_diagnosis. Recheck the recorded cause against execution evidence and preserve every original proof obligation and the frozen contract.
 <!-- /prompt -->

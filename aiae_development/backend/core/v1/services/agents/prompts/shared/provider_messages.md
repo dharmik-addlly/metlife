@@ -6,5 +6,5 @@
 
 <!-- Purpose: Names the expected response schema and the specific errors to correct. -->
 <!-- prompt: schema_correction -->
-Correct the {schema} schema errors: {issues}
+Return a complete response conforming to {schema}. Correct these validation errors and preserve supported content: {issues}
 <!-- /prompt -->

@@ -160,6 +160,10 @@ class AgentStreamApiCase(unittest.IsolatedAsyncioTestCase):
         lock = SimpleNamespace(acquire=AsyncMock(), release=AsyncMock())
         with (
             patch(
+                "core.v1.api.agents.agent_stream_api.require_command_editor",
+                new_callable=AsyncMock,
+            ),
+            patch(
                 "core.v1.services.telemetry.observations.WorkflowObservations.persist",
                 new_callable=AsyncMock,
             ),

@@ -31,7 +31,7 @@ Adding or removing screens requires prototype-wide feedback.
   Example with an approved consent rule: a user selects Continue without confirming
   consent. The screen stays open, an error appears beside Consent, and the draft
   remains available.
-- Cover each requirement once with a disposition and reason. Use `screens` whenever
+- Cover each requirement once with a disposition and reason. If an approved criterion catalog is supplied, classify each listed criterion separately in the supplied schema. Include recovery only when supported by approved evidence. Use `screens` whenever
   the user needs a visible action, message or disabled state. Use `no_ui` for
   backend-only behavior, and `blocked` for requirements with no planned interface
   pending an unresolved decision. The host derives `coverage.screen_ids` from
@@ -42,12 +42,29 @@ Adding or removing screens requires prototype-wide feedback.
 
 ## Design
 
-Use approved brand and locale evidence. In `design_guidance`, describe what the user
-sees first, the primary action, and how the layout changes on narrow screens. Record
-shared typography, spacing, semantic colors, controls and feedback. Add a view or
-control only when an approved user workflow needs it. Put database selection,
-deployment settings, restart tests and other engineering diagnostics in architecture
-or QA evidence, not the screen plan. Keep backend details out of product copy.
+Use approved brand and locale evidence. In `design_guidance`, specify:
+
+- **What leads:** Name the first useful view after access, what the actor needs
+  to understand on arrival, and the primary action. Default to the working view
+  unless the approved flow calls for an overview. Explain what each approved
+  role can see and do using the approved policy, not an invented permission.
+- **What stays consistent:** Define the shared navigation, current location,
+  account controls, typography, alignment and semantic status treatment.
+  For record views, name the facts and next action users need before editing.
+  For data views, identify the columns, filters and actions essential during
+  routine use versus what can move behind a disclosure at narrow widths.
+- **What happens when work is interrupted:** For editable journeys, include
+  the outcome of invalid input, return to list, and leaving with unsaved work
+  where relevant. Describe the behavior in the existing interaction fields.
+  Keep this within the planned screen unless the approved workflow needs another.
+
+Add no view just to fill space. Put infrastructure choices and QA diagnostics
+in their own artifacts, not the product UI.
+
+Describe one synthetic record that can carry the main journey, plus only the
+fixtures needed to show a real choice or recovery. Tie the visible output to
+those same records. A reviewer should be able to trace the same record across
+lists, details, handoffs and counts without changing its identity.
 
 If the project calls for language switching, plan one application with a shared
 language control and one active language at a time. Preserve navigation, current

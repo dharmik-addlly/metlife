@@ -206,6 +206,14 @@ class AgentWorkflowService(
                 request_message_id=accepted_message_id,
             )
             runtime = invocation.runtime
+            if isinstance(payload, ChatAction):
+                invocation.state["review_intent"] = payload.review_intent
+                invocation.state["review_section_kind"] = payload.section_kind
+                invocation.state["review_artifact_id"] = (
+                    str(payload.review_artifact_id)
+                    if payload.review_artifact_id
+                    else None
+                )
             if approved_plan_id is not None and isinstance(
                 payload, (StartBuildAction, RetryCurrentStepAction)
             ):

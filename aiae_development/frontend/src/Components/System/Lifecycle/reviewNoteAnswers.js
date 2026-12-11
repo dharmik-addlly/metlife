@@ -8,7 +8,27 @@ export function composeReviewReply(context, message) {
   return context.replace(/Response:\n$/, "Discussion:\n") + message;
 }
 
+/** Keep the saved review linkage out of the message body shown in chat. */
+export function reviewChatTurn(body) {
+  const normalized = body.replace(/\r\n/g, "\n");
+  const boundary = /\n\n(?:Discussion|Response):\n/.exec(normalized);
+  if (!boundary) return null;
+  const context = normalized.slice(0, boundary.index);
+  const references = [...context.matchAll(header)];
+  if (references.length !== 1 || references[0].index !== 0) return null;
+  const heading = context.slice(0, references[0][0].length).trim();
+  const question = context.slice(references[0][0].length).trim();
+  const text = normalized.slice(boundary.index + boundary[0].length).trim();
+  return question && text ? { heading, question, text } : null;
+}
+
 export const isReviewQuestion = (note) => /^(?:Question|Decision) /.test(note.label);
+
+export function suggestedReviewAnswer(body, question) {
+  const match = body?.match(/^Question: ([^\n]+)\nSuggested answer: ([^\n]+)$/mi);
+  return match && match[1].replace(/\s+/g, " ").trim() === question.replace(/\s+/g, " ").trim()
+    ? match[2].trim() : "";
+}
 
 export function reviewCounts(groups) {
   let open = 0;

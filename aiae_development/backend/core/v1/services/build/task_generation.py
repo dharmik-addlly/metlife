@@ -30,7 +30,9 @@ from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.validation import (
     files_hash,
     input_manifest,
+    open_build_decisions,
     previous_build,
+    source_contract,
     task_is_runnable,
 )
 from core.v1.services.github.delivery import deliver_build, delivery_status
@@ -54,7 +56,6 @@ from core.v1.services.lifecycle.generation_failures import (
     fail_staging,
 )
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
-from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
@@ -205,13 +206,7 @@ async def draft_task_series(
     started = perf_counter()
     import httpx
 
-    plan = PlanningBundle.model_validate_json(
-        next(
-            item.source.content
-            for item in evidence.additional
-            if item.source.category == "implementation_plan"
-        )
-    )
+    plan, _ = source_contract(evidence, open_build_decisions(evidence))
     tasks = {task.task_id: task for task in plan.plan.tasks}
     if len(tasks) != len(plan.plan.tasks):
         raise ConflictError("Approved task IDs must be unique.")

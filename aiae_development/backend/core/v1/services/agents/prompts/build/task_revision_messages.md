@@ -6,6 +6,6 @@
 
 <!-- Purpose: Asks which existing feature tasks need reopening based on the current tested source. -->
 <!-- prompt: select_existing_feature_tasks_requiring_correction_current -->
-Select existing feature tasks requiring correction. Current tested source:
+Select existing feature tasks only for corrections still evidenced in the current source. Use approved task ownership and treat prior test status as evidence for its own run:
 {previous_project}
 <!-- /prompt -->

@@ -22,6 +22,15 @@ from core.v1.services.build.schemas import (
 )
 
 
+class SourceAnchorMismatch(ValueError):
+    """An edit did not match the source snapshot it tried to change."""
+
+    def __init__(self, message: str, paths: tuple[str, ...]) -> None:
+        """Retain the affected paths for coding recovery."""
+        super().__init__(message)
+        self.paths = paths
+
+
 class FileEdit(BuildModel):
     """Replace an unambiguous exact source anchor in one generated project file."""
 
@@ -169,13 +178,16 @@ def apply_repair(
         )
     if anchor_errors:
         if len(anchor_errors) == 1:
-            raise ValueError(next(iter(anchor_errors.values())))
-        raise ValueError(
+            raise SourceAnchorMismatch(
+                next(iter(anchor_errors.values())), tuple(anchor_errors)
+            )
+        raise SourceAnchorMismatch(
             "Independent anchor failures (no changes committed):\n"
             + "\n".join(error.split(". Use ")[0] for error in anchor_errors.values())
             + "\nInspect each current file and repair its anchors. "
             "Subsequent edits in a rejected file were not validated.\n"
-            + "\n".join(error[:1200] for error in list(anchor_errors.values())[:3])
+            + "\n".join(error[:1200] for error in list(anchor_errors.values())[:3]),
+            tuple(anchor_errors),
         )
     for file in repair.new_files:
         if file.path in files:

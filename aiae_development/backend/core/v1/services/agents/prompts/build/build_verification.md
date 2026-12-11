@@ -43,16 +43,17 @@ additional boundaries never replace them.
 
 ## Traceability and assertion fidelity
 
-Execution responsibility matters. Only when the runtime explicitly provisions controller
-verification capabilities may operational Git delivery cases appear in platform_cases.
+Execution responsibility matters. Use platform_cases only for exact baseline operations matched by explicitly
+provisioned controller capabilities, such as Git or handover where offered.
 Preserve their original TC/REQ identities and explain the matching capability. AIAE runs
 them against actual delivery evidence after application QA. They are pending until then,
 never skipped or represented by mock Git operations in the application container.
 Application UI, APIs, storage, cryptography, configuration and developer-test execution
 always require native executable cases. Do not defer them to pass the build.
 
-Map each original TC ID once with its exact requirement IDs and unique executable
-test_name. Give each expected-result clause a real observation or assertion.
+Map each assigned original TC ID once with its exact requirement IDs. Give each
+native case a unique executable test_name. Represent deferred controller cases
+only in platform_cases. Give each expected-result clause a real observation or assertion.
 Additional regressions retain original case ownership. Assert prerequisites and
 result presence before testing their values, and audit every test body.
 

@@ -23,7 +23,7 @@ the latest controller feedback. Formatting may have changed since the diagnostic
 do not repeat the rejected anchor. Repair signatures with real typed parameters and
 valid ordering, never placeholder defaults or ellipses.
 Use new_files only for absent files.
-Use replace_files for a substantial rewrite of an existing file when an anchored
+In this repair response, use replace_files for a substantial rewrite of an existing file when an anchored
 patch would be fragile; return its full corrected content and executable flag. Do
 not put an existing file in new_files or both replace and edit the same path. Preserve
 unaffected behavior and update its callers/developer regressions as needed.

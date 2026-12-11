@@ -9,6 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from core.v1.services.conversation.review_questions import REVIEW_TITLES
 from core.v1.services.conversation.review_reply import has_answer
 from core.v1.services.lifecycle.change_requests import _visible_artifact
 from model.api.v1.auth import CurrentPrincipal
@@ -19,14 +20,6 @@ from model.database.v1 import (
     Conversation,
     Message,
 )
-
-_TITLES = {
-    "requirement_baseline": "Requirements",
-    "data_mapping_feasibility": "Field mapping",
-    "data_flow_design": "Data flow",
-    "entity_relationship_design": "ER diagram",
-    "implementation_plan": "Implementation plan",
-}
 
 
 async def list_review_answers(
@@ -43,13 +36,22 @@ async def list_review_answers(
     and decision comments does not change the artifact's approval state.
     """
     artifact = await _visible_artifact(session, principal, system_id, artifact_id)
-    if artifact.kind not in _TITLES:
+    if artifact.kind not in REVIEW_TITLES:
         return []
+    return await load_project_review_answers(
+        session, system_id, artifact.introduced_in_version_id
+    )
+
+
+async def load_project_review_answers(
+    session: AsyncSession, system_id: UUID, version_id: UUID
+) -> list[dict]:
+    """Read accepted responses after the caller has established project access."""
     # A question may be repeated in another deliverable or artifact revision.
     # Read human responses across stages, within the same project version.
     prefixes = [
         f" · {title} {variant} "
-        for title in (*_TITLES.values(), "Business requirements")
+        for title in (*REVIEW_TITLES.values(), "Requirements")
         for variant in ("version", "working draft based on version")
     ]
 
@@ -69,7 +71,7 @@ async def list_review_answers(
         .join(Conversation, Conversation.id == Message.conversation_id)
         .where(
             Conversation.system_id == system_id,
-            Conversation.system_version_id == artifact.introduced_in_version_id,
+            Conversation.system_version_id == version_id,
             Message.sender_type == "user",
             has_context(saved_body),
             saved_body.contains("\n\nResponse:\n"),
@@ -84,7 +86,7 @@ async def list_review_answers(
         .join(Artifact, Artifact.id == ArtifactChangeRequest.artifact_id)
         .where(
             Artifact.system_id == system_id,
-            Artifact.introduced_in_version_id == artifact.introduced_in_version_id,
+            Artifact.introduced_in_version_id == version_id,
             has_context(ArtifactChangeRequest.comment),
             ArtifactChangeRequest.comment.contains("\n\nResponse:\n"),
         )
@@ -92,7 +94,7 @@ async def list_review_answers(
     decisions = await session.execute(
         select(Approval.id, Approval.comment, Approval.decided_at).where(
             Approval.system_id == system_id,
-            Approval.system_version_id == artifact.introduced_in_version_id,
+            Approval.system_version_id == version_id,
             Approval.decided_at.is_not(None),
             has_context(Approval.comment),
             Approval.comment.contains("\n\nResponse:\n"),

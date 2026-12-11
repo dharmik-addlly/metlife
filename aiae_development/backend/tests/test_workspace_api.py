@@ -383,6 +383,7 @@ class WorkspaceRouteTests(
             paths,
             {
                 ("/api/v1/workspace", "GET"),
+                ("/api/v1/workspace/approvals", "GET"),
                 ("/api/v1/workspace/build-alerts", "GET"),
                 ("/api/v1/workspace/members", "GET"),
                 ("/api/v1/workspace/members", "POST"),

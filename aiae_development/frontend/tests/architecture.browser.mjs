@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { existsSync, statSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const origin = "http://localhost:8000";
+const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const project = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
+const base = `/systems/${project}`;
+const approval = { role: "technical_owner", approver_id: "reviewer", status: "pending" };
+const architecture = { artifact_id: "arch-v2", revision: 2, conversation_id: "architecture", approvals: [approval] };
+const predecessorKinds = ["context_package", "requirement_baseline", "data_source_catalog", "data_mapping_feasibility", "data_flow_design", "entity_relationship_design"];
+const artifacts = Object.fromEntries(predecessorKinds.map((kind) => [kind, { artifact_id: kind, revision: 1, approvals: [{ ...approval, status: "approved" }] }]));
+artifacts.architecture_design = architecture;
+
+const node = (node_id, label, technology, responsibility) => ({ node_id, label, technology, responsibility, status: "approved", evidence: ["REQ-001"] });
+const edge = (source, target, label) => ({ source, target, label, protocol: "HTTPS", status: "approved" });
+const planned = {
+  views: [
+    { kind: "infrastructure", title: "Application diagram", nodes: [
+      node("web", "Web Frontend Client", "React", "Displays tasks."),
+      node("api", "Backend Application API Service", "Python and FastAPI", "Saves task changes."),
+      node("db", "Primary Relational Database", "Relational database", "Stores task records."),
+    ], edges: [edge("web", "api", "Loads tasks"), edge("api", "db", "Saves tasks"), edge("api", "web", "Returns results")] },
+    { kind: "ai", title: "AI not required", nodes: [], edges: [], not_applicable: { reason: "Task management uses business rules.", evidence: [] } },
+  ],
+  coverage: [{ requirement_id: "REQ-001", node_ids: ["api"], rationale: "Save tasks." }],
+  build_profile_id: "react-fastapi",
+  project_dependencies: [{ group: "feature", name: "SQLAlchemy", version: "2.1.3" }],
+  technology_stack: [
+    { layer: "frontend", name: "React", purpose: "Displays the application screens.", component_ids: ["web"] },
+    { layer: "backend", name: "Python and FastAPI", purpose: "Runs the API and application rules.", component_ids: ["api"] },
+    { layer: "azure", name: "Azure Kubernetes Service (AKS)", purpose: "Runs the application containers in MetLife production.", component_ids: ["web", "api"] },
+    { layer: "azure", name: "Azure Container Registry", purpose: "Stores images used for deployment.", component_ids: ["web", "api"] },
+    { layer: "azure", name: "Azure API Management", purpose: "Ingress gateway and CORS", component_ids: ["api"] },
+    { layer: "azure", name: "Azure Database for PostgreSQL Flexible Server", purpose: "Hosts application records.", component_ids: ["db"] },
+    { layer: "azure", name: "Azure Key Vault", purpose: "Stores application secrets and certificates.", component_ids: ["api"] },
+    { layer: "azure", name: "Azure Monitor Application Insights", purpose: "Monitors application health, performance and errors.", component_ids: ["web", "api"] },
+  ],
+};
+
+test("Infrastructure connects the application and proposed Azure services on one canvas", async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const width of [1440, 1080, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width === 390 });
+      page.setDefaultTimeout(6000);
+      let branchFixture = false;
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.route("**/*", (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin) return route.abort();
+        if (!url.pathname.startsWith("/api/v1/")) {
+          const filename = resolve(dist, `.${decodeURIComponent(url.pathname)}`);
+          const isAsset = filename.startsWith(dist + sep) && existsSync(filename) && statSync(filename).isFile();
+          return route.fulfill({ path: isAsset ? filename : resolve(dist, "index.html") });
+        }
+        const api = url.pathname.slice("/api/v1".length);
+        const json = (value) => route.fulfill({ json: value });
+        if (api === "/auth/me") return json({ principal: { id: "reviewer", user_id: "reviewer", name: "Owner", is_workspace_admin: true } });
+        if (api === base) return json({ id: project, display_name: "Task management", status: "active", current_stage: "solution_design", current_user_roles: ["technical_owner"], working_version_id: "working" });
+        if (api === `${base}/lifecycle`) return json({ artifacts, runs: [], current_stage: "solution_design" });
+        if (api.endsWith("/architectures/arch-v2")) {
+          assert.equal(url.searchParams.get("include_configured_stack"), "true");
+          if (width === 1440 && !branchFixture) return json(planned);
+          const inference = node("llm", "Model inference", "METIQ", "Draft a task summary.");
+          const current = planned.views[0];
+          const appView = branchFixture ? { ...current,
+            nodes: [...current.nodes,
+              { ...node("ingress", "API Gateway & Ingress", "HTTPS", "Routes API requests."), status: "proposed" },
+              node("reminders", "In-app notification engine", "Web notifications", "Notifies the user."),
+              node("events", "Audit event archive", "Database", "Keeps an audit trail."),
+              { ...node("vault", "Azure Key Vault (Secrets Management)", "Azure Key Vault", "Stores secrets."), status: "proposed" }],
+            edges: [
+              edge("web", "ingress", "Sends task requests"),
+              edge("ingress", "api", "Routes API traffic"),
+              edge("api", "db", "Saves tasks"),
+              edge("api", "events", "Records activity"),
+              edge("api", "reminders", "Schedules reminders"),
+              edge("reminders", "web", "Refreshes the inbox"),
+              { ...edge("api", "vault", "Fetches connection secrets"), status: "proposed" }],
+          } : current;
+          const cloud = planned.technology_stack.filter((item) => item.layer === "azure").map((item) => {
+            if (branchFixture && item.name === "Azure Key Vault") return { ...item, component_ids: ["vault"] };
+            if (branchFixture && item.name === "Azure API Management") return { ...item, component_ids: ["ingress"] };
+            return item;
+          });
+          return json({ ...planned, build_profile_id: null, configured_build_profile_id: "react-fastapi",
+            configured_application_stack: planned.technology_stack.filter((item) => item.layer !== "azure"),
+            technology_stack: cloud,
+            views: [appView, { kind: "ai", title: "AI workflow", runtime_model: "Approved test model v2", nodes: [inference], edges: [] }],
+          });
+        }
+        if (api.endsWith("/architecture_design/versions")) return json([architecture]);
+        if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
+        if (api.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+        return json([]);
+      });
+      await page.goto(`${origin}${base}/design/architecture`);
+      const diagram = page.getByLabel("Application diagram");
+      const frontend = diagram.getByRole("button", { name: "React frontend, approved" });
+      await frontend.waitFor();
+      await diagram.locator(".react-flow__edge[aria-label^='Proposed mapping']").first().waitFor({ state: "attached" });
+      assert.equal(await diagram.locator(".react-flow__edge:not([aria-label^='Proposed mapping'])").count(), 2);
+      assert.equal(await page.getByText(/Application stack|Build and testing tools|SQLAlchemy|Proposed hosting on AKS|Show (main|all) connections/).count(), 0);
+      await diagram.getByRole("button", { name: "Azure Kubernetes Service (AKS), proposed", exact: true }).waitFor();
+      await diagram.getByRole("button", { name: "Azure Container Registry, proposed", exact: true }).waitFor();
+      const apiManagement = diagram.getByRole("button", { name: "Azure API Management, proposed", exact: true });
+      await apiManagement.waitFor();
+      await diagram.getByRole("button", { name: "Azure Database for PostgreSQL Flexible Server, proposed" }).waitFor();
+      assert.equal(await diagram.locator(".react-flow__edge[aria-label='Proposed mapping from Application database to Azure Database for PostgreSQL Flexible Server']").count(), 1);
+      const a = await frontend.boundingBox();
+      const b = await diagram.getByRole("button", { name: "FastAPI backend, approved" }).boundingBox();
+      assert.equal(width === 390 ? Math.abs(a.x - b.x) < 3 && a.y < b.y : Math.abs(a.y - b.y) < 3 && a.x < b.x, true);
+      const panel = page.getByRole("tabpanel", { name: "Infrastructure" });
+      assert.ok(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth + 1));
+      const canvasWidth = (await diagram.boundingBox()).width;
+      if (process.env.AIAE_ARCHITECTURE_SCREENSHOTS) {
+        await page.screenshot({ path: join(process.env.AIAE_ARCHITECTURE_SCREENSHOTS, `architecture-${width}.png`) });
+      }
+      await frontend.focus();
+      await page.keyboard.press("Enter");
+      const component = page.getByRole("dialog", { name: "React frontend" });
+      await component.getByText("Returns results", { exact: true }).waitFor();
+      await page.keyboard.press("Escape");
+      await component.waitFor({ state: "hidden" });
+      await frontend.and(page.locator(":focus")).waitFor();
+      await page.waitForFunction((width) => {
+        const graph = document.querySelector('[aria-label="Application diagram"]');
+        return graph && Math.abs(graph.getBoundingClientRect().width - width) < 2;
+      }, canvasWidth);
+      await apiManagement.click();
+      const service = page.getByRole("dialog", { name: "Azure API Management" });
+      await service.getByText("Routes API requests and applies access controls and rate limits.").waitFor();
+      await service.getByRole("button", { name: "FastAPI backend" }).click();
+      await page.getByRole("dialog", { name: "FastAPI backend" }).getByText("Saves task changes.").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog", { name: "FastAPI backend" }).waitFor({ state: "hidden" });
+      await apiManagement.and(page.locator(":focus")).waitFor();
+      await page.getByRole("tab", { name: "AI architecture" }).click();
+      if (width === 1440) {
+        await page.getByRole("heading", { name: "AI not required" }).waitFor();
+        assert.equal(await page.getByLabel("Runtime AI stack").count(), 0);
+      } else {
+        const stack = page.getByLabel("Runtime AI stack");
+        await stack.getByText("METIQ", { exact: true }).waitFor();
+        await stack.getByText("Approved test model v2", { exact: true }).waitFor();
+      }
+      branchFixture = true;
+      await page.reload();
+      await diagram.getByRole("button", { name: "In-app notifications, approved" }).waitFor();
+      await diagram.getByRole("button", { name: "API gateway, proposed" }).waitFor();
+      await diagram.locator('.react-flow__edge[aria-label="In-app notification feed"]').waitFor({ state: "attached" });
+      assert.equal(await diagram.locator(".react-flow__edge:not([aria-label^='Proposed mapping'])").count(), 6);
+      assert.equal(await diagram.getByRole("button", { name: /Azure Key Vault/ }).count(), 1);
+      assert.equal(await diagram.locator(".react-flow__edge[aria-label='Proposed mapping from FastAPI backend to Azure Key Vault']").count(), 1);
+      await panel.evaluate((element) => { element.scrollTop = 40; });
+      await diagram.getByRole("button", { name: "Fit view" }).click();
+      await page.waitForFunction(() => {
+        const graph = document.querySelector('[aria-label="Application diagram"]');
+        const panel = graph?.closest('[role="tabpanel"]');
+        const bounds = graph?.getBoundingClientRect();
+        const edge = graph?.querySelector('[aria-label="In-app notification feed"] .react-flow__edge-path');
+        return panel?.scrollTop === 0 && edge && [...graph.querySelectorAll(".react-flow__node"), edge].every((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && rect.x >= bounds.x && rect.y >= bounds.y
+            && rect.right <= bounds.right && rect.bottom <= bounds.bottom;
+        });
+      });
+      if (process.env.AIAE_ARCHITECTURE_SCREENSHOTS) {
+        await page.screenshot({ path: join(process.env.AIAE_ARCHITECTURE_SCREENSHOTS, `notification-flow-${width}.png`) });
+      }
+      await diagram.getByRole("button", { name: "FastAPI backend, approved" }).click();
+      const backend = page.getByRole("dialog", { name: "FastAPI backend" });
+      await backend.getByText("Schedules reminders").waitFor();
+      await backend.getByRole("button", { name: "To Azure Key Vault" }).click();
+      await page.getByRole("dialog", { name: "Azure Key Vault" }).getByRole("button", { name: "FastAPI backend" }).waitFor();
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});

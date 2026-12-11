@@ -35,6 +35,18 @@ class DurableAgentRunTests(AgentLifecycleCase):
         """Run queued Clarification to its human gate with replayable progress."""
         await self._submit_worker_execution_and_event_replay()
 
+    async def test_plain_chat_keeps_the_worker_payload_compatible(self) -> None:
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            ChatAction(action="chat", message="Hello"),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, submitted.id)
+        assert run is not None
+        self.assertNotIn("review_intent", run.request_payload)
+
     async def test_chat_runs_while_a_lifecycle_command_is_still_active(self) -> None:
         async def submit(request):
             return await AgentRunService.submit(

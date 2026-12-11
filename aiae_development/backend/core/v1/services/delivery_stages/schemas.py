@@ -64,6 +64,7 @@ class ArchitectureView(StructuredOutput):
     controls: list[str]
     assumptions: list[str]
     not_applicable: ArchitectureOmission | None = None
+    runtime_model: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class ArchitectureCoverage(StructuredOutput):
@@ -90,9 +91,29 @@ class ArchitectureDesign(StructuredOutput):
     title: str
     views: list[ArchitectureView] = Field(min_length=2, max_length=2)
     technology_stack: list[ArchitectureStackItem] = Field(default_factory=list)
+    build_profile_id: str | None = None
     coverage: list[ArchitectureCoverage] = Field(min_length=1)
     decisions: list[str]
     unresolved_inputs: list[str]
+
+
+class ProjectDependency(StructuredOutput):
+    """A direct dependency provisioned for application Build."""
+
+    name: str
+    version: str
+    group: Literal["frontend", "backend", "feature", "frontend_tool", "backend_tool"]
+    purpose: str | None = None
+
+
+class ArchitectureReview(ArchitectureDesign):
+    """Include the current configured stack without rewriting a saved revision."""
+
+    configured_build_profile_id: str | None = None
+    configured_application_stack: list[ArchitectureStackItem] = Field(
+        default_factory=list
+    )
+    project_dependencies: list[ProjectDependency] = Field(default_factory=list)
 
 
 class SyntheticTable(StructuredOutput):

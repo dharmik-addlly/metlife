@@ -41,8 +41,15 @@ class CoverageCheck(StructuredOutput):
         min_length=1,
         description=(
             "Exact contiguous candidate text supporting a covered verdict, "
-            "not the source evidence or your own paraphrase. Null when missing."
+            "not the source evidence or your own paraphrase. Null when missing "
+            "or when a host-provided candidate_reference is selected."
         ),
+    )
+    candidate_reference: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Exact host-provided source reference for this coverage item, "
+        "when available. The host resolves it to the original code excerpt.",
     )
 
 

@@ -4,11 +4,13 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
 from core.v1.services.notifications import service
+from core.v1.services.notifications.live import recipient_key, signals
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.notification import (
     NotificationCounts,
@@ -61,6 +63,21 @@ async def unread_count(
     return await service.counts(session, principal, system_id)
 
 
+@router.get("/events")
+async def notification_events(
+    principal: Principal, session: Session
+) -> StreamingResponse:
+    """Refresh only the signed-in recipient's notification data."""
+    key = recipient_key(principal.workspace_id, principal.user_id)
+    # The request's authentication transaction must not hold a pooled connection.
+    await session.rollback()
+    return StreamingResponse(
+        signals.stream(key),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.patch("/{notification_id}/read", status_code=204)
 async def read_notification(
     notification_id: UUID, payload: ReadRequest, principal: Principal, session: Session
@@ -84,13 +101,5 @@ async def notification_details(
     notification_id: UUID,
     principal: Principal,
     session: Session,
-    view: Literal["inbox", "history"] = "inbox",
-    unread_only: bool = False,
 ):
-    return await service.notification_detail(
-        session,
-        principal,
-        notification_id,
-        view=view,
-        unread_only=unread_only,
-    )
+    return await service.notification_detail(session, principal, notification_id)

@@ -9,8 +9,7 @@ clarification answers and project notes.
 
 Return only `ContextPackageOutput`. Organize statements under short, distinct topic
 headings that fit the supplied documents. Keep the source headings and order when
-they make the project clearer. When several sources overlap, combine related
-topics under one plain-language heading. Never force a fixed outline or an empty
+they make the project clearer. When several sources overlap, combine related topics under one plain-language heading. Keep distinct capability IDs, rows, conditions and outcomes as separately traceable statements. Never force a fixed outline or an empty
 section. Do not return Markdown headings, the package title or a source register.
 
 Use `supported` for evidenced project facts, `assumption` for stated but unconfirmed

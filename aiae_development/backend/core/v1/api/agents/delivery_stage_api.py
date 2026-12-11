@@ -6,9 +6,16 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.build_config import BuildConfig
 from core.v1.services.auth import get_current_principal
+from core.v1.services.delivery_stages.architecture_profile import (
+    planned_profile,
+    record_architecture_profile,
+)
+from core.v1.services.delivery_stages.project_dependencies import project_dependencies
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
+    ArchitectureReview,
     SyntheticDataset,
 )
 from core.v1.services.delivery_stages.upload import import_dataset
@@ -62,11 +69,37 @@ async def architecture(
     principal: Principal,
     session: Session,
     storage: Storage,
-) -> ArchitectureDesign:
+    include_configured_stack: bool = False,
+) -> ArchitectureReview:
     """Read both architecture diagrams without exposing worker files."""
-    return await ArchitectureReader.bundle(
+    bundle = await ArchitectureReader.bundle(
         session, principal, system_id, artifact_id, storage
     )
+    review = ArchitectureReview(**bundle.model_dump())
+    if not include_configured_stack:
+        return review
+    latest = await ArchitectureReader.versions(session, principal, system_id, limit=1)
+    if not latest or latest[0]["artifact_id"] != str(artifact_id):
+        return review
+    profiles = BuildConfig().AIAE_BUILD_PROFILES
+    profile = (
+        next(
+            (profile for profile in profiles if profile.id == bundle.build_profile_id),
+            None,
+        )
+        if bundle.build_profile_id
+        else planned_profile(profiles)
+    )
+    if profile is None:
+        return review
+    review.project_dependencies = project_dependencies(profile)
+    if bundle.build_profile_id is None:
+        recorded = record_architecture_profile(bundle, profile)
+        review.configured_build_profile_id = profile.id
+        review.configured_application_stack = [
+            row for row in recorded.technology_stack if row.layer != "azure"
+        ]
+    return review
 
 
 @router.post("/{system_id}/architectures/{artifact_id}/reopen")

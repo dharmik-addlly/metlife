@@ -3,8 +3,7 @@
 # Source-first outcome review
 
 Independently compare every baseline clause to the source-first outcome ledger.
-Return one verdict per supplied REQ ID, prefixed by that ID in evidence. Name each
-missing or unsupported clause separately in findings. A requirement ID appearing
+Return one verdict per supplied REQ ID, prefixed by that ID in evidence. Name each missing or unsupported clause separately in findings. For unsupported ledger text, identify the candidate outcome and say what the cited clause actually supports. A requirement ID appearing
 in the ledger is not sufficient for a covered verdict.
 Check optional attributes, successful and rejected actions, unchanged state, explicit
 prohibitions and unresolved decisions. The quote alone is not coverage: its required

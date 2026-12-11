@@ -69,6 +69,7 @@ from model.api.v1.requirements import (
     StartTestCasesAction,
 )
 from utils.v1.constant import (
+    MAX_CONVERSATION_SECTION_KIND_LENGTH,
     MAX_CONVERSATION_VIEW_KEY_LENGTH,
     MAX_MESSAGE_BODY_LENGTH,
     MAX_QUESTION_SUGGESTED_ANSWERS,
@@ -262,7 +263,9 @@ class ChatAction(SourceSelectionRequest):
 
     action: Literal["chat"]
     conversation_id: UUID | None = None
-    section_kind: str | None = Field(default=None, max_length=80)
+    section_kind: str | None = Field(
+        default=None, max_length=MAX_CONVERSATION_SECTION_KIND_LENGTH
+    )
     stage_key: LifecycleStage | None = None
     view_key: str | None = Field(
         default=None,
@@ -270,6 +273,8 @@ class ChatAction(SourceSelectionRequest):
         max_length=MAX_CONVERSATION_VIEW_KEY_LENGTH,
     )
     message: str = Field(min_length=1, max_length=MAX_MESSAGE_BODY_LENGTH)
+    review_intent: Literal["answer", "suggest"] | None = None
+    review_artifact_id: UUID | None = None
 
 
 AgentStreamRequest = Annotated[

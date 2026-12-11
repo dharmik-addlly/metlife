@@ -13,6 +13,8 @@ from core.v1.services.build.schemas import (
     VerificationSuite,
 )
 from core.v1.services.build.validation import (
+    deferred_acceptance_cases,
+    open_build_decisions,
     source_contract,
     validate_files,
     validate_project,
@@ -217,6 +219,102 @@ class BuildContractTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ConflictError, "unmapped.*TC-002"):
             source_contract(revised, set(plan.plan.open_decisions))
+
+    def test_optional_case_waiting_for_policy_does_not_block_approved_work(self):
+        for mandatory, precondition, should_defer in (
+            ("No", "Blocked until: Governance approves the policy.", True),
+            ("Yes", "Blocked until: Governance approves the policy.", False),
+            ("No", "The policy is approved.", False),
+        ):
+            with self.subTest(mandatory=mandatory, precondition=precondition):
+                evidence = build_evidence(
+                    cases={
+                        "TC-001": "REQ-001: GET / succeeds with status 200.",
+                        "TC-002": "REQ-001: Verify the governance-controlled action.\n"
+                        f"- **Mandatory:** {mandatory}\n- **Preconditions:**\n"
+                        f"- {precondition}\n- **Steps:**\n1. Perform the action.",
+                    }
+                )
+                plan, _ = source_contract(evidence)
+                plan.test_dependencies = [
+                    TestPrerequisite(
+                        test_id="TC-001",
+                        test_quote="GET / succeeds with status 200.",
+                        required_task_ids=["TASK-001"],
+                        reason="Endpoint is in scope.",
+                    ),
+                    TestPrerequisite(
+                        test_id="TC-002",
+                        test_quote="Verify the governance-controlled action.",
+                        required_task_ids=[],
+                        status="unmapped",
+                        reason="Policy remains open.",
+                    ),
+                ]
+                ordinary_note = "Confirm target storage."
+                plan.plan.open_decisions = [ordinary_note]
+                repair_test_placement(plan.plan, plan.test_dependencies)
+                revised = replace(
+                    evidence,
+                    additional=tuple(
+                        replace(
+                            row,
+                            source=replace(row.source, content=plan.model_dump_json()),
+                        )
+                        if row.source.category == "implementation_plan"
+                        else row
+                        for row in evidence.additional
+                    ),
+                )
+                if not should_defer:
+                    with self.assertRaisesRegex(ConflictError, "unmapped.*TC-002"):
+                        source_contract(revised, set(plan.plan.open_decisions))
+                    continue
+                notes = open_build_decisions(revised)
+                self.assertEqual(notes, {ordinary_note})
+                effective, executable = source_contract(revised, notes)
+                self.assertEqual(executable, {"TC-001"})
+                self.assertEqual(
+                    [case.test_id for case in effective.test_dependencies], ["TC-001"]
+                )
+                self.assertEqual(effective.plan.tasks[0].test_ids, ["TC-001"])
+                self.assertEqual(len(plan.test_dependencies), 2)
+
+    def test_monthly_service_observation_is_deferred_but_fixture_case_still_runs(self):
+        precondition = (
+            "System operational logs and downtime monitoring telemetry are recorded "
+            "for a complete monthly evaluation window. "
+            "Documented planned maintenance periods are recorded."
+        )
+
+        def monthly_case(prerequisite: str) -> str:
+            return (
+                "REQ-001: Monthly availability review\n"
+                "- **Mandatory:** Yes\n"
+                "- **Preconditions:**\n"
+                f"- {prerequisite}\n"
+                "- **Steps:**\n1. Calculate availability from the supplied records.\n"
+                "- **Expected result:** Monthly availability is at least 99.5%."
+            )
+
+        evidence = build_evidence(
+            cases={
+                "TC-001": "REQ-001: GET / succeeds with status 200.",
+                "TC-002": monthly_case(precondition),
+                "TC-003": monthly_case("Use a synthetic fixture. " + precondition),
+            }
+        )
+        plan, active = source_contract(evidence)
+        self.assertEqual(active, {"TC-001", "TC-003"})
+        self.assertEqual(plan.plan.tasks[0].test_ids, ["TC-001", "TC-003"])
+        baseline = next(
+            row.source.content
+            for row in evidence.additional
+            if row.source.category == "test_case_baseline"
+        )
+        deferred = deferred_acceptance_cases(baseline, {"TC-002", "TC-003"})
+        self.assertEqual([case.test_id for case in deferred], ["TC-002"])
+        self.assertIn("Post-deployment", deferred[0].reason)
 
     def test_zero_tests_skips_and_timeout_cannot_pass(self):
         data = dict(

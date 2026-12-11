@@ -87,6 +87,7 @@ from core.v1.services.build.schemas import (
 )
 from core.v1.services.build.task_scope import TaskBuildScope, coding_verification
 from core.v1.services.build.validation import (
+    deferred_acceptance_cases,
     executor_identity,
     files_hash,
     input_manifest,
@@ -110,6 +111,7 @@ from core.v1.services.build.verification_revision import (
 )
 from core.v1.services.build.verification_strength import assess_verification
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
+from core.v1.services.requirements.case_baseline import case_sections
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ProviderUnavailableError
 
@@ -581,6 +583,26 @@ async def _draft_build(
     # Check hard blockers once before assessing notes. Task-owned notes are assessed
     # only for this task's dependency chain by the readiness step.
     plan, case_ids = source_contract(evidence, open_build_decisions(evidence))
+    baseline = next(s for s in request.sources if s.category == "test_case_baseline")
+    sections = case_sections(str(baseline.content))
+    deferred = deferred_acceptance_cases(
+        str(baseline.content), sections.keys() - case_ids
+    )
+    if deferred:
+        request = replace(
+            request,
+            sources=tuple(
+                replace(
+                    source,
+                    content="\n".join(
+                        body for key, body in sections.items() if key in case_ids
+                    ),
+                )
+                if source is baseline
+                else source
+                for source in request.sources
+            ),
+        )
     readiness = await assess_readiness(
         provider,
         request,
@@ -589,6 +611,7 @@ async def _draft_build(
         task=task_scope.task if task_scope else None,
         approved_plan=plan,
         completed_task_ids=task_scope.completed_task_ids if task_scope else (),
+        deferred_cases=tuple(deferred),
     )
     if readiness:
         reviewed_choices = {
@@ -665,7 +688,25 @@ async def _draft_build(
             validate_test_placement(plan.plan, plan.test_dependencies)
         plan, task_metadata = task_scope.constrain(plan, case_ids)
     report("environment", "Selecting a development environment from the approved plan")
-    profile = await select_runtime(provider, request, settings, previous)
+    from core.v1.services.delivery_stages.architecture_profile import (
+        architecture_profile_id,
+    )
+
+    architecture = next(
+        (
+            row.source.content
+            for row in evidence.additional
+            if row.source.category == "architecture_design"
+        ),
+        "",
+    )
+    profile_id = architecture_profile_id(architecture)
+    if profile_id:
+        profile = await select_runtime(
+            provider, request, settings, previous, planned_profile_id=profile_id
+        )
+    else:
+        profile = await select_runtime(provider, request, settings, previous)
     if baseline_project is not None:
         baseline_project.runtime_id = profile.id
     if previous is not None:
@@ -814,7 +855,7 @@ async def _draft_build(
                 if previous
                 else ()
             ),
-            *evidence.review_messages,
+            *evidence.generation_messages,
         ),
     )
     source_reference = source_reference_path(
@@ -1076,16 +1117,14 @@ async def _draft_build(
                         journal: Path = journal,
                         recovery_journal: Path = recovery_journal,
                         *,
-                        recover_edits: bool = False,
+                        edit_errors: str = "",
                     ) -> BuildProject:
                         """Resume this attempt with its frozen prompt and journal."""
                         feedback = state.feedback
                         active_journal = journal
-                        if recover_edits:
+                        if edit_errors:
                             active_journal = recovery_journal
-                            errors = rejected_edit_feedback(journal)
-                            if errors:
-                                feedback += "\n\nPrevious tool feedback:\n" + errors
+                            feedback += "\n\nPrevious tool feedback:\n" + edit_errors
                         return await code_with_tools(
                             provider,
                             replace(
@@ -1107,7 +1146,7 @@ async def _draft_build(
                             retain_tool_source,
                             allowed_tasks=allowed_tasks,
                             protected_paths=protected_paths | {"prototype.html"},
-                            recover_edits=recover_edits,
+                            recover_edits=bool(edit_errors),
                         )
 
                     try:
@@ -1124,19 +1163,23 @@ async def _draft_build(
                     except (CodingStalled, TimeoutError) as error:
                         if state.project is None:
                             raise
-                        if isinstance(error, CodingStalled) and not state.checks:
+                        if (
+                            isinstance(error, CodingStalled)
+                            and not state.checks
+                            and (edit_errors := rejected_edit_feedback(journal))
+                        ):
                             report(
                                 "recovery",
                                 "Recovering the edit against the saved files "
                                 "before testing",
                             )
                             try:
-                                state.project = await run_coder(recover_edits=True)
+                                state.project = await run_coder(edit_errors=edit_errors)
                             except (CodingStalled, TimeoutError) as recovery_error:
                                 # The tool loop saves each accepted edit. An unfinished
                                 # but valid candidate can still run independent checks.
                                 error = recovery_error
-                        elif isinstance(error, CodingStalled):
+                        elif isinstance(error, CodingStalled) and state.checks:
                             report(
                                 "repair",
                                 "Applying a targeted repair from failed checks",
@@ -1151,7 +1194,7 @@ async def _draft_build(
                                 "source-draft",
                             )
                         try:
-                            validate_project(state.project, plan, profile)
+                            await validate(state.project)
                         except ValueError as invalid_source:
                             if not isinstance(error, CodingStalled) or state.checks:
                                 raise error from None
@@ -1446,6 +1489,7 @@ async def _draft_build(
         status="checks_passed" if ready else "checks_failed",
         project=state.project,
         verification=verification,
+        deferred_cases=deferred,
         verification_policy_sha256=verification_policy(request, verification, profile),
         checks=state.checks,
         reviews=state.reviews,

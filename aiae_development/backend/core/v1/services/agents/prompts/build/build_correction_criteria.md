@@ -7,7 +7,7 @@ corrections from the supplied reviewer feedback. Quote the exact supporting feed
 for each item. Keep architecture, behavior, UI quality, portability, traceability and
 regression obligations distinct. Preserve specific receiving boundaries and operation
 sequences. Combine exact duplicates; do not replace several obligations with a vague
-"all standards" item. Assign stable COR-001 style IDs in source order.
+"all standards" item. Assign COR-001 style IDs in first-appearance order in the supplied feedback. When combining exact duplicates, use the first occurrence as the source-order anchor.
 
 Use a short, verbatim phrase that states the issue. Preserve capitalization and literal
 escape characters exactly as supplied. Feedback may contain serialized JSON diagnostics:

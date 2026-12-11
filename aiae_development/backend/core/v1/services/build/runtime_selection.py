@@ -52,14 +52,16 @@ def initial_request(evidence: ApprovedEvidence) -> AIRequest:
 
 
 def same_runtime(previous: BuildBundle, profile: BuildRuntimeProfile) -> bool:
-    """Retain frozen checks only when the runtime policy has not changed."""
+    """Keep existing source when only the image reference has changed."""
     prior_runtime = previous.runtime
     if prior_runtime is None:
         return False
-    profile_identity = profile_hash(profile)
-    return profile_identity in (
-        profile_hash(prior_runtime),
-        prior_runtime.provisioning_sha256,
+    excluded = {"image", "provisioning_sha256"}
+    return (
+        profile.model_dump(exclude=excluded)
+        == prior_runtime.model_dump(exclude=excluded)
+        or profile_hash(profile.model_copy(update={"image": prior_runtime.image}))
+        == prior_runtime.provisioning_sha256
     )
 
 
@@ -68,6 +70,8 @@ async def select_runtime(
     request: AIRequest,
     settings: BuildConfig,
     previous: BuildBundle | None,
+    *,
+    planned_profile_id: str | None = None,
 ) -> BuildRuntimeProfile:
     """Choose a compatible configured profile or fail with explicit environment gaps."""
     profiles = {profile.id: profile for profile in settings.AIAE_BUILD_PROFILES}
@@ -78,9 +82,24 @@ async def select_runtime(
             "No Build runtime profiles are configured. Set AIAE_BUILD_PROFILES "
             "or AIAE_BUILD_PROFILES_FILE to provision the required toolchain."
         )
+    if planned_profile_id is not None:
+        planned = profiles.get(planned_profile_id)
+        if planned is None or planned.allow_project_commands:
+            raise ConflictError(
+                "The Build profile recorded in Architecture is no longer available "
+                "as a fixed profile. Restore it or revise Architecture before building."
+            )
+        profiles = {planned.id: planned}
     if previous and previous.runtime:
         configured = profiles.get(previous.runtime.id)
         if configured and same_runtime(previous, configured):
+            if configured.image != previous.runtime.image:
+                return previous.runtime.model_copy(
+                    update={
+                        "image": configured.image,
+                        "provisioning_sha256": profile_hash(configured),
+                    }
+                )
             return previous.runtime
     catalogue = [profile.model_dump(mode="json") for profile in profiles.values()]
     selection_request = replace(

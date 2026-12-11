@@ -23,7 +23,7 @@ case requires multiple views or public interfaces, missing required controls or 
 in one of them is an application defect even if a later task owns its business operation.
 Distinguish that missing shared scaffolding from a test invoking a genuinely future
 operation. Cite the exact baseline clause supporting any claimed test overreach.
-For mixed failures, fix a demonstrated fixture/tool API defect first; keep genuine
+For mixed failures, select a demonstrated frozen verification fixture defect first when it prevents a valid run; keep genuine
 application failures visible for the next execution rather than rewriting their tests.
 Inspect all failed native testcases, not only the final log line. Group demonstrated
 fixture defects by their exact protected file paths into one verification diagnosis,

@@ -12,8 +12,7 @@ that finding. Keep separate findings when they require separate corrections.
 1. Trace each approved scenario to the person, system, or external party that starts
    it, then to what the person sees or the receiving system gets. Check that
    actions, sequencing, joins, roles, and visible confirmations match the sources.
-2. Challenge each consequential branch with boundary values, invalid inputs, access
-   restrictions, absent data, and evidenced errors. Check which prerequisites
+2. Challenge each consequential branch using applicable constraints and errors evidenced for that branch, such as boundary values, invalid inputs, access restrictions or absent data. Check which prerequisites
    prevent effects and whether recovery repeats any checks that may have changed.
    Flag treating a hold, attempt, or unresolved policy as success.
 3. Check that each citation supports the behavior, including material data lineage

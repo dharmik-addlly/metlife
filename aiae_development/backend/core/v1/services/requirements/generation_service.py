@@ -264,7 +264,7 @@ class RequirementsGenerationService:
                             )
                         ),
                     ),
-                    *evidence.review_messages,
+                    *evidence.generation_messages,
                     *(
                         (
                             AIMessage(
@@ -314,7 +314,9 @@ class RequirementsGenerationService:
                     elif evidence.prior is not None or result is not None:
                         result = await provider.generate(request)
                     elif requirement_ids is None:
-                        result = await generate_stories(provider, request, progress)
+                        result = await generate_stories(
+                            provider, request, progress, storage=storage
+                        )
                     else:
                         result = await generate_cases(
                             provider,
@@ -386,6 +388,7 @@ class RequirementsGenerationService:
                         require_candidate_quotes=True,
                         required_coverage_ids=scenario_ids,
                         retry_invalid_response=True,
+                        storage=storage,
                     )
                     result = replace(
                         result,

@@ -28,6 +28,7 @@ async def context_chat_agent(
         raise RuntimeError("Context chat requires the accepted message ID.")
     selected = state.get("artifact_ids")
     artifact_ids = None if selected is None else [UUID(value) for value in selected]
+    review_artifact = state.get("review_artifact_id")
     response = await ContextChatService.respond(
         context.session,
         context.principal,
@@ -38,6 +39,9 @@ async def context_chat_agent(
         context.provider,
         context.storage,
         context.correlation_id,
+        review_intent=state.get("review_intent"),
+        review_artifact_id=UUID(review_artifact) if review_artifact else None,
+        review_section_kind=state.get("review_section_kind"),
         progress=runtime.stream_writer,
         stream_answer=lambda text: runtime.stream_writer(
             {"kind": "chat_delta", "text": text}

@@ -124,6 +124,9 @@ class ContextAgentState(TypedDict, total=False):
     decision: str
     review_comment: str
     request_message_id: str
+    review_intent: Literal["answer", "suggest"] | None
+    review_artifact_id: str | None
+    review_section_kind: str | None
     chat_message_id: str
     last_execution_id: str
     error_code: str

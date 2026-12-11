@@ -309,6 +309,14 @@ class TaskBuildResult(BuildModel):
     pull_request_url: str | None = None
 
 
+class DeferredAcceptanceCase(BuildModel):
+    """Keep an approved optional hold distinct from an executed check."""
+
+    test_id: str
+    requirement_ids: list[str]
+    reason: str
+
+
 class BuildBundle(BuildModel):
     """Save the source, protected checks and complete repair history together."""
 
@@ -317,6 +325,7 @@ class BuildBundle(BuildModel):
     status: Literal["checks_passed", "checks_failed"]
     project: BuildProject
     verification: VerificationSuite
+    deferred_cases: list[DeferredAcceptanceCase] = Field(default_factory=list)
     verification_policy_sha256: str | None = None
     checks: list[BuildCheck] = Field(min_length=1)
     reviews: list[BuildReview] = Field(default_factory=list)

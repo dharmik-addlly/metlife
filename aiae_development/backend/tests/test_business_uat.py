@@ -21,7 +21,7 @@ from core.v1.services.requirements.test_case_editing import TestCaseEdit, _rende
 from model.database.v1 import WorkItem
 from tests.agent_stream_results import _agent_result
 from tests.test_build import verification
-from utils.v1.errors import BadRequestError
+from utils.v1.errors import BadRequestError, ConflictError
 
 BASELINE = """## TC-001 · Submit an order
 
@@ -196,6 +196,29 @@ class BusinessUATTests(unittest.IsolatedAsyncioTestCase):
             "The order confirmation is displayed",
         )
 
+    async def test_unprojectable_approved_business_case_is_not_exported(self):
+        """Report the specific unresolved approved case and cache no projection."""
+        baseline = BASELINE.replace(
+            "## TC-002 · Inspect database constraints\n",
+            "## TC-002 · Inspect database constraints\n- **Audience:** business\n"
+            "- **Business workflow:** Database review\n",
+        )
+        draft = scope()
+        draft.cases[1] = UATCaseScope(
+            test_id="TC-002",
+            audience="business",
+            workflow="Database review",
+            reason="The approved case only calls for direct database inspection.",
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(draft, "unprojectable"))
+        )
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(ConflictError, "TC-002"):
+                await business_uat_scope(baseline, provider=provider, cache_root=root)
+            self.assertIsNone(read_business_uat_scope(baseline, root))
+
     async def test_business_export_excludes_technical_but_preserves_evidence(self):
         suite = verification()
         suite.cases.append(
@@ -207,6 +230,7 @@ class BusinessUATTests(unittest.IsolatedAsyncioTestCase):
             verification=suite,
             checks=[SimpleNamespace(test_reports={})],
             task_results=[],
+            deferred_cases=[],
         )
         business = list(
             csv.DictReader(StringIO(uat_csv(bundle, BASELINE, scope=scope())))

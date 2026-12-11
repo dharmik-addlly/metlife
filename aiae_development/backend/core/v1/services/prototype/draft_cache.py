@@ -34,9 +34,17 @@ from core.v1.services.agents.runtime.quality_review import (
     review_artifact,
 )
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.delivery_stages.fixture_repair import (
+    SyntheticDatasetRevision,
+    apply_fixture_revision,
+    fixture_revision_request,
+)
+from core.v1.services.delivery_stages.schemas import SyntheticDataset
 from core.v1.services.prototype.application_revision import (
+    InvalidApplicationRevisionError,
     PrototypeApplicationRevision,
     apply_revision,
+    has_document_end,
     revision_request,
 )
 from core.v1.services.prototype.schemas import PrototypeApplication
@@ -51,9 +59,10 @@ def _repair_request(
     feedback: list[str],
     *,
     resumed: bool = False,
+    replace_document: bool = False,
 ) -> AIRequest:
     """Preserve review findings without sending conflicting repair instructions."""
-    if isinstance(candidate, PrototypeApplication):
+    if isinstance(candidate, PrototypeApplication) and not replace_document:
         # revision_request attaches the authoritative HTML once, after this guidance.
         guidance = render_prompt(
             "interactive_prototype/draft_cache_messages",
@@ -64,7 +73,14 @@ def _repair_request(
         messages = (AIMessage(role="user", text=guidance),)
     else:
         guidance = (
-            render_prompt("interactive_prototype/draft_cache_messages", "guidance_when")
+            render_prompt(
+                "interactive_prototype/draft_cache_messages",
+                "replace_application_document",
+            )
+            if replace_document
+            else render_prompt(
+                "interactive_prototype/draft_cache_messages", "guidance_when"
+            )
             if resumed
             else render_prompt(
                 "interactive_prototype/draft_cache_messages", "guidance_otherwise"
@@ -110,6 +126,8 @@ async def reviewed_draft(
     repair_review_evidence: Callable[[BaseModel, QualityReviewError], Awaitable[bool]]
     | None = None,
     refresh_feedback: str | None = None,
+    reserve_review_repair: bool = False,
+    format_repair_feedback: Callable[[str], str] | None = None,
 ) -> BaseModel:
     """Reuse a checked draft. Only intermediate evidence can skip its own review."""
 
@@ -121,6 +139,43 @@ async def reviewed_draft(
             report_progress(
                 progress, stage=stage, step=step, message=message, status=status
             )
+
+    def repair(
+        candidate: BaseModel | None,
+        feedback: list[str],
+        *,
+        resumed: bool = False,
+        replace_document: bool = False,
+    ) -> AIRequest:
+        notes = (
+            [format_repair_feedback(item) for item in feedback]
+            if format_repair_feedback
+            else feedback
+        )
+        if isinstance(candidate, SyntheticDataset):
+            return fixture_revision_request(request, candidate, notes)
+        if isinstance(candidate, PrototypeApplication):
+            if not has_document_end(candidate.html):
+                # A truncated draft has no dependable application to preserve.
+                # Scoped revisions can still refer to the complete prior version.
+                candidate = (
+                    initial_candidate
+                    if isinstance(initial_candidate, PrototypeApplication)
+                    and has_document_end(initial_candidate.html)
+                    else None
+                )
+                replace_document = True
+            elif not replace_document:
+                return revision_request(
+                    _repair_request(request, candidate, notes), candidate
+                )
+        return _repair_request(
+            request,
+            candidate,
+            notes,
+            resumed=resumed,
+            replace_document=replace_document,
+        )
 
     independent_review = review_request or (
         replace(request, messages=review_messages)
@@ -196,11 +251,7 @@ async def reviewed_draft(
             except ProviderUnavailableError as error:
                 if error.error_code != "provider_invalid_response":
                     raise
-    current = (
-        request
-        if refresh_feedback is None
-        else _repair_request(request, None, [refresh_feedback])
-    )
+    current = request if refresh_feedback is None else repair(None, [refresh_feedback])
     rejected = 0
     feedback_history = [] if refresh_feedback is None else [refresh_feedback]
     repair_candidate = cached_candidate or initial_candidate
@@ -240,8 +291,11 @@ async def reviewed_draft(
                     recheck_rejected is not None and recheck_rejected(detail)
                 )
                 if not recheck_candidate:
-                    current = _repair_request(
-                        request, candidate, feedback_history, resumed=True
+                    current = repair(
+                        candidate,
+                        feedback_history,
+                        resumed=True,
+                        replace_document=saved.get("replace_document") is True,
                     )
                 if repair_review_evidence is not None:
                     with suppress(ValidationError):
@@ -257,7 +311,11 @@ async def reviewed_draft(
         and await repair_review_evidence(repair_candidate, saved_review)
     ):
         recheck_candidate = True
-    for attempt in range(max_attempts):
+    review_repair_reserved = reserve_review_repair
+    attempt_limit = max_attempts
+    attempt = 0
+    while attempt < attempt_limit:
+        attempt += 1
         reviewing = False
         try:
             if recheck_candidate and repair_candidate is not None:
@@ -265,27 +323,28 @@ async def reviewed_draft(
                 output = repair_candidate
                 current = request
             else:
-                generated_request = (
-                    revision_request(current, repair_candidate)
-                    if isinstance(repair_candidate, PrototypeApplication)
-                    else current
-                )
                 drafting_progress(
                     "generating", "Designing the application architecture"
                 )
-                result = await provider.generate(generated_request)
+                result = await provider.generate(current)
                 drafting_progress(
                     "generating", "Application architecture drafted", "completed"
                 )
                 usage.append(result)
-                output = (
-                    apply_revision(
+                if current.response_schema is PrototypeApplicationRevision:
+                    assert isinstance(repair_candidate, PrototypeApplication)
+                    output = apply_revision(
                         repair_candidate,
                         PrototypeApplicationRevision.model_validate(result.output),
                     )
-                    if isinstance(repair_candidate, PrototypeApplication)
-                    else current.response_schema.model_validate(result.output)
-                )
+                elif current.response_schema is SyntheticDatasetRevision:
+                    assert isinstance(repair_candidate, SyntheticDataset)
+                    output = apply_fixture_revision(
+                        repair_candidate,
+                        SyntheticDatasetRevision.model_validate(result.output),
+                    )
+                else:
+                    output = current.response_schema.model_validate(result.output)
             repair_candidate = output
             drafting_progress(
                 "validating",
@@ -328,6 +387,20 @@ async def reviewed_draft(
                         review_context,
                         sources=(*review_context.sources, *supplemental),
                     )
+                if storage is not None:
+                    await save_json(
+                        storage,
+                        repair_key,
+                        {
+                            "candidate": output.model_dump(mode="json"),
+                            "feedback": feedback_history[-1]
+                            if feedback_history
+                            else "",
+                            "feedback_history": feedback_history,
+                            "rejected_candidates": rejected,
+                            "pending_review": True,
+                        },
+                    )
                 reviewing = True
                 usage.append(
                     await review_artifact(
@@ -340,6 +413,7 @@ async def reviewed_draft(
                         if review_request is not None
                         else None,
                         include_generation_contract=independent_review is None,
+                        storage=storage,
                         **review_options,
                     )
                 )
@@ -376,9 +450,11 @@ async def reviewed_draft(
                     raise
                 pending_review = True
             detail = getattr(exc, "detail", exc.message)
+            replace_document = isinstance(exc, InvalidApplicationRevisionError)
             if not pending_review:
                 rejected += 1
-                feedback_history.append(detail)
+                if not replace_document:
+                    feedback_history.append(detail)
             if storage is not None and repair_candidate is not None:
                 await save_json(
                     storage,
@@ -389,10 +465,22 @@ async def reviewed_draft(
                         "feedback_history": feedback_history,
                         "rejected_candidates": rejected,
                         "pending_review": pending_review,
+                        "replace_document": replace_document,
                     },
                 )
-            if pending_review or attempt == max_attempts - 1:
+            semantic_rejection = isinstance(exc, QualityReviewError)
+            if pending_review:
                 raise
+            if attempt == attempt_limit:
+                # An unusable patch has produced no candidate to validate. Give
+                # its full-document fallback one turn, even on the last attempt.
+                if attempt > max_attempts or not (
+                    replace_document or (review_repair_reserved and semantic_rejection)
+                ):
+                    raise
+                attempt_limit += 1
+            if semantic_rejection:
+                review_repair_reserved = False
             report_progress(
                 progress,
                 stage=stage,
@@ -407,5 +495,9 @@ async def reviewed_draft(
             ):
                 recheck_candidate = True
             else:
-                current = _repair_request(request, repair_candidate, feedback_history)
+                current = repair(
+                    repair_candidate,
+                    feedback_history,
+                    replace_document=replace_document,
+                )
     raise AssertionError("Unreachable generation attempt")

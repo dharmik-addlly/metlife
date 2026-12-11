@@ -20,6 +20,7 @@ from core.v1.services.context.source_context_builder import (
     SourceFingerprintState,
 )
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.decision_context import load_decision_messages
 from core.v1.services.lifecycle.evidence_queries import (
     latest_artifact_object,
     require_approved_artifacts,
@@ -70,6 +71,12 @@ class DataDesignEvidence:
     review_messages: tuple[AIMessage, ...]
     prior: EvidenceItem | None
     source_artifact_ids: list[UUID] | None = None
+    decision_messages: tuple[AIMessage, ...] = ()
+
+    @property
+    def generation_messages(self) -> tuple[AIMessage, ...]:
+        """Supply prior decisions separately from feedback on this artifact."""
+        return (*self.decision_messages, *self.review_messages)
 
 
 class DataDesignEvidenceService:
@@ -138,6 +145,10 @@ class DataDesignEvidenceService:
             source_artifact_ids = await DataDesignEvidenceService.selected_source_ids(
                 session, system_id, conversation.system_version_id, catalog[0].id
             )
+        # Snapshot answers for this run without invalidating prior approval lineage.
+        decision_messages = await load_decision_messages(
+            session, system_id, conversation.system_version_id
+        )
         await session.commit()
         raw_context = await SourceContextBuilder().build(
             session,
@@ -192,6 +203,7 @@ class DataDesignEvidenceService:
             ),
             prior=prior,
             source_artifact_ids=source_artifact_ids,
+            decision_messages=decision_messages,
         )
 
     @staticmethod

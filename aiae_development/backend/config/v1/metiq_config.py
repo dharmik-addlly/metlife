@@ -31,16 +31,16 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_REVIEW_THINKING_LEVEL: Literal["low", "medium", "high"] = "high"
     GEMINI_ROUTING_THINKING_LEVEL: Literal["low", "medium", "high"] = "low"
     GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v7"
-    GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v12"
+    GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v14"
     GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v14"
-    GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v15"
+    GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v16"
     GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v18"
     GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v7"
-    GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v11"
-    GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v15"
-    GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v11"
-    GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v17"
-    GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v27"
+    GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v12"
+    GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v16"
+    GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v12"
+    GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v18"
+    GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v29"
     GEMINI_PROTOTYPE_MAX_OUTPUT_TOKENS: int = Field(default=32768, ge=1024, le=65536)
     GEMINI_HISTORY_MESSAGE_LIMIT: int = Field(default=40, gt=0)
     GEMINI_MAX_SOURCE_ARTIFACTS: int = Field(default=20, gt=0)

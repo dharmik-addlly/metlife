@@ -5,15 +5,32 @@ from uuid import UUID, uuid4
 
 from core.v1.services.build.schemas import BuildReview
 from core.v1.services.build.task_scope import TaskBuildScope
-from core.v1.services.build.validation import files_hash
+from core.v1.services.build.validation import (
+    deferred_acceptance_cases,
+    files_hash,
+    open_build_decisions,
+    source_contract,
+)
 from core.v1.services.github.task_delivery import qualified_task_build
-from core.v1.services.planning.schemas import PlanningBundle
 from tests.agent_stream_results import _agent_result
 from tests.test_github_build_delivery import GitHubDeliveryCase
 from utils.v1.errors import ConflictError
 
 
 class TaskBuildLifecycleTests(GitHubDeliveryCase):
+    build_cases = {
+        "TC-001": "REQ-001: GET / succeeds with status 200.",
+        "TC-002": (
+            "REQ-001: Measure monthly availability.\n"
+            "- **Mandatory:** No\n"
+            "- **Preconditions:**\n"
+            "- Post-deployment: Collect a full month of real monitoring logs.\n"
+            "- **Steps:**\n"
+            "1. Measure unplanned availability from the logs.\n"
+            "- **Expected result:** Availability meets the approved target."
+        ),
+    }
+
     async def test_failed_task_retry_preserves_user_feedback_before_generation(self):
         from sqlalchemy import select
 
@@ -46,16 +63,18 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
             replacement_base_sha: str | None = None,
             replacement_seed=None,
         ):
-            plan = PlanningBundle.model_validate_json(
-                next(
-                    row.source.content
-                    for row in evidence.additional
-                    if row.source.category == "implementation_plan"
-                )
+            plan, cases = source_contract(evidence, open_build_decisions(evidence))
+            baseline = next(
+                row.source.content
+                for row in evidence.additional
+                if row.source.category == "test_case_baseline"
             )
-            metadata = task_scope.constrain(plan, {"TC-001"})[1] if task_scope else None
+            metadata = task_scope.constrain(plan, cases)[1] if task_scope else None
             result = self.output.model_copy(deep=True)
             result.task_execution = metadata
+            result.deferred_cases = deferred_acceptance_cases(
+                baseline, self.build_cases.keys() - cases
+            )
             if replacement_base_sha:
                 result.repository_baseline = {
                     "base_sha": replacement_base_sha,
@@ -169,6 +188,10 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
             final = bundle.json()
             self.assertIsNone(final["task_execution"])
             self.assertEqual(final["task_results"][0]["status"], "merged")
+            self.assertEqual(final["task_results"][0]["test_ids"], ["TC-001"])
+            self.assertEqual(
+                [case["test_id"] for case in final["deferred_cases"]], ["TC-002"]
+            )
             task_id = final["task_results"][0]["artifact_id"]
             self.assertNotEqual(final_id, task_id)
             repeated = await self._stream({"action": "start_build"})

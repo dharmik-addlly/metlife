@@ -78,8 +78,7 @@ For browser observations include the screen or route, viewport and state. Identi
 source-only observations and record unavailable rendered comparison in limitations
 when an approved visual design is in scope.
 
-Explicit reviewer requests for architecture, maintainability, portability and visual
-quality are acceptance conditions, even when generated functional tests pass. Audit
+Within approved scope, explicit reviewer requests for architecture, maintainability, portability and visual quality are acceptance conditions, even when generated functional tests pass. Audit
 each requested change against current source. Missing typed settings, per-request
 engine creation, SQL in HTTP routes, missing requested composition boundaries,
 worker-only setup instructions and an unchanged requested UI redesign remain material

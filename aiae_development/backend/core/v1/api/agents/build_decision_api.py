@@ -36,6 +36,13 @@ class BuildDecisionReply(StrictRequest):
     answer: str = Field(min_length=1, max_length=2000)
 
 
+class BuildChatReply(StrictRequest):
+    """Send a natural-language reply against the displayed decision inventory."""
+
+    scope_key: str = Field(pattern=r"^build-decisions-[0-9a-f]{16}$")
+    message: str = Field(min_length=1, max_length=2000)
+
+
 @router.get(_BUILD_DECISIONS)
 async def read_build_decisions(
     system_id: UUID,
@@ -69,6 +76,29 @@ async def answer_build_decision(
             payload.scope_key,
             payload.decision_id,
             answer,
+            get_request_correlation_id(request),
+        ),
+    )
+
+
+@router.post(_BUILD_DECISIONS + "/reply")
+async def answer_build_decisions_from_chat(
+    system_id: UUID,
+    payload: BuildChatReply,
+    request: Request,
+    principal: Principal,
+    session: Session,
+    storage: Storage,
+) -> dict:
+    """Save unambiguous Build answers together, or leave ordinary chat untouched."""
+    return await project_build_decisions(
+        session,
+        principal,
+        system_id,
+        storage,
+        chat_reply=(
+            payload.scope_key,
+            payload.message.strip(),
             get_request_correlation_id(request),
         ),
     )

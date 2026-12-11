@@ -27,7 +27,7 @@ from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.model_generation import generate_checked
 from core.v1.services.build.schemas import BuildModel
 from core.v1.services.requirements.case_baseline import case_sections
-from utils.v1.errors import ConflictError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class BusinessUATPreparationRequired(ConflictError):
@@ -38,6 +38,10 @@ class BusinessUATPreparationRequired(ConflictError):
         super().__init__(
             "Prepare the business UAT sheet before opening this handover package."
         )
+
+
+class _MissingApprovedBusinessProof(ValueError):
+    """Attach approved case IDs to an incomplete UAT projection retry."""
 
 
 class UATCaseScope(BuildModel):
@@ -184,15 +188,6 @@ async def business_uat_scope(
     async def validate(value: UATScope) -> None:
         """Validate the complete audience projection against the approved baseline."""
         value.validate_ids(set(details))
-        if any(
-            case.audience == "business"
-            and (case.business_steps is None or not case.business_scenario)
-            for case in value.cases
-        ):
-            raise ValueError(
-                "Supply business-readable scenario titles, user-executable steps "
-                "and expected results, including for cases with approved audiences."
-            )
         actual = {case.test_id: case for case in value.cases}
         if any(
             (actual[case.test_id].audience, actual[case.test_id].workflow)
@@ -201,6 +196,29 @@ async def business_uat_scope(
         ):
             raise ValueError(
                 "Preserve classifications already approved in the baseline."
+            )
+        missing = {
+            case.test_id
+            for case in value.cases
+            if case.audience == "business"
+            and (case.business_steps is None or not case.business_scenario)
+        }
+        approved_missing = sorted(
+            case.test_id
+            for case in classified
+            if case.audience == "business" and case.test_id in missing
+        )
+        if approved_missing:
+            raise _MissingApprovedBusinessProof(
+                f"Could not prepare a user-observable business UAT view for "
+                f"{', '.join(approved_missing)}. Check that the approved cases "
+                "specify product actions and visible outcomes. Do not invent "
+                "results or change the approved audience."
+            )
+        if missing:
+            raise ValueError(
+                "Supply business scenario titles, product steps and visible results "
+                f"for {', '.join(sorted(missing))}."
             )
 
         await review_artifact(
@@ -219,6 +237,11 @@ async def business_uat_scope(
             ),
         )
 
-    scope = await generate_checked(provider, request, validate)
+    try:
+        scope = await generate_checked(provider, request, validate)
+    except ProviderUnavailableError as error:
+        if isinstance(error.__cause__, _MissingApprovedBusinessProof):
+            raise ConflictError(str(error.__cause__)) from error
+        raise
     save_snapshot(cache, scope)
     return scope

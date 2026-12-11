@@ -11,6 +11,36 @@ function nextLine(lines, index) {
   return index;
 }
 
+const questionLead = /^(?:\*\*)?Question(?:\*\*)?:(?:\*\*)?\s*/i;
+const answerLead = /(?:^|\s)(?:\*\*)?Suggested answer(?:\*\*)?:(?:\*\*)?\s*/i;
+
+function structureSuggestions(blocks) {
+  const formatted = [];
+  for (let index = 0; index < blocks.length; index += 1) {
+    const block = blocks[index];
+    const next = blocks[index + 1];
+    const lead = block.type === "paragraph" && block.text.match(questionLead);
+    if (lead) {
+      const text = block.text.slice(lead[0].length);
+      const inlineAnswer = text.match(answerLead);
+      const separateAnswer = !inlineAnswer && next?.type === "paragraph"
+        && next.text.match(answerLead);
+      const label = inlineAnswer || (separateAnswer?.index === 0 && separateAnswer);
+      if (label) {
+        const question = (inlineAnswer ? text.slice(0, label.index) : text).trim();
+        const answer = (inlineAnswer ? text : next.text).slice(label.index + label[0].length).trim();
+        if (question && answer) {
+          formatted.push({ type: "suggestion", question, answer });
+          if (!inlineAnswer) index += 1;
+          continue;
+        }
+      }
+    }
+    formatted.push(block);
+  }
+  return formatted;
+}
+
 export function conversationBlocks(value) {
   const blocks = [];
   const lines = value.split(/\r?\n/);
@@ -62,5 +92,5 @@ export function conversationBlocks(value) {
     if (previous?.type === "paragraph" && lines[index - 1]?.trim()) previous.text += ` ${line.trim()}`;
     else blocks.push({ type: "paragraph", text: line.trim() });
   }
-  return blocks;
+  return structureSuggestions(blocks);
 }

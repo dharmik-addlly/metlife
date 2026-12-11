@@ -6,7 +6,8 @@ Show how data enters, is checked or changed, and reaches a destination or stops.
 Use the approved context, requirements, source catalog, and mappings to establish
 scope. Use original material for supporting detail. A prior draft is not evidence.
 If a material rule is missing or sources disagree without an approved resolution,
-record the decision needed in `unresolved_questions`. Stop only the dependent path.
+record the decision needed in `unresolved_questions`. Use one answerable question per
+decision and omit duplicates. Stop only the dependent path.
 
 ## Model the journey
 
@@ -23,7 +24,7 @@ record the decision needed in `unresolved_questions`. Stop only the dependent pa
   Distinct causes may share an outcome. Do not invent checks, controls, fallback
   behavior, or user-facing error copy.
 - Keep independent arrivals separate until an evidenced matching rule joins them.
-  For several independent starts, use one neutral arrival router (`kind: router`)
+  For several independent starts, use one neutral arrival router as a diagram-only construct (`kind: router`)
   with no inputs or outputs. Its transition labels name the triggers.
 - Use an `action` for one continuation, a `decision` for explicit alternatives, and an
   `outcome` for the end of a path. Label an unconditional edge “Continue”. Use

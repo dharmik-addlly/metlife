@@ -6,9 +6,9 @@
 
 <!-- Purpose: Gives the repair model the current statements and material review findings. -->
 <!-- prompt: current_package -->
-Current package:
+Current package, for exact statement anchors:
 {package_model_dump_json}
-Material review findings:
+Material review findings to verify against evidence:
 {findings}
 <!-- /prompt -->
 
@@ -16,5 +16,5 @@ Material review findings:
 
 <!-- Purpose: Requests a correction to a statement edit rejected by the application. -->
 <!-- prompt: correct_this_rejected_edit -->
-Correct this rejected edit: {str_error}
+Correct the rejected edit for this validation issue: {str_error}. Verify the exact heading and old statement against the current package and retain unrelated valid edits.
 <!-- /prompt -->

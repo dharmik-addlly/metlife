@@ -8,13 +8,13 @@ approved flow and requirements for how data is used.
 ## Entities and scope
 
 - Keep every approved entity ID and field name unchanged. Keep each mapping ID on
-  its approved target field. Add fields to existing entities only when the flow needs
-  them. Do not add or renumber entities. Number relationships from `REL-001`.
+  its approved target field. Add fields to existing entities only when the approved flow needs them and label those additions proposed. A missing independent record belongs in mapping_blockers, not in an existing field. Do not add or renumber entities. Number relationships from `REL-001`.
 - Preserve independent records and history. If an approved flow step needs a separate
   record and no approved entity can represent it, add a `mapping_blockers` entry with
   the exact flow step ID and a short explanation of what Field Mapping must add.
   Model the unaffected scope. Do not hide history in a current-value field or include
   example record values. Use `unresolved_questions` for decisions that do not block mapping.
+  Write one answerable question per decision and omit duplicates.
 - Give an evidence-backed `design_rationale`. If the model is empty, explain whether
   no entities are needed or Field Mapping is missing an entity. Keep approved stateless
   contracts without presenting them as stored tables. Do not choose physical storage.

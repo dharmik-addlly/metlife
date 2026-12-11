@@ -4,6 +4,8 @@ Business completeness and semantics remain model judgments. The application only
 requires actionable, cited findings and prevents an unresolved review from passing.
 """
 
+import ast
+import hashlib
 import json
 import logging
 import re
@@ -37,6 +39,8 @@ from core.v1.services.agents.runtime.schemas import (
     RequirementsBaselineOutput,
     TestCaseBaselineOutput,
 )
+from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import ProviderUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -119,12 +123,15 @@ def _candidate_locations(value: object) -> dict[str, object]:
 
 
 def _candidate_pointer(location: str) -> str:
-    """Normalize simple, unambiguous JSONPath fields and indexes to JSON Pointer."""
-    if not re.fullmatch(
-        r"\$(?:\.[A-Za-z_][A-Za-z0-9_]*|\[(?:0|[1-9][0-9]*)\])+", location
-    ):
+    """Normalize simple absolute or relative indexed paths to JSON Pointer."""
+    path = (
+        "$." + location
+        if "[" in location and re.match(r"^[A-Za-z_]", location)
+        else location
+    )
+    if not re.fullmatch(r"\$(?:\.[A-Za-z_][A-Za-z0-9_]*|\[(?:0|[1-9][0-9]*)\])+", path):
         return location
-    parts = re.findall(r"\.([A-Za-z_][A-Za-z0-9_]*)|\[([0-9]+)\]", location)
+    parts = re.findall(r"\.([A-Za-z_][A-Za-z0-9_]*)|\[([0-9]+)\]", path)
     return "/" + "/".join(field or index for field, index in parts)
 
 
@@ -202,6 +209,48 @@ def source_need_inventory(sources: tuple[AISource, ...]) -> dict[str, str]:
     return inventory
 
 
+def _matches_scoped_quote(path: str, quote: str, source: str) -> bool:
+    """Bind code evidence to its case while tolerating Python formatting changes."""
+    if not quote.strip():
+        return False
+    if quote.strip() in source:
+        return True
+    if not path.endswith(".py"):
+        return " ".join(quote.split()) in " ".join(source.split())
+
+    def parse_statements(content: str) -> list[ast.stmt]:
+        """Parse an indented test body without changing multiline string values."""
+        try:
+            return ast.parse(content).body
+        except IndentationError:
+            wrapper = ast.parse("def _citation_scope():\n" + content)
+            return wrapper.body[0].body
+
+    try:
+        quoted = parse_statements(quote)
+        original = ast.Module(body=parse_statements(source), type_ignores=[])
+    except SyntaxError, ValueError:
+        return False
+    if not quoted:
+        return False
+    expected = [ast.dump(statement) for statement in quoted]
+    for node in ast.walk(original):
+        for _, value in ast.iter_fields(node):
+            if (
+                not isinstance(value, list)
+                or not value
+                or not all(isinstance(statement, ast.stmt) for statement in value)
+            ):
+                continue
+            statements = [ast.dump(statement) for statement in value]
+            if any(
+                statements[index : index + len(expected)] == expected
+                for index in range(len(statements) - len(expected) + 1)
+            ):
+                return True
+    return False
+
+
 async def review_artifact(
     provider: AIProvider,
     request: AIRequest,
@@ -215,7 +264,9 @@ async def review_artifact(
     enforce_source_inventory: bool = True,
     coverage_subjects: dict[str, tuple[str, str]] | None = None,
     coverage_citations: dict[str, tuple[str, str]] | None = None,
+    coverage_references: dict[str, dict[str, tuple[str, str]]] | None = None,
     retry_invalid_response: bool = True,
+    storage: ArtifactStorage | None = None,
 ) -> AIResult:
     """Run one complete evidence comparison and identify repairable item findings."""
     started = perf_counter()
@@ -349,15 +400,74 @@ async def review_artifact(
         if isinstance(output, ContextPackageOutput)
         else None
     )
+    review_key = (
+        "review-cache/"
+        + hashlib.sha256(
+            json.dumps(
+                {
+                    "contract": "artifact-review-v3",
+                    "prompt": review_request.system_instruction,
+                    "version": review_request.prompt_version,
+                    "model": review_request.model,
+                    "thinking": review_request.thinking_level,
+                    "max_output_tokens": review_request.max_output_tokens,
+                    "messages": [(m.role, m.text) for m in review_request.messages],
+                    "sources": [
+                        (
+                            str(s.artifact_id),
+                            s.category,
+                            s.display_name,
+                            s.media_type,
+                            hashlib.sha256(
+                                s.content
+                                if isinstance(s.content, bytes)
+                                else s.content.encode()
+                            ).hexdigest(),
+                        )
+                        for s in review_request.sources
+                    ],
+                    "candidate_schema": output.model_json_schema(),
+                    "review_schema": ArtifactQualityReview.model_json_schema(),
+                    "quotes": require_candidate_quotes,
+                    "inventory": enforce_source_inventory,
+                    "required_ids": sorted(required_ids),
+                    "subjects": coverage_subjects,
+                    "citations": coverage_citations,
+                    "references": coverage_references,
+                },
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()
+        + ".json"
+    )
+    cached = (
+        await read_json(storage, review_key, 5_000_000) if storage is not None else None
+    )
     original_messages = review_request.messages
     citation_messages = original_messages
     review_results = []
     diagnostics = {"candidate_type": type(output).__name__, "attempts": []}
     for attempt in range(3):
         try:
-            result = await provider.generate(review_request)
+            if cached is not None:
+                result = AIResult(
+                    output=cached,
+                    provider="reviewed-cache",
+                    model=review_request.model,
+                    input_token_count=0,
+                    output_token_count=0,
+                    latency_ms=0,
+                    response_hash=hashlib.sha256(
+                        json.dumps(cached, sort_keys=True).encode()
+                    ).hexdigest(),
+                )
+                cached = None
+            else:
+                result = await provider.generate(review_request)
             review_results.append(result)
-            review = ArtifactQualityReview.model_validate(result.output)
+            review = ArtifactQualityReview.model_validate(result.output).model_copy(
+                deep=True
+            )
         except (ProviderUnavailableError, ValidationError) as exc:
             if not retry_invalid_response or (
                 isinstance(exc, ProviderUnavailableError)
@@ -417,6 +527,7 @@ async def review_artifact(
         bound_checks = set()
         invalid = []
         issues = []
+        citation_repairs = {}
         by_subject = {}
         for index, check in enumerate(review.coverage):
             check.candidate_location = _candidate_pointer(check.candidate_location)
@@ -455,11 +566,35 @@ async def review_artifact(
                 index = entries[0]
                 bound_checks.add(index)
                 entry = review.coverage[index]
-                quote = " ".join((entry.candidate_quote or "").split())
+                if entry.status == "covered" and entry.candidate_reference is not None:
+                    reference = (
+                        (coverage_references or {})
+                        .get(key, {})
+                        .get(entry.candidate_reference)
+                    )
+                    if (
+                        reference is None
+                        or reference[0] != path
+                        or not _matches_scoped_quote(path, reference[1], source)
+                    ):
+                        invalid.append(
+                            f"{key}: select a source reference supplied "
+                            "for this exact case"
+                        )
+                        issues.append(
+                            {"code": "scoped_reference_mismatch", "subject_id": key}
+                        )
+                        citation_repairs[key] = {
+                            "path": path,
+                            "case_body": source,
+                            "references": (coverage_references or {}).get(key, {}),
+                        }
+                        continue
+                    entry.candidate_location, entry.candidate_quote = reference
+                quote = entry.candidate_quote or ""
                 if entry.status == "covered" and (
                     entry.candidate_location != path
-                    or not quote
-                    or quote not in " ".join(source.split())
+                    or not _matches_scoped_quote(path, quote, source)
                 ):
                     invalid.append(
                         f"{key}: cite executable evidence from its own case in {path}"
@@ -467,11 +602,14 @@ async def review_artifact(
                     issues.append(
                         {
                             "code": "scoped_citation_mismatch",
+                            "subject_id": key,
                             "coverage_index": index,
                             "candidate_location": entry.candidate_location[:160],
                             "expected_location": path[:160],
+                            "quote_present": bool(quote.strip()),
                         }
                     )
+                    citation_repairs[key] = {"path": path, "case_body": source}
         for index, check in enumerate(review.coverage):
             if (
                 not require_candidate_quotes
@@ -544,11 +682,23 @@ async def review_artifact(
                         ),
                         dumps_invalid=json.dumps(invalid),
                         dumps_missing_review_ids=json.dumps(missing_review_ids),
+                    )
+                    + (
+                        "\n\n"
+                        + render_prompt(
+                            "shared/quality_review_messages",
+                            "scoped_citation_repair",
+                            citations=json.dumps(citation_repairs, ensure_ascii=False),
+                        )
+                        if citation_repairs
+                        else ""
                     ),
                 ),
             ),
         )
         citation_messages = review_request.messages
+    if storage is not None:
+        await save_json(storage, review_key, review.model_dump(mode="json"))
     candidate_ids = (
         {
             match.group()

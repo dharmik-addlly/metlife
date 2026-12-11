@@ -160,7 +160,8 @@ def _load_templates(document: str) -> dict[str, str]:
         content = path.read_text(encoding="utf-8")
     except OSError as error:
         raise RuntimeError(
-            f"The {document} prompt templates could not be loaded."
+            f"Could not read prompt templates from {document}.md "
+            f"({type(error).__name__}, errno={error.errno})."
         ) from error
     sections = re.findall(
         r"^<!-- prompt: ([a-z][a-z0-9_]*) -->\n(.*?)\n^<!-- /prompt -->$",

@@ -14,8 +14,7 @@ description, instructions and commands. If the stack is not specified, choose th
 smallest available environment that actually satisfies the requirements and explain
 the choice; do not introduce an enterprise stack or unrelated features.
 
-Return profile_id=null with concrete blockers when tools, dependencies, services or
-required capabilities are missing. Never invent an image, command, credential or
+When no profile supplies the required tools, dependencies, services or capabilities, return profile_id=null with the concrete blockers. Never invent an image, command, credential or
 toolchain. An unavailable environment must not become a falsely passing build.
 
 When allow_project_commands is true, derive environment_plan from the actual project

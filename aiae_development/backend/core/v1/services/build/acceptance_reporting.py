@@ -11,7 +11,7 @@ from defusedxml.ElementTree import fromstring
 
 from core.v1.services.build.business_uat import UATScope, baseline_details
 from core.v1.services.build.schemas import BuildBundle
-from core.v1.services.build.validation import files_hash
+from core.v1.services.build.validation import deferred_acceptance_cases, files_hash
 from utils.v1.errors import ConflictError
 
 
@@ -70,6 +70,18 @@ def acceptance_results(bundle: BuildBundle, delivery: dict | None = None) -> lis
                 "automated_result": "passed" if passed else "not_run",
             }
         )
+    rows.extend(
+        {
+            "test_id": case.test_id,
+            "requirement_ids": case.requirement_ids,
+            "test_name": "Post-deployment check"
+            if case.reason.startswith("Post-deployment:")
+            else "Awaiting approval",
+            "automated_result": "not_run",
+            "deferred_reason": case.reason,
+        }
+        for case in bundle.deferred_cases
+    )
     return rows
 
 
@@ -82,9 +94,15 @@ def case_csv(
 ) -> str:
     """Export business-only UAT or complete automated evidence with original IDs."""
     details = baseline_details(baseline)
-    results = {row["test_id"]: row for row in acceptance_results(bundle, delivery)}
-    if set(details) != set(results):
+    rows = acceptance_results(bundle, delivery)
+    results = {row["test_id"]: row for row in rows}
+    if set(details) != set(results) or len(rows) != len(results):
         raise ConflictError("Handover case baseline differs from frozen verification.")
+    expected_holds = deferred_acceptance_cases(
+        baseline, {case.test_id for case in bundle.deferred_cases}
+    )
+    if bundle.deferred_cases != expected_holds:
+        raise ConflictError("Deferred cases differ from the approved test holds.")
     if scope is not None:
         scope.validate_ids(set(details))
     business = (
@@ -98,6 +116,8 @@ def case_csv(
         if business is not None
         else ["Tasks", "Automated result"]
     )
+    if business is None and expected_holds:
+        columns.append("Notes")
     output = StringIO()
     writer = csv.DictWriter(output, fieldnames=columns)
     writer.writeheader()
@@ -120,7 +140,7 @@ def case_csv(
                 "Workflow": business[key].workflow,
                 "Business UAT": "not_run",
                 "Business tester": "",
-                "Comments": "",
+                "Comments": results[key].get("deferred_reason", ""),
             }
             if business is not None
             else {
@@ -134,6 +154,8 @@ def case_csv(
                 "Automated result": results[key]["automated_result"],
             }
         )
+        if business is None and expected_holds:
+            row["Notes"] = results[key].get("deferred_reason", "")
         if business is not None and business[key].business_steps is not None:
             row["Scenario"] = business[key].business_scenario or title
             row["Steps"] = "\n".join(

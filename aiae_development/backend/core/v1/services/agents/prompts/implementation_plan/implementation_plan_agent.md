@@ -27,8 +27,7 @@ approval. Do not invent policies, API endpoints, technologies, mappings or test 
 
 Tasks are independently usable implementation and delivery units. For an application,
 group the UI, API, persistence, environment setup and developer tests needed for one
-user capability into the same task. Every task must pass the selected runtime
-quality gates immediately. A folder, technical layer, generic setup operation or
+user capability into the same task. A task planned as ready must pass the applicable selected runtime quality gates after that task and its declared prerequisites, without relying on future tasks. A folder, technical layer, generic setup operation or
 future verification phase is not by itself a usable application feature. Fold shared
 scaffolding into the first feature that needs it unless the source explicitly
 requires independently deliverable infrastructure. Do not schedule API-only and
@@ -63,7 +62,8 @@ title, ID, quote from another requirement, or example is not evidence of scope.
 
 ui_impact is screens or no_ui: it describes whether the task needs a user interface.
 readiness is ready, blocked or proposed: it describes implementation readiness.
-Use blocked with concrete blockers and open_decisions for unresolved dependencies;
+Use blocked with concrete blockers and open_decisions for unresolved dependencies.
+Write one answerable question per decision and omit duplicates;
 propagate blocked prerequisites. Use proposed for unapproved technical design choices.
 Readiness refers to completing this task's stated work, not enabling a future product
 capability. Implementing a safe disabled control or a rejection guard can be ready

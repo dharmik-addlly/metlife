@@ -72,10 +72,13 @@ Before returning, verify bidirectional traceability: every material Context capa
 journey, guardrail, exclusion, delivery obligation, and quality constraint maps to a
 story, assumption, or open question; every story has evidence; every story is a coherent capability;
 and scenarios cover every independently verifiable outcome without category quotas. Put only explicitly stated
-assumptions in `assumptions`; put missing decisions in `open_questions`. Do not approve
+assumptions in `assumptions`; put missing decisions in `open_questions`. Write one
+answerable question per decision and omit duplicates. Do not approve
 or advance the lifecycle. Return only the requirement baseline schema.
 
 Keep each field focused on its evidenced obligation. Do not append internal reasoning,
 repeated schema-validation commentary, compliance assurances or conversational text to
 business descriptions or expected results. Distinct outcomes belong in distinct scenarios;
 repeated wording does not add coverage.
+
+When a prior baseline supplies assigned scenario IDs for unchanged proof, preserve those IDs and apply the revision-specific assignment rules before allocating IDs for new scenarios.

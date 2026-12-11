@@ -33,12 +33,18 @@ def runtime_instruction(profile: BuildRuntimeProfile | None) -> str:
             }
         }
     )
-    return render_prompt(
+    runtime = render_prompt(
         "build/prompt_context_messages",
         "runtime_instruction",
         model_dump_json_indent=public_profile.model_dump_json(indent=2),
         profile_id=profile.id,
     )
+    acceptance = (
+        render_prompt("build/prompt_context_messages", "isolated_http_acceptance")
+        if profile.acceptance_server
+        else render_prompt("build/prompt_context_messages", "in_process_acceptance")
+    )
+    return f"{runtime}\n\n{acceptance}"
 
 
 _VISUAL_REFERENCE_LIMIT = 12_000

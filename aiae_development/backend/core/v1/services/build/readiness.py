@@ -26,7 +26,7 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.quality_review import review_artifact
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.model_generation import generate_checked
-from core.v1.services.build.schemas import ReadinessAssessment
+from core.v1.services.build.schemas import DeferredAcceptanceCase, ReadinessAssessment
 from core.v1.services.build.validation import (
     build_decision_id,
     open_build_decisions,
@@ -50,6 +50,7 @@ async def assess_readiness(
     task: ImplementationTask | None = None,
     approved_plan: PlanningBundle | None = None,
     completed_task_ids: tuple[str, ...] = (),
+    deferred_cases: tuple[DeferredAcceptanceCase, ...] = (),
 ) -> ReadinessAssessment | None:
     """Reuse shared decisions and check notes for the cumulative task scope."""
     notes = open_build_decisions(evidence)
@@ -118,7 +119,15 @@ async def assess_readiness(
             for note in batch - shared
         }
         value = await _assess_catalog(
-            provider, request, evidence, root, batch, applicable, tasks, task
+            provider,
+            request,
+            evidence,
+            root,
+            batch,
+            applicable,
+            tasks,
+            task,
+            deferred_cases,
         )
         decisions.extend(value.decisions)
     return ReadinessAssessment(decisions=decisions) if decisions else None
@@ -133,6 +142,7 @@ async def _assess_catalog(
     applicable: dict[str, list[str]],
     tasks: dict[str, ImplementationTask],
     task: ImplementationTask | None,
+    deferred_cases: tuple[DeferredAcceptanceCase, ...],
 ) -> ReadinessAssessment:
     """Classify each distinct set of notes against its stable approved scope."""
     catalog = {build_decision_id(note): note for note in sorted(notes)}
@@ -165,6 +175,15 @@ async def _assess_catalog(
                 for key in sorted({key for ids in applicable.values() for key in ids})
             ],
             "approved_evidence_references": references,
+            **(
+                {
+                    "optional_tests_on_approved_hold": [
+                        case.model_dump() for case in deferred_cases
+                    ]
+                }
+                if deferred_cases
+                else {}
+            ),
         }
     )
     scoped = verification_context(request)

@@ -137,7 +137,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const isBuild = view.kind === "build_candidate";
   const latest = latestStageRun(state.runs, view);
   const busy = Boolean(active) || sending;
-  const workingHere = sending || activeInView;
+  const workingHere = sending || (!historical && activeInView);
   const failedHere = !historical && !busy && currentIndex === stageIndex && isStageFailure(latest);
   const approved = isApproved(artifact);
   const reviewWaived = artifact?.approvals.some((item) => item.review_waived);
@@ -269,8 +269,11 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     const previewRequest = isPrototype
       ? axiosClient.get(`${base}/prototypes/${artifactId}/preview`, options)
       : Promise.resolve(null);
+    const artifactPath = view.kind === "architecture_design"
+      ? `${base}/architectures/${artifactId}${olderRevision ? "" : "?include_configured_stack=true"}`
+      : `${base}/artifacts/${artifactId}/content`;
     Promise.all([
-      axiosClient.get(`${base}/artifacts/${artifactId}/content`, options),
+      axiosClient.get(artifactPath, options),
       sourceRequest,
       previewRequest,
       designRequest,
@@ -285,7 +288,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         }
       });
     return () => controller.abort();
-  }, [contentAttempt, artifactId, base, datasetDesignId, isDataSources, isHandover, isPrototype, sourceArtifactId, system.id, view.kind]);
+  }, [contentAttempt, artifactId, base, datasetDesignId, isDataSources, isHandover, isPrototype, olderRevision, sourceArtifactId, system.id, view.kind]);
 
   const command = async (payload) => {
     if (!editable) return false;
@@ -529,7 +532,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
 
   return (
     <LifecycleActionsContext.Provider value={hasPrototypePreview && showPreview ? pageActions : null}>
-    <section className={`mx-auto flex h-full min-h-0 w-full min-w-0 max-w-[1500px] flex-col overflow-hidden ${isDataSources ? "bg-canvas" : "bg-surface"}`}>
+    <section className={`mx-auto flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden ${view.kind !== "architecture_design" ? "max-w-[1500px]" : ""} ${isDataSources ? "bg-canvas" : "bg-surface"}`}>
         <PageHeader compact localControls actions={hasPrototypePreview && showPreview ? null : pageActions}
           title={view.title}
           subtitle={view.description}

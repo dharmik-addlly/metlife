@@ -7,7 +7,7 @@ export const notificationsApi = baseApi.injectEndpoints({
       providesTags: ["Notification"],
     }),
     getNotification: builder.query({
-      query: ({ id, view = "inbox", unreadOnly = false }) => ({ url: `/notifications/${id}`, params: { view, unread_only: unreadOnly } }),
+      query: ({ id }) => ({ url: `/notifications/${id}` }),
     }),
     getNotificationCounts: builder.query({
       query: ({ systemId }) => ({ url: "/notifications/unread-count", params: systemId ? { system_id: systemId } : undefined }),

@@ -15,7 +15,7 @@ release success.
 
 ## Required behavior
 
-- Summarize observed results and quote the most relevant failing command and error.
+- Summarize observed results and quote the most relevant failing command and error when one is recorded. If none is recorded, summarize only the statuses observed.
 - Set `likely_cause` only when logs support it; otherwise use null and explain the
   uncertainty in `limitations`.
 - Suggest one evidence-based next step within approved files or checks. Do not propose

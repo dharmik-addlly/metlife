@@ -1,0 +1,196 @@
+"""Keep the architecture application stack tied to Build provisioning."""
+
+import json
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
+from core.v1.api.agents.delivery_stage_api import architecture as read_architecture
+from core.v1.services.build.runtime_selection import initial_request, select_runtime
+from core.v1.services.delivery_stages.architecture_profile import (
+    architecture_profile_id,
+    planned_profile,
+    record_architecture_profile,
+)
+from core.v1.services.delivery_stages.project_dependencies import project_dependencies
+from core.v1.services.delivery_stages.schemas import ArchitectureStackItem
+from core.v1.services.delivery_stages.validation import validate_architecture
+from model.api.v1.build_runtime import BuildRuntimeSelection
+from tests.agent_stream_results import _agent_result
+from tests.build_fixture import build_evidence
+from tests.delivery_stage_results import architecture
+from utils.v1.errors import ConflictError
+
+
+class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.react = BuildConfig(
+            _env_file=None,
+            AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "react-fastapi.json",
+        ).AIAE_BUILD_PROFILES[0]
+        self.python = BuildConfig(
+            _env_file=None,
+            AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "python-browser.json",
+        ).AIAE_BUILD_PROFILES[0]
+
+    def test_plan_comes_from_profile_and_corrects_the_azure_mapping(self):
+        draft = architecture()
+        draft.build_profile_id = "invented"
+        draft.views[0].nodes[0].technology = "Node / Express"
+        draft.technology_stack = [
+            ArchitectureStackItem(
+                layer="backend", name="Prisma", purpose="ORM", component_ids=["api"]
+            ),
+            ArchitectureStackItem(
+                layer="azure",
+                name="Azure Container Apps",
+                purpose="Hosting",
+                component_ids=["api"],
+            ),
+            ArchitectureStackItem(
+                layer="azure",
+                name="Application Insights",
+                purpose="audit store",
+                component_ids=["db"],
+            ),
+        ]
+        saved = record_architecture_profile(draft, planned_profile([self.react]))
+        validate_architecture(saved, {"REQ-001"})
+        self.assertEqual(
+            architecture_profile_id(saved.model_dump_json()), "react-fastapi"
+        )
+        self.assertEqual(saved.views[0].nodes[0].label, "FastAPI backend")
+        self.assertEqual(saved.views[0].nodes[0].technology, "Python and FastAPI")
+        names = {row.name: row for row in saved.technology_stack}
+        self.assertEqual(
+            set(names),
+            {
+                "Python and FastAPI",
+                "Azure Kubernetes Service (AKS)",
+                "Azure Container Registry",
+                "Application Insights",
+            },
+        )
+        self.assertEqual(names["Application Insights"].component_ids, ["api"])
+        self.assertEqual(draft.views[0].nodes[0].technology, "Node / Express")
+
+    def test_ambiguous_and_historical_profiles_do_not_invent_a_build_stack(self):
+        self.assertIsNone(planned_profile([self.python, self.react]))
+        self.assertIsNone(
+            planned_profile(
+                [self.react.model_copy(update={"allow_project_commands": True})]
+            )
+        )
+        self.assertIsNone(architecture_profile_id("{}"))
+        self.assertIsNone(architecture_profile_id("[1]"))
+        self.assertIsNone(architecture_profile_id("legacy content"))
+
+    def test_runtime_model_requires_a_matching_approved_source(self):
+        draft = architecture()
+        ai = draft.views[1]
+        ai.runtime_model = "example-model-2"
+        self.assertIsNone(
+            record_architecture_profile(draft, None).views[1].runtime_model
+        )
+        unconfirmed = record_architecture_profile(
+            draft,
+            None,
+            approved_model_sources=["METIQ lists example-model-2-preview only."],
+        )
+        self.assertIsNone(unconfirmed.views[1].runtime_model)
+        confirmed = record_architecture_profile(
+            draft, None, approved_model_sources=["Use example-model-2 for summaries."]
+        )
+        self.assertEqual(confirmed.views[1].runtime_model, "example-model-2")
+
+    def test_dependency_inventory_is_complete_for_the_profile(self):
+        rows = project_dependencies(self.react)
+        deps = {row.name: row for row in rows}
+        self.assertEqual(len(rows), len(deps))
+        inputs = RUNTIME_PROFILES_DIR.parents[4] / "dockerfiles/fullstack"
+        frontend = json.loads((inputs / "package.json").read_text())
+        backend = dict(
+            line.split("==", 1)
+            for line in (inputs / "requirements.txt").read_text().splitlines()
+            if "==" in line
+        )
+        self.assertEqual(
+            {row.name: row.version for row in rows},
+            frontend["dependencies"] | frontend["devDependencies"] | backend,
+        )
+        self.assertEqual(deps["react"].group, "frontend")
+        self.assertEqual(deps["fastapi"].group, "backend")
+        self.assertEqual(deps["pwdlib[argon2]"].group, "feature")
+        self.assertEqual(deps["langgraph-checkpoint-sqlite"].group, "feature")
+        self.assertEqual(deps["vitest"].group, "frontend_tool")
+        self.assertEqual(deps["playwright"].group, "backend_tool")
+        self.assertEqual(deps["react"].version, "19.3.1")
+        self.assertEqual(
+            {row.name for row in project_dependencies(self.python)},
+            {"pytest", "playwright", "ruff"},
+        )
+
+    async def test_current_profile_is_displayed_without_rewriting_old_artifacts(self):
+        bundle = architecture()
+        artifact_id = uuid4()
+        api = "core.v1.api.agents.delivery_stage_api"
+        with (
+            patch(f"{api}.ArchitectureReader.bundle", return_value=bundle),
+            patch(
+                f"{api}.ArchitectureReader.versions",
+                return_value=[{"artifact_id": str(artifact_id)}],
+            ),
+            patch(
+                f"{api}.BuildConfig",
+                return_value=BuildConfig(
+                    _env_file=None, AIAE_BUILD_PROFILES=[self.react]
+                ),
+            ),
+        ):
+            latest = await read_architecture(
+                uuid4(), artifact_id, None, None, None, include_configured_stack=True
+            )
+            older = await read_architecture(
+                uuid4(), uuid4(), None, None, None, include_configured_stack=True
+            )
+        self.assertEqual(latest.configured_build_profile_id, self.react.id)
+        self.assertTrue(latest.project_dependencies)
+        self.assertIn(
+            "Python and FastAPI",
+            [row.name for row in latest.configured_application_stack],
+        )
+        self.assertIsNone(latest.build_profile_id)
+        self.assertIsNone(older.configured_build_profile_id)
+        self.assertFalse(older.project_dependencies)
+        self.assertEqual(bundle.technology_stack, [])
+
+    async def test_build_keeps_the_plan_even_with_another_provisioned_runtime(self):
+        answer = BuildRuntimeSelection(
+            profile_id=self.react.id, rationale="Selected in Architecture", blockers=[]
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(answer, "runtime")
+        with TemporaryDirectory() as tmp:
+            settings = BuildConfig(
+                _env_file=None,
+                AIAE_BUILD_ROOT=Path(tmp),
+                AIAE_BUILD_PROFILES=[self.python, self.react],
+            )
+            result = await select_runtime(
+                provider,
+                initial_request(build_evidence()),
+                settings,
+                None,
+                planned_profile_id=self.react.id,
+            )
+            self.assertEqual(result.id, self.react.id)
+            (request,) = provider.generate.call_args.args
+            self.assertNotIn(self.python.id, request.messages[0].text)
+            with self.assertRaisesRegex(ConflictError, "recorded in Architecture"):
+                await select_runtime(
+                    provider, request, settings, None, planned_profile_id="missing"
+                )
+            provider.generate.assert_awaited_once()

@@ -1,14 +1,16 @@
-import { memo, useEffect, useId, useState } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  ArrowPathIcon, BoltIcon, CircleStackIcon, CloudIcon,
+  ArrowPathIcon, ArrowsPointingOutIcon, BoltIcon, CircleStackIcon, CloudIcon, CubeIcon,
   CodeBracketIcon, ComputerDesktopIcon, CpuChipIcon, EnvelopeIcon,
-  QueueListIcon, ServerStackIcon, ShieldCheckIcon, UserGroupIcon,
+  GlobeAltIcon, KeyIcon, QueueListIcon, ServerStackIcon, ShieldCheckIcon, SignalIcon, UserGroupIcon,
 } from "@heroicons/react/24/outline";
-import { Background, BaseEdge, Controls, MarkerType, Position, ReactFlow } from "@xyflow/react";
+import {
+  Background, BaseEdge, ControlButton, Controls, Handle, getViewportForBounds, MarkerType,
+  Position, ReactFlow, useNodesInitialized, useReactFlow, useStore,
+} from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { titleizeKey } from "../../../features/systems/systemMappers";
-import ArchitectureStackTable from "./ArchitectureStackTable";
-import { infrastructureStack } from "./infrastructureStack";
+import { azureDeploymentGroups, azureStackPurpose, infrastructureLabel, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "./infrastructureStack";
 import Drawer from "../../../util/Drawer";
 import Dropdown from "../../../util/Dropdown";
 import InfoButton from "../../../util/InfoButton";
@@ -21,15 +23,46 @@ function BypassEdge({ id, sourceX, sourceY, targetX, targetY, data, markerEnd, s
   const path = data.vertical
     ? `M ${sourceX} ${sourceY} V ${sourceY + 14} H ${data.lane} V ${targetY - 14} H ${targetX} V ${targetY}`
     : `M ${sourceX} ${sourceY} H ${sourceX + 14} V ${data.lane} H ${targetX - 14} V ${targetY} H ${targetX}`;
-  return <BaseEdge id={id} markerEnd={markerEnd} style={style} path={path} />;
+  return <BaseEdge id={id} markerEnd={markerEnd} style={style} path={path}
+    label={!data.vertical ? data.label : undefined} labelX={(sourceX + targetX) / 2} labelY={data.lane - 10}
+    labelStyle={{ fill: "var(--text-2)", fontSize: 12 }} labelBgStyle={{ fill: "var(--bg-surface)" }} />;
 }
 
-const edgeTypes = { bypass: BypassEdge };
+function DeploymentEdge({ id, sourceX, sourceY, targetX, targetY, data, style }) {
+  const turn = sourceY + 12;
+  const exit = data.detour ? `V ${turn} H ${data.detour}` : "";
+  const approach = data.targetGutter
+    ? `H ${data.targetGutter} V ${targetY - 14} H ${targetX}`
+    : `H ${targetX}`;
+  const path = `M ${sourceX} ${sourceY} ${exit} V ${data.lane} ${approach} V ${targetY}`;
+  return <BaseEdge id={id} path={path} style={style} />;
+}
+
+function ArchitectureCard({ data, sourcePosition, targetPosition, isConnectable }) {
+  return <>
+    {data.application && <>
+      <Handle type="target" position={targetPosition} isConnectable={isConnectable} />
+      <Handle type="source" position={sourcePosition} isConnectable={isConnectable} />
+    </>}
+    {data.deploymentPort && <Handle className="!bg-warning-700" id="deployment" type={data.application ? "source" : "target"}
+      position={data.deploymentPort} isConnectable={false} />}
+    {data.label}
+  </>;
+}
+
+const edgeTypes = { bypass: BypassEdge, deployment: DeploymentEdge };
+const nodeTypes = { architecture: ArchitectureCard };
 
 function layoutGraph(nodes, connections, vertical, rowSpacing = 98) {
   const outgoing = new Map(nodes.map((node) => [node.id, new Set()]));
   const incoming = new Map(nodes.map((node) => [node.id, 0]));
-  for (const { source, target } of connections) {
+  const feedback = [];
+  for (const connection of connections) {
+    const { source, target } = connection;
+    if (connection.feedback) {
+      feedback.push(connection);
+      continue;
+    }
     if (!outgoing.has(source) || !incoming.has(target) || outgoing.get(source).has(target)) continue;
     outgoing.get(source).add(target);
     incoming.set(target, incoming.get(target) + 1);
@@ -62,78 +95,199 @@ function layoutGraph(nodes, connections, vertical, rowSpacing = 98) {
       : { x: level * 250, y: (index - (row.length - 1) / 2) * rowSpacing },
   })));
   let lane = Math.min(0, ...items.map((item) => vertical ? item.position.x : item.position.y)) - 22;
-  const links = [...outgoing].flatMap(([source, targets]) => [...targets].map((target) => {
-    const bypass = depth.get(target) !== depth.get(source) + 1;
+  const links = [
+    ...[...outgoing].flatMap(([source, targets]) => [...targets].map((target) => ({ source, target }))),
+    ...feedback,
+  ].map(({ source, target, feedback, displayLabel }) => {
+    const bypass = feedback || depth.get(target) !== depth.get(source) + 1;
     if (bypass) lane -= 12;
     return { source, target, type: bypass ? "bypass" : "smoothstep",
-      data: bypass ? { lane, vertical } : undefined,
-      style: { stroke: "var(--ai-600)", strokeWidth: 1.5, ...(bypass && { strokeDasharray: "5 4" }) } };
-  }));
+      data: bypass ? { lane, vertical, label: displayLabel } : undefined,
+      ariaLabel: displayLabel,
+      style: { stroke: "var(--ai-600)", strokeWidth: 1.5, ...(bypass && !feedback && { strokeDasharray: "5 4" }) } };
+  });
   return { items, links };
 }
 
-function useCompactDiagram() {
-  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 639px)").matches);
-  useEffect(() => {
-    const media = window.matchMedia("(max-width: 639px)");
-    const update = () => setCompact(media.matches);
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-  return compact;
+const nodeWidth = 208;
+const maxNodeHeight = 110;
+
+function azureIcon(name, key) {
+  if (key === "network") return GlobeAltIcon;
+  if (/database|storage/i.test(name)) return CircleStackIcon;
+  if (/key vault|identity/i.test(name)) return KeyIcon;
+  if (/monitor|insights/i.test(name)) return SignalIcon;
+  if (/registry/i.test(name)) return CubeIcon;
+  return CloudIcon;
 }
 
-function Diagram({ items, links, label, onSelect, vertical = false, architecture = false, fill = false }) {
+function azureDisplayName(name) {
+  if (/Kubernetes Service|^AKS$/i.test(name)) return "Azure Kubernetes (AKS)";
+  if (/Container Registry/i.test(name)) return "Container Registry";
+  if (/Azure Database for PostgreSQL/i.test(name)) return "Azure PostgreSQL";
+  if (/Application Insights/i.test(name)) return "Application Insights";
+  if (/Azure API Management/i.test(name)) return "API Management";
+  return name;
+}
+
+function withDeployment(diagram, groups, vertical, canvasWidth) {
+  const clouds = groups.flatMap((group) => group.services.map((item) => ({ ...item, group })));
+  if (!clouds.length) return diagram;
+  const app = new Map(diagram.items.map((node) => [node.id, node]));
+  const columnSpacing = nodeWidth + 30;
+  const locations = diagram.items.map(({ position }) => position);
+  const centerX = (Math.min(0, ...locations.map(({ x }) => x)) + Math.max(0, ...locations.map(({ x }) => x))) / 2;
+  const bottom = Math.max(0, ...locations.map(({ y }) => y)) + maxNodeHeight;
+  // Keep mapped services near their consumers. Order unmatched services after them.
+  const anchor = ({ componentIds }) => componentIds.length
+    ? componentIds.reduce((sum, id) => sum + app.get(id).position.x, 0) / componentIds.length
+    : Infinity;
+  clouds.sort((left, right) => anchor(left) - anchor(right));
+  const columns = Math.min(clouds.length, vertical ? 2 : Math.max(3, Math.floor(canvasWidth / 170)));
+  const items = [];
+  const links = [];
+  const connected = new Set();
+  clouds.forEach(({ service, componentIds, group }, index) => {
+    const id = `azure:${index}`;
+    const row = Math.floor(index / columns);
+    const rowCount = Math.min(columns, clouds.length - row * columns);
+    const position = { x: centerX + (index % columns - (rowCount - 1) / 2) * columnSpacing, y: bottom + 102 + row * 140 };
+    items.push({ id, label: service.name, displayName: azureDisplayName(service.name),
+      kind: group.key === "network" ? "Networking" : group.label, icon: azureIcon(service.name, group.key),
+      tone: "bg-warning-50 text-warning-700", status: "proposed", position, service, componentIds });
+    componentIds.forEach((source, linkIndex) => {
+      connected.add(source);
+      const sourcePosition = app.get(source).position;
+      const blocksExit = locations.some(({ x, y }) => Math.abs(x - sourcePosition.x) < nodeWidth / 2 && y > sourcePosition.y);
+      const targetGutter = row ? position.x + nodeWidth + 14 : undefined;
+      links.push({
+        source, target: id, sourceHandle: "deployment", targetHandle: "deployment", type: "deployment",
+        ariaLabel: `Proposed mapping from ${app.get(source).label} to ${service.name}`,
+        data: { lane: bottom + 20 + (index + linkIndex * 2) % 8 * 8,
+          detour: blocksExit ? sourcePosition.x + nodeWidth + 14 : undefined, targetGutter },
+        style: { stroke: "var(--warning-600)", strokeWidth: 1.5, strokeDasharray: "5 4" },
+      });
+    });
+  });
+  return {
+    items: [...diagram.items.map((node) => ({ ...node, hasDeployment: connected.has(node.id) })), ...items],
+    links: [...diagram.links, ...links],
+  };
+}
+
+function FitDiagram({ vertical }) {
+  const { fitView } = useReactFlow();
+  const ready = useNodesInitialized();
+  const width = useStore((state) => state.width);
+  useEffect(() => {
+    if (!ready || !width) return;
+    const frame = requestAnimationFrame(() => fitView({ padding: 0.18, maxZoom: 1 }));
+    return () => cancelAnimationFrame(frame);
+  }, [fitView, ready, vertical, width]);
+  return null;
+}
+
+function DiagramControls({ bounds: { x, y, width: mapWidth, height: mapHeight }, onReset }) {
+  const { setViewport } = useReactFlow();
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  const viewportReady = useStore((state) => Boolean(state.panZoom));
+  const fit = useCallback(() => {
+    if (viewportReady && width && height) {
+      void setViewport(getViewportForBounds({ x, y, width: mapWidth, height: mapHeight }, width, height, 0.15, 1, 0.1));
+    }
+  }, [height, mapHeight, mapWidth, setViewport, viewportReady, width, x, y]);
+  useEffect(() => {
+    const frame = requestAnimationFrame(fit);
+    return () => cancelAnimationFrame(frame);
+  }, [fit]);
+  return <Controls showInteractive={false} showFitView={false}>
+    <ControlButton aria-label="Fit view" title="Fit view" onClick={() => { onReset?.(); fit(); }}>
+      <ArrowsPointingOutIcon aria-hidden="true" />
+    </ControlButton>
+  </Controls>;
+}
+
+function Diagram({ items, links, label, onSelect, onReset, vertical = false, architecture = false, fill = false, compactCanvas = false }) {
   if (!items.length) return <p className="card p-5 text-sm text-ink-2">No connections are defined for this view.</p>;
+  const canvasSize = fill ? (compactCanvas ? "min-h-[340px] flex-1" : "min-h-[220px] flex-1")
+    : compactCanvas && items.length <= 4 ? (vertical ? (items.length === 4 ? "h-[390px]" : "h-[320px]") : "h-[clamp(162px,19dvh,212px)]")
+      : architecture ? "h-[clamp(280px,38dvh,440px)]"
+        : onSelect ? "h-[min(540px,66dvh)] sm:h-[clamp(340px,calc(100dvh_-_475px),540px)]" : "h-[530px]";
   const ids = new Set(items.map((item) => item.id));
-  const content = ({ icon: Icon, kind, label, status, tone }) => (
+  const lanes = links.filter((link) => link.type === "bypass").map(({ data }) => data.lane);
+  const hasDeployment = items.some((node) => node.service);
+  const bounds = lanes.length || hasDeployment ? (() => {
+    const xs = items.map(({ position }) => position.x);
+    const ys = items.map(({ position }) => position.y);
+    const lane = Math.min(...lanes);
+    const x = Math.min(...xs, vertical ? lane - 8 : Infinity) - 24;
+    const y = Math.min(...ys, !vertical ? lane - 24 : Infinity) - (vertical ? 24 : 0);
+    return {
+      x, y,
+      width: Math.max(...xs) + nodeWidth - x + 24,
+      height: Math.max(...ys) + maxNodeHeight - y + (vertical ? 24 : 0),
+    };
+  })() : null;
+  const content = ({ icon: Icon, kind, label, displayName, status, tone, service }) => (
     <span className="flex items-center gap-2.5">
       <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-ctl ${tone}`}>
         <Icon className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden="true" />
       </span>
       <span className="min-w-0">
         {kind && <span className="block text-[11px] font-semibold leading-4 text-ink-3">{kind}</span>}
-        <span className="line-clamp-2 break-words font-semibold text-ink" title={label}>{label}</span>
-        {status && status !== "approved" && <span className="block text-[11px] font-medium leading-4 text-ink-3">{titleizeKey(status)}</span>}
+        <span className="line-clamp-3 break-words font-semibold text-ink" title={label}>{displayName ?? label}</span>
+        {!service && status && status !== "approved" && <span className="block text-[11px] font-medium leading-4 text-ink-3">{titleizeKey(status)}</span>}
       </span>
     </span>
   );
   const nodes = items.map((item) => ({
     id: item.id,
+    type: "architecture",
     position: item.position,
     sourcePosition: vertical ? Position.Bottom : Position.Right,
     targetPosition: vertical ? Position.Top : Position.Left,
-    style: { width: 208, borderColor: "var(--border)", background: "var(--bg-surface)", padding: 0 },
+    style: { width: nodeWidth, border: `1px solid var(--${item.status === "proposed" ? "warning-200" : "border"})`,
+      borderRadius: 6, background: `var(--${item.status === "proposed" ? "warning-50" : "bg-surface"})` },
     data: {
+      application: !item.service,
+      deploymentPort: item.service ? (item.componentIds.length ? Position.Top : undefined) : item.hasDeployment ? Position.Bottom : undefined,
       label: (
-        <button type="button" className="nodrag nopan pointer-events-auto block min-h-16 w-full rounded-md px-3 py-2 text-left text-[15px] leading-5 hover:bg-ai-25"
-          aria-label={item.status ? `${item.label}, ${item.status}` : item.label} onClick={() => onSelect(item.id)}>{content(item)}</button>
+        <button type="button" data-architecture-node={item.id} className={`nodrag nopan pointer-events-auto block w-full rounded-md px-3 py-2 text-left text-[15px] leading-5 focus-visible:outline-offset-[-3px] ${item.status === "proposed" ? "hover:bg-warning-50" : "hover:bg-ai-25"} ${compactCanvas ? "min-h-[76px]" : "min-h-16"}`}
+          aria-label={item.status ? `${item.label}, ${item.status}` : item.label} onClick={(event) => onSelect(item.id, event)}>{content(item)}</button>
       ),
     },
   }));
   const edges = links.filter((link) => ids.has(link.source) && ids.has(link.target)).map((link, index) => ({
     ...link,
     id: String(index),
-    markerEnd: { type: MarkerType.ArrowClosed, color: "var(--ai-600)" },
+    markerEnd: link.type === "deployment" ? undefined : { type: MarkerType.ArrowClosed, color: "var(--ai-600)" },
   }));
   return (
-    <div className={`card overflow-hidden ${fill ? "min-h-[220px] flex-1" : architecture ? "h-[clamp(240px,40dvh,460px)]" : onSelect ? "h-[min(540px,66dvh)] sm:h-[clamp(340px,calc(100dvh_-_475px),540px)]" : "h-[530px]"}`} aria-label={label}>
+    <div className={`overflow-hidden ${compactCanvas ? "border-t border-line" : "card"} ${canvasSize}`} aria-label={label}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
+        nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         proOptions={{ hideAttribution: true }}
         nodesDraggable={false}
         nodesConnectable={false}
-        fitView
+        fitView={!compactCanvas || !bounds}
         fitViewOptions={{ padding: 0.18, maxZoom: 1 }}
         minZoom={0.15}
         nodesFocusable={false}
+        edgesFocusable={false}
         elementsSelectable={false}
+        panOnDrag={hasDeployment || !(compactCanvas && vertical)}
+        zoomOnPinch={hasDeployment || !(compactCanvas && vertical)}
         zoomOnScroll={false}
       >
         <Background gap={23} />
-        <Controls showInteractive={false} />
+        {compactCanvas && bounds
+          ? <DiagramControls bounds={bounds} onReset={onReset} />
+          : <Controls showInteractive={false} onFitView={onReset} />}
+        {compactCanvas && !bounds && <FitDiagram vertical={vertical} />}
       </ReactFlow>
     </div>
   );
@@ -141,7 +295,7 @@ function Diagram({ items, links, label, onSelect, vertical = false, architecture
 
 const componentTypes = [
   [/\bno (?:runtime )?ai\b/i, CodeBracketIcon, "Application logic", "bg-n-100 text-ink-2"],
-  [/\b(outbox|e-?mail|smtp|notification)\b/i, EnvelopeIcon, "Messaging", "bg-blue-50 text-blue-700"],
+  [/\b(outbox|e-?mail|smtp|notifications?)\b/i, EnvelopeIcon, "Messaging", "bg-blue-50 text-blue-700"],
   [/\b(database|postgres(?:ql)?|sql(?:ite)?|data store|relational|storage)\b/i, CircleStackIcon, "Data store", "bg-blue-50 text-blue-700"],
   [/\b(session|auth(?:entication|orization)?|identity|security|permission|access control)\b/i, ShieldCheckIcon, "Access control", "bg-success-50 text-success-700"],
   [/\b(people|reviewers?|human|advisors?|users?)\b/i, UserGroupIcon, "People", "bg-n-100 text-ink-2"],
@@ -150,7 +304,7 @@ const componentTypes = [
   [/\b(queue|event bus|broker)\b/i, QueueListIcon, "Queue", "bg-blue-50 text-blue-700"],
   [/\b(orchestrat\w+|workflow)\b/i, ArrowPathIcon, "Orchestration", "bg-ai-50 text-ai-700"],
   [/\b(cloud|external)\b/i, CloudIcon, "Infrastructure", "bg-n-100 text-ink-2"],
-  [/\b(gateway|api|server|backend|service)\b/i, ServerStackIcon, "Service", "bg-blue-50 text-blue-700"],
+  [/\b(gateway|traffic entry|ingress|api|server|backend|service)\b/i, ServerStackIcon, "Service", "bg-blue-50 text-blue-700"],
   [/\b(function|hook|trigger|scheduler)\b/i, BoltIcon, "Function", "bg-ai-50 text-ai-700"],
 ];
 
@@ -193,28 +347,81 @@ export function ArchitectureDiagram({ value }) {
   const [kind, select] = useState("infrastructure");
   const [drawer, setDrawer] = useState(null);
   const tabsId = useId();
-  const vertical = useCompactDiagram();
+  const canvasContainer = useRef(null);
+  const panelRef = useRef(null);
+  const drawerTrigger = useRef(null);
+  const [canvasWidth, setCanvasWidth] = useState(() => window.innerWidth);
   const view = value.views.find((item) => item.kind === kind) ?? value.views[0];
+  const hasView = Boolean(view);
+  useEffect(() => {
+    const element = canvasContainer.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setCanvasWidth(Math.round(entry.contentRect.width)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasView]);
   if (!view) return <p className="hint" role="status">No architecture diagrams are available for this version.</p>;
 
   const activeKind = view.kind;
   const tabs = value.views.map((item) => ({ id: item.kind, label: architectureName(item) }));
+  const infrastructure = activeKind === "infrastructure";
+  const topology = infrastructure ? infrastructureTopology(value, view) : null;
+  const applicationNodes = topology?.applicationNodes ?? view.nodes;
+  const vertical = canvasWidth < (infrastructure && applicationNodes.length >= 4 ? 745 : 620);
   const aiExplanation = noRuntimeAi(view);
-  const selectTab = (id) => { select(id); setDrawer(null); };
+  const aiStack = runtimeAiStack(view);
+  const resetScroll = () => { if (panelRef.current) panelRef.current.scrollTop = 0; };
+  const selectTab = (id) => { resetScroll(); select(id); setDrawer(null); drawerTrigger.current = null; };
   const nodes = new Map((view.nodes ?? []).map((node) => [node.node_id, node]));
-  const allNodes = new Map(value.views.flatMap((item) => item.nodes.map((node) => [node.node_id, node])));
-  const openComponent = (id) => {
-    const owner = value.views.find((item) => item.nodes.some((node) => node.node_id === id));
-    if (owner) { select(owner.kind); setDrawer({ kind: "node", id }); }
+  const openDetails = (details, event) => {
+    if (event) drawerTrigger.current = event.currentTarget;
+    setDrawer(details);
+  };
+  const openComponent = (id, event) => {
+    const deployed = topology?.azureServices.find((service) => service.name === topology.deploymentNodes.get(id));
+    if (deployed) openDetails({ kind: "azure", service: deployed, componentIds: deployed.component_ids }, event);
+    else openDetails({ kind: "node", id }, event);
+  };
+  const closeDetails = () => {
+    const trigger = drawerTrigger.current;
+    drawerTrigger.current = null;
+    setDrawer(null);
+    if (!trigger) return;
+    const nodeId = trigger.dataset.architectureNode;
+    const restore = () => {
+      const button = nodeId ? canvasContainer.current?.querySelector(`[data-architecture-node="${CSS.escape(nodeId)}"]`) : trigger;
+      button?.focus({ preventScroll: true });
+    };
+    requestAnimationFrame(() => {
+      restore();
+      // A responsive reflow can replace the canvas node after the dock closes.
+      requestAnimationFrame(() => { if (document.activeElement === document.body) restore(); });
+    });
   };
   const selected = nodes.get(drawer?.id);
-  const stack = infrastructureStack(value);
-  const selectedStack = selected ? stack.filter((item) => item.component_ids.includes(selected.node_id)) : [];
-  const diagram = layoutGraph((view.nodes ?? []).map(architectureNode), view.edges ?? [], vertical, 112);
+  const selectedAzure = drawer?.kind === "azure" ? drawer : null;
+  const profileId = value.build_profile_id ?? value.configured_build_profile_id;
+  const labelFor = (node) => infrastructure ? infrastructureLabel(node, profileId) : node.label;
+  const selectedTechnology = selected && !value.build_profile_id && infrastructure && profileId === "react-fastapi"
+    ? { "React frontend": "React, TypeScript and Vite", "FastAPI backend": "Python and FastAPI" }[labelFor(selected)] ?? selected.technology
+    : selected?.technology;
+  const edges = view.edges ?? [];
+  const mainEdges = infrastructure ? primaryInfrastructureConnections(applicationNodes, edges) : edges;
+  const applicationDiagram = layoutGraph(applicationNodes.map((node) => architectureNode({
+    ...node, label: labelFor(node),
+  })), mainEdges, vertical, 112);
+  const groups = topology ? azureDeploymentGroups(topology.azureServices, nodes) : [];
+  const diagram = withDeployment(applicationDiagram, groups, vertical, canvasWidth);
+  const diagramNodes = new Map(diagram.items.map((node) => [node.id, node]));
+  const openDiagramNode = (id, event) => {
+    const item = diagramNodes.get(id);
+    if (item?.service) openDetails({ kind: "azure", service: item.service, componentIds: item.componentIds }, event);
+    else openComponent(id, event);
+  };
   const connections = selected ? view.edges.filter((edge) => edge.source === selected.node_id || edge.target === selected.node_id) : [];
   const requirements = selected ? value.coverage.filter((entry) => entry.node_ids.includes(selected.node_id)) : [];
 
-  return <section className="flex min-h-0 flex-1 flex-col gap-3" aria-label="Solution architecture">
+  return <section ref={canvasContainer} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label="Solution architecture">
     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">
       <div className="flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Architecture views"
         onKeyDown={(event) => {
@@ -228,25 +435,21 @@ export function ArchitectureDiagram({ value }) {
         {tabs.map((item) => <button key={item.id} id={`${tabsId}-tab-${item.id}`} type="button" role="tab"
           aria-selected={activeKind === item.id} aria-controls={`${tabsId}-panel-${item.id}`} tabIndex={activeKind === item.id ? 0 : -1}
           onClick={() => selectTab(item.id)}
-          className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm whitespace-nowrap transition-colors sm:py-2.5 ${activeKind === item.id ? "border-primary font-semibold text-ink" : "border-transparent font-medium text-ink-2 hover:text-ink"}`}>
+          className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm whitespace-nowrap transition-colors focus-visible:outline-offset-[-3px] sm:py-2.5 ${activeKind === item.id ? "border-primary font-semibold text-ink" : "border-transparent font-medium text-ink-2 hover:text-ink"}`}>
           {item.label}
         </button>)}
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2">
-        {nodes.size > 8 && <Dropdown field ariaLabel="Find an architecture node" label="Find a node"
-          className="w-36 max-w-full" width={280} items={[...nodes.values()].map((node) => ({
-            id: node.node_id, label: node.label, onSelect: () => setDrawer({ kind: "node", id: node.node_id }),
+        {applicationNodes.length > 8 && <Dropdown field ariaLabel="Find an architecture node" label="Find a node"
+          className="w-36 max-w-full" width={280} items={applicationNodes.map((node) => ({
+            id: node.node_id, label: labelFor(node), onSelect: () => openComponent(node.node_id),
           }))} />}
         <LifecycleActions />
       </div>
     </div>
     {tabs.filter((item) => item.id !== activeKind).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
-    <div id={`${tabsId}-panel-${activeKind}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${activeKind}`} tabIndex={-1}
-      className={activeKind === "infrastructure" ? "min-h-0 flex-1 overflow-y-auto pb-2" : "flex min-h-0 flex-1 flex-col"}>
-      {activeKind === "infrastructure" && <header className="mb-3">
-        <h3 className="type-section-title">Proposed Azure deployment</h3>
-        <p className="mt-1 text-sm leading-5 text-ink-2">AIAE builds and tests in its development environment. After handover, MetLife owns production provisioning, security, monitoring, backups and recovery.</p>
-      </header>}
+    <div ref={panelRef} id={`${tabsId}-panel-${activeKind}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${activeKind}`} tabIndex={-1}
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]">
       {aiExplanation ? <section className="card flex items-start gap-4 p-5 sm:p-6">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700"><CpuChipIcon className="h-5 w-5" aria-hidden="true" /></span>
         <div className="min-w-0">
@@ -257,25 +460,42 @@ export function ArchitectureDiagram({ value }) {
             <ArchitectureEvidenceList items={aiExplanation.evidence} />
           </details>}
         </div>
-      </section> : <>
-        {activeKind === "infrastructure" && <h4 className="mb-2 text-sm font-semibold">Application components</h4>}
+      </section> : infrastructure ? <figure className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-ctl border border-line bg-surface" aria-label="Infrastructure diagram">
+        <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-5 gap-y-2 px-4 py-3 sm:px-5">
+          <div>
+            <h3 className="type-section-title">Infrastructure map</h3>
+            {groups.length > 0 && <p className="mt-0.5 text-xs text-ink-2">MetLife owns Azure deployment and operations after handover.</p>}
+          </div>
+          <ul aria-label="Diagram legend" className="flex flex-wrap gap-x-4 gap-y-1 py-1 text-xs text-ink-2">
+            <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-ai-600" aria-hidden="true" />Application flow</li>
+            {groups.length > 0 && <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-warning-600" aria-hidden="true" />Proposed Azure</li>}
+          </ul>
+        </header>
+        <Diagram label={view.title} items={diagram.items} links={diagram.links}
+          onSelect={openDiagramNode} onReset={resetScroll} vertical={vertical} fill compactCanvas />
+      </figure> : <>
+        {aiStack && <dl className="card mb-3 flex flex-wrap gap-x-8 gap-y-2 px-4 py-3 text-sm" aria-label="Runtime AI stack">
+          <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">AI platform</dt><dd className="font-semibold">{aiStack.platform}</dd></div>
+          <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">LLM</dt><dd className="font-semibold">{aiStack.model}</dd></div>
+        </dl>}
         <Diagram key={`${view.kind}-${vertical}`} label={view.title} items={diagram.items} links={diagram.links}
-          onSelect={(id) => setDrawer({ kind: "node", id })} vertical={vertical} architecture fill={activeKind !== "infrastructure"} />
-        {activeKind === "infrastructure" && <ArchitectureStackTable rows={stack}
-          legacy={!value.technology_stack?.length} nodes={allNodes} onSelect={openComponent} />}
+          onSelect={openComponent} vertical={vertical} architecture fill />
       </>}
     </div>
-    {selected && <Drawer title={selected.label} description={selected.technology} onClose={() => setDrawer(null)}>
-      <p className="type-paragraph">{selected.responsibility}</p>
-      {selected.status && <span className="tag mt-3">{titleizeKey(selected.status)}</span>}
-      {selectedStack.length > 0 && <section className="mt-5 border-t border-line pt-4">
-        <h3 className="text-sm font-semibold">Technology stack</h3>
-        <ul className="mt-2 space-y-2 text-sm">
-          {selectedStack.map((item) => <li key={item.layer + item.name}>
-            <strong>{item.name}</strong><span className="ml-2 text-ink-3">{item.layer === "azure" ? "Production proposal" : item.layer === "frontend" ? "Frontend library" : "Backend library"}</span>
+    {selectedAzure && <Drawer title={selectedAzure.service.name} description="Proposed Azure deployment" onClose={closeDetails}>
+      <p className="type-paragraph">{azureStackPurpose(selectedAzure.service)}</p>
+      {selectedAzure.componentIds.length > 0 && <section className="mt-5 border-t border-line pt-4">
+        <h3 className="text-sm font-semibold">Mapped application components</h3>
+        <ul className="mt-2 space-y-1 text-sm">
+          {selectedAzure.componentIds.map((id) => <li key={id}>
+            <button type="button" className="link min-h-8 text-left" onClick={() => openComponent(id)}>{labelFor(nodes.get(id))}</button>
           </li>)}
         </ul>
       </section>}
+    </Drawer>}
+    {selected && <Drawer title={labelFor(selected)} description={selectedTechnology} onClose={closeDetails}>
+      <p className="type-paragraph">{selected.responsibility}</p>
+      {selected.status && <span className="tag mt-3">{titleizeKey(selected.status)}</span>}
       {connections.length > 0 && <section className="mt-5 border-t border-line pt-4">
         <h3 className="text-sm font-semibold">Connections</h3>
         <ul className="mt-2 space-y-2">
@@ -283,8 +503,8 @@ export function ArchitectureDiagram({ value }) {
             const outgoing = edge.source === selected.node_id;
             const peer = nodes.get(outgoing ? edge.target : edge.source);
             return <li key={index} className="rounded-ctl border border-line p-3 text-sm">
-              {peer && <button type="button" className="link font-medium" onClick={() => setDrawer({ kind: "node", id: peer.node_id })}>
-                {outgoing ? "To" : "From"} {peer.label}
+              {peer && <button type="button" className="link font-medium" onClick={() => openComponent(peer.node_id)}>
+                  {outgoing ? "To" : "From"} {labelFor(peer)}
               </button>}
               <p className="mt-1 leading-5 text-ink-2">{edge.label}</p>
               <p className="hint mt-1">{edge.protocol}{edge.status && ` · ${titleizeKey(edge.status)}`}</p>
@@ -338,7 +558,7 @@ export const MappingReview = memo(function MappingReview({ value, sources = [] }
         <InfoButton title="Field mapping"
           what="Review where the app gets and saves each field. The first column shows the proposed app data source, such as a user account or task log. A listed source may not exist yet."
           actionLabel="Questions and review items"
-          action="Open Conversation to review questions, unmapped fields, and clarification items. Select items to attach and discuss them." />
+          action="Open Questions to read and answer decisions. Unmapped fields and other context are under Notes." />
       </div>
       {rows.length > 0 && <>
         <label className="min-w-0 flex-1 basis-[220px] sm:max-w-[320px]">

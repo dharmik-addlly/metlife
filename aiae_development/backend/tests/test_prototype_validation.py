@@ -25,7 +25,9 @@ class PrototypeValidationTests(unittest.TestCase):
         with self.assertRaises(ProviderUnavailableError) as caught:
             validate_application(app, prototype_plan())
         self.assertIn("cancels form submissions", caught.exception.detail)
-        app.html = app.html.replace("if (link)", "if (link && !(link.form && link.type === 'submit'))")
+        app.html = app.html.replace(
+            "if (link)", "if (link && !(link.form && link.type === 'submit'))"
+        )
         validate_application(app, prototype_plan())
 
     def test_tour_uses_saved_inventory_and_escapes_screen_text(self):
@@ -94,6 +96,17 @@ class PrototypeValidationTests(unittest.TestCase):
             ):
                 validate_application(changed, prototype_plan())
 
+    def test_connected_preview_rejects_css_only_initial_hiding(self):
+        """The validator and prompt require a literal hidden attribute."""
+        app = application_output()
+        app.html = app.html.replace(
+            'data-screen-id="SCR-002" hidden',
+            'data-screen-id="SCR-002" style="display:none"',
+        )
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_application(app, prototype_plan())
+        self.assertIn("Use the hidden attribute", caught.exception.detail)
+
     def test_connected_export_keeps_one_document_and_shared_state(self):
         bundle = PrototypeBundle(
             prompt_version="test",
@@ -124,6 +137,23 @@ class PrototypeValidationTests(unittest.TestCase):
             "SCR-001 (Contact review), action 'Review'", caught.exception.detail
         )
         self.assertIn('data-screen-target="SCR-002"', caught.exception.detail)
+
+    def test_script_templates_require_browser_evidence_not_an_attribute_match(self):
+        plan = prototype_plan()
+        application = application_output()
+        button = '<button data-screen-target="SCR-002">Review</button>'
+        application.html = application.html.replace(button, "")
+        with self.assertRaises(ProviderUnavailableError):
+            validate_application(application, plan, defer_rendered_navigation=True)
+        application.html = application.html.replace(
+            "</body>", f"<script>const rowButton = '{button}';</script></body>"
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            validate_application(application, plan)
+        self.assertEqual(
+            validate_application(application, plan, defer_rendered_navigation=True),
+            [("SCR-001", "SCR-002")],
+        )
 
     def test_complete_project_specific_inventory_and_documents_pass(self):
         plan = prototype_plan("Different project journey")
@@ -225,6 +255,26 @@ class PrototypeValidationTests(unittest.TestCase):
             validate_screen(screen, prototype_plan())
         self.assertIn("on <form>", raised.exception.detail)
         self.assertIn("SCR-002", raised.exception.detail)
+
+    def test_standalone_state_feedback_names_unexpected_values(self):
+        """An unexpected-only state still has an actionable diagnostic."""
+        screen = screen_output()
+        screen.html = screen.html.replace(
+            "</body>", '<button data-preview-state="not-supported">View</button></body>'
+        )
+        with self.assertRaises(ProviderUnavailableError) as raised:
+            validate_screen(screen, prototype_plan())
+        self.assertIn("Unexpected values: ['not-supported']", raised.exception.detail)
+
+    def test_standalone_navigation_feedback_names_origin_and_missing_action(self):
+        """A missing standalone control identifies the exact intended transition."""
+        screen = screen_output()
+        screen.html = screen.html.replace('data-screen-target="SCR-002"', "")
+        with self.assertRaises(ProviderUnavailableError) as raised:
+            validate_screen(screen, prototype_plan())
+        self.assertIn("SCR-001", raised.exception.detail)
+        self.assertIn("Review", raised.exception.detail)
+        self.assertIn('data-screen-target="SCR-002"', raised.exception.detail)
 
     def test_markup_and_commentary_outside_the_document_are_rejected(self):
         for prefix, suffix in [("<", ""), ("", " model reasoning")]:

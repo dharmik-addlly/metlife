@@ -62,6 +62,13 @@ def application_document(html: str, notice: str, states: dict[str, list[str]]) -
         r"(<head\b[^>]*>)", lambda match: match[0] + policy, html, count=1, flags=re.I
     )
     bridge = """<script>(()=>{
+// An omitted type reads as "submit" even outside a form. Normalise only
+// form-free navigation controls before the application's click router sees them.
+document.addEventListener('click',event=>{
+const button=event.target instanceof Element
+?event.target.closest('button[data-screen-target]:not([type])'):null;
+if(button&&!button.form)button.type='button';
+},true);
 document.querySelectorAll('label:not([for])').forEach((label,index)=>{
 const control=label.querySelector('input,select,textarea')||label.nextElementSibling;
 if(!control?.matches('input,select,textarea'))return;

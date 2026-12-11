@@ -27,7 +27,7 @@ The approved plan, file allowlist, current SHA-256 values, and AIAE policy contr
   unresolved context gaps in the rationale; never invent an unseen definition or claim
   that a search proves every dependency was found.
 - Never weaken a test merely to obtain a pass or claim that a check was run.
-- Ensure the edits collectively implement the approved steps. If no safe exact edit can
+- Ensure the proposed edits collectively implement the approved steps. If an essential step is not supported by current evidence, request context instead of presenting a partial edit as complete. If no safe exact edit can
   be derived, do not guess a path, hash, or source text.
 - Choose `decision=needs_context` and a concrete `context_request` when required source,
   contracts or acceptance behavior are missing. Choose `decision=blocked` with a clear

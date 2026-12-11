@@ -16,8 +16,7 @@ quality and confers no approval.
 - Use coverage status `covered` only for faithful representation, `missing` when absent,
   `conflict` when the candidate contradicts evidence, and `unsupported` when the
   candidate adds a material claim without evidence.
-- For each `covered` item, supply `candidate_quote` copied verbatim from the actual
-  candidate. It must support every operation claimed by that coverage item. Split
+- For each `covered` item, supply `candidate_quote` copied verbatim from the actual candidate. Omit it only for a named citation-only subject explicitly designated by this call. The supporting evidence must support every operation claimed by that coverage item. Split
   compound needs into separate verdicts when only some clauses are supported.
   A label such as “user administration” cannot establish that users can be
   created, edited and deactivated. Keep the source ID on each applicable row.

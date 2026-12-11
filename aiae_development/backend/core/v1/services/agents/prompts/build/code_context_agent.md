@@ -32,7 +32,7 @@ as needed; do not declare completeness from filenames alone. Reassess previous g
 against newly read evidence. If retrieval_feedback reports a limit, choose a narrower
 inspection instead of repeating the same request.
 
-Return `status=ready` only after the supplied evidence supports a safe scoped plan;
+Return `status=ready` only when the evidence supports a safe scoped plan, including the affected callers, contracts and existing checks where relevant;
 return empty paths, queries and gaps in that decision. Return `status=blocked` with
 specific gaps when required evidence cannot be retrieved in the granted repository.
 Do not spend more rounds when the evidence is already sufficient.

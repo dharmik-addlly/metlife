@@ -180,7 +180,7 @@ class BuildDecisionConversationTests(BuildLifecycleCase):
                 system_version_id=version_id,
                 created_by_id=self.principal.user_id,
                 stage_key=LifecycleStage.DATA_DESIGN,
-                view_key="project-conversation",
+                view_key="project-conversation:data_flow_design",
                 status="open",
             )
             self.session.add(conversation)
@@ -192,7 +192,12 @@ class BuildDecisionConversationTests(BuildLifecycleCase):
                     sender_type="user",
                     message_kind="comment",
                     sequence_no=1,
-                    body=body,
+                    body="Saved from plain chat"
+                    if body.endswith("Lead workspace")
+                    else body,
+                    review_answer_body=body
+                    if body.endswith("Lead workspace")
+                    else None,
                 )
             )
         await self.session.commit()

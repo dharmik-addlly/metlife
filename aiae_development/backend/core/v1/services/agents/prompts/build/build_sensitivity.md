@@ -23,8 +23,7 @@ a syntax error, collection error, developer-only failure or timeout is not a det
 acceptance fault. Never change the baseline source. Do not claim a mutation was detected
 until the corresponding original acceptance test actually reports an assertion failure.
 Keep lint valid as well as syntax: disabling a guard must not leave unused variables
-or break setup before the target test executes. The host allows one evidence-based
-redesign of an inconclusive or independently evidenced equivalent control, keeping
+or break setup before the target test executes. The host allows one evidence-based redesign of an invalid or inconclusive experiment where diagnostics identify a correctable setup or mapping defect, or of an independently evidenced equivalent control, keeping
 the same original test IDs. Trace normalization, alternate guards and storage
 constraints before choosing edits: removing a redundant check does not introduce a
 behavioral defect. A genuinely surviving control stops qualification;

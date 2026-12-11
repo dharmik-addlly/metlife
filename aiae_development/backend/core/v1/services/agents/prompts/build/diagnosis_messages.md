@@ -14,6 +14,6 @@ Frozen verification:
 {else_none}
 Latest actual execution:
 {check_feedback_result}
-All executed failures (inspect every owner before choosing one repair category):
+All executed failures. Inspect each against the supplied ownership lists before choosing one repair category:
 {dumps_failures}
 <!-- /prompt -->

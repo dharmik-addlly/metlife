@@ -12,6 +12,7 @@ from httpx import ASGITransport, AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import func, select, update
 
+from core.v1.api.agents.agent_run_api import router as agent_run_router
 from core.v1.api.agents.agent_stream_api import router as agent_stream_router
 from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
@@ -20,6 +21,7 @@ from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIR
 from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
     RequirementChangeProposalOutput,
+    ReviewAnswerOutput,
 )
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.auth import get_current_principal
@@ -39,6 +41,7 @@ from model.api.v1.context import ChatAction, ContextResponseGenerateRequest
 from model.api.v1.conversation import MessageCreateRequest
 from model.api.v1.system import SystemCreateRequest
 from model.database.v1 import (
+    AccessAssignment,
     Approval,
     Artifact,
     ArtifactObject,
@@ -58,13 +61,15 @@ from utils.v1.enum import (
     ArtifactExtractionStatus,
     ArtifactScanStatus,
     ArtifactStorageStatus,
+    AssignmentStatus,
     ConversationStatus,
     LifecycleStage,
     MessageKind,
     MessageSenderType,
+    RoleKey,
     SystemVersionStatus,
 )
-from utils.v1.errors import ConflictError, ProviderUnavailableError
+from utils.v1.errors import AuthorizationError, ConflictError, ProviderUnavailableError
 
 
 class MemoryStorage:
@@ -229,7 +234,7 @@ class ContextChatServiceTests(
             request.system_instruction,
             load_agent_prompt(AgentPromptName.CONTEXT_CHAT),
         )
-        self.assertEqual(request.prompt_version, "context-chat-v12")
+        self.assertEqual(request.prompt_version, "context-chat-v14")
         self.assertEqual(
             [item.display_name for item in request.sources],
             ["india-channels.txt"],
@@ -254,7 +259,7 @@ class ContextChatServiceTests(
         self.assertEqual(execution.run_type, "context_chat")
         self.assertEqual(execution.agent_key, "clarification_agent")
         self.assertEqual(execution.step_key, "context.chat")
-        self.assertEqual(execution.prompt_version, "context-chat-v12")
+        self.assertEqual(execution.prompt_version, "context-chat-v14")
         self.assertEqual(execution.thread_id, str(self.conversation_id))
         self.assertEqual(execution.correlation_id, correlation_id)
         self.assertEqual(execution.provider_key, "fake-provider")
@@ -1072,6 +1077,17 @@ class ContextChatServiceTests(
         self.assertLessEqual(self.executed_statements, 20)
 
     async def test_stream_route_starts_and_continues_one_conversation(self) -> None:
+        self.session.add(
+            AccessAssignment(
+                user_id=self.principal.user_id,
+                system_id=self.system_id,
+                role_key=RoleKey.DATA_OWNER,
+                is_primary=False,
+                status=AssignmentStatus.ACTIVE,
+                assigned_by_id=self.principal.user_id,
+            )
+        )
+        await self.session.commit()
         provider = InspectingProvider(self.session, self._result("Unavailable."))
         app = FastAPI()
         app.include_router(agent_stream_router, prefix="/systems")
@@ -1137,6 +1153,80 @@ class ContextChatServiceTests(
         self.assertEqual(len(messages), 4)
         self.assertEqual(messages[0].body, "What information is missing?")
         self.assertEqual(messages[2].body, "Use the uploaded BRD as well.")
+
+    async def test_requirements_chat_records_an_attached_answer(self) -> None:
+        answer = (
+            "Only in-app notifications are required for task reminders. "
+            "No external notification integrations, email delivery, SMS, "
+            "or third-party notification services are required.\n\n"
+            "All task assignment, upcoming due-date, overdue, and task status "
+            "notifications will be delivered through the application's "
+            "internal notification system."
+        )
+        question = (
+            "Question 1 · Business requirements version 1\n"
+            "Which channels should deliver task reminders?"
+        )
+        view_key = "project-conversation:requirement_baseline"
+        payload = {
+            "action": "chat",
+            "section_kind": "requirement_baseline",
+            "stage_key": "requirements",
+            "view_key": view_key,
+            "message": f"{question}\n\nDiscussion:\n{answer}",
+        }
+        result = self._result(answer, evidence_basis="conversation")
+        result.output.review_answer = ReviewAnswerOutput(
+            source="user", text="Use only in-app notifications. No email or SMS."
+        )
+        app = FastAPI()
+        app.include_router(agent_run_router, prefix="/systems")
+        app.include_router(agent_stream_router, prefix="/systems")
+        app.dependency_overrides[get_db] = self.database_override
+        app.dependency_overrides[get_current_principal] = lambda: self.principal
+        provider = InspectingProvider(self.session, result)
+        app.dependency_overrides[get_agent_stream_provider] = lambda: provider
+        app.dependency_overrides[get_artifact_storage] = lambda: self.storage
+        graph = AgentGraphManager(checkpointer=InMemorySaver())
+        await graph.connect()
+        app.dependency_overrides[get_agent_graph] = lambda: graph
+        try:
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                with self.assertRaisesRegex(AuthorizationError, "different section"):
+                    await client.post(
+                        f"/systems/{self.system_id}/agent-runs",
+                        json={
+                            **payload,
+                            "view_key": "project-conversation:context_package",
+                        },
+                    )
+                queued = await client.post(
+                    f"/systems/{self.system_id}/agent-runs", json=payload
+                )
+                self.assertEqual(queued.status_code, 202, queued.text)
+                reply = await client.post(
+                    f"/systems/{self.system_id}/agent-stream", json=payload
+                )
+        finally:
+            await graph.disconnect()
+
+        self.assertEqual(reply.status_code, 200, reply.text)
+        events = self._parse_sse(reply.text)
+        self.assertIn("chat_completed", [name for name, _ in events], reply.text)
+        conversation_id = UUID(str(events[0][1]["conversation_id"]))
+        conversation = await self.session.get(Conversation, conversation_id)
+        assert conversation is not None
+        self.assertEqual(conversation.view_key, view_key)
+        self.assertEqual(conversation.stage_key, LifecycleStage.REQUIREMENTS)
+        saved_answer = await self.session.scalar(
+            select(Message.review_answer_body).where(
+                Message.conversation_id == conversation_id,
+                Message.sender_type == MessageSenderType.USER,
+            )
+        )
+        self.assertEqual(saved_answer, f"{question}\n\nResponse:\n{answer}")
 
     async def test_failed_first_chat_setup_leaves_no_hidden_conversation(self) -> None:
         class FailingGraph:

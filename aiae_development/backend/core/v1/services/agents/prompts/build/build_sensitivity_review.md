@@ -11,8 +11,7 @@ database constraints and the final observable result using the supplied source.
 Use `equivalent` only when unchanged production code demonstrably preserves that
 behavior despite the edit. Quote exact surviving source guards with their file paths;
 a passing test alone cannot prove equivalence. Use `coverage_gap` when the mutant
-breaks the required behavior but the assertions miss it. Use `unknown` when the
-evidence cannot distinguish these outcomes. Never invent execution or weaken a test.
+breaks the required behavior but the assertions miss it. Use `unknown` when the evidence cannot distinguish these outcomes and name the missing source or assertion evidence. Never invent execution or weaken a test.
 Every evidence quote must occur verbatim in BOTH baseline and mutant. Do not quote
 the proposed replacement text or any guard removed by the edit. Cite only unchanged
 guards; one sufficient exact guard is better than additional unsupported quotations.

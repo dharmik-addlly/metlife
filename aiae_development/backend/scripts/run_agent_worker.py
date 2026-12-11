@@ -16,6 +16,7 @@ from config.v1.build_config import BuildConfig
 from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.graph import agent_graph
 from core.v1.services.agents.jobs import AgentRunWorker
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.build.checkpoint import expire_persisted_workspaces
 from core.v1.storage.dependencies import get_artifact_storage
 from utils.v1.connections import database
@@ -40,6 +41,9 @@ async def _sweep_build_scratch(settings: BuildConfig) -> None:
 
 async def run() -> None:
     """Connect worker infrastructure and process durable commands until shutdown."""
+    # Several stages first use this document only after a draft has failed review.
+    # Load it into the process cache before any job can spend a model request.
+    render_prompt("interactive_prototype/draft_cache_messages", "guidance_otherwise")
     await database.connect()
     try:
         await database.check_connection()

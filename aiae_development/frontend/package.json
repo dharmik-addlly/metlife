@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "test": "node --test tests/*.test.js",
-    "test:browser": "node --test tests/lifecycle.browser.mjs",
+    "test:browser": "node --test tests/*.browser.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },

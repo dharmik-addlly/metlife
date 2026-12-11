@@ -74,12 +74,12 @@ export const contextApi = baseApi.injectEndpoints({
     }),
 
     answerBuildDecision: builder.mutation({
-      query: ({ systemId, scopeKey, decisionId, answer }) => ({
-        url: `/systems/${systemId}/build/decisions`,
+      query: ({ systemId, scopeKey, decisionId, answer, message }) => ({
+        url: `/systems/${systemId}/build/decisions${decisionId ? "" : "/reply"}`,
         method: "POST",
-        data: { scope_key: scopeKey, decision_id: decisionId, answer },
+        data: { scope_key: scopeKey, ...(decisionId ? { decision_id: decisionId, answer } : { message }) },
       }),
-      invalidatesTags: (result, error, { systemId }) => result ? [
+      invalidatesTags: (result, error, { systemId }) => result && result.handled !== false ? [
         { type: "Conversation", id: `build-decisions:${systemId}` },
         { type: "Conversation", id: `LIST:${systemId}` },
         ...(result.resumed ? [{ type: "Lifecycle", id: systemId }, { type: "AgentRun", id: `LIST:${systemId}` }] : []),

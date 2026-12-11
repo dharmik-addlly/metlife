@@ -1,12 +1,13 @@
 """Verify review-answer history is read-only and scoped to saved human inputs."""
 
+import json
 import unittest
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
-from core.v1.services.lifecycle import review_answers
+from core.v1.services.lifecycle import decision_context, review_answers
 from utils.v1.errors import NotFoundError
 
 
@@ -105,3 +106,64 @@ class ReviewAnswerTests(unittest.IsolatedAsyncioTestCase):
                 [],
             )
         self.session.execute.assert_not_awaited()
+
+
+class DecisionContextTests(unittest.IsolatedAsyncioTestCase):
+    async def test_reuses_latest_answers_and_preserves_partial_details(self):
+        session = AsyncMock()
+        system_id, version_id = uuid4(), uuid4()
+        now = datetime.now(UTC)
+        partial_answer = "Three days. Calendar or business days is still undecided."
+        question = "How soon are reminders sent?"
+        base = "Question 1 · Field mapping version 1\n{}\n\nResponse:\n{}"
+        saved = [
+            {
+                "id": str(uuid4()),
+                "created_at": stamp.isoformat(),
+                "body": base.format(text, answer),
+            }
+            for stamp, text, answer in (
+                (now - timedelta(minutes=1), question, "Twenty-four hours."),
+                (now, question.upper(), partial_answer),
+                (now, "Who can approve this?", "Not sure."),
+            )
+        ]
+        session.execute.return_value = [
+            (uuid4(), now, "Which market is in scope?", "Japan"),
+            (
+                uuid4(),
+                now,
+                "Where is the answer?",
+                "Answer provided in attached document.",
+            ),
+        ]
+        with patch.object(
+            decision_context, "load_project_review_answers", return_value=saved
+        ) as load:
+            (message,) = await decision_context.load_decision_messages(
+                session, system_id, version_id
+            )
+        load.assert_awaited_once_with(session, system_id, version_id)
+        query = session.execute.call_args.args[0].compile()
+        self.assertIn(system_id, query.params.values())
+        self.assertIn(version_id, query.params.values())
+        records = json.loads(message.text[message.text.index("[\n") :])
+        self.assertCountEqual(
+            [(record["question"], record["answer"]) for record in records],
+            [
+                (question.upper(), partial_answer),
+                ("Which market is in scope?", "Japan"),
+            ],
+        )
+        self.assertIn("ask only for the missing or conflicting detail", message.text)
+
+    async def test_no_extra_message_without_usable_answers(self):
+        session = AsyncMock()
+        session.execute.return_value = []
+        with patch.object(
+            decision_context, "load_project_review_answers", return_value=[]
+        ):
+            messages = await decision_context.load_decision_messages(
+                session, uuid4(), uuid4()
+            )
+        self.assertEqual(messages, ())

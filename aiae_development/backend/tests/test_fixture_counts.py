@@ -3,7 +3,10 @@
 import unittest
 
 from core.v1.services.delivery_stages.schemas import FixtureCount, SyntheticDataset
-from core.v1.services.delivery_stages.validation import validate_fixture_coverage
+from core.v1.services.delivery_stages.validation import (
+    approved_fixture_totals,
+    validate_fixture_coverage,
+)
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -62,6 +65,45 @@ class FixtureCountTests(unittest.TestCase):
         self.assertIn("expected 1, found 2", caught.exception.detail)
         self.assertIn("[1, 3]", caught.exception.detail)
 
+    def test_approved_database_total_is_checked_even_when_model_omits_it(self):
+        quote = (
+            "A total of 50 tasks exist across all users in the application database."
+        )
+        cases = {"TC-001": f"- **Preconditions:**\n- {quote}\n- **Steps:**\n"}
+        self.data.scenario_coverage = self.data.scenario_coverage[:1]
+        coverage = self.data.scenario_coverage[0]
+        coverage.count_checks = []
+        coverage.seed_mode = "isolated"
+        self.data.tables[0].rows.extend([["Jo", None]] * 47)
+
+        totals = approved_fixture_totals(cases, {"task": "Task"})
+        self.assertEqual(totals["TC-001"][0].expected, 50)
+        with self.assertRaises(ProviderUnavailableError) as failed:
+            validate_fixture_coverage(self.data, cases, approved_totals=totals)
+        self.assertIn(
+            "expected 50, found 1 in the isolated seed", failed.exception.detail
+        )
+        coverage.seed_mode = "shared"
+        validate_fixture_coverage(self.data, cases, approved_totals=totals)
+        self.data.tables[0].rows.pop()
+        with self.assertRaises(ProviderUnavailableError) as failed:
+            validate_fixture_coverage(self.data, cases, approved_totals=totals)
+        self.assertIn(
+            "expected 50, found 49 in the shared seed", failed.exception.detail
+        )
+
+    def test_database_total_ignores_examples_unknown_tables_and_post_actions(self):
+        for text in (
+            "- **Preconditions:**\n- For example, a total of 50 tasks exist "
+            "in the database.",
+            "- **Preconditions:**\n- A total of 50 items exist in the database.",
+            "- **Expected result:**\n- A total of 50 tasks exist in the database.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    approved_fixture_totals({"TC-001": text}, {"task": "Task"}), {}
+                )
+
     def test_isolated_cases_count_only_their_explicit_seed_rows(self):
         case = self.data.scenario_coverage[0]
         case.seed_mode = "isolated"
@@ -86,6 +128,83 @@ class FixtureCountTests(unittest.TestCase):
         with self.assertRaises(ProviderUnavailableError) as caught:
             validate_fixture_coverage(self.data, self.cases)
         self.assertIn("expected 2, found 1", caught.exception.detail)
+
+    def test_exact_dashboard_counts_with_overlapping_cases(self):
+        quote = (
+            "The user has 10 total accessible tasks comprising 4 Completed, "
+            "3 In Progress, 2 Blocked, and 1 Not Started."
+        )
+        cases = {"TC-001": f"- **Preconditions:**\n- {quote}\n- **Steps:**\n"}
+        table = self.data.tables[0]
+        table.columns = ["owner", "status"]
+        table.rows = (
+            [["Pat", "Completed"]] * 4
+            + [["Pat", "In Progress"]] * 3
+            + [["Pat", "Blocked"]] * 2
+            + [["Pat", "Not Started"]]
+            + [["Pat", "In Progress"]] * 4  # Needed by other cases.
+        )
+        self.data.scenario_coverage = self.data.scenario_coverage[:1]
+        coverage = self.data.scenario_coverage[0]
+        row = coverage.rows[0]
+        coverage.rows = [row.model_copy(update={"row": n}) for n in range(1, 15)]
+        scope = {"column": "owner", "operator": "eq", "value": "Pat"}
+        coverage.count_checks = [
+            FixtureCount(
+                entity_id="task", evidence_quote=quote, expected=10, filters=[scope]
+            )
+        ]
+
+        with self.assertRaises(ProviderUnavailableError) as failed:
+            validate_fixture_coverage(self.data, cases)
+        self.assertIn(
+            "expected 10, found 14 in the shared seed", failed.exception.detail
+        )
+
+        coverage.seed_mode = "isolated"
+        with self.assertRaises(ProviderUnavailableError) as failed:
+            validate_fixture_coverage(self.data, cases)
+        self.assertIn(
+            "expected 10, found 14 in the isolated seed", failed.exception.detail
+        )
+
+        coverage.rows = coverage.rows[:10]
+        validate_fixture_coverage(self.data, cases)
+        coverage.rows[-1] = row.model_copy(update={"row": 14})
+        with self.assertRaises(ProviderUnavailableError) as inferred:
+            validate_fixture_coverage(self.data, cases)
+        self.assertIn(
+            "expected 3, found 4 in the isolated seed", inferred.exception.detail
+        )
+        coverage.rows[-1] = row.model_copy(update={"row": 10})
+
+        for value, count in (
+            ("Completed", 4),
+            ("In Progress", 3),
+            ("Blocked", 2),
+            ("Not Started", 1),
+        ):
+            coverage.count_checks.append(
+                FixtureCount(
+                    entity_id="task",
+                    evidence_quote=f"{count} {value}",
+                    expected=count,
+                    filters=[
+                        scope,
+                        {"column": "status", "operator": "eq", "value": value},
+                    ],
+                )
+            )
+        validate_fixture_coverage(self.data, cases)
+
+        # Same total, wrong status distribution. Report stable dataset row numbers.
+        coverage.rows[-1] = row.model_copy(update={"row": 14})
+        with self.assertRaises(ProviderUnavailableError) as failed:
+            validate_fixture_coverage(self.data, cases)
+        self.assertIn(
+            "expected 3, found 4 in the isolated seed", failed.exception.detail
+        )
+        self.assertIn("[5, 6, 7, 14]", failed.exception.detail)
 
     def test_count_with_both_ends_of_an_approved_time_window(self):
         quote = (

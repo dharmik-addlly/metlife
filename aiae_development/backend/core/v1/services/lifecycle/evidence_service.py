@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.decision_context import load_decision_messages
 from core.v1.services.lifecycle.evidence_queries import (
     approved_input,
     deliverable_stage,
@@ -56,6 +57,12 @@ class ApprovedEvidence:
     additional: tuple[PriorEvidence, ...] = ()
     build_decision_answers: tuple[tuple[str, str], ...] = ()
     prior_owner_replies: tuple[PriorOwnerReply, ...] = ()
+    decision_messages: tuple[AIMessage, ...] = ()
+
+    @property
+    def generation_messages(self) -> tuple[AIMessage, ...]:
+        """Supply prior decisions separately from feedback on this artifact."""
+        return (*self.decision_messages, *self.review_messages)
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,6 +141,8 @@ class ArtifactEvidenceService:
             version_id,
             output_kind,
         )
+        # Snapshot answers for this run without invalidating prior approval lineage.
+        decision_messages = await load_decision_messages(session, system_id, version_id)
         await session.commit()
         data = await ArtifactEvidenceService.read_verified(storage, artifact_object)
         additional_items: list[PriorEvidence] = []
@@ -225,6 +234,7 @@ class ArtifactEvidenceService:
             ),
             prior=prior,
             additional=additional,
+            decision_messages=decision_messages,
         )
 
     @staticmethod

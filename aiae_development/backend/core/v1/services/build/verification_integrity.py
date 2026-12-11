@@ -141,6 +141,47 @@ def verification_case_citations(
     return citations
 
 
+def verification_case_references(
+    suite: VerificationSuite, case_ids: set[str]
+) -> dict[str, dict[str, tuple[str, str]]]:
+    """Index assertion statements within each native Python test for review."""
+    names = {
+        case.test_name: case.test_id for case in suite.cases if case.test_id in case_ids
+    }
+    references = {}
+    for file in suite.files:
+        if not file.path.endswith(".py"):
+            continue
+        tree = ast.parse(file.content, filename=file.path)
+        for function in ast.walk(tree):
+            if (
+                not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
+                or function.name not in names
+            ):
+                continue
+            statements = []
+            for node in ast.walk(function):
+                if isinstance(node, ast.Assert):
+                    statements.append(node)
+                elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+                    target = node.value.func
+                    name = getattr(target, "attr", None) or getattr(target, "id", "")
+                    if name.startswith(("assert", "expect", "check")):
+                        statements.append(node)
+            case_id = names[function.name]
+            references[case_id] = {
+                f"{case_id}/statement/{index}": (
+                    file.path,
+                    ast.get_source_segment(file.content, statement),
+                )
+                for index, statement in enumerate(
+                    sorted(statements, key=lambda node: (node.lineno, node.col_offset)),
+                    start=1,
+                )
+            }
+    return references
+
+
 def reject_duplicate_keys(files: list[ProjectFile]) -> None:
     """Catch overwritten fixture values before freezing new tests and helpers."""
     for file in files:

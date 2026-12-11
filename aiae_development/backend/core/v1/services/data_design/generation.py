@@ -207,7 +207,7 @@ class DataDesignGenerationService:
                         ),
                     ),
                 ),
-                *evidence.review_messages,
+                *evidence.generation_messages,
             ),
             sources=(
                 *(item.source for item in evidence.inputs),
@@ -231,6 +231,7 @@ class DataDesignGenerationService:
                 tabular_profiles,
                 source_inventory,
                 progress,
+                storage=storage,
             )
         except BaseException as exc:
             await fail_provider(session, handle, exc)
@@ -286,6 +287,8 @@ class DataDesignGenerationService:
         tabular_profiles: tuple[AISource, ...],
         source_inventory: AISource | None,
         progress: ProgressReporter | None,
+        *,
+        storage: ArtifactStorage | None = None,
     ) -> tuple[AIResult, RenderedDataDesign]:
         """Draft, check, review and refine a candidate before artifact staging."""
         step = spec.step
@@ -315,7 +318,7 @@ class DataDesignGenerationService:
             review_options["include_generation_contract"] = False
             review_request = replace(
                 request,
-                messages=evidence.review_messages,
+                messages=evidence.generation_messages,
                 sources=tuple(
                     source
                     for source in request.sources
@@ -377,6 +380,7 @@ class DataDesignGenerationService:
                         provider,
                         review_request,
                         result.output,
+                        storage=storage,
                         **review_options,
                     )
                 except QualityReviewError as exc:

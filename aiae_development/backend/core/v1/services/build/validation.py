@@ -16,6 +16,7 @@ from core.v1.services.build.native_contract import (
 from core.v1.services.build.schemas import (
     BuildBundle,
     BuildProject,
+    DeferredAcceptanceCase,
     ProjectFile,
     VerificationSuite,
 )
@@ -25,8 +26,13 @@ from core.v1.services.build.verification_integrity import (
 )
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import ImplementationTask, PlanningBundle
+from core.v1.services.planning.test_dependencies import UNMAPPED_TEST_NOTE
 from core.v1.services.prototype.preview import render_preview
 from core.v1.services.prototype.schemas import PrototypeBundle, PrototypeInput
+from core.v1.services.requirements.case_baseline import (
+    optional_case_holds,
+    post_deployment_cases,
+)
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
 
@@ -53,6 +59,7 @@ def generation_policy_identity() -> str:
         "verification_strength.py",
         "task_scope.py",
         "../planning/test_dependencies.py",
+        "../requirements/case_baseline.py",
         "../agents/runtime/quality_review.py",
     ):
         digest.update(name.encode() + b"\0" + (root / name).read_bytes())
@@ -79,16 +86,55 @@ def plan_decisions(plan: PlanningBundle, prototype: PrototypeBundle) -> set[str]
     )
 
 
+def deferred_acceptance_cases(
+    baseline: str, candidates: set[str]
+) -> list[DeferredAcceptanceCase]:
+    """Record selected holds and operational checks separately from executed tests."""
+    if not candidates:
+        return []
+    holds = optional_case_holds(baseline) | post_deployment_cases(baseline)
+    selected = candidates.intersection(holds)
+    if not selected:
+        return []
+    links = case_requirement_links(baseline)
+    return [
+        DeferredAcceptanceCase(
+            test_id=key, requirement_ids=sorted(links[key]), reason=holds[key]
+        )
+        for key in sorted(selected)
+    ]
+
+
 def open_build_decisions(evidence: ApprovedEvidence) -> set[str]:
     """Collect notes without deciding which ones require business authority."""
     sources = {
         row.source.category: row.source.content
         for row in (evidence, *evidence.additional)
     }
-    return plan_decisions(
-        PlanningBundle.model_validate_json(sources["implementation_plan"]),
+    plan = PlanningBundle.model_validate_json(sources["implementation_plan"])
+    return actionable_plan_decisions(
+        plan,
         PrototypeBundle.model_validate_json(sources["html_prototype"]),
+        str(sources["test_case_baseline"]),
     )
+
+
+def actionable_plan_decisions(
+    plan: PlanningBundle, prototype: PrototypeBundle, test_baseline: str
+) -> set[str]:
+    """Use the same decision inventory in Build and Conversation."""
+    unmapped = {
+        case.test_id for case in plan.test_dependencies if case.status == "unmapped"
+    }
+    deferred = unmapped.intersection(
+        optional_case_holds(test_baseline) | post_deployment_cases(test_baseline)
+    )
+    prefixes = tuple(key + UNMAPPED_TEST_NOTE for key in deferred)
+    return {
+        note
+        for note in plan_decisions(plan, prototype)
+        if not note.startswith(prefixes)
+    }
 
 
 def source_contract(
@@ -113,12 +159,21 @@ def source_contract(
         categories = {"requirement_baseline", *deliverable_inputs(kind)}
         if expected != {i for i in actual if i[2] in categories}:
             raise ConflictError("Build inputs differ from the approved plan/prototype.")
-    if unmapped := sorted(
+    baseline = str(sources["test_case_baseline"])
+    unmapped = {
         case.test_id for case in plan.test_dependencies if case.status == "unmapped"
-    ):
+    }
+    try:
+        cases = set(case_requirement_links(baseline))
+        deferred = set(post_deployment_cases(baseline)) | unmapped.intersection(
+            optional_case_holds(baseline)
+        )
+    except ValueError as error:
+        raise ConflictError(str(error)) from error
+    if blocked_cases := sorted(unmapped - deferred):
         raise ConflictError(
             "Reconcile unmapped approved acceptance tests before Build: "
-            + ", ".join(unmapped)
+            + ", ".join(blocked_cases)
         )
     if (
         open_build_decisions(evidence) - resolved_decisions
@@ -126,12 +181,28 @@ def source_contract(
         or any(c.disposition == "blocked" for c in prototype.plan.coverage)
     ):
         raise ConflictError("Resolve approved-plan/prototype blockers before Build.")
-    try:
-        cases = set(case_requirement_links(sources["test_case_baseline"]))
-    except ValueError as error:
-        raise ConflictError(str(error)) from error
-    if not cases:
-        raise ConflictError("Build requires identifiable baseline test cases.")
+    if not cases - deferred:
+        raise ConflictError(
+            "Build requires identifiable, executable baseline test cases."
+        )
+    active_plan = (
+        plan.plan.model_copy(
+            update={
+                "tasks": [
+                    task.model_copy(
+                        update={
+                            "test_ids": [
+                                key for key in task.test_ids if key not in deferred
+                            ]
+                        }
+                    )
+                    for task in plan.plan.tasks
+                ]
+            }
+        )
+        if deferred
+        else plan.plan
+    )
     if plan.test_dependencies:
         from core.v1.services.planning.schemas import TestPrerequisites
         from core.v1.services.planning.test_dependencies import (
@@ -142,10 +213,17 @@ def source_contract(
         validate_prerequisites(
             TestPrerequisites(cases=plan.test_dependencies),
             plan.plan,
-            str(sources["test_case_baseline"]),
+            baseline,
         )
-        validate_test_placement(plan.plan, plan.test_dependencies)
-    return plan, cases
+        active = [
+            case for case in plan.test_dependencies if case.test_id not in deferred
+        ]
+        validate_test_placement(active_plan, active)
+        if deferred:
+            plan = plan.model_copy(update={"test_dependencies": active})
+    if deferred:
+        plan = plan.model_copy(update={"plan": active_plan})
+    return plan, cases - deferred
 
 
 def previous_build(evidence: ApprovedEvidence) -> BuildBundle | None:

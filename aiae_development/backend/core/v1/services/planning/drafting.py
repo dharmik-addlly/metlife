@@ -47,6 +47,7 @@ from core.v1.services.planning.validation import (
     validate_task_plan,
 )
 from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.requirements.case_baseline import optional_case_holds
 from core.v1.storage.artifact_storage import ArtifactStorage
 
 
@@ -77,6 +78,7 @@ async def draft_implementation_plan(
     )
     tests = next(s for s in sources if s.category == "test_case_baseline")
     test_ids = set(case_sections(str(tests.content)))
+    holds = optional_case_holds(str(tests.content))
     if not requirement_ids:
         from core.v1.services.prototype.validation import invalid
 
@@ -91,7 +93,7 @@ async def draft_implementation_plan(
                     "extract_the_required_observable_outcomes_from_the",
                 ),
             ),
-            *evidence.review_messages,
+            *evidence.generation_messages,
         ),
         sources=(evidence.source,),
         response_schema=PlanningObligations,
@@ -134,7 +136,7 @@ async def draft_implementation_plan(
                     "derive_the_complete_implementation_task_breakdown_from",
                 ),
             ),
-            *evidence.review_messages,
+            *evidence.generation_messages,
         ),
         sources=(
             *sources,
@@ -183,7 +185,7 @@ async def draft_implementation_plan(
             provider, request, value, usage, storage, review_with_plan=True
         )
         repaired_audit = None
-        repaired = repair_test_placement(value, audited.cases)
+        repaired = repair_test_placement(value, audited.cases, optional_holds=holds)
         validate_test_placement(value, audited.cases, allow_unmapped=True)
         if repaired:
             report_progress(

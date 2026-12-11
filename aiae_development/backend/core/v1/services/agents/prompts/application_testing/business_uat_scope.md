@@ -30,3 +30,8 @@ condition. A business tester uses the product without mocks, developer tools,
 direct API probes or privileged access. Never invent a visible result to
 translate a purely technical assertion. Give a concise evidence-based reason
 for each classification.
+
+If an approved business label conflicts with technical-only proof, preserve
+the approved audience and workflow. Leave the business scenario, steps and
+expected result null and explain the conflict in the reason. This is not a
+ready-to-export projection. Do not fabricate a visible result to make it pass.

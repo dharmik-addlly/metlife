@@ -13,8 +13,7 @@ only when it specifies an observable prohibition or constraint. Metadata and
 priority labels do not create product behavior.
 
 For each criterion, give its owning requirement_id, a short contiguous source_quote
-and the acceptance_criteria that passage supports. Copy the original words and
-punctuation. Only line wrapping may differ. Express each distinct condition and
+and the acceptance_criteria that passage supports. Copy the original words and punctuation in source_quote. Only line wrapping may differ. In acceptance_criteria, state the distinct observable outcome supported by that quote without adding policy. Express each distinct condition and
 outcome once, including multiple outcomes supported by the same passage.
 
 Expose contradictions and pending decisions. An unavailable integration can block

@@ -9,6 +9,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from itertools import pairwise
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, ValidationError
@@ -29,7 +30,10 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
-from core.v1.services.prototype.browser_review import verify_shared_revision
+from core.v1.services.prototype.browser_review import (
+    verify_rendered_navigation,
+    verify_shared_revision,
+)
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.revision_scope import (
     affected_screens,
@@ -111,7 +115,7 @@ async def draft_prototype(
                 if tasks
                 else ()
             ),
-            *evidence.review_messages,
+            *evidence.generation_messages,
         ),
         sources=sources,
         response_schema=PrototypePlan,
@@ -185,6 +189,7 @@ async def draft_prototype(
         *,
         max_attempts: int = 3,
         initial_candidate: BaseModel | None = None,
+        recheck_rejected: Callable[[str], bool] | None = None,
     ) -> BaseModel:
         """Reuse one reviewed draft or generate and validate its replacement."""
         return await reviewed_draft(
@@ -197,7 +202,8 @@ async def draft_prototype(
             storage,
             max_attempts=max_attempts,
             initial_candidate=initial_candidate,
-            review_messages=evidence.review_messages,
+            recheck_rejected=recheck_rejected,
+            review_messages=evidence.generation_messages,
         )
 
     report_progress(
@@ -230,10 +236,35 @@ async def draft_prototype(
     application = None
     if plan.screens:
         plan_json = plan.model_dump_json()
+        journeys = [(journey.actor, journey.screen_ids) for journey in plan.journeys]
+        verified_navigation = set()
+        entry_transitions = []
+        if plan.journeys:
+            journey = plan.journeys[0].screen_ids
+            entry = next(s for s in plan.screens if s.screen_id == journey[0])
+            if any(field.name.casefold() == "password" for field in entry.fields):
+                # Check the real sign-in and the immediate onward action as a
+                # sequence, with sign-in state carried into the next screen.
+                entry_transitions = list(pairwise(journey[:3]))
 
         async def check_application(value: PrototypeApplication) -> None:
             """Validate generated markup against the approved prototype plan."""
-            validate_application(value, plan)
+            transitions = validate_application(
+                value, plan, defer_rendered_navigation=True
+            )
+            if transitions or entry_transitions:
+                key = hashlib.sha256(value.html.encode()).digest()
+                if key not in verified_navigation:
+                    if entry_transitions:
+                        await verify_rendered_navigation(
+                            value.html,
+                            transitions,
+                            entry_transitions=entry_transitions,
+                            journeys=journeys,
+                        )
+                    else:
+                        await verify_rendered_navigation(value.html, transitions)
+                    verified_navigation.add(key)
             if prior_application is not None and affected is not None:
                 screens = [screen.screen_id for screen in plan.screens]
                 protected = set(screens) - affected
@@ -252,7 +283,7 @@ async def draft_prototype(
                 # Planning and independent review still use configured reasoning.
                 # Reserve the HTML response budget for code rather than thinking.
                 thinking_level="low",
-                messages=evidence.review_messages,
+                messages=evidence.generation_messages,
                 sources=(
                     *sources,
                     AISource(
@@ -269,6 +300,11 @@ async def draft_prototype(
                 "interactive_prototype/drafting_messages", "application_review"
             ),
             max_attempts=5,
+            # Before rendered links were checked in a browser, these valid
+            # documents could be parked as structural failures.
+            recheck_rejected=lambda detail: detail.startswith(
+                "Put the real button or link for each listed action"
+            ),
             # A whole-prototype change can span the shared shell, every screen
             # and app state. Anchored replacements duplicate that source in the
             # response and can exhaust the token budget before JSON closes.

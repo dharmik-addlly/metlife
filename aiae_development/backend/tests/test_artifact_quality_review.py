@@ -5,6 +5,8 @@ from dataclasses import replace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+from pydantic import BaseModel
+
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIRequest,
@@ -30,6 +32,53 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_relative_case_path_requires_an_exact_quote_in_the_claimed_row(self):
+        class Cases(BaseModel):
+            cases: list[dict[str, str]]
+
+        candidate = Cases(
+            cases=[
+                {"expected_result": "First result"},
+                {"expected_result": "Second result"},
+            ]
+        )
+        request = AIRequest("Review", (), (), Cases, "test", "v1", None, "low")
+        for quote, valid in [("First result", True), ("Second result", False)]:
+            with self.subTest(quote=quote):
+                review = ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="TC-001",
+                            candidate_location="cases[0]",
+                            candidate_quote=quote,
+                            status="covered",
+                            explanation="Check the exact case",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                )
+                provider = AsyncMock()
+                provider.generate.side_effect = [
+                    AIResult(
+                        review.model_copy(deep=True), "fake", "test", 1, 1, 1, "a" * 64
+                    )
+                    for _ in range(3)
+                ]
+                if valid:
+                    result = await review_artifact(
+                        provider, request, candidate, require_candidate_quotes=True
+                    )
+                    self.assertEqual(
+                        result.output.coverage[0].candidate_location, "/cases/0"
+                    )
+                    provider.generate.assert_awaited_once()
+                else:
+                    with self.assertRaises(InvalidReviewResponseError):
+                        await review_artifact(
+                            provider, request, candidate, require_candidate_quotes=True
+                        )
+
     async def test_jsonpath_citations_resolve_to_the_same_exact_candidate_field(self):
         candidate = requirements_result(uuid4()).output
         quote = candidate.requirements[0].acceptance_scenarios[0].then

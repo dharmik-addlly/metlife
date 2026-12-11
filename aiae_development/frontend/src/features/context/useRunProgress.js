@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import axiosClient from "../../app/api/axiosClient";
-import { updateRunProgress } from "./runProgress";
+import { runTerminalStatus, terminalRunEvents, updateRunProgress } from "./runProgress";
+
+const EMPTY_PROGRESS = { steps: [], terminal: null };
+const RUN_EVENTS = ["agent_run_queued", "agent_run_started", "workflow_progress", "stage_retry_scheduled", ...Object.keys(terminalRunEvents)];
 
 /** Replay backend progress without changing the lifecycle polling schedule. */
 export default function useRunProgress(systemId, runId) {
@@ -17,17 +20,18 @@ export default function useRunProgress(systemId, runId) {
       let entry;
       try { entry = JSON.parse(event.data); } catch { return; }
       const { payload, sequence: nextSequence } = entry;
-      if (!payload || typeof payload.message !== "string" || !payload.message.trim() || !Number.isFinite(nextSequence) || nextSequence <= sequence) return;
+      if (!Number.isFinite(nextSequence) || nextSequence <= sequence) return;
+      const status = runTerminalStatus(event.type);
+      const message = typeof payload?.message === "string" ? payload.message.trim() : "";
+      if (!status && !message) return;
       sequence = nextSequence;
       steps = updateRunProgress(steps, nextSequence, payload, event.type);
-      setSnapshot({ systemId, runId, steps });
+      setSnapshot({ systemId, runId, steps, terminal: status ? { status, message } : null });
+      if (status) finish();
     };
-    for (const name of ["agent_run_queued", "agent_run_started", "workflow_progress", "stage_retry_scheduled", "workflow_failed", "agent_run_cancelled", "agent_run_completed"]) {
-      stream.addEventListener(name, onProgress);
-    }
     const finish = () => { disposed = true; stream.close(); };
-    for (const name of ["agent_run_completed", "workflow_failed", "agent_run_cancelled"]) stream.addEventListener(name, finish);
-    return () => { disposed = true; stream.close(); };
+    for (const name of RUN_EVENTS) stream.addEventListener(name, onProgress);
+    return finish;
   }, [systemId, runId]);
-  return snapshot?.systemId === systemId && snapshot.runId === runId ? snapshot.steps : [];
+  return snapshot?.systemId === systemId && snapshot.runId === runId ? snapshot : EMPTY_PROGRESS;
 }

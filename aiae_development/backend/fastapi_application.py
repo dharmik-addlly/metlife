@@ -22,6 +22,7 @@ from starlette.middleware.cors import CORSMiddleware
 from config.v1.api_config import api_config
 from core.fastapi_blueprint import connect_router as connect_router_v1
 from core.v1.services.agents.graph import agent_graph
+from core.v1.services.notifications.live import signals
 from utils.v1.auth import AuthenticationMiddleware
 from utils.v1.connections import database
 from utils.v1.errors import DomainError, LoginRateLimitError
@@ -65,6 +66,7 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             logger.exception("Database cleanup after failed startup also failed.")
         raise
 
+    notification_listener = asyncio.create_task(signals.listen())
     serving_error: BaseException | None = None
     try:
         yield
@@ -74,6 +76,8 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     finally:
         logger.info("Shutting down application...")
         cleanup_error: BaseException | None = None
+        notification_listener.cancel()
+        await asyncio.gather(notification_listener, return_exceptions=True)
         try:
             await agent_graph.disconnect()
         except BaseException as error:

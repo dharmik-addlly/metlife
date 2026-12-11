@@ -67,6 +67,7 @@ class ReviewAnswerOutput(StructuredOutput):
 
     source: Literal["user", "recommendation"]
     text: str = Field(min_length=1, max_length=4000)
+    question_ref: int | None = Field(default=None, ge=1)
 
 
 class GroundedChatOutput(StructuredOutput):

@@ -7,7 +7,7 @@ provisioned tools and commands. Existing repositories keep their conventions and
 public contracts. For new code, use cohesive modules, thin entry points and typed
 boundaries. Follow the profile's layout and keep UI, application logic, configuration
 and persistence in their appropriate layers. Use the selected package manager,
-declare dependencies and retain reproducible lockfiles. Install only in the
+declare dependencies and retain reproducible lockfiles when the selected runtime requires or supports them. Do not add a lockfile where the profile forbids one. Install only in the
 disposable workspace under the profile's network policy.
 
 Implement evidenced operations through their real callers. Preserve required

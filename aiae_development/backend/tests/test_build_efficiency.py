@@ -568,7 +568,13 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(DiagnosedRepair, schemas)
         self.assertNotIn(ProjectRepair, schemas)
 
-    async def test_saved_candidate_runs_build_checks_when_a_coding_turn_times_out(self):
+    async def test_timed_out_coding_turn_checks_saved_candidate(self):
+        await self._check_saved_candidate(TimeoutError("Coding timed out."))
+
+    async def test_stall_without_rejected_edits_checks_saved_candidate(self):
+        await self._check_saved_candidate(CodingStalled("No new check outcomes."))
+
+    async def _check_saved_candidate(self, error):
         candidate = profiled_project()
         provider = ProfiledBuildProvider(
             [
@@ -587,13 +593,15 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         async def save_and_stop(*args, **_kwargs):
             retain_source = args[-1]
             retain_source(candidate, None)
-            raise TimeoutError("The coding operation timed out.")
+            raise error
 
         drafting = "core.v1.services.build.drafting."
         with (
             TemporaryDirectory() as directory,
             patch(drafting + "image_identity", AsyncMock(return_value="sha256:test")),
-            patch(drafting + "code_with_tools", AsyncMock(side_effect=save_and_stop)),
+            patch(
+                drafting + "code_with_tools", AsyncMock(side_effect=save_and_stop)
+            ) as coder,
             patch(
                 drafting + "DockerBuildRunner.check", AsyncMock(return_value=check())
             ) as runner,
@@ -609,6 +617,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                     AIAE_BUILD_VERIFICATION_PROBES=0,
                 ),
             )
+        coder.assert_awaited_once()
         runner.assert_awaited_once()
         self.assertEqual(runner.await_args.args[0].files[0], candidate.files[0])
         self.assertEqual(result.output.status, "checks_passed")
@@ -681,7 +690,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                     ),
                     "draft",
                 ),
-                *[_agent_result(stale, "stale") for _ in range(6)],
+                *[_agent_result(stale, "stale") for _ in range(5)],
                 _agent_result(repair, "targeted repair"),
                 _agent_result(
                     CodeReviewAssessment(
@@ -753,7 +762,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                     ),
                     "draft",
                 ),
-                *[_agent_result(stale, "stale edit") for _ in range(3)],
+                *[_agent_result(stale, "stale edit") for _ in range(2)],
                 _agent_result(stale, "invalid recovery edit"),
                 *[
                     _agent_result(

@@ -24,7 +24,7 @@ from core.v1.services.prototype.application_revision import (
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.drafting import draft_prototype
 from core.v1.services.prototype.schemas import PrototypeApplication
-from core.v1.services.prototype.validation import validate_document
+from core.v1.services.prototype.validation import invalid, validate_document
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.prototype_fixture import application_output, prototype_plan
@@ -33,6 +33,263 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_truncated_application_is_regenerated_not_patched(self):
+        app = application_output()
+        broken = app.model_copy(
+            update={"html": app.html.split("<body", 1)[0] + "<body><header class="}
+        )
+        request = AIRequest(
+            "Prototype", (), (), PrototypeApplication, "fixture", "fixture", None, "low"
+        )
+
+        def check(output):
+            validate_document(output.html, require_review_controls=False)
+
+        for resume in (False, True):
+            with self.subTest(resume=resume):
+                storage = MemoryArtifactStorage()
+                provider = AsyncMock()
+                if resume:
+                    provider.generate.return_value = _agent_result(broken, "draft")
+                    with self.assertRaises(ProviderUnavailableError):
+                        await reviewed_draft(
+                            provider,
+                            request,
+                            check,
+                            None,
+                            [],
+                            None,
+                            storage,
+                            max_attempts=1,
+                        )
+                    provider.reset_mock()
+                    provider.generate.side_effect = [_agent_result(app, "replacement")]
+                else:
+                    provider.generate.side_effect = [
+                        _agent_result(broken, "draft"),
+                        _agent_result(app, "replacement"),
+                    ]
+                result = await reviewed_draft(
+                    provider, request, check, None, [], None, storage, max_attempts=2
+                )
+                self.assertEqual(result, app)
+                replacement = provider.generate.call_args.args[0]
+                self.assertIs(replacement.response_schema, PrototypeApplication)
+                self.assertFalse(
+                    any(broken.html in message.text for message in replacement.messages)
+                )
+                self.assertFalse(
+                    any(key.endswith(".repair.json") for key in storage.values)
+                )
+
+    async def test_invalid_anchor_falls_back_to_document_and_still_validates(self):
+        app = application_output()
+        request = AIRequest(
+            "Prototype", (), (), PrototypeApplication, "fixture", "fixture", None, "low"
+        )
+        provider = AsyncMock()
+        bad_patch = PrototypeApplicationRevision(
+            html_sha256=hashlib.sha256(app.html.encode()).hexdigest(),
+            edits=[HtmlEdit(old_text="no such anchor", new_text="replacement")],
+        )
+        updated = app.model_copy(
+            update={"html": app.html.replace("</body>", "<p>Fixed</p></body>")}
+        )
+        provider.generate.side_effect = [
+            _agent_result(bad_patch, "patch"),
+            _agent_result(updated, "replacement"),
+        ]
+        seen = []
+
+        def check(value):
+            seen.append(value)
+            if value == app:
+                invalid("The first screen needs a visible result.")
+            validate_document(value.html, require_review_controls=False)
+
+        result = await reviewed_draft(
+            provider,
+            request,
+            check,
+            None,
+            [],
+            None,
+            max_attempts=2,
+            initial_candidate=app,
+        )
+        self.assertEqual(result, updated)
+        self.assertEqual(seen, [app, updated])
+        self.assertEqual(
+            [
+                call.args[0].response_schema
+                for call in provider.generate.await_args_list
+            ],
+            [PrototypeApplicationRevision, PrototypeApplication],
+        )
+        self.assertIn(
+            "visible result", provider.generate.call_args.args[0].messages[-1].text
+        )
+
+    async def test_last_attempt_replacement_still_requires_review_and_can_resume(self):
+        app = application_output()
+        request = AIRequest(
+            "Prototype", (), (), PrototypeApplication, "fixture", "fixture", None, "low"
+        )
+        updated = app.model_copy(
+            update={"html": app.html.replace("</body>", "<p>Fixed</p></body>")}
+        )
+        bad_patch = PrototypeApplicationRevision(html_sha256="0" * 64, edits=[])
+        storage = MemoryArtifactStorage()
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(bad_patch, "stale"),
+            _agent_result(updated, "replacement"),
+        ]
+
+        def check(value):
+            if value == app:
+                invalid("The first screen needs a visible result.")
+            validate_document(value.html, require_review_controls=False)
+
+        with (
+            patch(
+                "core.v1.services.prototype.draft_cache.review_artifact",
+                side_effect=ProviderUnavailableError("provider_unavailable"),
+            ) as reviewer,
+            self.assertRaises(ProviderUnavailableError) as raised,
+        ):
+            await reviewed_draft(
+                provider,
+                request,
+                check,
+                "Review",
+                [],
+                None,
+                storage,
+                max_attempts=2,
+                initial_candidate=app,
+            )
+        self.assertEqual(raised.exception.error_code, "provider_unavailable")
+        self.assertEqual(reviewer.await_args.args[2], updated)
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertTrue(all(k.endswith(".repair.json") for k in storage.values))
+
+        with patch(
+            "core.v1.services.prototype.draft_cache.review_artifact",
+            return_value=_agent_result(updated, "review"),
+        ) as reviewer:
+            result = await reviewed_draft(
+                provider, request, check, "Review", [], None, storage
+            )
+        self.assertEqual(result, updated)
+        self.assertEqual(reviewer.await_args.args[2], updated)
+        self.assertEqual(provider.generate.await_count, 2)
+
+    async def test_static_sign_in_link_still_requires_browser_verification(self):
+        identifier = uuid4()
+        source = "# REQ-001\nReview permission before contacting a lead."
+        evidence = ApprovedEvidence(
+            system_version_id=uuid4(),
+            artifact_id=identifier,
+            object_id=identifier,
+            checksum_sha256=hashlib.sha256(source.encode()).hexdigest(),
+            classification=ArtifactClassification.INTERNAL,
+            fingerprint="entry-fixture",
+            source=AISource(
+                identifier,
+                "requirements.md",
+                "requirement_baseline",
+                "text/markdown",
+                source,
+            ),
+            review_messages=(),
+            prior=None,
+        )
+        plan = prototype_plan()
+        plan.screens[0].fields[0].name = "password"
+        app = application_output()
+        provider = LifecycleProvider(
+            [_agent_result(plan, "plan"), _agent_result(app, "html")]
+        )
+        with patch(
+            "core.v1.services.prototype.drafting.verify_rendered_navigation",
+            new_callable=AsyncMock,
+        ) as verify:
+            await draft_prototype(provider, evidence)
+        verify.assert_awaited_once_with(
+            app.html,
+            [],
+            entry_transitions=[("SCR-001", "SCR-002")],
+            journeys=[(journey.actor, journey.screen_ids) for journey in plan.journeys],
+        )
+
+    async def test_recheck_saved_runtime_navigation_before_requesting_a_rewrite(self):
+        source_id = uuid4()
+        source = "# REQ-001\nReview permission before contacting a lead."
+        evidence = ApprovedEvidence(
+            system_version_id=uuid4(),
+            artifact_id=source_id,
+            object_id=source_id,
+            checksum_sha256=hashlib.sha256(source.encode()).hexdigest(),
+            classification=ArtifactClassification.INTERNAL,
+            fingerprint="runtime-control-fixture",
+            source=AISource(
+                source_id,
+                "requirements.md",
+                "requirement_baseline",
+                "text/markdown",
+                source,
+            ),
+            review_messages=(),
+            prior=None,
+        )
+        rendered = application_output()
+        button = '<button data-screen-target="SCR-002">Review</button>'
+        rendered.html = rendered.html.replace(button, "").replace(
+            "document.querySelectorAll('[data-screen-target]').forEach",
+            "document.querySelector('[data-screen-id]').insertAdjacentHTML("
+            f"'beforeend', '{button}');"
+            "document.querySelectorAll('[data-screen-target]').forEach",
+        )
+        storage = MemoryArtifactStorage()
+        provider = AsyncMock()
+        fake = LifecycleProvider(
+            [_agent_result(prototype_plan(), "plan"), _agent_result(rendered, "html")]
+        )
+
+        async def generate_then_stop(request):
+            if request.response_schema is PrototypeApplicationRevision:
+                raise ProviderUnavailableError("provider_unavailable")
+            return await fake.generate(request)
+
+        provider.generate.side_effect = generate_then_stop
+        with (
+            patch(
+                "core.v1.services.prototype.drafting.verify_rendered_navigation",
+                side_effect=lambda *_: invalid(
+                    "Put the real button or link for each listed action "
+                    "inside its initial HTML."
+                ),
+            ),
+            self.assertRaises(ProviderUnavailableError),
+        ):
+            await draft_prototype(provider, evidence, storage=storage)
+        self.assertTrue(any(key.endswith(".repair.json") for key in storage.values))
+
+        resumed = AsyncMock()
+        resumed.generate.side_effect = LifecycleProvider([]).generate
+        with patch(
+            "core.v1.services.prototype.drafting.verify_rendered_navigation",
+            new_callable=AsyncMock,
+        ) as verify:
+            result = await draft_prototype(resumed, evidence, storage=storage)
+        verify.assert_awaited_once_with(rendered.html, [("SCR-001", "SCR-002")])
+        resumed.generate.assert_awaited_once()
+        self.assertIs(
+            resumed.generate.call_args.args[0].response_schema, ArtifactQualityReview
+        )
+        self.assertEqual(result.output.application, rendered)
+
     async def test_qa_only_revision_reuses_approved_html_with_current_input_lineage(
         self,
     ):
@@ -368,7 +625,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         repair_text = "\n".join(
             m.text for m in resumed.generate.call_args.args[0].messages
         )
-        self.assertEqual(repair_text.count(broken.model_dump_json()), 1)
+        self.assertEqual(repair_text.count(broken.html), 1)
         self.assertNotIn("corrected complete replacement", repair_text)
         self.assertIn("Submit action has no handler", repair_text)
         self.assertIn("Missing tags: html", repair_text)
@@ -376,7 +633,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Earlier checks", audit_text)
         self.assertIn("Submit action has no handler", audit_text)
         self.assertIn("Missing tags: html", audit_text)
-        self.assertNotIn(broken.model_dump_json(), audit_text)
+        self.assertNotIn(broken.html, audit_text)
 
     def test_unchanged_html_revision_still_requires_the_current_hash(self):
         candidate = application_output()

@@ -1,14 +1,20 @@
 """Project Conversation starts a revision only for explicit, authorized requests."""
 
-from uuid import UUID
+from contextlib import asynccontextmanager, nullcontext
+from dataclasses import replace
+from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 from sqlalchemy import delete, select
 
+from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
 from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
     RequirementChangeProposalOutput,
+    ReviewAnswerOutput,
     StageChangeOutput,
 )
+from model.api.v1.context import ChatAction
 from model.database.v1 import AccessAssignment, AgentRun, ArtifactChangeRequest, Message
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import (
@@ -23,7 +29,16 @@ from utils.v1.enum import MessageKind, RoleKey
 
 
 class ChatChangesTests(RequirementsLifecycleCase):
-    async def chat(self, text, *, output=None, thread=None, stage="requirements"):
+    async def chat(
+        self,
+        text,
+        *,
+        output=None,
+        thread=None,
+        stage="requirements",
+        intent=None,
+        review_artifact=None,
+    ):
         self.provider = LifecycleProvider(
             [
                 _agent_result(
@@ -42,10 +57,22 @@ class ChatChangesTests(RequirementsLifecycleCase):
                 "action": "chat",
                 "message": text,
                 "stage_key": stage,
+                **({"review_intent": intent} if intent else {}),
+                **(
+                    {"review_artifact_id": str(review_artifact)}
+                    if review_artifact
+                    else {}
+                ),
                 **(
                     {"conversation_id": str(thread)}
                     if thread
-                    else {"view_key": PROJECT_CONVERSATION_VIEW_KEY}
+                    else {
+                        "view_key": (
+                            f"{PROJECT_CONVERSATION_VIEW_KEY}:requirement_baseline"
+                            if review_artifact
+                            else PROJECT_CONVERSATION_VIEW_KEY
+                        )
+                    }
                 ),
             },
         )
@@ -76,6 +103,344 @@ class ChatChangesTests(RequirementsLifecycleCase):
         )
         self.assertIsNone(reply.change_run_id)
         self.assertIsNone(reply.requirement_change)
+
+    async def test_durable_chat_closes_the_question_only_after_a_decision(self):
+        def baseline(context_id):
+            result = requirements_result(context_id)
+            return [
+                replace(
+                    result,
+                    output=result.output.model_copy(
+                        update={"open_questions": ["Who can archive a task?"]}
+                    ),
+                )
+            ]
+
+        await self.approve_context(baseline)
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        question = (
+            "Question 1 · Business requirements version 1\nWho can archive a task?"
+        )
+        answer = "Only managers can archive a task."
+        completion = self._event_data(
+            self.requirements_started_response, "requirements_completed"
+        )
+
+        @asynccontextmanager
+        async def fixture_session():
+            yield self.session
+
+        class QueueFixtureWorker(AgentRunWorker):
+            async def _record_event(self, _run_id, _event_type, _payload):
+                # This rollback-only fixture shares the workflow session. The
+                # real worker uses a separate session for outbox writes.
+                return None
+
+        async def send(text, output, thread=None):
+            self.provider = LifecycleProvider([_agent_result(output, "c")])
+            submitted = await AgentRunService.submit(
+                self.session,
+                self.principal,
+                self.system.id,
+                ChatAction(
+                    action="chat",
+                    conversation_id=thread,
+                    stage_key="requirements",
+                    view_key=PROJECT_CONVERSATION_VIEW_KEY if not thread else None,
+                    section_kind="requirement_baseline",
+                    review_artifact_id=UUID(
+                        completion["requirement_baseline_artifact_id"]
+                    ),
+                    message=text,
+                ),
+                uuid4(),
+            )
+            worker = QueueFixtureWorker(
+                SimpleNamespace(session=fixture_session),
+                self.graph,
+                lambda: nullcontext(self.provider),
+                self.storage,
+                worker_id="chat-test",
+                lease_seconds=120,
+                poll_seconds=0.01,
+            )
+            self.assertTrue(await worker.run_once())
+            run = await self.session.get(AgentRun, submitted.id)
+            assert run is not None
+            await self.session.refresh(run)
+            self.assertEqual(run.status, "completed", run.error_code)
+            return run.conversation_id
+
+        thread = await send(
+            "Who should be able to archive tasks?",
+            GroundedChatOutput(
+                answer=f"Question: Who can archive a task?\nSuggested answer: {answer}",
+                evidence_basis="conversation",
+            ),
+        )
+        assert thread is not None
+        await send(
+            answer,
+            GroundedChatOutput(
+                answer=answer,
+                evidence_basis="conversation",
+                review_answer=ReviewAnswerOutput(
+                    source="user", text=answer, question_ref=1
+                ),
+            ),
+            thread,
+        )
+        messages = (
+            await self.session.scalars(
+                select(Message)
+                .where(Message.conversation_id == thread)
+                .order_by(Message.sequence_no)
+            )
+        ).all()
+        self.assertFalse(messages[0].review_answer_body)
+        self.assertEqual(
+            messages[-2].review_answer_body, f"{question}\n\nResponse:\n{answer}"
+        )
+        self.assertEqual(messages[-1].body, "Answer saved.")
+
+    async def test_plain_chat_matches_one_saved_question_without_an_attachment(self):
+        questions = [
+            "Which roles can archive tasks?",
+            "How many days ahead count as due soon?",
+        ]
+
+        def baseline(context_id):
+            result = requirements_result(context_id)
+            return [
+                replace(
+                    result,
+                    output=result.output.model_copy(
+                        update={"open_questions": questions}
+                    ),
+                )
+            ]
+
+        await self.approve_context(baseline)
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        completion = self._event_data(
+            self.requirements_started_response, "requirements_completed"
+        )
+        artifact = completion["requirement_baseline_artifact_id"]
+        user_text = "Only managers can archive tasks."
+        decision = GroundedChatOutput(
+            answer="Managers can archive tasks.",
+            evidence_basis="conversation",
+            review_answer=ReviewAnswerOutput(
+                source="user", text=user_text, question_ref=1
+            ),
+        )
+        for message, ref in (
+            ("Can you suggest who should archive tasks?", 1),
+            (user_text, 999),
+        ):
+            output = decision.model_copy(
+                update={
+                    "review_answer": decision.review_answer.model_copy(
+                        update={"question_ref": ref}
+                    )
+                }
+            )
+            reply = await self.chat(message, output=output, review_artifact=artifact)
+            user_turn = await self.session.get(Message, reply.reply_to_message_id)
+            self.assertFalse(user_turn.review_answer_body)
+        reply = await self.chat(user_text, output=decision, review_artifact=uuid4())
+        user_turn = await self.session.get(Message, reply.reply_to_message_id)
+        self.assertFalse(user_turn.review_answer_body)
+        self.assertNotIn(
+            '"question_ref": 1, "question":',
+            self.provider.requests[-1].system_instruction,
+        )
+        reply = await self.chat(user_text, output=decision, review_artifact=artifact)
+        prompt = self.provider.requests[-1].system_instruction
+        self.assertIn(
+            '"question_ref": 1, "question": "Which roles can archive tasks?"', prompt
+        )
+        self.assertIn(
+            '"question_ref": 2, "question": "How many days ahead count as due soon?"',
+            prompt,
+        )
+        user_turn = await self.session.get(Message, reply.reply_to_message_id)
+        self.assertEqual(user_turn.body, user_text)
+        self.assertEqual(
+            user_turn.review_answer_body,
+            f"Question 1 · Business requirements version 1\n{questions[0]}"
+            f"\n\nResponse:\n{user_text}",
+        )
+        self.assertEqual(reply.body, "Answer saved.")
+        self.assertIsNone(reply.change_run_id)
+        await self.chat(
+            "How long should the due-soon window be?", review_artifact=artifact
+        )
+        next_prompt = self.provider.requests[-1].system_instruction
+        self.assertNotIn('"question_ref": 1, "question":', next_prompt)
+        self.assertIn('"question_ref": 2, "question":', next_prompt)
+
+    async def test_questions_form_suggestion_does_not_save_and_answer_does(self):
+        await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        question = (
+            "Question 3 · Field mapping version 1\nWhich threshold should we use?"
+        )
+        advisory = self.requirement_change()
+        advisory.review_answer = ReviewAnswerOutput(
+            source="user", text="Use the next three days."
+        )
+        suggestion = await self.chat(
+            f"{question}\n\nDiscussion:\nSuggest one answer to this question.",
+            output=advisory,
+            intent="suggest",
+        )
+        original = await self.session.get(Message, suggestion.reply_to_message_id)
+        self.assertIsNone(original.review_answer_body)
+        self.assertIsNone(suggestion.change_run_id)
+        answer = "Show tasks due within the next three days."
+        saved = await self.chat(
+            f"{question}\n\nDiscussion:\n{answer}",
+            intent="answer",
+            thread=suggestion.conversation_id,
+        )
+        recorded = await self.session.get(Message, saved.reply_to_message_id)
+        self.assertEqual(
+            recorded.review_answer_body, f"{question}\n\nResponse:\n{answer}"
+        )
+        self.assertEqual(saved.body, "Answer saved.")
+        self.assertEqual(self.provider.requests, [])
+        self.assertIsNone(saved.change_run_id)
+        next_reply = await self.chat("Explain why.", thread=saved.conversation_id)
+        self.assertNotEqual(next_reply.body, "Answer saved.")
+
+    async def test_requirements_answer_reports_saved_when_no_revision_starts(self):
+        await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        question = (
+            "Question 1 · Business requirements version 1\n"
+            "How should advisors record consent before scheduling contact?"
+        )
+        answer = "Advisors must record written consent."
+        response = await self.chat(
+            f"{question}\n\nDiscussion:\n{answer}",
+            output=self.requirement_change(intent="advisory"),
+            intent="answer",
+        )
+        self.assertEqual(response.body, "Answer saved.")
+        self.assertIsNone(response.change_run_id)
+        user_turn = await self.session.get(Message, response.reply_to_message_id)
+        self.assertEqual(
+            user_turn.review_answer_body, f"{question}\n\nResponse:\n{answer}"
+        )
+
+    async def test_requirements_review_answer_queues_one_revision(self):
+        context_id = await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        base = self._event_data(
+            self.requirements_started_response, "requirements_completed"
+        )
+        question = (
+            "Question 1 · Business requirements version 1\n"
+            "How should advisors record consent before scheduling contact?"
+        )
+        answer = "Advisors must record written consent. Verbal consent is not enough."
+        output = self.requirement_change()
+        output.requirement_change.change = answer
+        reply = await self.chat(
+            f"{question}\n\nDiscussion:\n{answer}", output=output, intent="answer"
+        )
+        self.assertEqual(reply.body, "Answer saved. I’ll update REQ-001.")
+        user = await self.session.get(Message, reply.reply_to_message_id)
+        self.assertEqual(user.review_answer_body, f"{question}\n\nResponse:\n{answer}")
+        run = await self.session.get(AgentRun, reply.change_run_id)
+        self.assertEqual(run.action, "start_requirements")
+        feedback = await self.session.scalar(
+            select(ArtifactChangeRequest.comment).where(
+                ArtifactChangeRequest.artifact_id
+                == UUID(base["requirement_baseline_artifact_id"])
+            )
+        )
+        self.assertEqual(feedback, f"REQ-001 · {answer}")
+
+        repeated = await self.chat("do it", thread=reply.conversation_id)
+        self.assertIsNone(repeated.change_run_id)
+        self.assertEqual(repeated.body, "That change is queued.")
+        changed = (
+            requirements_result(context_id)
+            .output.requirements[0]
+            .model_copy(update={"title": "Require written consent"})
+        )
+        self.provider = LifecycleProvider([_agent_result(changed, "r")])
+        response = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream", json=run.request_payload
+        )
+        revised = self._event_data(response, "requirements_completed")
+        self.assertNotEqual(
+            revised["requirement_baseline_artifact_id"],
+            base["requirement_baseline_artifact_id"],
+        )
+        self.assertEqual(
+            parse_sse(response.text)[-1][0], "waiting_for_requirements_approval"
+        )
+
+    async def test_unbound_or_advisory_requirements_replies_do_not_queue(self):
+        await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        for version, answer, intent, target, recorded in (
+            ("version 2", "Use written consent.", "apply", "REQ-001", True),
+            (
+                "working draft based on version 1",
+                "Use written consent.",
+                "apply",
+                "REQ-001",
+                True,
+            ),
+            ("version 1", "Use written consent.", "apply", "REQ-999", True),
+            ("version 1", "Use written consent.", "advisory", "REQ-001", True),
+            ("version 1", "Use written consent.", "apply", "NEW", True),
+            (
+                "version 1",
+                "Use written consent. Do not update the requirement.",
+                "apply",
+                "REQ-001",
+                True,
+            ),
+            ("version 1", "Suggest an answer", "apply", "REQ-001", False),
+        ):
+            with self.subTest(
+                version=version, answer=answer, intent=intent, target=target
+            ):
+                question = (
+                    f"Question 1 · Business requirements {version}\n"
+                    "How should advisors record consent?"
+                )
+                reply = await self.chat(
+                    f"{question}\n\nDiscussion:\n{answer}",
+                    output=GroundedChatOutput(
+                        answer="Understood.",
+                        evidence_basis="conversation",
+                        change_intent=intent,
+                        review_answer={
+                            "source": "user",
+                            "text": "Use written consent.",
+                        },
+                        requirement_change={
+                            "requirement_id": target,
+                            "change": "Use written consent.",
+                        },
+                    ),
+                )
+                self.assertIsNone(reply.change_run_id)
+                self.assertIsNone(reply.requirement_change)
+                user = await self.session.get(Message, reply.reply_to_message_id)
+                self.assertEqual(bool(user.review_answer_body), recorded)
 
     async def test_legacy_response_requires_a_relevant_decision(self):
         await self.approve_context()
@@ -303,12 +668,19 @@ class ChatChangesTests(RequirementsLifecycleCase):
             )
         )
         await self.session.commit()
-        reply = await self.chat(
-            "Change the password length to 9 characters.",
-            output=self.requirement_change(),
+        reply = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "chat",
+                "stage_key": "requirements",
+                "view_key": "project-conversation:requirement_baseline",
+                "section_kind": "requirement_baseline",
+                "message": "Question 1 · Business requirements version 1\n"
+                "What is the minimum password length?\n\nDiscussion:\n9 characters.",
+            },
         )
-        self.assertIsNone(reply.change_run_id)
-        self.assertIn("Business Owner or Technical Owner", reply.body)
+        self.assertEqual(reply.status_code, 403, reply.text)
+        self.assertIn("read-only", reply.text)
 
     async def test_pending_context_is_revised_by_the_same_send(self):
         started = await self._stream({"action": "start_context"})

@@ -154,7 +154,7 @@ async def generate_checked(
                 current,
                 system_instruction=render_prompt(
                     "build/structured_generation_messages",
-                    "controller_validation_corrections_all_still_apply_2",
+                    "controller_validation_corrections_all_still_apply",
                     request_system_instruction=request.system_instruction,
                     join_corrections="\n".join(corrections),
                 ),

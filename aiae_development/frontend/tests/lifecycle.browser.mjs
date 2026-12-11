@@ -28,6 +28,13 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     let stage = "intake";
     let runs = [];
     let recovered = false;
+    let answerRunVisible = false;
+    let releaseAnswerRun;
+    const answerRunGate = new Promise((resolve) => { releaseAnswerRun = resolve; });
+    const question = {
+      id: "context-question", question_batch_id: "context-batch", message_kind: "clarification_question",
+      body: "Who assigns the lead owner?", sequence_no: 1, is_required: true,
+    };
     const buildMessage = "Check run 1 hit a temporary error. Rerunning checks on the saved code";
     const passedCheck = { purpose: "baseline", exit_code: 0, tests_run: 1, failures: 0, errors: 0,
       skipped: 0, project_sha256: "source-test", runtime_id: "react-fastapi" };
@@ -58,9 +65,11 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
       if (api === base) return json({
         id, display_name: "Lifecycle browser test", status: "active", current_stage: stage,
         current_user_roles: ["business_owner", "technical_owner", "qa_lead"],
+        review_gate_roles: { context: ["business_owner"], build: ["technical_owner"], final_tests: ["qa_lead"] },
         working_version_id: "working",
       });
       if (api === `${base}/lifecycle`) {
+        if (runs[0]?.action === "submit_answers" && !answerRunVisible) await answerRunGate;
         if (recovered && stage === "build") {
           stage = "test";
           runs = [{ ...runs[0], status: "succeeded" }];
@@ -90,7 +99,13 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
           status: "succeeded", conversation_id: "context-v1-thread" };
         if (command.action === "start_context") {
           stage = "context";
-          artifacts.context_package = saved("context-v1", "pending");
+          run.status = "waiting_human";
+          run.current_stage = "clarification";
+        } else if (command.action === "submit_answers") {
+          assert.equal(command.question_batch_id, question.question_batch_id);
+          run.status = "queued";
+          run.current_stage = "queued";
+          run.current_message = "Preparing the context package";
         } else if (command.action === "decide_context_package") {
           assert.equal(command.package_artifact_id, "context-v1");
           assert.equal(command.decision, "approve");
@@ -108,6 +123,9 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
       }
       if (api.includes("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
       if (api.startsWith(`${base}/agent-runs/`)) return json(runs[0]);
+      if (api.endsWith("/conversations/context-v1-thread")) {
+        return json({ id: "context-v1-thread", stage_key: "context", messages: { items: [question], total: 1 } });
+      }
       if (api.endsWith("/versions")) {
         const kind = api.split("/").at(-2);
         return json(artifacts[kind] ? [artifacts[kind]] : []);
@@ -149,7 +167,23 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
         response.request().method() === "POST"),
       page.getByRole("link", { name: "Continue to clarification" }).click(),
     ]);
-    await page.goto(`${origin}${base}/context/package`);
+    await page.getByRole("textbox", { name: /Who assigns the lead owner/ }).fill("A sales manager.");
+    const destinations = [];
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) destinations.push(new URL(frame.url()).pathname);
+    });
+    const accepted = page.waitForResponse((response) => response.url().endsWith("/agent-runs") &&
+      response.request().method() === "POST" && response.request().postDataJSON().action === "submit_answers");
+    await page.getByRole("button", { name: "Save answers", exact: true }).click();
+    await accepted;
+    await page.getByRole("button", { name: "Saving answers…" }).waitFor();
+    assert.ok(page.url().endsWith("/context/clarification"));
+    answerRunVisible = true;
+    releaseAnswerRun();
+    await page.waitForURL("**/context/package");
+    assert.ok(!destinations.includes(`${base}/context/inputs`));
+    runs = [{ ...runs[0], status: "completed", current_stage: "context_package" }];
+    artifacts.context_package = saved("context-v1", "pending");
     await page.getByRole("button", { name: "Approve Context package" }).click();
     await page.waitForURL("**/requirements/review");
 
@@ -161,6 +195,10 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     artifacts.implementation_plan = saved("plan-v1");
     await page.goto(`${origin}${base}/build/tasks?buildTab=activity`);
     await page.getByText(buildMessage, { exact: true }).first().waitFor();
+    assert.equal(await page.locator("[data-run-progress]").count(), 0);
+    assert.equal(await page.locator("[data-content-page] [inert]").count(), 0);
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await page.getByRole("button", { name: "Stop Build", exact: true }).waitFor();
     recovered = true;
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     await page.getByRole("progressbar", { name: "Completed build tasks" })
@@ -173,7 +211,7 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     const download = page.getByRole("link", { name: "Download complete ZIP" });
     assert.match(await download.getAttribute("href"), /\/builds\/build-v1\/handover\.zip$/);
     assert.deepEqual(commands.map(({ action }) => action), [
-      "start_context", "decide_context_package", "decide_final_tests",
+      "start_context", "submit_answers", "decide_context_package", "decide_final_tests",
     ]);
     assert.deepEqual(errors, []);
   } finally {
