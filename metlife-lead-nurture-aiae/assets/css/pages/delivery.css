@@ -19,3 +19,7 @@ body:has(.delivery-preview-modal[open]) .s-tour{visibility:hidden}
 }
 
 .delivery-preview-modal [data-preview-diagram] { width: 100%; max-height: 55dvh; object-fit: contain; }
+.delivery-feature > summary {padding:var(--sp-3) var(--sp-4);background:var(--bg-canvas);cursor:pointer;overflow-wrap:anywhere;}
+.delivery-feature > summary span, .delivery-result-feature span {margin-inline-start:var(--sp-2);color:var(--text-2);font-size:var(--fs-12);}
+.delivery-feature .delivery-task {margin-block-start:var(--sp-2-5);}
+.delivery-result-table tbody .delivery-result-feature th {background:var(--bg-canvas);padding-block:var(--sp-2);font-weight:var(--fw-semibold);}

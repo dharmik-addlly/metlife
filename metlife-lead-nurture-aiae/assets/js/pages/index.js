@@ -12,13 +12,22 @@
     { n: '03', title: 'Review and hand over', body: 'Your team approves the work at each stage.' }
   ];
   var redirecting = false;
+  var checkingPassword = false;
   var pendingUser = null;
   /* Public demo credentials only; this static prototype has no authentication server. */
   var DEMO_PASSWORD = 'Demo123!';
-  var ACCOUNTS = [
-    { id: 'u-aiko', email: 'aiko.tanaka@example.com' },
-    { id: 'p-admin', email: 'ishaan.verma@example.com' }
-  ];
+  function demoAccounts(ctx) {
+    var accounts = [{id:'p-admin',email:'ishaan.verma@example.com'}];
+    Object.values(AIAE.registry.workspaces).forEach(function (workspace) {
+      AIAE.workspaceAccess.members(ctx.session, workspace).forEach(function (member) {
+        var person = AIAE.person(member.userId);
+        if (!person || member.account || person.admin || person.market !== workspace.market) return;
+        if (!member.screenRoles && !AIAE.workspaceAccess.isAdmin(person,workspace.id,ctx.session) && !['u-aiko','p-yuki','p-kenji'].includes(person.id)) return;
+        accounts.push({id:person.id, email:AIAE.workspaceAccess.directoryEmail(person)});
+      });
+    });
+    return accounts;
+  }
 
   function brandPanel() {
     return h`<section class="p-index-brand" aria-label="About AIAE Lead Management">
@@ -58,10 +67,12 @@
           <button type="submit" class="c-btn c-btn--primary c-btn--lg c-btn--block"><span class="c-btn__label">Sign in</span>${ui.icon('arrow-right', { size: 16 })}</button>
         </form>
         <details class="p-index-demo"><summary>Demo accounts</summary>
-          <ul class="p-index-accounts">${ACCOUNTS.map(function (a) {
-            return h`<li><strong>${AIAE.person(a.id).name}</strong><br>${a.email}</li>`;
+          <ul class="p-index-accounts">${demoAccounts(ctx).map(function (a) {
+            var person = AIAE.person(a.id);
+            var marketAdmin = !person.admin && AIAE.marketOptions.find(function (option) { return AIAE.workspaceAccess.isAdmin(person,option.id,ctx.session); });
+            return h`<li><strong>${person.name}${person.admin ? ' (Regional admin)' : marketAdmin ? ' (Market admin)' : ''}</strong><br>${a.email}${person.admin ? h`<p>Switch between markets and manage user access.</p>` : marketAdmin ? h`<p>Manage users and projects in <span>${marketAdmin.name}</span> only.</p>` : ''}</li>`;
           })}</ul>
-          <p>Password for both accounts: <code>${DEMO_PASSWORD}</code></p>
+          <p>Demo password: <code>${DEMO_PASSWORD}</code></p>
         </details>`;
     return authFrame(ctx, h`
       <div class="p-index-card__heading" data-tour="index-page-intro"><p class="p-index-card__product">AIAE Lead Management</p><h1 class="p-index-card__title">Welcome back</h1></div>
@@ -75,17 +86,17 @@
     var userId = pendingUser;
     if (!userId) return;
     pendingUser = null;
-    var person = AIAE.person(userId);
     if (AIAE.preview) {
       // Resume saved work before leaving the tour; never save its staged sample data.
       AIAE.store.init({ nostore: ctx.params.nostore });
       AIAE.preview = false;
     }
-    /* Sign-in selects the Japan example workspace; other market links remain available. */
-    var home = AIAE.HOME_WORKSPACE || 'ws-jp-digital-sales';
-    var target = home;
+    var person = AIAE.person(userId);
+    if (!person) { ctx.rerender(); return; }
+    var home = AIAE.marketOptions.find(function (option) { return person && option.market===person.market && AIAE.workspace(option.id); });
+    var target = person.workspaceId || (home ? home.id : AIAE.HOME_WORKSPACE || 'ws-jp-digital-sales');
     AIAE.store.commit('Sign in', function (st) { st.session.signedIn = true; st.session.signedOut = false; st.session.workspaceId = target; st.session.userId = userId; });
-    AIAE.nav.go(person && person.admin ? 'admin' : 'systems', { ws: target });
+    AIAE.nav.go('systems', { ws: person.admin ? 'all' : target });
   }
 
   AIAE.page('index', {
@@ -96,16 +107,27 @@
     },
     defaultView: function () { return 'sign-in'; },
     forms: {
-      'p-index-login': function (ctx, form, data) {
-        if (redirecting || ctx.sim === 'not-provisioned' || !form.reportValidity()) return;
+      'p-index-login': async function (ctx, form, data) {
+        if (redirecting || checkingPassword || ctx.sim === 'not-provisioned' || !form.reportValidity()) return;
         var email = String(data.email || '').trim().toLowerCase();
-        var account = ACCOUNTS.filter(function (a) { return a.email === email; })[0];
-        if (!account || data.password !== DEMO_PASSWORD) {
+        var member = AIAE.workspaceAccess.localUsers(ctx.session).find(function (m) { return m.account.person.email === email; });
+        var demo = demoAccounts(ctx).find(function (a) { return a.email === email; });
+        var id = demo && data.password === DEMO_PASSWORD ? demo.id : null;
+        if (member) {
+          checkingPassword = true;
+          try {
+            if (await AIAE.workspaceAccess.passwordHash(data.password, member.account.salt) === member.account.hash) id = member.userId;
+          } catch (error) {
+            AIAE.a11y.fieldError(form, form.elements.password, 'Sign-in verification is unavailable in this browser.');
+            return;
+          } finally { checkingPassword = false; }
+        }
+        if (!id) {
           form.elements.password.value = '';
           AIAE.a11y.fieldError(form, form.elements.password, 'Invalid email or password. Try a demo account.');
           return;
         }
-        pendingUser = account.id;
+        pendingUser = id;
         form.reset();
         redirecting = true;
         ctx.rerender();

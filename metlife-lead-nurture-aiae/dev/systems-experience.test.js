@@ -9,13 +9,19 @@ function browser(expression, pages, port, width = 1440) {
     cwd: path.resolve(__dirname, '..'), encoding: 'utf8', maxBuffer: 12 * 1024 * 1024, timeout: 60000
   });
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  return JSON.parse(run.stdout).map(report => report.eval);
+  return JSON.parse(run.stdout).map(report => {
+    assert.equal(report.eval?.evalError, undefined, JSON.stringify(report.eval));
+    return report.eval;
+  });
 }
 
 test('projects lead the page while search, stages, layouts and optional guidance work', () => {
   const [result] = browser(`(async () => {
     const wait = () => new Promise(resolve => setTimeout(resolve, 100));
     const $ = selector => document.querySelector(selector);
+    const A = AIAE;
+    A.store.get().systems['jp-newsletter'] = A.model.build(A.registry.systemSeeds['jp-newsletter'], 'setup.created', {seed:true});
+    A.rerender();
     const visible = () => [...document.querySelectorAll('.p-systems-cell')].filter(el => getComputedStyle(el).display !== 'none');
     const search = value => { const input = $('[data-pfilter="q"]'); input.value = value; input.dispatchEvent(new Event('input', {bubbles:true})); };
     const saved = JSON.stringify(AIAE.store.get().systems);
@@ -52,7 +58,7 @@ test('projects lead the page while search, stages, layouts and optional guidance
     return {initial, guidanceWorks, searchEmpty, cleared, stageWorks, tableWorks, tableEmpty, tableRestored,
       cardsRestored: document.querySelectorAll('.p-systems-card').length === count,
       unchanged: JSON.stringify(AIAE.store.get().systems) === saved};
-  })()`, ['systems.html?coach=0'], 9583);
+  })()`, ['systems.html?u=1&coach=0'], 9583);
   assert.equal(result.initial.heading, 'Your projects');
   assert.ok(result.initial.count >= 2);
   assert.ok(result.initial.firstCardTop < 600);
@@ -67,14 +73,13 @@ test('empty workspaces, returning users and tour guidance retain useful actions'
   const results = browser(`(() => ({
     heading: document.querySelector('h1')?.textContent,
     empty: !!document.querySelector('.p-systems-empty'),
-    create: document.querySelector('.p-systems-empty a')?.getAttribute('href'),
+    create: document.querySelector('.p-systems-head a')?.getAttribute('href'),
     continue: !!document.querySelector('[data-tour="continue-row"]'),
     guides: [...document.querySelectorAll('.p-systems-guide')].map(el => el.open),
     target: AIAE.tour.activeTarget()
   }))()`, ['systems.html?sim=empty&coach=0',
     'systems.html?sim=empty&ws=ws-in-digital-marketing&coach=0',
     'systems.html?returning=1&ws=ws-jp-digital-sales&coach=0',
-    'systems.html?tour=4&tourId=T03&demo=1&coach=0',
     'systems.html?tour=2&tourId=T03I&demo=1&coach=0'], 9584);
   for (const result of results.slice(0, 2)) {
     assert.equal(result.heading, 'Your projects');

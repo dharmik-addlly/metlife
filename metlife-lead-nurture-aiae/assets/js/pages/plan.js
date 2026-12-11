@@ -16,8 +16,8 @@
     var stale=v&&v.basis!==M.basis(ctx.sys),selected=groups.some(function(p){return String(p.n)===view.phase;})?view.phase:'all';
     if(ctx.sim==='loading')return ctx.ui.skeleton({kind:'card',count:2});
     if(ctx.sim==='error')return ctx.ui.errorState({title:'The plan did not load',body:'Your work is saved. Try again.',retryAction:'plan-retry'});
-    return h`<div class="p-plan-page"><header class="p-plan-heading" data-tour="plan-page-intro"><div><h1 id="s-page-title">Implementation Plan</h1><p>The work to deliver your application, organized into phases and tasks.</p></div>${v||A.preview?h`<span class="p-plan-status" data-approved="${String(approved)}">${approved?ctx.ui.icon('check-circle',{size:15}):''}Version ${v?v.id:1} · ${approved?'Approved':'For review'}</span>`:''}</header>
-      ${!ready?h`<section class="p-plan-empty"><h2>The plan is waiting for approved inputs</h2><p>Approve the current Solution Design, Test Cases, Interactive Prototype and Synthetic Test Data to prepare the plan.</p>${ctx.ui.button({label:'Review test data',href:ctx.nav.href('synthetic-data',{sys:ctx.sys.id,view:'data'}),variant:'secondary'})}</section>`:!v&&!A.preview?generation(ctx):h`
+    return h`<div class="p-plan-page"><header class="p-plan-heading" data-tour="plan-page-intro"><div><h1 id="s-page-title">Implementation Plan</h1><p>Tasks and estimates based on the approved Context Package, requirements, data design, architecture, test cases, application preview and test dataset.</p></div>${v||A.preview?h`<span class="p-plan-status" data-approved="${String(approved)}">${approved?ctx.ui.icon('check-circle',{size:15}):''}Version ${v?v.id:1} · ${approved?'Approved':'For review'}</span>`:''}</header>
+      ${!ready?h`<section class="p-plan-empty"><h2>The plan is waiting for approved inputs</h2><p>Approve the current Solution Design, Test Cases, Interactive preview and Synthetic Test Data to prepare the plan.</p>${ctx.ui.button({label:'Review test data',href:ctx.nav.href('synthetic-data',{sys:ctx.sys.id,view:'data'}),variant:'secondary'})}</section>`:!v&&!A.preview?generation(ctx):h`
       ${stale&&!A.prototypeApprovalsOpen?h`<div class="p-plan-notice" role="status"><p>The approved inputs changed. Refresh this plan before approval.</p>${ctx.ui.button({label:'Refresh plan',action:'plan-refresh',variant:'secondary',size:'sm'})}</div>`:''}
       <div class="p-plan-summary"><span><strong>${list.length}</strong> tasks</span><span><strong>${groups.length}</strong> phases</span><span><strong>${reqs.size}</strong> requirements</span><span><strong>${hours}</strong> estimated hours</span></div>
       <section class="p-plan-work" data-tour="requirement-plan" aria-label="Implementation tasks"><div class="p-plan-toolbar"><h2>Implementation tasks</h2><label>Phase<select class="c-select" data-action="plan-phase-view" aria-label="Filter tasks by phase"><option value="all"${A.util.raw(selected==='all'?' selected':'')}>All phases</option>${groups.map(function(p){return h`<option value="${p.n}"${A.util.raw(selected===String(p.n)?' selected':'')}>${p.n}. ${p.label}</option>`;})}</select></label></div>
@@ -36,6 +36,7 @@
     var details=h`<div class="p-plan-task-detail">
       <header><h3>${t.title}</h3><p>${t.id} · ${p?p.label:'Implementation task'}</p></header>
       <dl class="p-plan-task-meta"><div><dt>Estimate</dt><dd>${estimate(t)}</dd></div><div><dt>Dependencies</dt><dd>${(t.deps||[]).join(', ')||'No dependencies'}</dd></div></dl>
+      <section data-task-section="assumptions"><h3>Assumptions and inputs</h3><p>Review the project assumptions in the <a href="${ctx.nav.href('context',{sys:ctx.sys.id,view:'package'})}">Context Package</a>. The linked requirements and dependencies for this task are listed here.</p></section>
       <section data-task-section="scope"><h3>What to develop</h3><p>${d.scope}</p>${showRecorded?h`<p class="p-plan-recorded-description">${t.description}</p>`:''}</section>
       <section data-task-section="steps"><h3>How to implement</h3>${bullets(d.steps,true)}</section>
       <section data-task-section="libraries"><h3>Libraries and tools</h3><p class="p-plan-detail-note">${d.note}</p><div class="p-plan-library-table" role="region" aria-label="Libraries and tools" tabindex="0"><table><thead><tr><th scope="col">Library / tool</th><th scope="col">Use in this task</th></tr></thead><tbody>${d.libraries.map(function(l){return h`<tr><th scope="row">${l.name}<small>${l.source}</small></th><td>${l.purpose}</td></tr>`;})}</tbody></table></div></section>
@@ -49,7 +50,7 @@
     ctx.ui.requestChangesSheet(ctx,'plan',{
       topic:topic,targetId:t.id,version:version.id||1,
       href:ctx.nav.href('plan',{sys:ctx.sys.id,view:'plan',task:t.id}),
-      taskDetails:details,placeholder:'Describe the change to this task.',
+      taskDetails:details,placeholder:'e.g. Remove this task because the existing integration covers it.',
       initialMessage:'What would you like to change about '+topic+'?'
     });
   }

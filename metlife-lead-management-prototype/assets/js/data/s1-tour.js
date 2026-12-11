@@ -169,7 +169,7 @@
       record(workspace,'A1','Possible duplicate held for human review.',firstDay+'T09:01:00+09:00');
     }],
     'consent-hold':['Run / resume','A1 identity → C1 consent check',run('run',firstDay+'T09:05:00+09:00')],
-    'score-missing':['Save preference','C1 consent → A8 waits for score',submit('consent',firstDay+'T09:10:00+09:00',
+    'score-missing':['Save email permission','C1 consent → A8 waits for score',submit('consent',firstDay+'T09:10:00+09:00',
       {permission:'granted',marketing:true,evidence:'QUOTE-CONSENT-S1-01'})],
     persona:['Supply score 0.45','Upstream feed → A8 → A2 persona → G2',function (lead,workspace,simulate) {
       var time = firstDay+'T09:15:00+09:00';
@@ -264,7 +264,7 @@
       ['Permission at intake', ['consent'], 'Leave email consent unchecked: this enquiry has no permission evidence yet. The next stages show how contact is held.']
     ]},
     'consent-hold':{form:'consent', route:'leads', label:'Leads', groups:[
-      ['Permission and evidence', ['permission','evidence','marketing','servicing'], 'Select Granted, enter QUOTE-CONSENT-S1-01 and check Enquiry and marketing. Leave Policy servicing unchecked. Permission must match its purpose.']
+      ['Permission and evidence', ['permission','evidence','marketing','servicing'], 'Select Granted and check only Enquiry and marketing. Enter QUOTE-CONSENT-S1-01 as the source of this decision.']
     ]},
     persona:{form:'review',route:'reviews',label:'Reviews',groups:[
       ['Persona decision', ['scenario','decision','note'], 'Confirm S1, select Approve and explain why the survey supports this persona. This records the assigned reviewer’s G2 decision.']

@@ -23,7 +23,8 @@ async function exerciseDecisions(){
   const lead=s.leads[0];
   async function receive(value,reference){
     go('lead',lead.id);document.querySelector('[data-command=demo-mode]').click();
-    await submit('demo-score',{score:value,reference},document.querySelector('dialog[open]'));
+    document.querySelector('.jp-demo-score').open=true;
+    await submit('demo-score',{score:value,reference},document.querySelector('[data-demo-lead]'));
     await new Promise(r=>setTimeout(r,230));
   }
   await receive(.78,'Source fixture 01');

@@ -1,3 +1,4 @@
+const confirmedClarifications = require('./confirmed-clarifications');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
@@ -6,7 +7,7 @@ const context = 'context.html?sys=jp-newsletter&view=package&at=context.document
 const page = 'requirements.html?sys=jp-newsletter&view=review&speed=instant&coach=0';
 const prepare = `if(AIAE.ctx().pageKey==='context'){
   const A=AIAE,K=A.contextKit;A.preview=false;A.jobs.stopTimers();const s=A.ctx().sys;A.nav.go=()=>{};
-  s.context.clarifications.forEach(q=>{q.status='skipped';q.answer=q.answerLabel=null;});
+  ${confirmedClarifications}
   K.approveUnderstanding(s,A.content(s,'context'),A.ctx().user.id);A.registry.jobDefs['context.package'].complete(s,A.content(s,'context'));A.rerender();
   document.querySelector('[data-action=ctx-pkg-approve]').click();await new Promise(r=>setTimeout(r,100));A.jobs.stopTimers();return {approved:s.gates.context.status==='approved'};
 }

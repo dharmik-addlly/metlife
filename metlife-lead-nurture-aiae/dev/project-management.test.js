@@ -14,9 +14,8 @@ test('project settings can cancel or confirm deletion and keep it deleted after 
         document.querySelector('[data-action="shell-system-menu"]').click();
         const retiredInPicker = !!document.querySelector('[data-system-option="jp-consult"]');
         app.ui.closeOverlay();
-        document.querySelector('[data-action="shell-market-menu"]').click();
-        return { retiredInPicker, market:document.querySelector('.s-ws__name').textContent.trim(),
-          marketOption:[...document.querySelectorAll('[role="menuitem"]')].some(el=>el.textContent.trim()==='Japan') };
+        return { retiredInPicker, market:app.ctx().marketScope.name,
+          marketOption:!!document.querySelector('[data-action="shell-market-menu"]') };
       }
       return { deleted: !app.store.sys(id), retiredOnPage: /Consultation Request Fast-Track/.test(document.querySelector('main').innerText) };
     }
@@ -45,7 +44,7 @@ test('project settings can cancel or confirm deletion and keep it deleted after 
   { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', maxBuffer: 8e6 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const [initial, overview, deletion, reloaded] = JSON.parse(run.stdout).map(row => row.eval);
-  assert.deepEqual(initial, { retiredInPicker: false, market: 'Japan', marketOption: true });
+  assert.deepEqual(initial, { retiredInPicker: false, market: 'Japan', marketOption: false });
   assert.equal(overview.heading, 'Progress so far');
   assert.deepEqual(deletion, { survivedCancel: true, removed: true,
     destination: { page: 'systems', options: { ws: 'ws-jp-digital-sales' } } });

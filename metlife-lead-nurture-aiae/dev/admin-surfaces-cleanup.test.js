@@ -14,11 +14,13 @@ function smoke(expression, pages, port, extra = []) {
 
 test('workspace people view is compact and exposes member administration actions', () => {
   const expression = `(() => {
+    AIAE.store.session().userId = 'p-admin';
+    AIAE.rerender();
     const card = document.querySelector('[data-tour="members"]');
     return {
       text: card?.textContent.replace(/\\s+/g, ' ').trim(),
       columns: Array.from(card?.querySelectorAll('thead th') || []).map(x => x.textContent.trim()),
-      add: !!card?.querySelector('[data-action="p-workspace-add-member"]'),
+      create: !!card?.querySelector('[data-action="p-workspace-create-user"]'),
       edits: card?.querySelectorAll('[data-action="p-workspace-edit-member"]').length || 0,
       removes: card?.querySelectorAll('[data-action="p-workspace-remove-member"]').length || 0,
       ssoTable: !!document.querySelector('#p-ws-groups'),
@@ -27,8 +29,8 @@ test('workspace people view is compact and exposes member administration actions
   })()`;
   const report = smoke(expression, ['workspace.html?u=1'], 9541)[0];
   assert.deepEqual(report.errors, []);
-  assert.deepEqual(report.eval.columns, ['Person', 'Roles', 'Access group', 'Actions']);
-  assert.equal(report.eval.add, true);
+  assert.deepEqual(report.eval.columns, ['Person', 'Roles', 'Actions']);
+  assert.equal(report.eval.create, true);
   assert.ok(report.eval.edits >= 8);
   assert.ok(report.eval.removes >= 8);
   assert.equal(report.eval.ssoTable, false);
@@ -36,49 +38,39 @@ test('workspace people view is compact and exposes member administration actions
   assert.equal(report.eval.overflow, false);
 });
 
-test('workspace member can be added, edited and removed in the session', () => {
+test('workspace user can be created, edited and removed in the session', () => {
   const expression = `(async () => {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-    document.querySelector('[data-action="p-workspace-add-member"]')?.click();
-    await wait(50);
-    let dialog = document.querySelector('dialog[open]');
-    const person = dialog?.querySelector('[name="person"]');
-    if (person) person.value = 'p-meera';
-    const viewer = dialog?.querySelector('[name="roles"][value="viewer"]');
-    if (viewer) viewer.checked = true;
-    const group = dialog?.querySelector('[name="group"]');
-    if (group) group.value = 'AIAE-IN-DigitalMarketing-Viewers';
-    dialog?.querySelector('button[type="submit"]')?.click();
-    await wait(180);
-    const added = !!document.querySelector('[data-member="p-meera"]');
-
-    document.querySelector('[data-action="p-workspace-edit-member"][data-member="p-meera"]')?.click();
-    await wait(50);
-    dialog = document.querySelector('dialog[open]');
-    const ops = dialog?.querySelector('[name="roles"][value="opsOwner"]');
-    if (ops) ops.checked = true;
-    dialog?.querySelector('button[type="submit"]')?.click();
-    await wait(180);
-    const edited = document.querySelector('[data-member="p-meera"]')?.textContent.includes('Operations Owner');
-
-    document.querySelector('[data-action="p-workspace-remove-member"][data-member="p-meera"]')?.click();
-    await wait(50);
-    dialog = document.querySelector('dialog[open]');
-    dialog?.querySelector('button[type="submit"]')?.click();
-    await wait(180);
-    return {
-      added,
-      edited,
-      removed: !document.querySelector('[data-member="p-meera"]'),
-      override: AIAE.store.get().session.p_wsMembers?.['ws-in-digital-marketing']
-    };
+    const one = selector => document.querySelector(selector);
+    AIAE.store.session().userId = 'p-admin';
+    AIAE.rerender();
+    one('[data-action="p-workspace-create-user"]').click();
+    const form = one('dialog form');
+    form.elements.email.value = 'reviewer@example.com';
+    form.elements.password.value = 'Sample-Test-2026';
+    form.elements.role.value = 'dataOwner';
+    form.requestSubmit();
+    for(let i=0;i<20 && one('dialog[open]');i++) await wait(200);
+    const member = AIAE.workspaceAccess.localUsers(AIAE.store.session())[0];
+    const row = '[data-member="' + member.userId + '"]';
+    const added = !!one('tr' + row);
+    one('[data-action="p-workspace-edit-member"]' + row).click();
+    const edit = one('dialog form');
+    const preselected = edit.elements.role.value === 'dataOwner';
+    edit.elements.role.value = 'technicalOwner';
+    edit.requestSubmit();
+    await wait(300);
+    const updated = AIAE.workspaceAccess.localUsers(AIAE.store.session())[0];
+    const edited = preselected && updated.screenRoles.join(',') === 'technicalOwner' &&
+      one('tr' + row).textContent.includes('Technical Owner') && updated.account.hash === member.account.hash;
+    one('[data-action="p-workspace-remove-member"]' + row).click();
+    one('dialog button[data-value="primary"]').click();
+    await wait(300);
+    return {added,edited,removed: !one('tr'+row) && !AIAE.person(member.userId)};
   })()`;
   const report = smoke(expression, ['workspace.html?u=1'], 9422, ['--fresh'])[0];
   assert.deepEqual(report.errors, []);
-  assert.equal(report.eval.added, true);
-  assert.equal(report.eval.edited, true);
-  assert.equal(report.eval.removed, true);
-  assert.ok(Array.isArray(report.eval.override));
+  assert.deepEqual(report.eval, {added:true,edited:true,removed:true});
 });
 
 test('monitoring connections are selected and stored per system', () => {

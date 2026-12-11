@@ -145,5 +145,17 @@
     g.status='approved';g.approvedBy=by;g.approvedAt=Date.now();g.version=state(sys).id;g.scope='browser-prototype';g.signoffs={qaLead:{by:by,at:g.approvedAt,scope:g.scope}};(g.history||(g.history=[])).push({status:'approved',by:by,at:g.approvedAt,sourceHash:state(sys).sourceHash,scope:g.scope});sys.deliveryFinal.approval={by:by,at:g.approvedAt,sourceHash:state(sys).sourceHash};return {ok:true};
   }
   var legacyRelease=A.buildModel.canRelease;A.buildModel.canRelease=function(sys){return state(sys)?complete(sys):legacyRelease(sys);};
-  A.deliveryBuild={sample:sample,prepare:prepare,state:state,current:current,basis:basis,ready:ready,files:files,checkSuites:checkSuites,hash:hash,start:start,stop:stop,active:function(sys){var demo=sample(sys);return demo?demo.phase==='building'||demo.final.status==='running':!!active[sys.id];},passed:passed,complete:complete,final:final,finalPassed:finalPassed,approveEvidence:approveEvidence,input:input};
+
+  // Keep the same requirement-based feature names as Test Cases. A result belongs to one feature.
+  function featureGroups(sys,items,requirements) {
+    var groups=new Map(), titles=new Map((sys.requirements.items||[]).map(function(req){return [req.id,req.title];}));
+    var fallback='Cross-feature checks';
+    items.forEach(function(item){
+      var id=(requirements(item)||[]).find(Boolean)||'';
+      if(!groups.has(id))groups.set(id,{id:id,title:titles.get(id)||id||fallback,items:[]});
+      groups.get(id).items.push(item);
+    });
+    return Array.from(groups.values());
+  }
+  A.deliveryBuild={featureGroups:featureGroups,sample:sample,prepare:prepare,state:state,current:current,basis:basis,ready:ready,files:files,checkSuites:checkSuites,hash:hash,start:start,stop:stop,active:function(sys){var demo=sample(sys);return demo?demo.phase==='building'||demo.final.status==='running':!!active[sys.id];},passed:passed,complete:complete,final:final,finalPassed:finalPassed,approveEvidence:approveEvidence,input:input};
 })();

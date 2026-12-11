@@ -36,7 +36,7 @@
       "view": "app",
       "at": "design.done",
       "experience": "japan",
-      "jpScreen": "signup",
+      "jpScreen": "login",
       "id": "JP-1001",
       "v": "2"
     },
@@ -160,9 +160,9 @@
       "id": "JP-1001",
       "v": "2"
     },
-    "highlight": "lead-simulation",
+    "highlight": "lead-new-enquiry",
     "title": "Create sample leads",
-    "narration": "Choose 1 to 10 under Demo leads, then Create & simulate. Open a new record to see where it stopped and what to do next.",
+    "narration": "To create samples in the workspace, open New enquiry and choose Create demo leads. Pick a scenario and 1 to 10 leads, then select Generate leads.",
     "track": [
       "full"
     ],

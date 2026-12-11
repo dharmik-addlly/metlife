@@ -2,6 +2,28 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {spawnSync}=require('node:child_process');
 const path=require('node:path');
+const {readFileSync}=require('node:fs');
+
+test('Startup offers retry only after a loading failure',()=>{
+  // Hold startup before boot replaces the loader so both states can be inspected.
+  const shell=readFileSync(path.resolve(__dirname,'../index.html'),'utf8')
+    .replace(/<script src="assets\/js\/load\.js[^"]*"><\/script>/,'');
+  const expression=`(async()=>{
+    const frame=document.createElement('iframe');
+    const loaded=new Promise(resolve=>frame.onload=resolve);
+    frame.srcdoc=${JSON.stringify(shell)};
+    document.body.appendChild(frame);
+    await loaded;
+    const doc=frame.contentDocument, retry=doc.querySelector('[data-startup-retry]'), spinner=doc.querySelector('.jp-loading-spinner');
+    const loading={retry:retry.checkVisibility(),spinner:spinner.checkVisibility()};
+    frame.contentWindow.metlifeStartupError();
+    return {loading,failed:{retry:retry.checkVisibility(),spinner:spinner.checkVisibility()}};
+  })()`;
+  const run=spawnSync(process.execPath,['dev/smoke.js','--port','9852','--eval',expression,'index.html'],
+    {cwd:path.resolve(__dirname,'..'),encoding:'utf8',timeout:60000});
+  assert.equal(run.status,0,run.stdout+run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout)[0].eval,{loading:{retry:false,spinner:true},failed:{retry:true,spinner:false}});
+});
 
 for(const width of [1440,390])test(`Product loading, duplicate protection and recovery (${width}px)`,()=>{
   const expression=`(async()=>{

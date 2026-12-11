@@ -23,9 +23,11 @@ function browser(pages, expression, port, width=1440) {
 const inspect=`(() => {
   const A=AIAE,c=A.ctx(),visible=el=>el.getClientRects().length>0;
   return {page:c.pageKey,view:c.view,track:A.tour.audience(c),step:A.tour.activeStep()?.id,
-    rail:[...document.querySelectorAll('.s-rail__item')].map(e=>e.dataset.stage),
-    tabs:[...document.querySelectorAll('.s-rail__sub')].map(e=>new URL(e.href).searchParams.get('view')),
-    artifacts:[...document.querySelectorAll('.delivery-artifacts [data-kind]')].map(e=>e.dataset.kind),
+    rail:[...new Set([...document.querySelectorAll('.s-rail__sub[data-stage]')].map(e=>e.dataset.stage))],
+    tabs:[...document.querySelectorAll('a.s-rail__sub[data-stage]')]
+      .filter(e=>{const stage=A.stage(e.dataset.stage);return stage.page===c.pageKey&&stage.views.length>1;})
+      .map(e=>new URL(e.href).searchParams.get('view')),
+    artifacts:[...new Set([...document.querySelectorAll('.delivery-artifacts [data-kind]')].map(e=>e.dataset.kind))],
     forbidden:[...document.querySelectorAll('a[href]')].filter(visible).filter(e=>{
       const u=new URL(e.href),page=u.pathname.split('/').pop().replace('.html','');
       return u.origin===location.origin&&(A.PAGES[page]||A.stageByPage(page))&&!A.tour.allows(page,Object.fromEntries(u.searchParams),c);
@@ -115,7 +117,7 @@ test('plain index offers every demo despite a saved unfinished tour, while expli
       st.systems['jp-newsletter'].name='Saved project survives tour selection';
       A.store.persist();return {seeded:true};
     }
-    if(p.tourId)return {active:A.tour.activeStep()?.id,track:A.tour.audience(),rail:[...document.querySelectorAll('.s-rail__item')].map(e=>e.dataset.stage)};
+    if(p.tourId)return {active:A.tour.activeStep()?.id,track:A.tour.audience(),rail:[...new Set([...document.querySelectorAll('.s-rail__sub[data-stage]')].map(e=>e.dataset.stage))]};
     const before={label:document.querySelector('.s-tour__pill').textContent.trim(),active:A.tour.activeStep(),panel:!!document.querySelector('.s-tour__panel'),name:st.systems['jp-newsletter'].name};
     document.querySelector('.s-tour__pill').click();
     return {...before,choices:[...document.querySelectorAll('[data-tour-choices] [data-track]')].map(e=>e.dataset.track)};
@@ -211,7 +213,7 @@ for(const width of [1440,390])test('team handoff popups list all stages and can 
     A.tour.close();
     return {id,bars,paused,reopened,calls,readOnly:A.preview&&before===localStorage.getItem(A.store.key),
       panelHidden:!document.querySelector('.s-tour__panel'),spotHidden:document.querySelector('.s-tour-spot').hidden,
-      rail:[...document.querySelectorAll('.s-rail__item')].map(e=>e.dataset.stage)};
+      rail:[...new Set([...document.querySelectorAll('.s-rail__sub[data-stage]')].map(e=>e.dataset.stage))]};
   })()`,width===1440?9984:9985,width);
   rows.forEach((r,i)=>{
     const c=cases[i];assert.equal(r.id,c.step.id);assert.equal(r.bars.length,c.step.work.length);

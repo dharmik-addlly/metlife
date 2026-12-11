@@ -166,8 +166,8 @@
   /* ================================================================ architecture (S21) */
   var SYSTEM_TAB_KEYS = ['journey', 'parts', 'connections', 'privacy'];
   function archKind(ctx) {
-    var k = ctx.params.kind;
-    return k === 'ai' ? 'ai' : 'infrastructure';
+    var options = AIAE.workspaceAccess.visible(ctx,AIAE.stage('design'));
+    return options.find(function (v) { return v.key === ctx.params.kind; })?.key || options[0]?.key;
   }
   function archTab(ctx) {
     var kind = archKind(ctx);
@@ -212,7 +212,7 @@
     var descriptions = {infrastructure:'Proposed Azure hosting, private data services, integrations and monitoring for you to setup.', ai:'Lead management agents, MetIQ model calls, contact controls and human review gates.'};
     var graph = AIAE.widgets.architecture.layout(archTab(ctx), C(ctx), ctx.sys, true);
     return h`<section class="architecture-modern" data-kind="${kind}" aria-label="Solution architecture">
-      <div class="architecture-modern-workspace" id="architecture-panel" role="tabpanel" aria-labelledby="s-viewtabs-${kind}"><header class="architecture-modern-heading" data-tour="design-page-intro"><div><h1 id="s-page-title">${architectureLabels[kind]}</h1><p>${descriptions[kind]}</p></div><div class="architecture-modern-tools">${v ? h`<span class="architecture-modern-version">Version ${v.id}</span>` : ''}</div></header>
+      <div class="architecture-modern-workspace" id="architecture-panel" role="tabpanel" aria-labelledby="s-viewtabs-${kind}"><header class="architecture-modern-heading" data-tour="design-page-intro"><div><h1 id="s-page-title">${architectureLabels[kind]}</h1><p>${descriptions[kind]}</p><p>${kind==='infrastructure'?'Read-only proposal for MetLife to review. Use Conversation to send feedback.':'Read-only reference. Use Conversation to suggest changes to business gates.'}</p></div><div class="architecture-modern-tools">${v ? h`<span class="architecture-modern-version">Version ${v.id}</span>` : ''}</div></header>
         <div class="p-design-canvas" data-p-canvas="${archTab(ctx)}" data-tour="arch-canvas"></div>
         <ul class="sr-only" aria-label="Component connections">${graph.edges.map(function (edge) { return h`<li>${graph.nodes.find(function (n) { return n.id === edge.source; }).title} → ${graph.nodes.find(function (n) { return n.id === edge.target; }).title}: ${edge.label}</li>`; })}</ul>
       </div>
@@ -231,7 +231,8 @@
       if (!ctx.sys || ['empty', 'loading', 'error'].includes(ctx.sim) ||
           (!AIAE.preview && (!requirementsApproved(ctx) || preparationPending(ctx, 'design.architecture')))) return null;
       return {label: 'Architecture type', tour: 'arch-tabs', active: archKind(ctx),
-        action: 'arch-kind-view', panel: 'architecture-panel', items: Object.keys(architectureLabels).map(function (key) {
+        action: 'arch-kind-view', panel: 'architecture-panel', items: AIAE.workspaceAccess.visible(ctx,AIAE.stage('design')).map(function (screen) {
+          var key = screen.key;
           return {key: key, label: architectureLabels[key], icon: key === 'infrastructure' ? 'cloud' : 'sparkles', data: {kind: key}};
         })};
     },

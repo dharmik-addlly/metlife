@@ -1,10 +1,11 @@
+const confirmedClarifications = require('./confirmed-clarifications');
 const test=require('node:test'),assert=require('node:assert/strict'),{spawnSync}=require('node:child_process'),path=require('node:path');
 function browser(expression,port,page='context.html?sys=jp-newsletter&view=package&at=context.documents&u=1&coach=0'){
  const run=spawnSync(process.execPath,['dev/smoke.js','--fresh','--port',String(port),'--wait','650','--eval',expression,page],{cwd:path.resolve(__dirname,'..'),encoding:'utf8',maxBuffer:12e6});assert.equal(run.status,0,run.stdout+run.stderr);const row=JSON.parse(run.stdout)[0];assert.equal(row.eval.evalError,undefined,JSON.stringify(row.eval));return row.eval;
 }
 test('Context approval saves the reviewed version and opens Requirements immediately without a Continue action',()=>{
  const r=browser(`(async()=>{const A=AIAE,K=A.contextKit;A.preview=false;const s=A.ctx().sys,actor=A.ctx().user.id,transitions=[];A.nav.go=(page,params)=>{const saved=JSON.parse(localStorage.getItem(A.store.key)).systems[s.id];transitions.push({page,params,persisted:saved.gates.context.status==='approved'&&!!saved.context.packageApprovals[saved.gates.context.version]});};
-  s.context.clarifications.forEach(q=>{q.status='skipped';q.answer=q.answerLabel=null;});K.approveUnderstanding(s,A.content(s,'context'),actor);A.registry.jobDefs['context.package'].complete(s,A.content(s,'context'));A.rerender();
+  ${confirmedClarifications}K.approveUnderstanding(s,A.content(s,'context'),actor);A.registry.jobDefs['context.package'].complete(s,A.content(s,'context'));A.rerender();
   document.querySelector('[data-action=ctx-pkg-approve]').click();await new Promise(r=>setTimeout(r,120));A.jobs.stopTimers();
   return {transitions,approved:s.gates.context.status==='approved',signer:s.context.packageApprovals[s.gates.context.version].by,noDialog:!document.querySelector('dialog[open]'),noContinue:!document.querySelector('[data-tour=context-gate]').textContent.includes('Continue to Requirements')};})()`,9765);
  assert.equal(r.approved,true);assert.equal(r.signer,'u-aiko');assert.equal(r.noDialog,true);assert.equal(r.noContinue,true);assert.deepEqual(r.transitions,[{page:'requirements',params:{sys:'jp-newsletter',view:'review'},persisted:true}]);

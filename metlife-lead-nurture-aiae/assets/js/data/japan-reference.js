@@ -153,7 +153,7 @@
       var q = answers.find(function (x) { return x.id === id; });
       if (!q || !H.hasClearAnswer(q)) return '';
       var fact = { id: 'answer-' + q.id, text: q.answerLabel || q.answer, clarificationId: q.id }, value = H.factRecord(sys, fact).value || fact.text;
-      return H.isUnclearAnswer(value) ? '' : value;
+      return H.clarificationIssue(q,value) ? '' : value;
     }
     function decisions(ids) { return ids.map(function (id) { var q = questions.find(function (x) { return x.id === id; }), value = response(id); return value ? { title: q.topic + ' · Clarification answer', text: value } : null; }).filter(Boolean); }
     var overview = hasReference ? 'Develop a Japan Digital Hybrid lead-management application that connects digital enquiries with customer identification, qualification, advisor engagement, application and policy outcomes. The regional draft also covers dormant leads and existing-customer opportunities. Market-validation answers below describe current Japan practice and inform the application scope for review.' : 'The Japan scope must be established from this system’s uploaded inputs and recorded answers. No regional or POC document is treated as supplied evidence unless it is attached.';
@@ -186,6 +186,7 @@
     };
     questions.forEach(function (q) { if (!response(q.id)) {
       var record = answers.find(function (x) { return x.id === q.id; });
+      if (record && H.clarificationOmitted(record)) return;
       assumptions.push({ id: q.id, label: q.topic, reason: record && record.status === 'skipped' ? 'No answer was supplied.' : 'A clear Japan response has not been recorded.', workingBasis: workingBasis[q.id], impact: q.text });
     } });
     add('references', 'Source basis', hasReference ? ['The supplied Asia BRD and market-validation documents are drafts. The validation approach is internal guidance for the coordinating team. Derived Japan samples summarise these drafts and observed POC behaviour; they do not establish market approval.'] : [], sources.map(function (s) { return { title: A.document(s.docId) ? A.document(s.docId).name : s.name, text: A.document(s.docId) ? A.document(s.docId).original ? 'Supplied original document; wording retained.' : 'Derived working sample for review.' : String(s.text || 'File attached; text preview unavailable.').slice(0, 2000) }; }), []);

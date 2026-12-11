@@ -444,6 +444,33 @@ body[data-page="prototype"], .jp-product, .jp-app {background:var(--bg-page); co
 .jp-kpi>span:not(.jp-kpi-icon) {color:var(--text-3); font-weight:500; font-size:13px;}
 .jp-kpi strong {font-size:26px; line-height:32px; letter-spacing:-.025em;}
 .jp-card p {font-size:13px; line-height:1.55;}
+.jp-card:has(.jp-handoff-layout) {container-type:inline-size;}
+.jp-handoff-layout {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) clamp(260px,32%,380px);
+  gap:clamp(24px,3cqi,40px);
+  align-items:start;
+}
+.jp-handoff-layout h3 {margin:0; font-size:14px; line-height:22px;}
+.jp-handoff-layout .jp-dl {margin:8px 0 0;}
+.jp-handoff-assignment {
+  display:grid;
+  gap:16px;
+  min-width:0;
+  padding-inline-start:clamp(20px,2.5cqi,32px);
+  border-inline-start:1px solid var(--border);
+}
+.jp-handoff-assignment header {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px;}
+.jp-contact-times, .jp-contact-times dd {margin:0;}
+.jp-contact-times {display:grid; gap:12px; font-size:13px;}
+.jp-contact-times dt {color:var(--text-3); font-size:12px;}
+.jp-handoff-assignment > .jp-btn, .jp-handoff-escalation > .jp-btn {justify-self:start; margin:0;}
+.jp-handoff-escalation {display:grid; gap:8px; padding-top:12px; border-top:1px solid var(--border);}
+.jp-handoff-assignment .jp-form {grid-template-columns:minmax(0,1fr);}
+@container (max-width:680px) {
+  .jp-handoff-layout {grid-template-columns:minmax(0,1fr); gap:20px;}
+  .jp-handoff-assignment {border-inline-start:0; border-top:1px solid var(--border); padding:16px 0 0;}
+}
 .jp-btn:hover:not(:disabled) {background:var(--n-50); color:var(--text); border-color:var(--border-strong);}
 .jp-btn.is-primary:hover:not(:disabled) {background:var(--primary-hover); border-color:var(--primary-active); color:var(--text-on-solid);}
 .jp-card-head .jp-btn, .jp-row .jp-btn {margin-block:0;}

@@ -62,10 +62,10 @@ function walk(market, index, folder,track,width=1440) {
     const sidebar = `(() => {
       const rail=document.querySelector('.s-rail'),c=AIAE.ctx();
       if(!rail||!c.sys)return null;
-      const p=AIAE.lifecycle.progress(c.sys),rows=[...rail.querySelectorAll('.s-rail__item')];
+      const p=AIAE.lifecycle.progress(c.sys),rows=[...rail.querySelectorAll('a.s-rail__sub[data-stage]')];
       return {overall:p.overallPct,renderedOverall:Number(document.querySelector('.s-mini__pct').textContent.replace('%','')),
-        stages:AIAE.aiaeStages().map((s,i)=>({key:s.key,pct:p.stages[s.key].pct,status:p.stages[s.key].status,renderedStatus:rows[i].dataset.status,
-          views:p.stages[s.key].tourViews,renderedViews:[...rows[i].querySelectorAll('.s-rail__sub')].map(a=>({view:new URL(a.href).searchParams.get('view'),status:a.dataset.status,check:!!a.querySelector('.s-rail__subicon svg')}))}))};
+        stages:AIAE.aiaeStages().map((s,i)=>({key:s.key,pct:p.stages[s.key].pct,status:p.stages[s.key].status,renderedStatus:rows.filter(a=>a.dataset.stage===s.key).every(a=>a.dataset.status==='done')?'done':null,
+          views:p.stages[s.key].tourViews,renderedViews:rows.filter(a=>a.dataset.stage===s.key&&s.views.length>1).map(a=>({view:new URL(a.href).searchParams.get('view'),status:a.dataset.status,check:!!a.querySelector('.s-rail__subicon svg')}))}))};
     })()`;
     const child = spawn(process.execPath, ['dev/smoke.js', '--fresh', '--walk-tour', '--walk-log', path.join(folder, market.name+'-'+track+'-'+width+'.jsonl'),
       '--port', String(Number(process.env.TOUR_WALK_PORT_BASE||9970) + index), '--width', String(width), '--height', '1000', '--wait', '750', '--eval', sidebar, `http://localhost:5175/index.html?${params}`],

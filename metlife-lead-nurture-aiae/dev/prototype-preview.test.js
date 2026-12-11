@@ -57,7 +57,7 @@ test('handover previews stay independent of the workspace tour', () => {
   }
 });
 
-test('admin dashboard image opens the prototype and feedback returns to the originating project', () => {
+test('both preview tabs launch their own surface and return feedback to the selected tab', () => {
   const expression = `(async () => {
     const waitFor = async check => {
       for (let i=0;i<120;i++) {
@@ -67,28 +67,73 @@ test('admin dashboard image opens the prototype and feedback returns to the orig
       }
       throw Error('Timed out waiting for '+check);
     };
-    const links=document.querySelectorAll('a.prototype-launch[target="_blank"]');
-    if (links.length!==1) throw Error('Expected one launch image');
-    const link=links[0];
-    await waitFor(()=>link.querySelector('img')?.naturalWidth>0);
-    const frame=document.createElement('iframe');
-    frame.src=link.href;
-    document.body.append(frame);
-    const preview=frame.contentWindow;
-    try {
-      await waitFor(()=>preview.document.querySelector('.jp-prototype-review a'));
-      preview.document.querySelector('[data-screen="signup"]').click();
-      await waitFor(()=>preview.document.querySelector('form[data-kind="signup"]'));
-      preview.document.querySelector('.jp-prototype-review a').click();
-      const item=await waitFor(()=>preview.document.querySelector('#s-ask .s-ask__document strong'));
-      return {label:link.textContent.trim(),project:preview.AIAE.ctx().sys.id,item:item.textContent,requestMode:preview.AIAE.shell.isRequestChanges()};
-    } finally {frame.remove();}
+    const tab = key => document.querySelector('#s-viewtabs-'+key);
+    const tabs=[...document.querySelectorAll('#s-viewtabs [role=tab]')].map(el=>el.textContent.trim());
+    const defaultLeadGen=tab('lead-gen').getAttribute('aria-selected')==='true';
+    const surfaces=[];
+    for(const surface of ['lead-gen','admin']){
+      tab(surface).click();
+      await waitFor(()=>tab(surface).getAttribute('aria-selected')==='true');
+      const link = document.querySelector('a.prototype-launch[target="_blank"]');
+      await waitFor(()=>link.querySelector('img')?.naturalWidth>0);
+      const frame=document.createElement('iframe');
+      frame.src=link.href;
+      document.body.append(frame);
+      const preview=frame.contentWindow;
+      try {
+        await waitFor(()=>preview.document.querySelector('.jp-prototype-review a'));
+        const controls=preview.document.querySelector('.jp-prototype-review');
+        const content=preview.document.querySelector('.jp-product');
+        if(controls.getBoundingClientRect().bottom>content.getBoundingClientRect().top+1)throw Error('Preview controls must appear above the content');
+        const leadGen=!!preview.document.querySelector('.jp-lead-gen form');
+        const admin=!!preview.document.querySelector('.jp-auth');
+        let screenPickerWorks=false;
+        if(admin){
+          let saves=0;
+          const originalSave=preview.AIAE.japanStorage.save;
+          preview.AIAE.japanStorage.save=()=>{saves++;};
+          async function selectScreen(value){
+            const picker=await waitFor(()=>preview.document.querySelector('[data-action="jp-preview-screen"]'));
+            picker.value=value;
+            picker.dispatchEvent(new preview.Event('change',{bubbles:true}));
+            await waitFor(()=>preview.AIAE.japanPrototype.currentScreen(preview.AIAE.ctx())===value);
+          }
+          await selectScreen('leads');
+          const ctx=preview.AIAE.ctx(),sampleState=preview.AIAE.japanPrototype.state(ctx);
+          if(!sampleState.screenPreview||sampleState.signedIn||preview.AIAE.tour.isGuidedStep(ctx))throw Error('Picker did not open an unsigned, unguided sample preview');
+          preview.scrollTo({top:450,behavior:'instant'});
+          await waitFor(()=>preview.scrollY>0);
+          const sticky=preview.document.querySelector('.jp-prototype-review').getBoundingClientRect();
+          const topbar=preview.document.querySelector('.jp-topbar').getBoundingClientRect();
+          if(Math.abs(sticky.top)>1||Math.abs(topbar.top-sticky.bottom)>1)throw Error('Preview controls and portal header must stay visible without overlap');
+          await selectScreen('capture');
+          if(preview.document.querySelector('.jp-content form[data-kind="capture"]')||!preview.document.querySelector('.jp-content fieldset[disabled]')||saves)throw Error('Unsigned preview can change saved sample records');
+          preview.AIAE.japanStorage.save=originalSave;
+          await selectScreen('login');
+          const login=preview.document.querySelector('.jp-auth form');
+          login.elements.password.value='Demo123!';
+          login.requestSubmit();
+          await waitFor(()=>preview.document.querySelector('.jp-avatar'));
+          await selectScreen('leads');
+          screenPickerWorks=preview.document.querySelector('[data-action="jp-preview-screen"]').value==='leads';
+        }
+        preview.document.querySelector('.jp-prototype-review a').click();
+        const item=await waitFor(()=>preview.document.querySelector('#s-ask .s-ask__document strong'));
+        surfaces.push({leadGen,admin,project:preview.AIAE.ctx().sys.id,tab:preview.document.querySelector('#s-viewtabs [aria-selected=true]').textContent.trim(),
+          item:item.textContent,requestMode:preview.AIAE.shell.isRequestChanges(),screenPickerWorks});
+      } finally {frame.remove();}
+    }
+    return {tabs,defaultLeadGen,surfaces};
   })()`;
   const run=spawnSync(process.execPath,['dev/smoke.js','--port','14846','--fresh','--wait','800','--eval',expression,
     'interactive-prototype.html?sys=in-lead-nurturing&view=prototype&at=design.done&preview=1&freeze=1&coach=0'],
     {cwd:path.resolve(__dirname,'..'),encoding:'utf8',timeout:45000});
   assert.equal(run.status,0,run.stdout+run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout)[0].eval,{label:'Launch Admin Lead Management Prototype',project:'in-lead-nurturing',item:'Interactive Prototype',requestMode:true});
+  const feedback={project:'in-lead-nurturing',item:'Interactive preview',requestMode:true};
+  assert.deepEqual(JSON.parse(run.stdout)[0].eval,{tabs:['Lead Gen form','Admin Portal'],defaultLeadGen:true,surfaces:[
+    {...feedback,tab:'Lead Gen form',leadGen:true,admin:false,screenPickerWorks:false},
+    {...feedback,tab:'Admin Portal',leadGen:false,admin:true,screenPickerWorks:true}
+  ]});
 });
 
 test('a completed prototype opens every screen for a newly created system', () => {

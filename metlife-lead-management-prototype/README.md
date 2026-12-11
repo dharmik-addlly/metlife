@@ -4,16 +4,20 @@ This folder contains the standalone Lead Management application. Its sign-in art
 
 ## Open
 
+For a first visit, use the [four-page user handoff guide](Lead%20Management%20Handoff%20Guide.pdf). It includes sign-in details, a simulator exercise, worked customer scenarios and a screen directory.
+
 Double-click **index.html** in Chrome or Edge. No installation, build, server, or network connection is needed. Copy or share this entire folder; all runtime assets are included locally.
 
 Use the floating **Demo Tour** button to start the guided walkthrough. Sign in and use the application's own navigation to explore independently.
 
 - The app opens at sign-in. Expand **Demo accounts** for sample Admin, Manager, Reviewer, and Viewer sign-ins. All use the sample password `Demo123!`.
-- Aiko Tanaka (`advisor@example.test`) is the assigned reviewer for the sample decisions. The other Reviewer, Manager, Admin, and Viewer accounts can inspect the queue. Self-created demo accounts get Viewer access. The assigned reviewer also has sample operation and settings permissions for the end-to-end walkthrough.
+- Aiko Tanaka (`advisor@example.test`) is the assigned reviewer for the sample decisions. The other Reviewer, Manager, Admin, and Viewer accounts can inspect the queue. Sign in as `admin@example.test` with `Demo123!` and open **Users** to create accounts with individual passwords and roles, reset passwords, or change access. Accounts are stored in this browser. The assigned reviewer also has sample operation and settings permissions for the end-to-end walkthrough.
 - The signed-out Demo Tour shows sample screens. In its Existing customers chapter you can prepare a brief, assign an advisor and enter an outcome using an isolated example. The prototype checks access in the browser and records the signed-in actor with decisions. A connected candidate requires server-side session and permission enforcement.
 - Changes are saved in this browser, independently of the AIAE engineering workspace. Use **Settings → Reset sample workspace** to restore the bundled records, or **Export workspace** to download your edited state for testing.
 
 ## Stakeholder review
+
+To try the email workflow, open **Leads → New enquiry → Create demo leads**, choose **S3 · Senior**, and generate one lead. Open **Emi Mori** and choose **Demo simulator**. Simulate marketing permission and follow the action for each stage. Once the email is sent, try an open, a product click, or a consultation booking. The lead history records the simulated steps. For an imported or manually entered enquiry, **Create practice lead** starts a separate example. All email and agent activity runs locally.
 
 Start with **Demo Tour → Stakeholder walkthrough**. Use **Next** to run the worked example or enter your own brief, handoff decision and outcome in Haruka’s chapter. The chapter selector also opens each case directly.
 
@@ -88,7 +92,8 @@ The comparison covered Restricted Access, Login, Signup, Dashboard, Leads, Lead 
 | Scenario progression and source-to-sale reporting | Analytics |
 | Searchable review and agent history | Dashboard → All activity |
 | Account details and display name | Header profile control or Settings → Open profile |
-| Intake mode, quiet hours, dormant scan, per-scenario rules and demo leads | Settings |
-| Staff accounts, roles, activation and access history | Settings → Access control (local Admin account) |
+| Create 1–10 demo leads for a chosen scenario | Leads → New enquiry → Create demo leads |
+| Intake mode, quiet hours, dormant scan and per-scenario rules | Settings |
+| Staff accounts, roles, activation and access history | Users (local Admin account) |
 
 The hosted access password applies to the Azure deployment. The standalone file uses local demo accounts. EN / JP switches common interface labels. Lead evidence, entered content and tour narration retain their authored language. Dormant scans and due timers run once per minute while an authorized operator has the workspace open, with an additional check on tab return. The configured scan interval and candidate limit apply. Quiet hours use the configured Japanese demo clock. Agent reports measure recorded workflow actions and failures. Server execution latency and live delivery require a connected deployment.

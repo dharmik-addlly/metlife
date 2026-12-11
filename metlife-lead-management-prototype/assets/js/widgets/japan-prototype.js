@@ -49,7 +49,9 @@
       scanDormant(task,s,now);changed=true;
     }
     if(s.rules.timers!==false){
+      var demoLead=document.querySelector('.jp-demo-body:not([hidden])')?.dataset.demoLead;
       for(var l of active(s)){
+        if(l.id===demoLead)continue;
         var due=cadenceDue(s,l),m=l.messages.at(-1);
         if(due!==null&&Date.parse(workflowTime(ctx,l))>=due){
           action(task,{dataset:{command:'cadence',id:l.id}});changed=true;
@@ -58,7 +60,7 @@
         }
       }
     }
-    if(changed){save(ctx);if(!document.querySelector('dialog[open]')&&!document.activeElement?.closest('form'))ctx.rerender();}
+    if(changed){save(ctx);if(!document.querySelector('dialog[open], .jp-demo-body:not([hidden])')&&!document.activeElement?.closest('form'))ctx.rerender();}
   }
   function mount(ctx){A.a11y.prepareScrollRegions(document);
     if(runtimeTimer===null){runtimeTimer=window.setInterval(checkRuntime,60000);document.addEventListener('visibilitychange',checkRuntime);}
@@ -113,7 +115,7 @@
       {email:email, name:account.name, role:'Viewer', permissions:[]} : null);
   }
   function currentAccount(workspace) {
-    return sessionEmail && !workspace.blueprintTour&&!workspace.youngTour && !workspace.customerTour && !workspace.revivalTour && !workspace.s1Replay ? accountFor(workspace, sessionEmail) : null;
+    return sessionEmail && !workspace.blueprintTour&&!workspace.youngTour && !workspace.customerTour && !workspace.revivalTour && !workspace.s1Replay && !workspace.screenPreview ? accountFor(workspace, sessionEmail) : null;
   }
   function setSession(workspace, account) {
     sessionEmail = account ? account.email : null;
@@ -124,7 +126,7 @@
     } catch (e) { /* In-memory session. */ }
   }
   function mayView(ctx, workspace) {
-    return !!currentAccount(workspace) || A.tour.isGuidedStep(ctx);
+    return workspace.screenPreview || !!currentAccount(workspace) || A.tour.isGuidedStep(ctx);
   }
   function may(workspace, permission) {
     var account = currentAccount(workspace);
@@ -137,8 +139,8 @@
     var practice = {'JP-CUSTOMER-INTENT':'customer','JP-CUSTOMER-HANDOFF':'customer-handoff','JP-CUSTOMER-INBOX':'customer-outcome'};
     if (kind===practice[ctx.params.tourId] && state(ctx).customerTour===ctx.params.tourId) return null;
     if (kind === 'capture' && ctx.params.surface === 'lead-gen') return null;
-    if (kind === 'login' || kind === 'signup') return null;
-    if(kind==='member-edit')return 'admin';
+    if (kind === 'login') return null;
+    if(kind==='member-edit'||kind==='member-create')return 'admin';
     if(['profile-edit','activity-query','review-query'].includes(kind))return 'account';
     if (reviewForms.includes(kind)) return 'review';
     return ['settings','runtime','scenario-rules','template-edit'].includes(kind) ? 'settings' : 'operate';
@@ -146,7 +148,7 @@
   function mayUseAction(ctx, workspace, command) {
     if (command === 'password'||command==='demo-password-help'||command==='theme'||command==='label-language') return true;
     if (command === 'signout' || command === 'export') return !!currentAccount(workspace);
-    if(command==='member-select')return currentAccount(workspace)?.role==='Admin';
+    if(['member-select','member-new','member-close'].includes(command))return currentAccount(workspace)?.role==='Admin';
     if(command==='scan-dormant')return may(workspace,'settings');
     if (readActions.includes(command)) return mayView(ctx, workspace);
     return may(workspace, command === 'reset' || command === 'export-workspace' ? 'settings' : 'operate');
@@ -194,6 +196,7 @@
         });
         var evidence=fields.querySelector('[name=evidence]'), note=fields.querySelector('[name=note]');
         if (evidence) evidence.value='QUOTE-CONSENT-S1-01';
+        if(replay.id==='consent-hold'&&fields.querySelector('[name=permission]'))fields.querySelector('[name=permission]').value='granted';
         if (note) note.value={persona:'The survey supports Young Professional.',draft:'Explain options plainly and use a clear consultation invitation.',
           threshold:'Confirm Tokyo advisor capacity and skills.','allocation-hold':'Tokyo, English and Life match confirmed.'}[replay.id]||'Product facts and disclosure checked.';
       }
@@ -235,6 +238,8 @@
       if(stage.kind==='action') button.dataset.action='tour-next';
       if(stage.kind==='fill' && stage.form==='capture') {
         anchor=fields.querySelector('[name="'+stage.fields[0]+'"]').closest('.jp-intake-section');
+      } else if(stage.kind==='fill' && stage.form==='consent') {
+        anchor=fields.querySelector('fieldset.jp-form');
       } else if(stage.kind==='fill') {
         var group=document.createElement('div');group.className='jp-tour-fields';
         stage.fields.forEach(function(name){
@@ -268,15 +273,117 @@
     }
     rememberS1(fields,step.params.s1Step);return true;
   }
-  function openDemoEvents(lead,s) {
+  function demoNext(s,l){
+    if(!l.demoBatchId)return null;
+    var m=l.messages.at(-1),gate=pendingGate(l);
+    if(l.stage==='Consent hold' && l.identity && !l.suppressed && l.email && (!l.consent||!l.purposes.includes('marketing')))return ['consent','Simulate marketing permission'];
+    if(l.stage==='New')return ['run','Run lead agents'];
+    if(l.stage==='Awaiting score')return l.pendingScore?['verify','Simulate score verification']:['score','Receive sample score'];
+    if(gate==='G1' && m && !blocked(s,l))return [gate,'Simulate draft approval'];
+    if(gate==='G2')return [gate,'Simulate persona review'];
+    if(l.stage==='Dormant' && l.scenario==='S4' && !revivalEligibility(s,l,workflowTime(A.ctx(),l)).reason)return ['revive','Simulate revival request'];
+    if(gate==='G3' && !revivalEligibility(s,l,workflowTime(A.ctx(),l)).reason)return [gate,'Simulate revival approval'];
+    if(gate==='G5')return [gate,'Simulate handoff recommendation'];
+    if(gate==='G4' && advisorFor(s,l).length)return ['assign','Simulate advisor acceptance'];
+    if(l.stage==='Advisor assigned' && !l.firstContact)return ['first-contact','Simulate first advisor contact'];
+    if(m?.approved && ['Scheduled','Held','Delivery failed'].includes(l.stage) && !quiet(s.rules))return ['send',l.stage==='Delivery failed'?'Retry simulated delivery':'Simulate email send'];
+    var due=cadenceDue(s,l);
+    if(due!==null)return Date.parse(workflowTime(A.ctx(),l))<due?['advance-cadence','Advance to the next follow-up']:['cadence','Prepare follow-up email'];
+    return null;
+  }
+  function demoBody(lead,s) {
     var calculated=japanScoring(s),options=Object.keys(signals).filter(function(key){return key!=='email_sent';}).concat(['bounce','unsubscribe']).flatMap(function(key){
       return key==='email_clicked'?['Medical','Life','Asset'].map(function(product){return [key,product];}):[[key,'']];
     });
     var latest=lead.messages.filter(function(m){return m.status==='Sent';}).at(-1);
-    A.ui.modal.open({title:'Demo simulator · '+lead.name,form:false,body:h`<p>${latest?'Simulate a response to '+latest.subject:'Send a reviewed email to enable engagement events.'}</p><div class="jp-demo-events">${options.map(function(option){
+    var next=demoNext(s,lead),gate=pendingGate(lead),linkTo=lead.stage==='Identity review'?['Resolve identity','identity']:
+      lead.stage==='Consent hold'?['Review contact permission','consent']:lead.stage==='Held'||lead.stage==='Delivery failed'?['Check simulated delivery settings','settings']:
+      gate?['Open '+gate+' review',gate==='G4'?'handoff':'review-detail']:lead.stage==='Advisor assigned'?['Track application','applications']:lead.stage==='Dormant'?['Review follow-up options','revival']:null;
+
+    return h`<section class="jp-demo-stage"><strong>${lead.stage}</strong>
+      ${next?.[0]==='consent'?h`<p>Simulate an opt-in to continue this email journey.</p>`:''}
+      ${next?h`<button type="button" class="jp-btn is-primary" data-action="jp-action" data-command="demo-step" data-step="${next[0]}" data-id="${lead.id}">${next[1]}</button>`:linkTo?link(linkTo[0],linkTo[1],lead.id):''}
+      ${!next&&lead.stage==='New'?btn('Run lead agents','run',{id:lead.id}):''}
+      ${!next&&lead.stage==='Scheduled'?btn('Simulate email send','send',{id:lead.id}):''}
+      ${lead.stage==='Delivery failed'&&s.rules.delivery==='failure'?link('Change simulated delivery result','settings'):''}
+      ${next?.[0]==='G1'?h`<details><summary>View email draft</summary><strong>${lead.messages.at(-1).subject}</strong><p>${lead.messages.at(-1).text}</p></details>`:''}
+      </section>${latest?h`<h3>Email engagement</h3><div class="jp-demo-events">${options.map(function(option){
       var [key,product]=option,label=product?'Click · '+product:signals[key]?.[0]||(key==='bounce'?'Delivery bounced':'Unsubscribe');
-      return h`<button type="button" class="jp-btn" data-action="jp-action" data-command="simulate-event" data-id="${lead.id}" data-event="${key}" data-product="${product}"${!latest?A.util.raw(' disabled'):''}>${label}${calculated&&signals[key]?' +'+signals[key][1]:''}</button>`;
-    })}</div>${calculated?h`<p>Current score ${lead.score??'Awaiting classification'} · ${lead.scenario} handoff threshold ${thresholdFor(s,lead)}</p>`:h`<h3>Simulate an upstream score</h3>${form('demo-score',h`<input type="hidden" name="lead" value="${lead.id}">${field('Supplied score (0–1)','score',lead.score,'number',true)}${field('Source reference (batch ID or version)','reference','','text',true)}`,'Receive score and check routing')}`}`,secondary:'Close'});
+      return h`<button type="button" class="jp-demo-event" data-action="jp-action" data-command="simulate-event" data-id="${lead.id}" data-event="${key}" data-product="${product}">${label}${calculated&&signals[key]?h`<span>+${signals[key][1]}</span>`:''}</button>`;
+    })}</div>`:h`<p>Email responses become available after the first simulated send.</p>`}
+      ${calculated?h`<p>Current score ${lead.score??'Awaiting classification'} · ${lead.scenario} handoff threshold ${thresholdFor(s,lead)}</p>`:h`<details class="jp-demo-score"><summary>Simulate an upstream score</summary>${form('demo-score',h`<input type="hidden" name="lead" value="${lead.id}">${field('Supplied score (0–1)','score',lead.score,'number',true)}${field('Source reference (batch ID or version)','reference','','text',true)}`,'Receive score and check routing')}</details>`}
+      ${!lead.demoBatchId?h`<div class="jp-demo-stage"><p>Practise the email journey on a new sample lead using this enquiry.</p>${btn('Create practice lead','demo-copy',{id:lead.id})}</div>`:''}`;
+  }
+  function demoControl(ctx,l,s){
+    return h`<div class="jp-demo-control"><button type="button" class="jp-btn" aria-expanded="false" aria-controls="jp-demo-options"
+      data-action="jp-action" data-command="demo-mode" data-id="${l.id}"${mayUseAction(ctx,s,'demo-mode')?'':A.util.raw(' disabled')}>${icon('activity',16)}${uiLabel('Demo simulator')}${icon('chevron-down',14)}</button>
+      <div id="jp-demo-options" class="jp-demo-body" role="region" aria-label="Demo simulator" data-demo-lead="${l.id}" hidden></div></div>`;
+  }
+  function alignDemoPanel(panel){
+    var rect=panel.previousElementSibling.getBoundingClientRect();
+    var left=Math.max(8,Math.min(rect.right-panel.offsetWidth,document.documentElement.clientWidth-panel.offsetWidth-8));
+    panel.style.insetInlineStart=(left-rect.left)+'px';
+  }
+  function setDemoOpen(open,l,s){
+    var panel=document.getElementById('jp-demo-options');
+    if(!panel || (!open && panel.hidden) || (open && panel.dataset.demoLead!==l.id))return;
+    var trigger=panel.previousElementSibling;
+    trigger.setAttribute('aria-expanded',String(open));
+    panel.hidden=!open;
+    if(open){
+      panel.innerHTML=String(demoBody(l,s));
+      alignDemoPanel(panel);
+    }else panel.replaceChildren();
+    return panel;
+  }
+  document.addEventListener('pointerdown',function(ev){
+    if(!ev.target.closest('.jp-demo-control'))setDemoOpen(false);
+  });
+  document.addEventListener('keydown',function(ev){
+    var panel=document.querySelector('.jp-demo-body:not([hidden])');
+    if(ev.key==='Escape'&&panel){
+      ev.preventDefault();ev.stopImmediatePropagation();setDemoOpen(false);panel.previousElementSibling.focus();
+    }
+  },true);
+  document.addEventListener('keyup',function(ev){
+    if(ev.key==='Tab'&&!document.activeElement.closest('.jp-demo-control'))setDemoOpen(false);
+  });
+  window.addEventListener('resize',function(){
+    var panel=document.querySelector('.jp-demo-body:not([hidden])');
+    if(panel)alignDemoPanel(panel);
+  });
+  function refreshDemo(el,l,s){
+    if(!el.closest?.('[data-demo-lead]'))return;
+    var panel=setDemoOpen(true,l,s);
+    if(panel)A.productLoading.idle().then(function(){
+      if(panel.isConnected&&!panel.hidden) {
+        var same=Array.from(panel.querySelectorAll('[data-event]')).find(function(button){
+          return button.dataset.event===el.dataset.event && button.dataset.product===el.dataset.product;
+        });
+        var target=same||panel.querySelector('button')||panel.previousElementSibling;
+        target.focus({preventScroll:true});
+        if(same)panel.scrollTop=Math.max(0,same.offsetTop-panel.clientHeight+same.offsetHeight);
+      }
+    });
+  }
+  function advanceDemo(ctx,s,l,el){
+    var step=demoNext(s,l);
+    if(!step || step[0]!==el.dataset.step)return refreshDemo(el,l,s);
+    var command=step[0],note='Simulated decision for this demo lead.';
+    var task={params:{id:l.id}};
+    task[walkthroughRun]={workspace:s,at:workflowTime(ctx,l),leadId:l.id,actor:{name:'Demo simulator',role:'Simulation'}};
+    var formName,values={lead:l.id,note:note};
+    switch(command){
+      case 'consent': formName='consent';Object.assign(values,{permission:'granted',marketing:true,evidence:'Simulated opt-in · '+l.demoBatchId});break;
+      case 'score': formName='demo-score';Object.assign(values,{score:.45,reference:'Demo score feed · '+l.id});break;
+      case 'verify': formName='verify-score';Object.assign(values,{receipt:l.pendingScore.id,decision:'accept'});break;
+      case 'G1': case 'G2': case 'G3': case 'G5': formName='review';Object.assign(values,{decision:'approve',facts:true,scenario:l.scenario,snapshot:reviewSnapshot(s,l),draftId:l.messages.at(-1)?.id});break;
+      case 'revive': formName='revival';Object.assign(values,{next:'nurture',segment:l.revivalSegment,reason:note});break;
+      case 'assign': formName='allocate';Object.assign(values,{decision:'accept',advisor:advisorFor(s,l)[0].id});break;
+    }
+    if(formName)applyForm(task,formName,values,fail);
+    else action(task,{dataset:{command:command,id:l.id}});
+    save(ctx);ctx.rerender();refreshDemo(el,l,s);
   }
   function form(name,body,button,id) {
     var permission = formPermission(name, A.ctx());
@@ -428,7 +535,10 @@
     }
     return changed;
   }
-  var walkthroughRun = Symbol('S1 simulation');
+  var walkthroughRun = Symbol('S1 simulation'), previewWorkspace;
+  function screenPreview(ctx) {
+    return ctx.params.screenPreview==='1' && ctx.params.surface!=='lead-gen' && !['login','signup'].includes(ctx.params.jpScreen);
+  }
   function state(ctx) {
     if (ctx[walkthroughRun]) return ctx[walkthroughRun].workspace;
     if(/^JP-BRD-/.test(ctx.params.tourId||'')&&A.tour.isGuidedStep(ctx))return blueprintWorkspace(ctx.params.tourId);
@@ -442,6 +552,9 @@
     }
     if (/^JP-CUSTOMER(?:S|-)/.test(ctx.params.tourId || '') && A.tour.isGuidedStep(ctx)) {
       return customerTourWorkspace(ctx.params.tourId);
+    }
+    if (screenPreview(ctx)) {
+      return previewWorkspace || (previewWorkspace=Object.assign(seed(),{screenPreview:true,signedIn:false}));
     }
     var k = key(ctx);
     if (!cache[k]) {
@@ -460,7 +573,7 @@
     }
     return cache[k];
   }
-  function save(ctx){var workspace=state(ctx);if(!workspace.blueprintTour&&!workspace.youngTour&&!workspace.s1Replay&&!workspace.customerTour&&!workspace.revivalTour)A.japanStorage.save(workspace);}
+  function save(ctx){var workspace=state(ctx);if(!workspace.blueprintTour&&!workspace.youngTour&&!workspace.s1Replay&&!workspace.customerTour&&!workspace.revivalTour&&!workspace.screenPreview)A.japanStorage.save(workspace);}
   function event(ctx,lead,agent,text) {
     var workspace = state(ctx), simulation = ctx[walkthroughRun], account = simulation ? simulation.actor : currentAccount(workspace);
     if(!account && workspace.customerTour && agent==='G4 / LM3')account=assignedReviewer;
@@ -483,10 +596,57 @@
   }
   function fail(message){A.ui.toast({tone:'warning',text:message});return false;}
   function success(ctx,text){if(ctx[walkthroughRun]||ctx.runtime)return;save(ctx);A.ui.toast({tone:'success',text:text||'Changes saved.'});ctx.rerender();}
-  function go(ctx,screen,id){if(ctx[walkthroughRun]){state(ctx).ui.lead=id;return;}if(document.querySelector('dialog[open]'))A.ui.modal.close();if(id&&state(ctx).leads.some(function(row){return row.id===id;}))state(ctx).ui.lead=id;save(ctx);ctx.nav.setView('app',{experience:'japan',jpScreen:screen,id:id||null,screen:null});window.scrollTo(0,0);}
+  var parentScreens={'review-detail':'reviews',lead:'leads',customers:'leads',capture:'leads',identity:'leads',consent:'leads',revival:'leads','email-library':'campaigns',handoff:'reviews',applications:'handoff',activity:'dashboard'};
+  function routeLabel(screen){
+    return uiLabel(({lead:'Lead details','review-detail':'Review detail',users:'Users',handoff:'Advisor workspace'})[screen]||screens.find(function(row){return row[0]===screen;})?.[1]||'Dashboard');
+  }
+  function routeOwner(ctx){return screenPreview(ctx)?'preview':sessionEmail;}
+  function workspaceBack(ctx,screen){
+    var entry=history.state?.leadNavigation;
+    if(entry && entry.owner===routeOwner(ctx)&&entry.screen===screen&&entry.id===(ctx.params.id||null)&&entry.from)return {screen:entry.from,previous:true};
+    if(screen==='dashboard')return null;
+    if(screen==='email-library'&&ctx.params.id)return {screen:'email-library'};
+    if(screen==='consent'&&ctx.params.id)return {screen:'lead',id:ctx.params.id};
+    return {screen:parentScreens[screen]||'dashboard'};
+  }
+  function go(ctx,screen,id,options){
+    if(ctx[walkthroughRun]){state(ctx).ui.lead=id;return;}
+    if(document.querySelector('dialog[open]'))A.ui.modal.close();
+    var s=state(ctx),source=currentScreen(ctx),owner=routeOwner(ctx),entry;
+    id=id||null;
+    if(!A.tour.isGuidedStep(ctx)&&ctx.params.surface!=='lead-gen'){
+      var current=history.state?.leadNavigation;
+      var push=!!owner && source!=='login' && screen!=='login' && !options?.replace && (source!==screen||id!==(ctx.params.id||null));
+      if(push){
+        var saved=Object.assign({},current?.owner===owner?current:{},{owner:owner,screen:source,id:ctx.params.id||null,lead:s.ui.lead,scroll:window.scrollY});
+        history.replaceState(Object.assign({},history.state,{leadNavigation:saved}),'');
+      }
+      var same=!push && current && current.owner===owner && current.screen===screen && current.id===id && !options?.replace;
+      entry={push:push,state:Object.assign({},history.state,{leadNavigation:{owner:owner,screen:screen,id:id,from:push?source:same?current.from:null}})};
+    }
+    if(id&&s.leads.some(function(row){return row.id===id;}))s.ui.lead=id;
+    save(ctx);
+    ctx.nav.setView('app',{experience:'japan',jpScreen:screen,id:id,screen:null,screenPreview:['login','signup'].includes(screen)?null:options?.preview?'1':ctx.params.screenPreview},entry);
+    window.scrollTo(0,0);
+  }
+  window.addEventListener('popstate',function(){
+    var ctx=A.ctx(),entry=history.state?.leadNavigation;
+    if(ctx.params.surface==='lead-gen'||A.tour.isGuidedStep(ctx))return;
+    if(document.querySelector('dialog[open]'))A.ui.modal.close();
+    if(entry && entry.owner===routeOwner(ctx)&&entry.lead)state(ctx).ui.lead=entry.lead;
+    ctx.rerender();
+    if(entry?.scroll!=null)window.scrollTo(0,entry.scroll);
+  });
+  function previewScreens(ctx){return may(state(ctx),'admin')?screens.concat([['users','Users','users']]):screens;}
+  function pickScreen(ctx, screen) {
+    if (!previewScreens(ctx).some(function(item){return item[0]===screen;})) return;
+    if (screen==='login' || currentAccount(state(ctx))) return go(ctx,screen);
+    go(ctx,screen,null,{preview:true});
+  }
   function currentScreen(ctx) {
     var screen = ctx.params.jpScreen;
-    if (screen === 'login' || screen === 'signup') return screen;
+    if (screen === 'login' || screen === 'signup') return 'login';
+    if (screen === 'users') return may(state(ctx),'admin') ? 'users' : currentAccount(state(ctx)) ? 'dashboard' : 'login';
     if (!mayView(ctx, state(ctx))) return 'login';
     return screens.some(function (row) { return row[0] === screen; }) ||
       ['lead','profile','scope','review-detail'].includes(screen) ? screen : 'login';
@@ -647,12 +807,11 @@
   function timeline(rows,plainNames){return rows.length?h`<ol class="jp-timeline">${rows.slice(0,30).map(function(r){return h`<li><span class="jp-timeline-dot">${icon('check',12)}</span><div><strong>${plainNames?nodeLabel(r.agent):r.agent}${r.actor?' · '+r.actor.name:''}</strong><p>${r.text}</p><time>${new Date(r.at).toLocaleString('en-GB',{timeZone:'Asia/Tokyo',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})} JST</time></div></li>`;})}</ol>`:empty('No additional activity yet. Run a workflow or record a review.');}
   var pages={};
   pages.scope=function(ctx){return h`${head('Lead Management scope','The existing lead workflow plus the 14 lead management capabilities in scope.',link('Explore agent execution','agents',null,true))}${panel('What this application does',h`<p>Capture a quote, consultation or referred enquiry; retain its source and introducing agent; resolve the person and permission; run the S1–S7 journeys with the G1–G5 human gates; allocate an eligible advisor; then track the application and actual policy outcome. Non-converted leads return to an agreed follow-up path. Existing customers enter purpose-permitted servicing journeys.</p><div class="jp-scope-boundary"><strong>Existing prototype capabilities</strong><span>A1 identity, A2 persona, A3 intent, A4 strategy, A5 writer, A6 send, A8 priority route, A9 briefing, A10 dormancy and A11 cadence; all four human gates.</span><strong>Lead management additions</strong><span>Acquisition briefs, dynamic capture, source attribution, duplicate review, evidenced consent, eligible advisor allocation, SLA tracking, applications, separate policy sales, customer journeys and reconciled reporting.</span><strong>Agreed score and outcome rules</strong><span>The supplied score is consumed unchanged. The routing threshold determines whether a scored lead proceeds to advisor handoff. G4 acceptance records an advisor handoff; a policy sale requires a separate application outcome.</span></div>`)}${panel('Connected agent & human-gate flow',connectedGraph())}${panel('All Japan review gates',gateCards(),link('Review queue','reviews'))}${panel('Lead management scope · 14 capabilities',h`<div class="jp-scope-grid">${scope.map(function(item){return h`<article class="jp-scope-card" data-scope="${item[0]}"><span class="jp-scope-number">${item[0]}</span><h3>${item[1]}</h3><p>${item[2]}</p><small>${item[4]}</small>${link('Explore this capability',item[3])}</article>`;})}</div>`)}${panel('Japan scenario paths',h`<div class="jp-scenario-paths"><article><h3>S1–S3 / S5 · prospect nurturing</h3><p>A1 → A2 → G2 when uncertain → A4 → A5 → G1 → A6 → A3 → A8. Continue through A11 follow-up or A10 dormancy below the threshold, or A9 / G4 advisor handoff when eligible.</p></article><article><h3>S4 · dormant revival</h3><p>A10 checks eligibility → G3 approves the revival → A1 / A2 restart the permitted nurturing loop. Suppressed or ineligible leads stay dormant.</p></article><article><h3>S6 · face-to-face consultation</h3><p>A1 → A2 → mandatory G2 → A3 reads enquiry notes → one reviewed email through A4 / A5 / G1 / A6 → A9 → G4.</p></article><article><h3>S7 · web-to-call / seminar</h3><p>A1 → A2 → mandatory G2 → A3. With permitted email, use the reviewed email path before handoff. Otherwise route to a human handoff review without inventing email permission.</p></article></div>`)}`;};
-  pages.login=function(ctx){return auth(ctx,false);};pages.signup=function(ctx){return auth(ctx,true);};
-  function auth(ctx,signup){return h`<div class="jp-auth" data-theme="${currentTheme(state(ctx))}"><section class="jp-auth-story" data-context-help="off">
+  pages.login=function(ctx){return h`<div class="jp-auth" data-theme="${currentTheme(state(ctx))}"><section class="jp-auth-story" data-context-help="off">
     <div class="jp-brand"><img src="assets/images/japan/brand.png" alt=""><strong>Lead Management<small>AI Agents Platform</small></strong></div>
     <div><h1>Smarter leads. <span>Stronger relationships.</span></h1><p>Understand the customer, review the opportunity and give the advisor a clear next action.</p>
     <ol class="jp-auth-path" aria-label="Lead management workflow">${[['shield-check','Customer insight','See the enquiry, permission and opportunity together.'],['workflow','Reviewed engagement','Review the proposed message before contact.'],['hand-off','Advisor handoff','Connect the customer with an eligible advisor.']].map(function(row){return h`<li><span>${icon(row[0],20)}</span><div><strong>${row[1]}</strong><small>${row[2]}</small></div></li>`;})}</ol></div></section>
-    <section class="jp-auth-form">${languageControl()}<button type="button" class="jp-auth-theme" data-action="jp-action" data-command="theme" aria-label="Toggle theme">${icon(currentTheme(state(ctx))==='dark'?'sun':'moon',18)}</button><div data-tour="jp-auth-controls"><img class="jp-auth-mark" src="assets/images/japan/brand.png" alt="MetLife"><h2>${uiLabel(signup?'Create your account':'Welcome back!')}</h2><p>${signup?'Create a read-only demo Viewer account.':'Sign in to continue to your Lead Management platform.'}</p>${form(signup?'signup':'login',h`${signup?field('Full name','name','',null,true):''}${field('Email address','email',signup?'':rememberedEmail||'advisor@example.test','email',true)}${field('Password','password','','password',true)}${signup?h`${field('Confirm password','confirmPassword','','password',true)}<label class="jp-check"><input type="checkbox" name="terms" required> I agree to the workspace terms.</label>`:h`<div class="jp-row jp-wrap jp-span"><label class="jp-check"><input type="checkbox" name="remember"${rememberedEmail?A.util.raw(' checked'):''}> Remember my email</label>${btn('Show password','password',{ghost:true})}${btn('Forgot password?','demo-password-help',{ghost:true})}</div>`}`,signup?'Create account':'Sign in')}<details class="jp-demo"><summary>Demo accounts</summary><p>Demo password · Demo123!</p><ul>${demoAccounts.map(function(account){return h`<li>${account.role} · ${account.email}${account===assignedReviewer?' · assigned reviewer':''}</li>`;})}</ul></details><p>${signup?'Already have an account?':'New to the workspace?'} <button class="jp-inline" data-action="jp-go" data-screen="${signup?'login':'signup'}">${signup?'Sign in':'Create an account'}</button></p></div></section></div>`;}
+    <section class="jp-auth-form">${languageControl()}<button type="button" class="jp-auth-theme" data-action="jp-action" data-command="theme" aria-label="Toggle theme">${icon(currentTheme(state(ctx))==='dark'?'sun':'moon',18)}</button><div data-tour="jp-auth-controls"><img class="jp-auth-mark" src="assets/images/japan/brand.png" alt="MetLife"><h2>${uiLabel('Welcome back!')}</h2><p>Sign in with your workspace account.</p>${form('login',h`${field('Email address','email',rememberedEmail||'advisor@example.test','email',true)}${field('Password','password','','password',true)}<div class="jp-row jp-wrap jp-span"><label class="jp-check"><input type="checkbox" name="remember"${rememberedEmail?A.util.raw(' checked'):''}> Remember my email</label>${btn('Show password','password',{ghost:true})}${btn('Forgot password?','demo-password-help',{ghost:true})}</div>`,'Sign in')}<details class="jp-demo"><summary>Demo accounts</summary><p>Demo password · Demo123!</p><ul>${demoAccounts.map(function(account){return h`<li>${account.role} · ${account.email}${account===assignedReviewer?' · assigned reviewer':''}</li>`;})}</ul></details><p data-tour="jp-account-access">Need an account? Contact your workspace admin.</p></div></section></div>`;}
   function leadSourceChart(leads) {
     if (!leads.length) return empty('Capture an enquiry to see where leads come from.');
     var counts = new Map();
@@ -740,7 +899,7 @@
         ${select('Product interest','product',['Life','Savings'],'Life')}
         ${area(publicForm?'What would you like to discuss?':'Reason for enquiry','needs',sample.needs||'',true)}
         ${select('Source channel','source',['Newsletter','Quote form','Consultation form','Campaign','Advisor referral'],'Quote form')}
-        ${field('Introducing agent','referral','AG-JP-002',null,true)}
+        ${publicForm?'':field('Introducing agent','referral','AG-JP-002',null,true)}
         <datalist id="jp-sharing-agents">${Object.entries(sharingAgents).map(function([code,id]){return h`<option value="${code}">${people.find(function(p){return p.id===id;})?.name}</option>`;})}</datalist>
       </div></section>
     <section class="jp-intake-section" aria-labelledby="intake-contact">
@@ -765,8 +924,18 @@
         <label class="jp-check jp-consultation-only" hidden><input type="checkbox" name="consultationConsent" disabled><span>${publicForm?'I would like an advisor to call me about this enquiry.':'The person requested an advisor callback about this enquiry.'}</span></label>
         <label class="jp-check"><input type="checkbox" name="consent"><span>${publicForm?'I agree to receive emails about this enquiry and marketing offers.':'The person agreed to receive emails about this enquiry and marketing offers.'}</span></label>
       </div></section>`;
+    var canGenerate=!publicForm && !A.tour.isGuidedStep(ctx) && may(state(ctx),'operate');
+    var demoButton=canGenerate?h`<button type="button" class="jp-btn" data-action="jp-action" data-command="toggle-demo-generator"
+      aria-controls="jp-demo-generator" aria-expanded="false">Create demo leads</button>`:'';
     return h`<div class="jp-intake-sheet" data-context-help="off">
-      ${head(publicForm?'Submit an enquiry':'New enquiry','* Required fields')}
+      ${head(publicForm?'Submit an enquiry':'New enquiry','* Required fields',demoButton)}
+      ${canGenerate?h`<div id="jp-demo-generator" class="jp-intake-demo" hidden>
+        <p>Generate sample enquiries for one scenario. You can open each lead in the simulator.</p>
+        ${form('scenario-demo',h`<div class="jp-intake-fields">
+          ${select('Scenario','scenario',scenarioChoices,'S1')}
+          ${select('Number of leads','count',Array.from({length:10},function(_,i){return String(i+1);}),'1')}
+        </div>`,'Generate leads')}
+      </div>`:''}
       ${form('capture',body,publicForm?'Submit enquiry':'Create lead')}
     </div>`;
   };
@@ -787,7 +956,7 @@
       rows.sort(function(a,b){var x=value(a),y=value(b);return x==null?Number(y!=null):y==null?-1:(sort.endsWith('asc')?x-y:y-x);});
     }return rows;
   }
-  pages.leads=function(ctx){var s=state(ctx),all=active(s),list=filteredLeads(s);return h`${head('Leads','',h`<div class="jp-row jp-wrap">${link('Follow-up & revival','revival')}${demoBatchControls(s)}${link('New enquiry','capture',null,true)}</div>`)}<section class="jp-ref-surface"><div class="jp-ref-metrics">${Object.keys(registerGroups).map(function(group,i){return h`<button type="button" data-action="jp-action" data-command="register-group" data-id="${group}" aria-pressed="${String((s.ui.registerGroup||'All leads')===group)}"><i>${icon(['users','workflow','approvals','user-check','moon'][i],16)}</i><small>${group}</small><strong>${all.filter(registerGroups[group]).length.toLocaleString('en-US')}</strong></button>`;})}</div><div class="jp-toolbar jp-register-tools" data-tour="lead-search"><label class="jp-search">${icon('search')}<input type="search" aria-label="Search leads" data-action="jp-search" value="${s.ui.q}" placeholder="Search name, email, lead ID, scenario or status"></label>${btn('Run selected ('+(s.ui.batchSelection||[]).length+')','run-selected',{icon:'play',disabled:!(s.ui.batchSelection||[]).length})}${btn('Export','export',{icon:'download'})}</div><div class="jp-register-filters">${choiceControl('register-agent','Current step',[['All','Any step']].concat(agents.map(function(a){return [a[0],a[0]+' · '+a[1]];})),s.ui.registerAgent||'All')}${choiceControl('register-sort','Sort',[['default','Register order'],['intake-desc','Newest intake'],['intake-asc','Oldest intake'],['activity-desc','Latest activity'],['activity-asc','Oldest activity'],['score-desc','Highest score'],['score-asc','Lowest score']],s.ui.registerSort||'default')}${[['Scenario','register-scenario',['All'].concat(scenarios.map(function(sc){return sc[0];})),s.ui.registerScenario],['Score','register-score',['All','Priority','Below threshold','Missing'],s.ui.registerScore]].map(function(f){return h`<label class="jp-field"><span>${f[0]}</span><select data-action="jp-action" data-command="${f[1]}">${f[2].map(function(v){return h`<option value="${v}"${v===(f[3]||'All')?A.util.raw(' selected'):''}>${v==='All'?'Any '+f[0].toLowerCase():v}</option>`;})}</select></label>`;})}<label class="jp-field"><span>Status</span><select data-action="jp-action" data-command="filter">${['All'].concat(Array.from(new Set(active(s).map(function(l){return l.stage;})))).map(function(v){return h`<option${v===s.ui.filter?A.util.raw(' selected'):''}>${v}</option>`;})}</select></label></div><div data-jp-lead-results>${leadResults(ctx,list)}</div></section>`;};
+  pages.leads=function(ctx){var s=state(ctx),all=active(s),list=filteredLeads(s);return h`${head('Leads','',h`<div class="jp-row jp-wrap">${link('Follow-up & revival','revival')}<span data-tour="lead-new-enquiry">${link('New enquiry','capture',null,true)}</span></div>`)}<section class="jp-ref-surface"><div class="jp-ref-metrics">${Object.keys(registerGroups).map(function(group,i){return h`<button type="button" data-action="jp-action" data-command="register-group" data-id="${group}" aria-pressed="${String((s.ui.registerGroup||'All leads')===group)}"><i>${icon(['users','workflow','approvals','user-check','moon'][i],16)}</i><small>${group}</small><strong>${all.filter(registerGroups[group]).length.toLocaleString('en-US')}</strong></button>`;})}</div><div class="jp-toolbar jp-register-tools" data-tour="lead-search"><label class="jp-search">${icon('search')}<input type="search" aria-label="Search leads" data-action="jp-search" value="${s.ui.q}" placeholder="Search name, email, lead ID, scenario or status"></label>${btn('Run selected ('+(s.ui.batchSelection||[]).length+')','run-selected',{icon:'play',disabled:!(s.ui.batchSelection||[]).length})}${btn('Export','export',{icon:'download'})}</div><div class="jp-register-filters">${choiceControl('register-agent','Current step',[['All','Any step']].concat(agents.map(function(a){return [a[0],a[0]+' · '+a[1]];})),s.ui.registerAgent||'All')}${choiceControl('register-sort','Sort',[['default','Register order'],['intake-desc','Newest intake'],['intake-asc','Oldest intake'],['activity-desc','Latest activity'],['activity-asc','Oldest activity'],['score-desc','Highest score'],['score-asc','Lowest score']],s.ui.registerSort||'default')}${[['Scenario','register-scenario',['All'].concat(scenarios.map(function(sc){return sc[0];})),s.ui.registerScenario],['Score','register-score',['All','Priority','Below threshold','Missing'],s.ui.registerScore]].map(function(f){return h`<label class="jp-field"><span>${f[0]}</span><select data-action="jp-action" data-command="${f[1]}">${f[2].map(function(v){return h`<option value="${v}"${v===(f[3]||'All')?A.util.raw(' selected'):''}>${v==='All'?'Any '+f[0].toLowerCase():v}</option>`;})}</select></label>`;})}<label class="jp-field"><span>Status</span><select data-action="jp-action" data-command="filter">${['All'].concat(Array.from(new Set(active(s).map(function(l){return l.stage;})))).map(function(v){return h`<option${v===s.ui.filter?A.util.raw(' selected'):''}>${v}</option>`;})}</select></label></div><div data-jp-lead-results>${leadResults(ctx,list)}</div></section>`;};
   function leadIdentifier(lead) {
     return lead.latin && lead.latin!==lead.name && lead.latin!==lead.id ? lead.latin+' · '+lead.id : lead.id;
   }
@@ -807,7 +976,7 @@
       'Advisor assigned':['Open advisor workspace','handoff'],Application:['Open application','applications'],
       Customer:['Open customer brief','customers']
     }[l.stage];
-    return h`<div class="jp-lead-detail"><header class="jp-detail-heading"><div><div class="jp-detail-breadcrumb"><button data-action="jp-go" data-screen="leads">${icon('arrow-left',14)} Back to leads</button><span>/</span><span>Lead details</span></div><h1 id="main-title" tabindex="-1">${l.name}</h1><p>${leadIdentifier(l)} · ${l.source}</p></div><div class="jp-row jp-wrap">${btn('Demo simulator','demo-mode',{id:l.id,icon:'activity'})}${btn('Export','export',{id:l.id,icon:'download'})}${tag(l.stage,tone(l.stage))}</div></header>
+    return h`<div class="jp-lead-detail"><header class="jp-detail-heading"><div><h1 id="main-title" tabindex="-1">${l.name}</h1><p>${leadIdentifier(l)} · ${l.source}</p></div><div class="jp-row jp-wrap">${demoControl(ctx,l,s)}${btn('Export','export',{id:l.id,icon:'download'})}${tag(l.stage,tone(l.stage))}</div></header>
     <div class="jp-detail-layout"><div class="jp-detail-workflow" data-tour="lead-workflow">
       ${panel(gate?reviewAction(gate):'Next action',h`<div class="jp-status-copy"><p>${nextAction(l)}</p>${gate?h`<p class="jp-review-owner">Assigned to ${assignedReviewer.name}</p>${link('Open review',gate==='G4'?'handoff':'review-detail',l.id,true)}`:nextScreen?link(nextScreen[0],nextScreen[1],l.id,true):''}</div>${l.score!=null&&m&&['Scheduled','Held','Approved','Failed'].includes(m.status)?h`<div class="jp-status-actions">${btn(m.status==='Failed'?'Retry permitted contact':'Release permitted contact','send',{id:l.id,primary:true})}</div>`:''}`)}
       ${leadJourney(ctx,s,l,when)}
@@ -825,7 +994,28 @@
   };
   function nextAction(l){return {'Score review':'Review engagement evidence and decide whether to promote to advisor handoff or continue nurturing.','Scheduled':'A reviewed email is scheduled. Recheck current permission and contact timing before release.','Held':'Waiting for the next permitted contact window. The approved email remains on hold.','Application':'Record identity checks, underwriting and the actual application outcome.','Delivery failed':'Review the failed sample delivery and retry only when contact is permitted.','Contacted':'Wait for engagement or prepare the next reviewed follow-up when cadence permits.','Identity review':'Review the possible duplicate and confirm the person before contact.','Consent hold':'Record current permission evidence or keep the lead on hold.','Persona review':'Confirm the proposed Japan scenario at G2.','Content review':'Review the draft, product facts and disclosure at G1.','Awaiting score':'Waiting for the source system to supply a score.','Handoff review':'Check advisor eligibility, capacity and the structured needs brief at G4.','Advisor assigned':'Record first contact, then track the application separately.','Customer':'Choose a purpose-permitted customer journey.','Revival review':'Review the proposed revival conditions at G3 before restarting the dormant journey.','Dormant':'Record the non-conversion reason and choose nurture, pause or close.'}[l.stage]||'Resume the agents to check the next permitted action.';}
   pages.identity=function(ctx){var s=state(ctx),rows=active(s).filter(function(l){return !l.identity;});return h`${head('Identity & duplicate review','Resolve uncertain matches without losing enquiry history, source or ownership.')}${rows.length?pageRows(ctx,rows,'identity').map(function(l){var match=s.leads.find(function(other){return other.id!==l.id&&((l.email&&other.email.toLowerCase()===l.email.toLowerCase())||(l.sourceKey&&other.sourceKey===l.sourceKey&&other.provenance&&l.provenance&&other.provenance.source.workbook===l.provenance.source.workbook))&&other.stage!=='Merged';});return panel('Possible match · '+l.id,h`<div class="jp-compare"><article><h3>${l.name}</h3><p>${l.email}</p><p>${l.source} · ${l.referral}</p>${tag(l.relationship,'amber')}</article><span>${icon('git-merge',24)}</span><article><h3>${match?match.name:'No exact email match'}</h3><p>${match?match.id:'Manual person confirmation'}</p><p>${match?match.source:''}</p></article></div>${form('identity',h`<input type="hidden" name="lead" value="${l.id}"><input type="hidden" name="match" value="${match?match.id:''}">${select('Decision','decision',match?[['merge','Same person · merge into '+match.id],['separate','Different person · keep separate']]:[['separate','Confirm as a separate person']],'merge')}${select('Relationship','relationship',['New prospect','Existing customer'],'New prospect')}${area('Review reason','reason','',true)}`,'Record identity decision')}`); } ):empty('All current identities are resolved.')}${pager(ctx,rows,'identity')}`;};
-  pages.consent=function(ctx){var l=lead(ctx);return h`${head('Consent & preferences','Every contact checks purpose, channel, evidence and the latest withdrawal.')}${leadSelect(ctx)}<div class="jp-two">${panel('Permission record',h`<dl class="jp-dl"><div><dt>Person</dt><dd>${l.name} · ${l.id}</dd></div><div><dt>Current email permission</dt><dd>${tag(l.consent?'Granted':'Unknown / withdrawn',l.consent?'green':'amber')}</dd></div><div><dt>Purpose</dt><dd>${l.purposes.join(', ')||'None'}</dd></div><div><dt>Evidence</dt><dd>${l.consentSource} · ${l.consentAt}</dd></div></dl>${btn('Withdraw email permission','withdraw',{id:l.id})}`)}${panel('Record an evidenced preference',form('consent',h`<input type="hidden" name="lead" value="${l.id}">${select('Email permission','permission',[['granted','Granted'],['unknown','Unknown / not granted']],'granted')}${field('Evidence / form reference','evidence','',null,true)}<label class="jp-check"><input type="checkbox" name="marketing"${l.purposes.includes('marketing')?A.util.raw(' checked'):''}> Enquiry and marketing</label><label class="jp-check"><input type="checkbox" name="servicing"${l.purposes.includes('servicing')?A.util.raw(' checked'):''}> Policy servicing / renewal</label>`,'Save preference',l.id))}<div class="jp-span">${panel('Contact status',h`<p>Approved and scheduled contact is stopped immediately when permission is withdrawn. A consultation request alone does not grant marketing permission.</p>${l.messages.map(function(m){return h`<div class="jp-list-row"><span>${messageView(l,m).subject}</span>${tag(m.status,tone(m.status))}</div>`;})}`)}</div></div>`;};
+  pages.consent=function(ctx){
+    var l=lead(ctx), purposes=[['marketing','Enquiry and marketing'],['servicing','Policy servicing and renewal']];
+    var allowed=purposes.filter(function(p){return l.consent&&l.purposes.includes(p[0]);}).map(function(p){return p[1];});
+    return h`${head('Consent & preferences','Check which emails this person has agreed to receive.')}${leadSelect(ctx)}
+      <div class="jp-two jp-permissions">
+        ${panel('Email permission on file',h`<dl class="jp-dl">
+          <div><dt>Person</dt><dd>${l.name} · ${l.id}</dd></div>
+          <div><dt>Email contact</dt><dd>${tag(l.consent?'Permission granted':'No current permission',l.consent?'green':'amber')}</dd></div>
+          <div><dt>Allowed emails</dt><dd>${allowed.join(', ')||'None'}</dd></div>
+          <div><dt>Evidence on file</dt><dd>${l.consentSource||'None recorded'}</dd></div>
+          <div><dt>Last updated</dt><dd>${when(l.consentAt)}</dd></div></dl>
+          ${l.consent?btn('Withdraw email permission','withdraw',{id:l.id}):''}`)}
+        ${panel('Update email permission',h`<p class="jp-permission-intro">Use this form when ${l.name} gives, changes or withdraws permission to receive email.</p>
+          ${form('consent',h`<input type="hidden" name="lead" value="${l.id}">
+            ${select('Permission to email','permission',[['unknown','Not granted or unknown'],['granted','Granted']],l.consent?'granted':'unknown')}
+            <fieldset class="jp-permission-purposes jp-span"><legend>Which emails did they agree to?</legend><p>Select at least one.</p>
+              ${purposes.map(function(p){return h`<label class="jp-check"><input type="checkbox" name="${p[0]}"${l.consent&&l.purposes.includes(p[0])?A.util.raw(' checked'):''}> ${p[1]}</label>`;})}</fieldset>
+            <div class="jp-span jp-permission-source">${field('Source of this decision','evidence','',null,true)}<small>Enter a form reference or a dated note from the customer.</small></div>
+            <p class="jp-permission-effect jp-span">Saving without permission stops pending emails for this person.</p>`,'Save email permission',l.id)}`)}
+        <div class="jp-span">${panel('Email activity',l.messages.length?h`${l.messages.map(function(m){return h`<div class="jp-list-row"><span>${messageView(l,m).subject}</span>${tag(m.status,tone(m.status))}</div>`;})}`:h`<p>No emails recorded for ${l.name}.</p>`)}</div>
+      </div>`;
+  };
   function campaignAudience(s,campaign,leads){
     return leads.filter(function(l){
       return (campaign.audience==='All permitted sources'||l.source===campaign.audience)&&!blocked(s,l);
@@ -929,7 +1119,7 @@
     var s=state(ctx),templates=catalog(s),t=templates.find(function(row){return row.id===ctx.params.id;});
     if(t||ctx.params.id==='new'){
       var ref=t&&A.japanEmailCatalog.find(function(row){return row.id===t.reference;});
-      return h`${head(t?t.name:'New email template','',link('Back to templates','email-library'))}
+      return h`${head(t?t.name:'New email template','')}
         ${t?panel('Template preview',h`<div class="jp-row">${tag(t.active?'Active':'Archived')}${tag('Revision '+t.revision)}</div><h3>${t.subject}</h3><p class="jp-draft">${t.text}</p>
         ${ref?h`<details class="jp-supporting"><summary>Original Japanese reference</summary><h3 lang="ja">${ref.sourceSubject}</h3><p class="jp-draft" lang="ja">${ref.sourceText}</p></details><p class="jp-muted">The source contains Japanese campaign copy. The initial English body is sample copy for this demonstration.</p>`:''}`):''}
         ${panel(t?'Edit template':'Compose template',templateForm(t||{scenario:'S1',language:'English'}))}`;
@@ -967,7 +1157,7 @@
   function approveMessage(ctx,s,l,m,subject,body,note){
     m.originalSubject??=m.subject;m.originalText??=m.text;
     if(subject?.trim())m.subject=subject.trim();
-    m.text=body||m.text;m.approved=true;m.status='Approved';m.review={decision:'Approved',by:(currentAccount(s)||assignedReviewer).name,at:workflowTime(ctx,l)};
+    m.text=body||m.text;m.approved=true;m.status='Approved';m.review={decision:'Approved',by:(ctx[walkthroughRun]?.actor||currentAccount(s)||assignedReviewer).name,at:workflowTime(ctx,l)};
     l.personaReviewed=true;event(ctx,l,'G1','Email content approved. '+note);run(ctx,l);
   }
   function reviewCard(ctx,s,l,single){
@@ -1004,7 +1194,7 @@
   pages['review-detail']=function(ctx){
     var s=state(ctx),id=ctx.params.id||((s.revivalTour||s.s1Replay)&&s.ui.lead);
     var l=s.leads.find(function(row){return row.id===id;});
-    var heading=head('Review detail','',link('Back to reviews','reviews'));
+    var heading=head('Review detail','');
     if(!l)return h`${heading}${empty('Select a lead from the review queue.')}`;
     var current=l.pendingScore?scoreEvidence(ctx,s,l):pendingGate(l)?reviewCard(ctx,s,l,true):panel(l.name,h`<p>${l.stage} · ${nextAction(l)}</p>${link('Open lead','lead',l.id)}`);
     var decisions=l.history.filter(function(e){return /^G[1-5]/.test(e.agent)||e.agent==='Score verification';});
@@ -1194,15 +1384,26 @@
     return h`${head('Profile')}${panel(a.name,h`${factRows([['Email',a.email],['Role',a.role],['Assigned decisions',a.email===assignedReviewer.email?'G1–G5':'None'],['Workspace','Lead Management']])}
       ${form('profile-edit',field('Display name','name',a.name,'text',true),'Save profile')}`)}`;
   };
-  function accessPanel(s){
-    var actor=currentAccount(s),admin=actor?.role==='Admin',accounts=directory(s),editing=accounts.find(function(a){return a.email===s.ui.memberEdit;});
-    return panel('Access control',h`${opsTable(['User','Email','Role','Access','Manage'],accounts.map(function(a){return [a.name,a.email,a.role,a.disabled?'Inactive':'Active',a.email!==actor.email&&a.email!==assignedReviewer.email?btn('Manage user','member-select',{id:a.email}):'—'];}),'Workspace accounts')}
-      ${admin?h`<details class="jp-supporting" id="jp-member-editor"${editing?A.util.raw(' open'):''}><summary>Add or manage an account</summary>${form('member-edit',h`${field('Account email','email',editing?.email,'email',true)}${field('Display name','name',editing?.name,'text',true)}
-        ${select('Role','role',['Viewer','Reviewer','Manager','Admin'],editing?.role||'Viewer')}${select('Access','access',['Active','Inactive'],editing?.disabled?'Inactive':'Active')}
-        <p class="jp-muted jp-span">Enter an existing email to update its access. New accounts use the local demo sign-in password.</p>`,'Save account')}</details>`:''}
-      <details class="jp-supporting"><summary>Role permissions and access history</summary>${factRows([['Admin','Manage accounts, configure and run workflows'],['Manager','Configure and run workflows'],['Reviewer','Inspect reviews. The assigned reviewer records decisions.'],['Viewer','Read workspace records']])}
-      ${timeline(s.events.filter(function(e){return e.agent==='Access control';}))}</details>`);
-  }
+  pages.users=function(ctx){
+    var s=state(ctx),actor=currentAccount(s);
+    if(!may(s,'admin'))return '';
+    var accounts=directory(s),editing=accounts.find(function(a){return a.email===s.ui.memberEdit;});
+    if(editing||s.ui.memberEdit==='new'){
+      return h`${head(editing?'Edit user':'Create user','',btn('Back to users','member-close'))}
+        ${panel(editing?editing.email:'Account details',form(editing?'member-edit':'member-create',h`
+          ${editing?h`<input type="hidden" name="email" value="${editing.email}">`:field('Email address','email','','email',true)}
+          ${field('Display name','name',editing?.name,'text',true)}
+          ${select('Role','role',['Viewer','Reviewer','Manager','Admin'],editing?.role||'Viewer')}
+          ${select('Access','access',['Active','Inactive'],editing?.disabled?'Inactive':'Active')}
+          ${field(editing?'New password (optional)':'Password','password','','password',!editing)}
+          <p class="jp-muted jp-span">Use at least eight characters for a new password.</p>`,editing?'Save changes':'Create user'))}`;
+    }
+    return h`${head('Users','',btn('Create user','member-new',{primary:true}))}
+      ${panel('Workspace accounts',opsTable(['User','Email','Role','Access','Manage'],accounts.map(function(a){
+        return [a.name,a.email,a.role,a.disabled?'Inactive':'Active',a.email===actor.email?link('Profile','profile'):a.email===assignedReviewer.email?'Assigned reviewer':btn('Manage user','member-select',{id:a.email})];
+      }),'Workspace accounts'))}
+      <details class="jp-supporting"><summary>Access history</summary>${timeline(s.events.filter(function(e){return e.agent==='Access control';}))}</details>`;
+  };
   function scanDormant(ctx,s,now){
       var scan=s.rules.scan;
       var dormant=active(s).filter(function(row){return ['Dormant','Not ready','Declined'].includes(row.stage)&&!row.advisor;});
@@ -1226,7 +1427,9 @@
   function sharingAdvisor(l){return l.source==='Advisor referral'?sharingAgents[l.referral?.trim().toUpperCase()]||null:null;}
   function advisorFor(s,l){return people.filter(function(p){return (l.source!=='Advisor referral'||p.id===sharingAdvisor(l))&&p.location===l.location&&p.language===l.language&&p.skills.includes(l.product)&&s.leads.filter(function(other){return other.advisor===p.id&&other.stage!=='Closed'&&other.stage!=='Customer';}).length+s.journeys.filter(function(j){return j.advisor===p.id&&j.outcome==='In progress';}).length<p.capacity;});}
   pages.handoff=function(ctx){var s=state(ctx),rows=active(s).filter(function(l){return l.stage==='Handoff review'||l.advisor||l.stage==='Allocation hold';});
-    var selected=rows.find(function(l){return l.id===ctx.params.id;});if(selected)rows=[selected];return h`${head('Advisor workspace','',link('Applications & outcomes','applications'))}${customerInbox(ctx,s)}${rows.length?pageRows(ctx,rows,'handoff').map(function(l){var advisor=people.find(function(p){return p.id===l.advisor;}),eligible=advisorFor(s,l);return panel(l.name+' · '+l.id,h`<div class="jp-two"><div><h3>Structured needs brief</h3><dl class="jp-dl">${[['Need / enquiry',l.needs],['Source & introducing agent',l.source+' · '+l.referral],['Sharing owner',l.owner],['Allocation rule',l.source==='Advisor referral'?'Return to introducing agent · '+(people.find(function(p){return p.id===sharingAdvisor(l);})?.name||'Agent ID requires confirmation'):'Match an eligible advisor'],['Location / language / skill',l.location+' / '+l.language+' / '+l.product],['Permission',l.consent?'Email · '+l.purposes.join(', '):l.consultationConsent?'Advisor callback requested · evidenced enquiry':'Not granted'],['Engagement score',l.score==null?'Missing':l.score+' · '+l.scoreSource],['Latest product interest',l.events.filter(function(e){return e.clickedLabel;}).sort(function(a,b){return Date.parse(b.at)-Date.parse(a.at);})[0]?.clickedLabel||l.product],['Reason for review',l.edgePromotion?'G5 promoted at '+l.edgePromotion.score+' / '+l.edgePromotion.threshold+' · '+l.edgePromotion.note:l.events.some(function(e){return e.type==='consultation_booked';})?'Consultation requested':l.score>=thresholdFor(s,l)?'Engagement score reached the handoff threshold':'Advisor review requested'],['Suggested talking point','Confirm needs, discuss suitable options and agree the next action.']].map(function(r){return h`<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`;})}</dl></div><div>${advisor?h`<h3>${advisor.name}</h3>${tag('Assigned','green')}<p>Response deadline: ${new Date(l.deadline).toLocaleString('en-GB',{timeZone:'Asia/Tokyo'})} JST</p><p>First contact: ${l.firstContact?new Date(l.firstContact).toLocaleString('en-GB',{timeZone:'Asia/Tokyo'}):'Not yet recorded'}</p>${!l.firstContact?btn('Record first contact','first-contact',{id:l.id,primary:true}):link('Track application','applications',l.id,true)}${Date.parse(l.deadline)<Date.parse(workflowTime(ctx,l))&&!l.firstContact?h`<p class="jp-warning">Overdue — escalation required.</p>${btn('Escalate to team lead','escalate',{id:l.id})}`:''}`:form('allocate',h`<input type="hidden" name="lead" value="${l.id}">${eligible.length?select('Eligible advisor','advisor',eligible.map(function(p){return [p.id,p.name+' · '+p.location+' · '+p.language];}),eligible[0].id):h`<p class="jp-warning">${l.source==='Advisor referral'?'The introducing agent is unknown or currently ineligible. Confirm the agent ID, match and capacity before accepting.':'No eligible advisor has capacity. Keep on hold and escalate to the team lead.'}</p>`}${select('G4 decision','decision',[['accept','Accept handoff'],['reject','Reject handoff'],['hold','Hold / escalate']],'accept')}${area('Advisor decision / next action','note','',true)}`,eligible.length?'Accept handoff & assign':'Record allocation hold')}</div></div>`); }):empty('No leads are ready for advisor handoff. Run or review a lead first.')}${pager(ctx,rows,'handoff')}`;};
+    var selected=rows.find(function(l){return l.id===ctx.params.id;});if(selected)rows=[selected];return h`${head('Advisor workspace','',link('Applications & outcomes','applications'))}${customerInbox(ctx,s)}${rows.length?pageRows(ctx,rows,'handoff').map(function(l){var advisor=people.find(function(p){return p.id===l.advisor;}),eligible=advisorFor(s,l);return panel(l.name+' · '+l.id,h`<div class="jp-handoff-layout"><section><h3>Structured needs brief</h3><dl class="jp-dl">${[['Need / enquiry',l.needs],['Source & introducing agent',l.source+' · '+l.referral],['Sharing owner',l.owner],['Allocation rule',l.source==='Advisor referral'?'Return to introducing agent · '+(people.find(function(p){return p.id===sharingAdvisor(l);})?.name||'Agent ID requires confirmation'):'Match an eligible advisor'],['Location / language / skill',l.location+' / '+l.language+' / '+l.product],['Permission',l.consent?'Email · '+l.purposes.join(', '):l.consultationConsent?'Advisor callback requested · evidenced enquiry':'Not granted'],['Engagement score',l.score==null?'Missing':l.score+' · '+l.scoreSource],['Latest product interest',l.events.filter(function(e){return e.clickedLabel;}).sort(function(a,b){return Date.parse(b.at)-Date.parse(a.at);})[0]?.clickedLabel||l.product],['Reason for review',l.edgePromotion?'G5 promoted at '+l.edgePromotion.score+' / '+l.edgePromotion.threshold+' · '+l.edgePromotion.note:l.events.some(function(e){return e.type==='consultation_booked';})?'Consultation requested':l.score>=thresholdFor(s,l)?'Engagement score reached the handoff threshold':'Advisor review requested'],['Suggested talking point','Confirm needs, discuss suitable options and agree the next action.']].map(function(r){return h`<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`;})}</dl></section><section class="jp-handoff-assignment">${advisor?h`<header><h3>${advisor.name}</h3>${tag('Assigned','green')}</header>
+      <dl class="jp-contact-times"><div><dt>Response deadline</dt><dd>${new Date(l.deadline).toLocaleString('en-GB',{timeZone:'Asia/Tokyo'})} JST</dd></div><div><dt>First contact</dt><dd>${l.firstContact?new Date(l.firstContact).toLocaleString('en-GB',{timeZone:'Asia/Tokyo'}):'Not yet recorded'}</dd></div></dl>
+      ${!l.firstContact?btn('Record first contact','first-contact',{id:l.id,primary:true}):link('Track application','applications',l.id,true)}${Date.parse(l.deadline)<Date.parse(workflowTime(ctx,l))&&!l.firstContact?h`<p class="jp-warning">Overdue — escalation required.</p>${btn('Escalate to team lead','escalate',{id:l.id})}`:''}`:form('allocate',h`<input type="hidden" name="lead" value="${l.id}">${eligible.length?select('Eligible advisor','advisor',eligible.map(function(p){return [p.id,p.name+' · '+p.location+' · '+p.language];}),eligible[0].id):h`<p class="jp-warning">${l.source==='Advisor referral'?'The introducing agent is unknown or currently ineligible. Confirm the agent ID, match and capacity before accepting.':'No eligible advisor has capacity. Keep on hold and escalate to the team lead.'}</p>`}${select('G4 decision','decision',[['accept','Accept handoff'],['reject','Reject handoff'],['hold','Hold / escalate']],'accept')}${area('Advisor decision / next action','note','',true)}`,eligible.length?'Accept handoff & assign':'Record allocation hold')}</section></div>`); }):empty('No leads are ready for advisor handoff. Run or review a lead first.')}${pager(ctx,rows,'handoff')}`;};
   function applicationCheckpoint(a){
     if(a.outcome!=='Pending')return null;
     if(a.identity==='Pending')return 'Identity checks';
@@ -1419,7 +1622,7 @@
     return panel('Time to first contact',h`${factRows([['Completed contacts within their assigned deadline',measured.length?onTime+' of '+measured.length:'No measured contacts'],['Average from assignment to first contact',measured.length?Math.round(totalMinutes/measured.length)+' minutes':'—'],['Completed contacts missing valid timing evidence',withoutBasis]])}<p class="jp-muted">All recorded lead handoffs. Open assignments appear under Awaiting first contact.</p>`);
   }
   pages.analytics=function(ctx){var s=state(ctx),sources=Array.from(new Set(active(s).map(function(l){return l.source;})));return h`${head('Attribution & outcomes','Follow each source through lead creation, advisor handoff, application and recorded sale.',btn('Export report','export',{icon:'download'}))}${kpis(s)}${panel('Imported engagement',h`<div class="jp-metrics-strip">${Object.entries(s.metadata.counts.analyticsTypes).map(function(row){return h`<div><strong>${row[1]}</strong><span>${row[0]}</span></div>`;})}</div><p class="jp-muted">${s.metadata.counts.analyticsLinkage.matched} events linked to a unique quote; ${s.metadata.counts.analyticsLinkage.unmatched} unmatched and ${s.metadata.counts.analyticsLinkage.ambiguous} ambiguous events retained for reconciliation. ${s.metadata.counts.eventsBeforeIntake} linked events precede their enquiry. Source events do not establish consent or a policy sale.</p>`)}${panel('Source-to-outcome reporting',h`<div class="jp-table-wrap"><table class="jp-table"><thead><tr><th>Source</th><th>Leads</th><th>Handoffs</th><th>Applications</th><th>Policy sales</th><th>Awaiting first contact</th></tr></thead><tbody>${sources.map(function(source){var list=active(s).filter(function(l){return l.source===source;}),ids=list.map(function(l){return l.id;}),apps=s.applications.filter(function(a){return ids.includes(a.lead);});return h`<tr><td>${source}</td><td>${list.length}</td><td>${handoffCount(s,list)}</td><td>${apps.length}</td><td>${apps.filter(function(a){return a.outcome==='Sale';}).length}</td><td>${list.filter(function(l){return l.advisor&&!l.firstContact;}).length}</td></tr>`;})}</tbody></table></div><p class="jp-muted">Totals are derived from the visible sample records. Duplicate merges keep original source attribution in the lead history. Pending and missing outcomes remain separate from recorded sales.</p>`)}${analyticsProgress(s)}${firstContactSummary(s)}${panel('Pending outcomes to reconcile',h`<div class="jp-list">${s.applications.filter(function(a){return a.outcome==='Pending';}).map(function(a){return h`<div class="jp-list-row"><span>${a.id} · ${lead(ctx,a.lead).name}</span>${link('Review application','applications',a.lead)}</div>`;})}${!s.applications.some(function(a){return a.outcome==='Pending';})?empty('No pending application outcomes.'):''}</div>`)}${panel('Nurture outcomes',h`<div class="jp-metrics-strip">${['Sent','Scheduled','Held','Stopped'].map(function(status){return h`<div><strong>${s.leads.reduce(function(n,l){return n+l.messages.filter(function(m){return m.status===status;}).length;},0)}</strong><span>${status}</span></div>`;})}</div>`)}`;};
-  pages.settings=function(ctx){var s=state(ctx),r=s.rules,account=currentAccount(s);return h`${head('Settings')}${panel('Contact rules',form('settings',h`${select('Score source','scoringPolicy',[['engagement','Japan persona and engagement events'],['supplied','Supplied score feed']],r.scoringPolicy)}${select('Time zone','timezone',['Asia/Tokyo'],'Asia/Tokyo')}${field('Quiet hours start','quietStart',r.quietStart,'time',true)}${field('Quiet hours end','quietEnd',r.quietEnd,'time',true)}${field('Minimum dormant interval · days','dormancyDays',r.dormancyDays??180,'number',true)}${field('Fallback message limit · supplied score mode','limit',r.limit,'number',true)}${field('Priority threshold (supplied score)','threshold',r.threshold,'number',true)}${field('Advisor response SLA · hours','sla',r.sla,'number',true)}${field('Simulated contact clock · JST','now',r.now,'time',true)}${select('Simulated delivery result','delivery',[['success','Successful delivery'],['failure','Delivery failure']],r.delivery||'success')}<p class="jp-muted jp-span">Japan journeys use the cadence, threshold and contact limit configured for each scenario below.</p>`,'Apply controls'))}${scenarioSettings(s)}${runtimePanel(s)}${panel('Demo scenario leads',form('scenario-demo',h`${select('Scenario','scenario',scenarioChoices,'S1')}${field('Number of leads','count',1,'number',true)}`,'Create demo leads'),link('View generated leads','leads'))}${currentAccount(s)?.role==='Admin'?accessPanel(s):''}${panel('Account',h`<div data-tour="jp-account"><p>${account?account.name+' · '+account.role:'Guided preview · read-only'}</p><p>${account?account.email:''}</p><div class="jp-row">${link('Open profile','profile')}${btn('Sign out','signout')}${btn('Export workspace','export-workspace')}${btn('Reset sample workspace','reset')}</div></div>`)}`;};
+  pages.settings=function(ctx){var s=state(ctx),r=s.rules,account=currentAccount(s);return h`${head('Settings')}${panel('Contact rules',form('settings',h`${select('Score source','scoringPolicy',[['engagement','Japan persona and engagement events'],['supplied','Supplied score feed']],r.scoringPolicy)}${select('Time zone','timezone',['Asia/Tokyo'],'Asia/Tokyo')}${field('Quiet hours start','quietStart',r.quietStart,'time',true)}${field('Quiet hours end','quietEnd',r.quietEnd,'time',true)}${field('Minimum dormant interval · days','dormancyDays',r.dormancyDays??180,'number',true)}${field('Fallback message limit · supplied score mode','limit',r.limit,'number',true)}${field('Priority threshold (supplied score)','threshold',r.threshold,'number',true)}${field('Advisor response SLA · hours','sla',r.sla,'number',true)}${field('Simulated contact clock · JST','now',r.now,'time',true)}${select('Simulated delivery result','delivery',[['success','Successful delivery'],['failure','Delivery failure']],r.delivery||'success')}<p class="jp-muted jp-span">Japan journeys use the cadence, threshold and contact limit configured for each scenario below.</p>`,'Apply controls'))}${scenarioSettings(s)}${runtimePanel(s)}${may(s,'admin')?link('Manage users','users'):''}${panel('Account',h`<div data-tour="jp-account"><p>${account?account.name+' · '+account.role:'Guided preview · read-only'}</p><p>${account?account.email:''}</p><div class="jp-row">${link('Open profile','profile')}${btn('Sign out','signout')}${btn('Export workspace','export-workspace')}${btn('Reset sample workspace','reset')}</div></div>`)}`;};
   var navCollapsed=false;
   try {navCollapsed=localStorage.getItem('metlife.lead-management.nav-collapsed')==='1';} catch(e){}
   var mobileNav=window.matchMedia('(max-width:1023px)');
@@ -1463,10 +1666,11 @@
   function currentTheme(s){return preferredTheme||s.ui.theme||'light';}
   function shell(ctx,screen,body){
     var s=state(ctx),account=currentAccount(s),unread=notifications(s).filter(function(n){return !n.read;}).length;
-    var meta=screenHeadings[screen]||[screens.find(function(row){return row[0]===screen;})?.[1]||'Workspace',''];
+    var meta=screen==='users'?['Users','']:screenHeadings[screen]||[screens.find(function(row){return row[0]===screen;})?.[1]||'Workspace',''];
+    var back=!A.tour.isGuidedStep(ctx) && !(screen==='users'&&s.ui.memberEdit) && workspaceBack(ctx,screen);
     function navItem(item){
-      var parent={'review-detail':'reviews',lead:'leads',customers:'leads',capture:'leads',identity:'leads',consent:'leads',revival:'leads','email-library':'campaigns',handoff:'reviews',applications:'reviews',activity:'dashboard'};
-      var current=(parent[screen]||screen)===item[0];
+      var parent=screen==='applications'?'reviews':parentScreens[screen];
+      var current=(parent||screen)===item[0];
       return h`<button type="button" data-action="jp-go" data-screen="${item[0]}" title="${uiLabel(item[1])}" aria-label="${uiLabel(item[1])}"${current?A.util.raw(' aria-current="page"'):''}>
         ${icon(item[2])}<span>${uiLabel(item[1])}</span>${item[0]==='reviews'?h`<small>${pendingReviewCount(s)}</small>`:''}</button>`;
     }
@@ -1480,11 +1684,11 @@
       </header>
       <aside id="jp-navigation" class="jp-sidebar" aria-label="Workspace navigation"><button type="button" class="jp-icon-button jp-nav-close" data-action="jp-action" data-command="nav-close" aria-label="Close navigation">${icon('x',18)}</button>
         <button type="button" class="jp-side-brand" data-action="jp-go" data-screen="dashboard" aria-label="Lead Management dashboard"><img src="assets/images/japan/brand.png" alt=""><span><strong>MetLife</strong><small>Lead Management Platform</small></span></button>
-        <nav aria-label="Lead Management application">${nav.map(navItem)}</nav>
+        <nav aria-label="Lead Management application">${nav.map(navItem)}${may(s,'admin')?navItem(['users','Users','users']):''}</nav>
       </aside>
       <button type="button" class="jp-nav-rail" data-action="jp-action" data-command="nav-rail" aria-expanded="${String(!navCollapsed)}" aria-label="${navCollapsed?'Expand navigation':'Collapse navigation'}" aria-controls="jp-navigation">${icon('chevron-left',16)}</button>
       <button type="button" tabindex="-1" class="jp-nav-scrim" data-action="jp-action" data-command="nav-close" aria-label="Close navigation"></button>
-      <div class="jp-main"><main id="main" class="jp-content"${s.s1Replay?h` data-s1-step="${s.s1Replay.id}" data-s1-stage="${ctx.params.tourId}"`:''} data-tour="jp-workspace-content">${s.s1Replay?'':s.blueprintTour?h`<p class="jp-demo-context">Yuna Mori · Agent referral · Supplied-score scenario</p>`:s.youngTour?h`<p class="jp-demo-context">Maya Sato · Japan reference · Young professional · Simulated 1–4 December 2026</p>`:s.revivalTour?h`<p class="jp-demo-context">Keiko Jozuka · Japan reference · Dormant revival · Simulated 9 December 2026</p>`:s.customerTour?h`<p class="jp-muted">Sample customer journey · Enter your own decision or use Next to follow the worked example.</p>`:!account?h`<p class="jp-muted">Read-only demo preview. Sign in to work on sample records.</p>`:!may(s,'operate')&&!may(s,'review')?h`<p class="jp-muted">Read-only access · ${account.role}</p>`:''}${body}</main></div></div>`;
+      <div class="jp-main"><main id="main" class="jp-content"${s.s1Replay?h` data-s1-step="${s.s1Replay.id}" data-s1-stage="${ctx.params.tourId}"`:''} data-tour="jp-workspace-content">${back?h`<button type="button" class="jp-btn jp-back" data-action="jp-back">${icon('arrow-left',16)} Back to ${routeLabel(back.screen)}</button>`:''}${s.s1Replay?'':s.blueprintTour?h`<p class="jp-demo-context">Yuna Mori · Agent referral · Supplied-score scenario</p>`:s.youngTour?h`<p class="jp-demo-context">Maya Sato · Japan reference · Young professional · Simulated 1–4 December 2026</p>`:s.revivalTour?h`<p class="jp-demo-context">Keiko Jozuka · Japan reference · Dormant revival · Simulated 9 December 2026</p>`:s.customerTour?h`<p class="jp-muted">Sample customer journey · Enter your own decision or use Next to follow the worked example.</p>`:!account?h`<p class="jp-muted">Read-only preview with sample data. Sign in to make changes in the demo workspace.</p>`:!may(s,'operate')&&!may(s,'review')?h`<p class="jp-muted">Read-only access · ${account.role}</p>`:''}${body}</main></div></div>`;
   }
 
   function availableScreens(ctx){var list=screens.concat([['lead','Lead details','users'],['scope','Project scope','grid']]);return A.tour.audience(ctx)==='full'?screens:list.filter(function(s){return A.tour.allows('prototype',{jpScreen:s[0]},ctx);});}
@@ -1496,21 +1700,37 @@
         ${ctx.params.submitted === '1' ? head('Enquiry submitted', 'Thank you for sending your enquiry.') : pages.capture(ctx)}
       </div></div>`;
     }
-    var screens=availableScreens(ctx);fieldSerial=0;var s=state(ctx),screen=currentScreen(ctx),info=screens.find(function(n){return n[0]===screen;});if(!s.visited.includes(screen)){s.visited.push(screen);save(ctx);}document.title=(info?info[1]:screen==='review-detail'?'Review detail':'Lead details')+' · Lead Management';return h`<div class="jp-product">${screen==='login'||screen==='signup'?pages[screen](ctx):shell(ctx,screen,(pages[screen]||pages.dashboard)(ctx))}</div>`;}
+    var screens=availableScreens(ctx);fieldSerial=0;var s=state(ctx),screen=currentScreen(ctx),info=screens.find(function(n){return n[0]===screen;});if(!s.visited.includes(screen)){s.visited.push(screen);save(ctx);}document.title=(info?info[1]:screen==='users'?'Users':screen==='review-detail'?'Review detail':'Lead details')+' · Lead Management';return h`<div class="jp-product">${screen==='login'?pages.login(ctx):shell(ctx,screen,(pages[screen]||pages.dashboard)(ctx))}</div>`;}
   function search(ctx,el){var s=state(ctx);if(!mayView(ctx,s))return;s.ui.q=el.value;s.ui.pages.leads=0;var list=filteredLeads(s),host=document.querySelector('[data-jp-lead-results]');if(host)host.innerHTML=String(leadResults(ctx,list));save(ctx);}
   function action(ctx,el){
     var s=state(ctx),command=el.dataset.command,simulation=ctx[walkthroughRun];
     if(!simulation&&!mayUseAction(ctx,s,command))return fail('This action requires an authorised demo account.');
+    if(command==='toggle-demo-generator'){
+      var generator=document.getElementById(el.getAttribute('aria-controls'));
+      generator.hidden=!generator.hidden;
+      el.setAttribute('aria-expanded',String(!generator.hidden));
+      return;
+    }
     var l=lead(ctx,s.leads.some(function(row){return row.id===el.dataset.id;})?el.dataset.id:null);
-    if(command==='demo-mode'){openDemoEvents(l,s);return;}
+    if(command==='demo-mode'){setDemoOpen(el.getAttribute('aria-expanded')!=='true',l,s);return;}
+    if(command==='demo-step' || command==='demo-copy'){
+      if(!may(s,'operate') || el.dataset.id!==l.id)return fail('Select a lead with an operator account.');
+      if(command==='demo-step')return advanceDemo(ctx,s,l,el);
+      var age=Number(l.survey?.age);
+      var copy=captureLead(ctx,{type:'quote',name:l.name+' (practice)',email:A.util.uid('practice')+'@example.test',phone:'',consent:false,
+        age:Number.isInteger(age)&&age>=18&&age<=100?age:28,ans3:l.survey?.ans3||'C',ans4:l.survey?.ans4||'No',product:l.product,location:l.location,
+        needs:l.needs||'Compare cover options.',source:'Quote form',referral:'DEMO',emailLanguage:l.emailLanguage},fail);
+      copy.demoBatchId=A.util.uid('PRACTICE');copy.practiceSource=l.id;
+      event(ctx,copy,'A0','Email practice lead created from '+l.id+'.');
+      go(ctx,'lead',copy.id);refreshDemo(el,copy,s);return;
+    }
     if(command==='simulate-event'){
       var name=el.dataset.event,delivered=l.messages.filter(function(m){return m.status==='Sent';}).at(-1);
       if(!delivered||name==='email_sent'||(!Object.hasOwn(signals,name)&&!['bounce','unsubscribe'].includes(name)))return fail('Choose an event for a delivered email.');
-      if(!simulation&&document.querySelector('dialog[open]'))A.ui.modal.close();
       var item={type:name,at:workflowTime(ctx,l),messageId:delivered.id};
       if(name==='email_clicked'&&['Medical','Life','Asset'].includes(el.dataset.product))item.clickedLabel=el.dataset.product;
       if(simulation)l.events.unshift(item);else l.events.push(item);
-      if(name==='unsubscribe'){action(ctx,{dataset:{command:'withdraw',id:l.id}});return;}
+      if(name==='unsubscribe'){action(ctx,{dataset:{command:'withdraw',id:l.id}});refreshDemo(el,l,s);return;}
       if(name==='bounce'){l.suppressed=true;l.stage='Delivery hold';stopMessages(l);}
       else if(!permissionHold(l,'marketing')){
         recordSignal(ctx,s,l,delivered,name);
@@ -1523,11 +1743,11 @@
           }
         }
       }
-      event(ctx,l,'A3',name.replace(/_/g,' ')+(item.clickedLabel?' · '+item.clickedLabel:'')+' simulated.');success(ctx);return;
+      event(ctx,l,'A3',name.replace(/_/g,' ')+(item.clickedLabel?' · '+item.clickedLabel:'')+' simulated.');success(ctx);refreshDemo(el,l,s);return;
     }
     if(command==='lead-history'){A.ui.modal.open({title:'Activity · '+l.name,body:h`<div class="jp-agent-detail">${timeline(l.history)}</div>`,secondary:'Close'});return;}
     if(command==='email-detail'){var message=l.messages.find(function(m){return m.id===el.dataset.message;});if(!message)return;message=messageView(l,message);A.ui.modal.open({title:message.subject,description:l.name+' · '+message.status,size:'lg',body:h`<article class="jp-email-preview">${tag(message.status,tone(message.status))}<h3>${message.subject}</h3><p>${message.text}</p><p>${message.origin||'Imported message'}${message.templateId?' · '+message.templateId+' · revision '+message.templateRevision:''}</p><small>${message.disclosure}</small><details><summary>Plain text</summary><pre>${message.text}</pre></details></article>`,secondary:'Close'});return;}
-    if(command==='demo-password-help'){A.ui.modal.open({title:'Local demo sign-in',body:h`<p>Use a listed demo email with the password <strong>Demo123!</strong>.</p>`,secondary:'Close'});return;}
+    if(command==='demo-password-help'){A.ui.modal.open({title:'Local demo sign-in',body:h`<p>Contact your workspace admin to reset your password. Sample accounts use the password <strong>Demo123!</strong>.</p>`,secondary:'Close'});return;}
     if(command==='password'){var input=document.querySelector('[name=password]');input.type=input.type==='password'?'text':'password';el.textContent=input.type==='password'?'Show password':'Hide password';return;}
     var viewFilters={'register-agent':['registerAgent','leads'],'register-sort':['registerSort','leads'],'activity-type':['activityType','activity'],'agent-range':['agentRange'],'analytics-range':['analyticsRange'],'chart-days':['chartDays']};
     if(viewFilters[command]){
@@ -1549,7 +1769,7 @@
       if(keyName==='New'){Object.assign(s.ui,{filter:'New',q:'',registerGroup:'All leads',registerAgent:'All',registerScenario:'All',registerScore:'All'});s.ui.pages.leads=0;go(ctx,'leads');}
       else{Object.assign(s.ui,{reviewGate:keyName,reviewQueue:'pending',reviewQuery:''});s.ui.pages.reviews=0;go(ctx,'reviews');}return;
     }
-    if(command==='member-select'){s.ui.memberEdit=el.dataset.id;ctx.rerender();document.querySelector('#jp-member-editor [name=name]')?.focus();return;}
+    if(['member-select','member-new','member-close'].includes(command)){s.ui.memberEdit=command==='member-new'?'new':command==='member-select'?el.dataset.id:null;ctx.rerender();document.querySelector('form[data-kind^=member-] input:not([type=hidden])')?.focus();return;}
     if(command==='scan-dormant'){
       var scan=s.rules.scan,now=Date.now();
       if(!scan?.enabled||now-Date.parse(scan.lastAt)<scan.seconds*1000)return fail('The scan is disabled or its next interval has not elapsed.');
@@ -1567,7 +1787,7 @@
     }
     if(command==='filter'){s.ui.filter=el.value;s.ui.pages.leads=0;save(ctx);ctx.rerender();return;}
     if(command==='page'){s.ui.pages[el.dataset.key]=Number(el.dataset.page);ctx.rerender();return;}
-    if(command==='select-lead'){s.ui.lead=el.value;go(ctx,currentScreen(ctx),el.value);return;}
+    if(command==='select-lead'){go(ctx,currentScreen(ctx),el.value);return;}
     if(command==='nav-open'||command==='nav-close'){setNavigation(command==='nav-open',true);return;}
     if(command==='nav-rail'){
       navCollapsed=!navCollapsed;el.closest('.jp-app').dataset.rail=String(navCollapsed);
@@ -1581,7 +1801,7 @@
       try{localStorage.setItem('metlife.japan.theme',preferredTheme);}catch(e){}
       save(ctx);ctx.rerender();return;
     }
-    if(command==='signout'){setSession(s,null);save(ctx);go(ctx,'login');return;}
+    if(command==='signout'){delete s.ui.memberEdit;setSession(s,null);save(ctx);go(ctx,'login');return;}
     if(command==='reset'){A.ui.confirm({title:'Reset sample workspace?',body:'This restores the bundled dataset and clears your local lead, review, application and customer-journey changes.',confirmLabel:'Reset samples',onConfirm:function(){if(!may(state(ctx),'settings'))return;cache[key(ctx)]=seed();setSession(state(ctx),currentAccount(s));save(ctx);ctx.rerender();}});return;}
     if(command==='run-selected'){
       var ids=new Set(s.ui.batchSelection||[]), batch=active(s).filter(function(row){return ids.has(row.id);});
@@ -1589,7 +1809,7 @@
       batch.forEach(function(row){run(ctx,row);});s.ui.batchSelection=[];
       success(ctx,'Checked '+batch.length+' selected lead(s).');return;
     }
-    if(command==='run'||command==='run-all'){(command==='run'?[l]:active(s)).forEach(function(item){run(ctx,item);});success(ctx,'Agents reached the next review or permitted action.');return;}
+    if(command==='run'||command==='run-all'){(command==='run'?[l]:active(s)).forEach(function(item){run(ctx,item);});success(ctx,'Agents reached the next review or permitted action.');refreshDemo(el,l,s);return;}
     if(command==='withdraw'){l.consent=false;l.purposes=[];l.consentAt=workflowTime(ctx,l);stopMessages(l);l.stage='Consent hold';event(ctx,l,'C1','Email permission withdrawn. Pending approved and scheduled contact stopped.');success(ctx);return;}
     if(command==='send'){var reason=blocked(s,l),m=l.messages[l.messages.length-1];
       if(!m||m.status==='Sent'||l.advisor||['G4','G5'].includes(pendingGate(l)))return fail('There is no approved email awaiting release.');
@@ -1597,7 +1817,7 @@
         var revivalHold=!l.revivalApproved?'G3 approval is required before revival contact.':m.revival?revivalEligibility(s,l,workflowTime(ctx)).reason:'';
         if(revivalHold){stopMessages(l);l.revivalApproved=false;l.stage='Dormant';l.reason=revivalHold;event(ctx,l,'A10',revivalHold);success(ctx,'Revival contact held.');return;}
       }
-      if(reason){stopMessages(l);l.stage='Consent hold';event(ctx,l,'A6',reason);success(ctx,'Contact stopped: '+reason);return;}if(scoreHold(l)){l.stage='Awaiting score';event(ctx,l,'A8',scoreHold(l));success(ctx,scoreHold(l));return;}if(!m||!m.approved||!['Approved','Scheduled','Held','Failed'].includes(m.status))return fail('A currently approved, unsent message is required.');if(quiet(s.rules)){m.status='Held';l.stage='Held';m.scheduledFor='Next permitted '+s.rules.quietEnd+' JST';event(ctx,l,'A11','Quiet hours: contact remains held.');success(ctx,'Held until '+s.rules.quietEnd+' JST.');return;}if(s.rules.delivery==='failure'){m.status='Failed';l.stage='Delivery failed';event(ctx,l,'A6','Simulated delivery failed. No successful send counted; retry still requires current permission and timing.');success(ctx,'Sample delivery failed; adjust the simulated result and retry.');return;}m.status='Sent';m.sentAt=workflowTime(ctx,l);recordSignal(ctx,s,l,m,'email_sent');m.scoreAtDelivery=l.score;m.thresholdAtDelivery=thresholdFor(s,l);if(simulation)m.scheduledFor=null;l.sent++;routeAfterContact(s,l);event(ctx,l,'A6','Sample email sent after current permission, timing and contact-limit checks.');success(ctx);return;}
+      if(reason){stopMessages(l);l.stage='Consent hold';event(ctx,l,'A6',reason);success(ctx,'Contact stopped: '+reason);return;}if(scoreHold(l)){l.stage='Awaiting score';event(ctx,l,'A8',scoreHold(l));success(ctx,scoreHold(l));return;}if(!m||!m.approved||!['Approved','Scheduled','Held','Failed'].includes(m.status))return fail('A currently approved, unsent message is required.');if(quiet(s.rules)){m.status='Held';l.stage='Held';m.scheduledFor='Next permitted '+s.rules.quietEnd+' JST';event(ctx,l,'A11','Quiet hours: contact remains held.');success(ctx,'Held until '+s.rules.quietEnd+' JST.');return;}if(s.rules.delivery==='failure'){m.status='Failed';l.stage='Delivery failed';event(ctx,l,'A6','Simulated delivery failed. No successful send counted; retry still requires current permission and timing.');success(ctx,'Sample delivery failed; adjust the simulated result and retry.');return;}m.status='Sent';m.sentAt=workflowTime(ctx,l);recordSignal(ctx,s,l,m,'email_sent');m.scoreAtDelivery=l.score;m.thresholdAtDelivery=thresholdFor(s,l);if(simulation)m.scheduledFor=null;l.sent++;routeAfterContact(s,l);event(ctx,l,'A6','Sample email sent after current permission, timing and contact-limit checks.');success(ctx);refreshDemo(el,l,s);return;}
     if(command==='advance-cadence'){
       var due=cadenceDue(s,l);if(due===null)return fail('No follow-up is pending for this lead.');
       l.demoOffsetMs=Math.max(l.demoOffsetMs||0,due-Date.now());
@@ -1624,7 +1844,7 @@
 
     if(command==='gate-detail'){var g=gates.find(function(g){return g.id===el.dataset.id;});A.ui.modal.open({title:g.id+' · '+g.title,body:h`<article class="jp-agent-detail"><h3>Agent before the gate</h3><p>${g.agent}</p><h3>When the graph pauses</h3><p>${g.when}</p><h3>Human decision</h3><p>${g.choices}</p><h3>Approved route</h3><p>${g.yes}</p><h3>Changes / hold route</h3><p>${g.no}</p>${link('Open human reviews','reviews',l.id,true)}</article>`,secondary:'Close'});return;}
     if(command==='agent-detail'){var a=agents.find(function(a){return a[0]===el.dataset.id;});A.ui.modal.open({title:a[0]+' · '+a[1],body:h`<article class="jp-agent-detail"><h3>Responsibility</h3><p>${a[2]}</p><h3>Inputs</h3><p>${l.id} · ${l.name}. Enquiry: ${l.needs} Source: ${l.source}; introducing agent: ${l.referral}. Current permission: ${l.consent?'granted':'not granted'}. Engagement score: ${l.score==null?'missing':l.score}.</p><h3>Output / current handoff</h3><p>${nextAction(l)}</p><h3>Execution boundary</h3><p>The proposed LangGraph flow and MetIQ calls are simulated locally here. The sample lead state, human decisions, supplied score, contact rules and outcomes are interactive; no model or external service is called.</p></article>`,secondary:'Close'});return;}
-    if(command==='export-workspace'){var payload=Object.assign({exportedAt:new Date().toISOString()},s),url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'})),download=document.createElement('a');download.href=url;download.download='lead-management-workspace.json';download.click();setTimeout(function(){URL.revokeObjectURL(url);},1000);return;}
+    if(command==='export-workspace'){var payload=Object.assign({exportedAt:new Date().toISOString()},s);delete payload.loginCredentials;var url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'})),download=document.createElement('a');download.href=url;download.download='lead-management-workspace.json';download.click();setTimeout(function(){URL.revokeObjectURL(url);},1000);return;}
     if(command==='export'&&ctx.params.jpScreen==='analytics'){
       var report=[['Section','Metric or scenario','Values']];
       document.querySelectorAll('.jp-content .jp-card').forEach(function(section){
@@ -1648,24 +1868,10 @@
     if(permission&&!may(s,permission))return error(permission==='review'?'Only the assigned reviewer can record this decision.':'This action requires an authorised demo account.');
     if(d.lead&&!s.leads.some(function(row){return row.id===d.lead;}))return error('Select an existing lead.');
     if(Array.from(formEl.querySelectorAll('input[required]:not([type=checkbox]):not([type=password]),textarea[required]')).some(function(input){return !input.disabled&&!input.value.trim();}))return error('Complete the required fields before continuing.');if(!formEl.checkValidity()){formEl.reportValidity();return error('Complete the required fields before continuing.');}
-    if(kind==='login'){var account=accountFor(s,d.email.trim().toLowerCase());formEl.elements.password.value='';if(!account||d.password!=='Demo123!')return error('Use a demo account and the password shown below.');rememberedEmail=d.remember?account.email:'';try{if(rememberedEmail)localStorage.setItem('metlife.japan.remember-email',rememberedEmail);else localStorage.removeItem('metlife.japan.remember-email');}catch(e){}setSession(s,account);save(ctx);go(ctx,'dashboard');return;}
-    if(kind==='signup'){if(d.confirmPassword!==d.password)return error('Enter the same password in both fields.');if(d.password!=='Demo123!')return error('For this sample account use Demo123! as the password.');var email=d.email.trim().toLowerCase();if(directory(s).some(function(a){return a.email===email;}))return error('This demo account already exists. Sign in with its demo credentials.');s.members??={};
-      if(s.account&&!s.members[s.account.email])s.members[s.account.email]={...s.account,role:'Viewer',permissions:[]};
-      s.account={name:d.name.trim(),email:email};s.members[email]={...s.account,role:'Viewer',permissions:[]};setSession(s,accountFor(s,email));formEl.elements.password.value='';save(ctx);go(ctx,'dashboard');return;}
+    if(kind==='login')return signIn(ctx,s,formEl,d,error);
+    if(kind==='member-create'||kind==='member-edit')return saveMember(ctx,kind,d,error);
     return applyForm(ctx,kind,d,error);
   }
-  function demoBatchControls(workspace) {
-    var permitted=may(workspace,'operate');
-    if (!permitted && !(A.ctx().params.tourId==='JP-SIMULATE' && A.tour.isGuidedStep(A.ctx()))) return '';
-    return h`<form class="jp-row jp-wrap" data-form="jp-form" data-kind="demo-batch" data-tour="lead-simulation">
-      <label class="jp-field">Demo leads<select name="count"${permitted?'':A.util.raw(' disabled')}>${Array.from({length:10}, function(_, index) {
-        return h`<option value="${index+1}">${index+1}</option>`;
-      })}</select></label>
-      ${btn('Create & simulate', null, {submit:true,disabled:!permitted})}
-      <span class="jp-form-error" role="alert"></span>
-    </form>`;
-  }
-
   var demoIntakes = [
     {name:'Maya Sato', age:28, score:.45, needs:'Compare affordable life cover after starting work.'},
     {name:'Ren Ito', age:34, ans4:'Yes', score:.68, needs:'Review protection after the birth of a child.'},
@@ -1684,7 +1890,7 @@
     for (var index=0; index<count; index++) {
       var number=offset+index+1;
       var source={S1:0,S2:1,S3:2,S5:3,S6:4,S7:5};
-      var preset=scenario==='S4'?{name:'Keiko Jozuka',age:45,score:.41,needs:'Revisit the earlier product illustration.'}:demoIntakes[source[scenario]??((number-1)%demoIntakes.length)];
+      var preset=scenario==='S4'?{name:'Keiko Jozuka',age:45,score:.41,needs:'Revisit the earlier product illustration.'}:demoIntakes[source[scenario]];
       var callback=preset.type==='web_to_call';
       var data=Object.assign({type:'quote', ans3:'C', ans4:'No', consent:!callback},preset,{
         email:callback?'':'lead-'+batch.toLowerCase()+'-'+index+'@example.test',
@@ -1707,13 +1913,14 @@
         lead.lastActiveAt=new Date(Date.now()-((workspace.rules.dormancyDays||180)+1)*86400000).toISOString();
       }
       event(ctx,lead,'A0','Created for simulation in batch '+batch+'.');
-      if(!scenario||workspace.rules.intake==='auto')run(ctx,lead);
+      if(workspace.rules.intake==='auto')run(ctx,lead);
       else if(scenario!=='S4'&&lead.identity&&lead.consent&&lead.score!=null)lead.stage='New';
     }
     workspace.ui.q='';
     workspace.ui.filter='All';workspace.ui.registerGroup='All leads';workspace.ui.registerAgent='All';workspace.ui.registerScenario='All';workspace.ui.registerScore='All';workspace.ui.registerSort='default';
     workspace.ui.pages.leads=0;
-    success(ctx,scenario?'Created '+count+' '+scenario+' demo lead(s).':count===1?'Created and simulated 1 demo lead.':'Created and simulated '+count+' demo leads.');
+    go(ctx,'leads');
+    A.ui.toast({tone:'success',text:'Created '+count+' '+scenario+' demo '+(count===1?'lead.':'leads.')});
   }
 
   function acceptSuppliedScore(ctx,s,l,score,ref,receivedAt){
@@ -1748,8 +1955,45 @@
   }
   function captureLead(ctx,d,error){
     var s=state(ctx);
-    var age=Number(d.age);if(d.type==='quote'&&(!Number.isInteger(age)||age<18||age>100))return error('Enter an age between 18 and 100.');var scenario=d.type==='face_to_face'?'S6':d.type!=='quote'?'S7':['A','B'].includes(d.ans3)?'S5':d.ans4==='Yes'?'S2':age<35?'S1':'S3',same=d.email&&active(s).find(function(l){return l.email.toLowerCase()===d.email.trim().toLowerCase();});var l={id:ctx[walkthroughRun]?.leadId||A.util.uid('LEAD'),name:d.name.trim(),latin:d.name.trim(),email:d.email.trim(),phone:d.phone.trim(),location:d.location,language:'English',emailLanguage:d.emailLanguage==='Japanese'?'Japanese':'English',product:d.product,source:d.source,referral:d.referral.trim(),owner:'Japan Digital Sales',relationship:same?'Unresolved':'New prospect',identity:!same,consultationConsent:!!d.consultationConsent,consent:!!d.consent,purposes:d.consent?['marketing']:[],intakeAt:workflowTime(ctx),consentAt:workflowTime(ctx),consentSource:'Enquiry form v2',scenario:scenario,personaConfidence:japanScoring(s)?classificationConfidence(scenario,d.ans3,age):.55,score:null,scoreSource:'Not supplied',scoreDate:'Not supplied',stage:same?'Identity review':!d.email&&['face_to_face','web_to_call','seminar'].includes(d.type)&&d.consultationConsent?'Persona review':d.consent?(japanScoring(s)?'New':'Awaiting score'):'Consent hold',needs:d.needs.trim(),enquiryType:d.type,survey:{ans3:d.ans3,ans4:d.ans4,age:age},sent:0,messages:[],history:[],events:[],advisor:null};s.leads.unshift(l);event(ctx,l,'A0','Captured '+d.type+' enquiry; source '+d.source+' and introducing agent '+l.referral+' retained. '+(same?'Possible duplicate held for review.':l.stage==='Consent hold'?'Contact paused until permission is evidenced.':japanScoring(s)?'Ready for persona classification.':'Awaiting approved supplied score.'));
+    var age=Number(d.age);if(d.type==='quote'&&(!Number.isInteger(age)||age<18||age>100))return error('Enter an age between 18 and 100.');var scenario=d.type==='face_to_face'?'S6':d.type!=='quote'?'S7':['A','B'].includes(d.ans3)?'S5':d.ans4==='Yes'?'S2':age<35?'S1':'S3',same=d.email&&active(s).find(function(l){return l.email.toLowerCase()===d.email.trim().toLowerCase();});var l={id:ctx[walkthroughRun]?.leadId||A.util.uid('LEAD'),name:d.name.trim(),latin:d.name.trim(),email:d.email.trim(),phone:d.phone.trim(),location:d.location,language:'English',emailLanguage:d.emailLanguage==='Japanese'?'Japanese':'English',product:d.product,source:d.source,referral:ctx.params.surface==='lead-gen'?'':d.referral.trim(),owner:'Japan Digital Sales',relationship:same?'Unresolved':'New prospect',identity:!same,consultationConsent:!!d.consultationConsent,consent:!!d.consent,purposes:d.consent?['marketing']:[],intakeAt:workflowTime(ctx),consentAt:workflowTime(ctx),consentSource:'Enquiry form v2',scenario:scenario,personaConfidence:japanScoring(s)?classificationConfidence(scenario,d.ans3,age):.55,score:null,scoreSource:'Not supplied',scoreDate:'Not supplied',stage:same?'Identity review':!d.email&&['face_to_face','web_to_call','seminar'].includes(d.type)&&d.consultationConsent?'Persona review':d.consent?(japanScoring(s)?'New':'Awaiting score'):'Consent hold',needs:d.needs.trim(),enquiryType:d.type,survey:{ans3:d.ans3,ans4:d.ans4,age:age},sent:0,messages:[],history:[],events:[],advisor:null};s.leads.unshift(l);event(ctx,l,'A0','Captured '+d.type+' enquiry; source '+d.source+(l.referral?' and introducing agent '+l.referral:'')+' retained. '+(same?'Possible duplicate held for review.':l.stage==='Consent hold'?'Contact paused until permission is evidenced.':japanScoring(s)?'Ready for persona classification.':'Awaiting approved supplied score.'));
     return l;
+  }
+  async function signIn(ctx,s,formEl,d,error){
+    var account=accountFor(s,d.email.trim().toLowerCase()),credential=account && s.loginCredentials?.[account.email];
+    formEl.elements.password.value='';
+    if(!account || (credential?await passwordHash(d.password,credential.salt)!==credential.hash:d.password!=='Demo123!')){
+      return error('The email or password is incorrect, or this account is inactive.');
+    }
+    rememberedEmail=d.remember?account.email:'';
+    try{
+      if(rememberedEmail)localStorage.setItem('metlife.japan.remember-email',rememberedEmail);
+      else localStorage.removeItem('metlife.japan.remember-email');
+    }catch(e){}
+    setSession(s,account);save(ctx);go(ctx,'dashboard',null,{replace:true});
+  }
+  async function passwordHash(password,salt){
+    var key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
+    var bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:Uint8Array.from(salt),iterations:600000,hash:'SHA-256'},key,256);
+    return Array.from(new Uint8Array(bits)).join('.');
+  }
+  async function saveMember(ctx,kind,d,error){
+    var s=state(ctx),email=String(d.email||'').trim().toLowerCase(),name=String(d.name||'').trim();
+    var existing=directory(s).find(function(a){return a.email===email;}),creating=kind==='member-create';
+    if(!may(s,'admin'))return error('Only an admin can manage users.');
+    if(creating && existing)return error('An account already uses this email.');
+    if(!creating && (!existing||s.ui.memberEdit!==email||email===sessionEmail||email===assignedReviewer.email))return error('Select an editable account from Users.');
+    if(!name||!email||!['Viewer','Reviewer','Manager','Admin'].includes(d.role)||!['Active','Inactive'].includes(d.access))return error('Enter a name, email, role and access status.');
+    if((creating||d.password)&&String(d.password||'').length<8)return error('Use a password with at least eight characters.');
+    if(d.password){
+      var salt=Array.from(crypto.getRandomValues(new Uint8Array(16)));
+      var hash=await passwordHash(d.password,salt);
+      s.loginCredentials??={};s.loginCredentials[email]={salt:salt,hash:hash};
+    }
+    var permissions=['Admin','Manager'].includes(d.role)?['settings','operate']:d.role==='Reviewer'?['review']:[];
+    s.members??={};s.members[email]={email:email,name:name,role:d.role,disabled:d.access==='Inactive',permissions:permissions};
+    delete s.ui.memberEdit;
+    event(ctx,null,'Access control',(creating?'Account created for ':'Account updated for ')+email+'. '+d.role+' · '+d.access+'.');
+    success(ctx,creating?'User created.':'User updated.');
   }
   function applyForm(ctx,kind,d,error){var s=state(ctx),l=d.lead?s.leads.find(function(row){return row.id===d.lead;}):null;
     if(kind==='activity-query'||kind==='review-query'){
@@ -1766,15 +2010,11 @@
       candidates.forEach(function(row){var m=row.messages.at(-1);approveMessage(ctx,s,row,m,m.subject,m.text,d.note.trim());});
       success(ctx,candidates.length+' email drafts approved.');return;
     }
-    if(kind==='profile-edit'||kind==='member-edit'){
-      var actor=currentAccount(s),self=kind==='profile-edit',email=self?actor.email:String(d.email||'').trim().toLowerCase();
-      var name=String(d.name||'').trim(),role=self?actor.role:d.role;
-      if(!name||!['Admin','Manager','Reviewer','Viewer'].includes(role))return error('Enter a display name and valid role.');
-      if(!self&&(email===assignedReviewer.email||email===actor.email))return error('This account retains its assigned workspace responsibilities. Use Profile to edit your name.');
-      var permissions=self?actor.permissions:['Admin','Manager'].includes(role)?['settings','operate']:role==='Reviewer'?['review']:[];
-      s.members??={};s.members[email]={email:email,name:name,role:role,disabled:!self&&d.access==='Inactive',permissions:permissions};
-      if(!self)delete s.ui.memberEdit;
-      event(ctx,null,self?'Profile':'Access control',(self?'Profile updated for ':'Account updated for ')+email+'. '+role+'.');success(ctx);return;
+    if(kind==='profile-edit'){
+      var actor=currentAccount(s),name=String(d.name||'').trim();
+      if(!name)return error('Enter a display name.');
+      s.members??={};s.members[actor.email]={...actor,name:name};
+      event(ctx,null,'Profile','Profile updated for '+actor.email+'.');success(ctx);return;
     }
     if(kind==='runtime'){
       var seconds=Number(d.seconds),limit=Number(d.limit);
@@ -1812,7 +2052,7 @@
       }else{
         acceptSuppliedScore(ctx,s,l,score,ref,receivedAt);
       }
-      if(document.querySelector('dialog[open]'))A.ui.modal.close();success(ctx,'Score received.');return;
+      success(ctx,'Score received.');return;
     }
     if(kind==='scenario-rules'){
       var days=Number(d.days),limit=Number(d.limit);
@@ -1847,14 +2087,14 @@
       success(ctx,'Draft ready for G1 review.');return;
     }
     if(kind==='scenario-demo'&&!scenarioChoices.some(function(sc){return sc[0]===d.scenario;}))return error('Select a demo scenario.');
-    if(kind==='demo-batch'||kind==='scenario-demo') return createDemoBatch(ctx,d.count,error,d.scenario);
+    if(kind==='scenario-demo') return createDemoBatch(ctx,d.count,error,d.scenario);
     if(kind==='capture'){l=captureLead(ctx,d,error);if(!l)return false;if(s.rules.intake==='auto')run(ctx,l);
       if (ctx.params.surface === 'lead-gen') ctx.nav.setView('app', {submitted:'1'});
       else go(ctx,'lead',l.id);
       return;
     }
     if(kind==='identity'){if(!l||l.identity||l.stage==='Merged')return error('This identity decision is no longer pending.');if(d.decision==='merge'){var target=s.leads.find(function(other){return other.id===d.match&&other.id!==l.id&&other.stage!=='Merged';});if(!target)return error('The matching person is no longer available.');target.history=target.history.concat(l.history);target.sourceLineage=(target.sourceLineage||[target.provenance]).concat(l.sourceLineage||[l.provenance]).filter(Boolean);target.events=target.events.concat(l.events);target.sources=Array.from(new Set([target.source,l.source].concat(target.sources||[])));target.referrals=Array.from(new Set([target.referral,l.referral].concat(target.referrals||[])));l.stage='Merged';l.mergedInto=target.id;l.identity=true;target.relationship=d.relationship;event(ctx,target,'A1','Human confirmed duplicate '+l.id+'. Combined history; retained sources '+target.sources.join(', ')+' and introducing agents '+target.referrals.join(', ')+'. Reason: '+d.reason);stopMessages(l);}else{l.identity=true;l.relationship=d.relationship;l.stage=l.consent?(l.score==null&&!japanScoring(s)?'Awaiting score':'New'):'Consent hold';event(ctx,l,'A1','Confirmed separate person. '+d.reason);}success(ctx);return;}
-    if(kind==='consent'){var permitted=d.permission==='granted',purposes=permitted?[d.marketing?'marketing':null,d.servicing?'servicing':null].filter(Boolean):[];if(permitted&&!purposes.length)return error('Choose the purpose supported by this permission evidence.');l.consent=permitted;l.purposes=purposes;l.consentAt=workflowTime(ctx,l);l.consentSource=d.evidence.trim();if(!l.consent){stopMessages(l);l.stage='Consent hold';}else if(l.stage==='Consent hold')l.stage=l.score==null&&!japanScoring(s)?'Awaiting score':'New';if(s.rules.intake==='auto'&&japanScoring(s)&&l.stage==='New')run(ctx,l);event(ctx,l,'C1','Preference recorded: '+(l.consent?l.purposes.join(', '):'not granted')+'. Evidence: '+l.consentSource);success(ctx);return;}
+    if(kind==='consent'){var permitted=d.permission==='granted',purposes=permitted?[d.marketing?'marketing':null,d.servicing?'servicing':null].filter(Boolean):[];if(permitted&&!purposes.length)return error('Select at least one email type the person agreed to receive.');l.consent=permitted;l.purposes=purposes;l.consentAt=workflowTime(ctx,l);l.consentSource=d.evidence.trim();if(!l.consent){stopMessages(l);l.stage='Consent hold';}else if(l.stage==='Consent hold')l.stage=l.score==null&&!japanScoring(s)?'Awaiting score':'New';if(s.rules.intake==='auto'&&japanScoring(s)&&l.stage==='New')run(ctx,l);event(ctx,l,'C1','Preference recorded: '+(l.consent?l.purposes.join(', '):'not granted')+'. Evidence: '+l.consentSource);success(ctx);return;}
     if(kind==='campaign'){s.campaigns.unshift({id:'CMP-'+(s.campaigns.length+1),name:d.name.trim(),objective:d.objective.trim(),product:d.product,audience:d.audience,response:d.response.trim(),disclosure:d.disclosure.trim(),status:'Draft'});event(ctx,null,'Campaign owner','Campaign brief created: '+d.name);success(ctx,'Draft saved to Saved campaigns.');var record=document.querySelector('.jp-campaign-record');if(record){record.open=true;record.querySelector('summary').focus();}return;}
     if(kind==='campaign-approve'){var c=s.campaigns.find(function(c){return c.id===d.campaign;});if(!c||c.status!=='Review')return error('This campaign decision is no longer pending.');if(d.facts){c.status='Approved';c.reviewNote=d.note;event(ctx,null,'G3','Approved campaign '+c.id+'. '+d.note);success(ctx);}return;}
     if(kind==='review'){if(!l||!['G1','G2','G3','G5'].includes(pendingGate(l)))return error('This decision is no longer pending.');var stage=l.stage,m=l.messages[l.messages.length-1];
@@ -1953,7 +2193,11 @@
       action(ctx,{dataset:{command:effect.command,id:effect.leadId,event:effect.event,product:effect.product}});
     }
   }
-  A.japanPrototype={render:render,go:go,action:action,search:search,submit:submit,screens:screens,state:state,mount:mount,validateS1:validateS1};
+  A.japanPrototype={render:render,go:go,back:function(ctx){
+    var target=workspaceBack(ctx,currentScreen(ctx));
+    if(!target)return;
+    if(target.previous)history.back();else go(ctx,target.screen,target.id,{replace:true});
+  },action:action,search:search,submit:submit,screens:screens,currentScreen:currentScreen,previewScreens:previewScreens,pickScreen:pickScreen,state:state,mount:mount,validateS1:validateS1};
   document.addEventListener('change',function(ev){
     if(ev.target.matches('[data-select-drafts]')){
       for(var box of ev.target.form.querySelectorAll('[name=draft]'))box.checked=ev.target.checked;return;

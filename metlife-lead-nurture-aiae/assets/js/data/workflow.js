@@ -29,7 +29,7 @@
   }
   function approvePrototype(sys, by) {
     var p = sys.interactivePrototype;
-    if (A.preview || !editor(sys) || by !== A.store.get().session.userId || (!A.prototypeApprovalsOpen && reviewerIds(sys, 'prototype', 'businessOwner').indexOf(by) < 0)) return { ok: false, reason: 'Only the assigned Interactive Prototype reviewer can approve.' };
+    if (A.preview || !editor(sys) || by !== A.store.get().session.userId || (!A.prototypeApprovalsOpen && reviewerIds(sys, 'prototype', 'businessOwner').indexOf(by) < 0)) return { ok: false, reason: 'Only the assigned Interactive preview reviewer can approve.' };
     if (!p || !A.prototypeApprovalsOpen && (!prototypeReady(sys) || p.basis !== prototypeBasis(sys))) return { ok: false, reason: 'Prepare and review the current interactive prototype first.' };
     if (currentPrototypeApproval(sys)) return { ok: false, reason: 'This prototype version is already approved.' };
     p.approval = { version: p.version, basis: p.basis, by: by, at: Date.now() };

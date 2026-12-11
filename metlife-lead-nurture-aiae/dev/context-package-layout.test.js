@@ -1,3 +1,4 @@
+const confirmedClarifications = require('./confirmed-clarifications');
 const test=require('node:test'),assert=require('node:assert/strict'),{spawnSync}=require('node:child_process'),path=require('node:path');
 const root=path.resolve(__dirname,'..');
 function browser(expression,pages,port,width=1440){const run=spawnSync(process.execPath,['dev/smoke.js','--fresh','--port',String(port),'--width',String(width),'--height','900','--wait','650','--shots','/tmp/metlife-context-package-verified','--eval',expression,...pages],{cwd:root,encoding:'utf8',maxBuffer:16e6});assert.equal(run.status,0,run.stdout+run.stderr);return JSON.parse(run.stdout).map(r=>{assert.equal(r.eval.evalError,undefined,JSON.stringify(r.eval));assert.equal(r.overflowX,false);return r.eval;});}
@@ -84,7 +85,7 @@ test('Context Package formats clarification answers from new and saved versions 
 });
 test('package change requests open Conversation, record document links and preserve the saved package',()=>{
  const [r]=browser(`(async()=>{const A=AIAE,K=A.contextKit;A.preview=false;const actor=A.ctx().user.id,s=A.ctx().sys;
-  s.context.clarifications.forEach(q=>{q.status='skipped';q.answer=q.answerLabel=null;});K.approveUnderstanding(s,A.content(s,'context'),actor);A.registry.jobDefs['context.package'].complete(s,A.content(s,'context'));A.rerender();
+  ${confirmedClarifications}K.approveUnderstanding(s,A.content(s,'context'),actor);A.registry.jobDefs['context.package'].complete(s,A.content(s,'context'));A.rerender();
   const before=JSON.stringify(s.context.packageVersions),view=A.ctx().view;
   document.querySelector('[data-action=ctx-pkg-request-changes]').click();const form=document.querySelector('[data-form=shell-ask-send]'),link=document.querySelector('.s-ask__document');
   const opened=!!form&&!document.querySelector('dialog[open]')&&link.textContent.includes('Context package');form.querySelector('textarea').value='Use the Tokyo specialist queue with the survey summary.';form.requestSubmit();await new Promise(r=>setTimeout(r,100));A.jobs.stopTimers();
@@ -101,7 +102,7 @@ test('the wording release preserves older saved systems and answer history while
 
 test('one final Context Package approval records the signer and reviewed version without metadata or section checklists',()=>{
  const [r]=browser(`(async()=>{const A=AIAE,K=A.contextKit;A.preview=false;const s=A.ctx().sys,actor=A.ctx().user.id;A.nav.go=()=>{};s.stageApprovers={context:'p-kenji'};
-  s.context.clarifications.forEach(q=>{q.status='skipped';q.answer=q.answerLabel=null;q.unknown=null;});s.context.sourceDetails=null;s.context.gapDetails={};
+  ${confirmedClarifications}s.context.sourceDetails=null;s.context.gapDetails={};
   K.approveUnderstanding(s,A.content(s,'context'),actor);A.registry.jobDefs['context.package'].complete(s,A.content(s,'context'));A.rerender();
   const version=s.context.packageVersions.at(-1),snapshot=JSON.stringify(version),button=document.querySelector('[data-action=ctx-pkg-approve]'),enabled=!button.disabled;
   button.click();await new Promise(r=>setTimeout(r,100));A.jobs.stopTimers();const record=s.context.packageApprovals[version.number];
@@ -113,7 +114,7 @@ test('one final Context Package approval records the signer and reviewed version
 
 test('legacy and outdated packages recover to an approvable saved version without losing history',()=>{
  const [r]=browser(`(async()=>{const A=AIAE,K=A.contextKit;A.preview=false;const s=A.ctx().sys,actor=A.ctx().user.id,content=()=>A.content(s,'context');A.nav.go=()=>{};
-  s.context.clarifications.forEach(q=>{q.status='skipped';q.answer=q.answerLabel=null;});K.approveUnderstanding(s,content(),actor);A.registry.jobDefs['context.package'].complete(s,content());
+  ${confirmedClarifications}K.approveUnderstanding(s,content(),actor);A.registry.jobDefs['context.package'].complete(s,content());
   s.context.packageVersions=[];Object.keys(s.milestones.context).forEach(k=>s.milestones.context[k]=0);
   const originalStart=A.jobs.start;A.jobs.start=(id,key)=>originalStart(id,key,{speed:'instant',freeze:false});
   A.nav.setView('package');await new Promise(r=>setTimeout(r,200));
@@ -129,10 +130,14 @@ test('legacy and outdated packages recover to an approvable saved version withou
 });
 
 test('presentation updates retain the approved Understanding snapshot while real input changes require review',()=>{
- const [r]=browser(`(()=>{const A=AIAE,K=A.contextKit;A.preview=false;const s=A.ctx().sys,content=A.content(s,'context');s.context.clarifications.forEach(q=>{q.status='skipped';q.answer=q.answerLabel=null;});K.approveUnderstanding(s,content,A.ctx().user.id);
-  const record=s.context.understandingApproval,snapshot=JSON.stringify(record.document),original=K.understandingDocument;K.understandingDocument=(...args)=>{const doc=A.util.clone(original(...args));doc.summary='Updated presentation';return doc;};
-  const retained=K.currentUnderstandingApproval(s,content)===record;A.rerender();const shown=document.querySelector('.u-document').textContent;
-  s.context.sources[0].text='Changed source contents';return {retained,preserved:JSON.stringify(record.document)===snapshot,originalShown:shown.includes(record.document.summary),changedInputsBlocked:!K.currentUnderstandingApproval(s,A.content(s,'context'))};
+ const [r]=browser(`(()=>{const A=AIAE,K=A.contextKit;A.preview=false;const s=A.ctx().sys;${confirmedClarifications}const content=A.content(s,'context');K.approveUnderstanding(s,content,A.ctx().user.id);
+  A.rerender();
+  const overview=()=>document.querySelector('#understanding-overview').textContent;
+  const shown=overview(),record=s.context.understandingApproval,snapshot=JSON.stringify(record.document),original=K.understandingDocument;
+  K.understandingDocument=(...args)=>{const doc=A.util.clone(original(...args));doc.summary='Updated presentation';doc.sections[0].paragraphs=[doc.summary];return doc;};
+  const retained=K.currentUnderstandingApproval(s,content)===record;A.rerender();
+  const originalShown=!!shown && overview()===shown;
+  s.context.sources[0].text='Changed source contents';return {retained,preserved:JSON.stringify(record.document)===snapshot,originalShown,changedInputsBlocked:!K.currentUnderstandingApproval(s,A.content(s,'context'))};
  })()`,['context.html?sys=jp-newsletter&view=analysis&at=context.ready&u=1&coach=0'],9761);
  for(const [key,value]of Object.entries(r))assert.equal(value,true,key);
 });

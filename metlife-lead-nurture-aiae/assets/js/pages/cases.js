@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   var A=window.AIAE, shared=A.testCasesView, R=A.requirementsModel, h=A.util.html;
-  var view = {}, expanded = new Set(), sampleDraft = null;
+  var view = {}, expanded = new Set(), featureStates = new Map(), sampleDraft = null;
   function icon(name,size) { return A.ui.icon(name,{size:size||16}); }
   function selected(ctx) {
     var cases=ctx.sys.requirements&&ctx.sys.requirements.cases||{},versions=cases.versions||[],latest=R.latestCaseVersion(ctx.sys);
@@ -35,14 +35,41 @@
       })}</div></div>
       <div id="case-panel-${id}" class="cases-panel"${A.util.raw(open?'':' inert')}><div class="cases-panel-inner">${open?caseDetails(ctx,item):''}</div></div></div>`;
   }
+  function featureExpanded(id) {
+    return featureStates.has(id) ? featureStates.get(id) : !!(view.search.trim() || view.requirement || view.type);
+  }
+  function setFeatureExpanded(heading, open) {
+    featureStates.set(heading.dataset.feature,open);
+    heading.setAttribute('aria-expanded',String(open));
+    document.getElementById(heading.getAttribute('aria-controls')).hidden=!open;
+  }
   function results(ctx) {
     var data=selected(ctx), items=filtered(rowsOf(data)), editable=!data.latest||data.version.number===data.latest.number;
-    var all=items.length>0 && items.every(function(item){return expanded.has(item.testId);});
+    var features=new Map();
+    items.forEach(function(item){
+      if(!features.has(item.reqId))features.set(item.reqId,[]);
+      features.get(item.reqId).push(item);
+    });
+    var all=items.length>0 && items.every(function(item){return featureExpanded(item.reqId)&&expanded.has(item.testId);});
     return h`<div class="cases-list" data-tour="cases-list" aria-label="Test cases">
       <div class="cases-expand-bar"><span role="status">${items.length} ${items.length===1?'case':'cases'}</span>
         ${items.length?A.ui.button({label:all?'Collapse all':'Expand all',action:'cases-toggle-all',variant:'secondary',size:'sm'}):''}</div>
       <div class="cases-entry-head cases-columns" aria-hidden="true"><div class="cases-list-heading"><span>Test case</span><span>Requirement</span><span>Type</span><span></span></div><span>Actions</span></div>
-      ${items.map(function(item){return row(ctx,item,editable);})}
+      ${Array.from(features,function(entry){
+        var id=entry[0], cases=entry[1], titleId='cases-feature-'+id, panelId='cases-feature-panel-'+id;
+        var open=featureExpanded(id);
+        return h`<section class="cases-feature" data-feature="${id}" aria-labelledby="${titleId}">
+          <h3 class="cases-feature-heading"><button type="button" id="${titleId}" data-action="cases-toggle-feature" data-feature="${id}"
+            aria-expanded="${String(open)}" aria-controls="${panelId}">
+            <span class="cases-feature-title">${cases[0].reqTitle || id}</span>
+            <span class="cases-feature-count">${A.util.plural(cases.length,'case')}</span>
+            ${icon('chevron-right')}
+          </button></h3>
+          <div id="${panelId}"${A.util.raw(open?'':' hidden')}>
+            ${cases.map(function(item){return row(ctx,item,editable);})}
+          </div>
+        </section>`;
+      })}
       ${!items.length?h`<div class="cases-empty">${icon('search',26)}<h3>No matching test cases</h3><p>Try another search or clear your filters.</p>${A.ui.button({label:'Clear filters',action:'cases-clear-filter',variant:'secondary',size:'sm'})}</div>`:''}
     </div>`;
   }
@@ -65,7 +92,7 @@
   function updateExpandAll() {
     var host=document.querySelector('[data-cases-results]');
     var label=host.querySelector('[data-action=cases-toggle-all] .c-btn__label');
-    if(label)label.textContent=host.querySelector('.cases-row[aria-expanded="false"]')?'Expand all':'Collapse all';
+    if(label)label.textContent=host.querySelector('.cases-row[aria-expanded="false"],[data-action="cases-toggle-feature"][aria-expanded="false"]')?'Expand all':'Collapse all';
   }
   function loading(ctx) {
     var job=A.jobs.get(ctx.sys,'requirements.testdesign'),blocked=R.readiness(ctx.sys);
@@ -74,8 +101,8 @@
     return h`<section class="cases-loading" role="status" aria-live="polite" aria-busy="true"><span class="c-spinner c-spinner--ai" aria-hidden="true"></span><div><h2>Preparing test cases</h2><p>${(job.steps&&job.steps[job.stepIndex]||{}).label||'Reading approved requirements and architecture.'}</p><progress max="100" value="${percent}" aria-label="Test case generation">${percent}%</progress></div></section>`;
   }
   function render(ctx) {
-    if(view.project!==ctx.sys.id){expanded.clear();sampleDraft=null;view={project:ctx.sys.id,search:'',requirement:'',type:'',version:Number(ctx.params.caseSet)||null,routeReq:null};}
-    if(view.routeReq!==(ctx.params.req||null)){view.routeReq=ctx.params.req||null;view.requirement=view.routeReq||'';}
+    if(view.project!==ctx.sys.id){expanded.clear();featureStates.clear();sampleDraft=null;view={project:ctx.sys.id,search:'',requirement:'',type:'',version:Number(ctx.params.caseSet)||null,routeReq:null};}
+    if(view.routeReq!==(ctx.params.req||null)){view.routeReq=ctx.params.req||null;view.requirement=view.routeReq||'';featureStates.clear();}
     if(!A.preview&&!A.design.currentSignoff(ctx.sys))return A.ui.emptyState({boxed:true,illustration:'documents',title:'Approve Solution Design first',body:'Test Cases follow the approved Infrastructure and AI architecture.',actions:[{label:'Review Solution Design',href:ctx.nav.href('design',{sys:ctx.sys.id,view:'architecture'}),variant:'primary'}]});
     if(ctx.sim==='loading')return A.ui.skeleton({kind:'card',count:2});
     if(ctx.sim==='empty')return A.ui.emptyState({boxed:true,illustration:'documents',title:'No test cases yet',body:'Test cases are prepared from the approved requirements and architecture.'});
@@ -85,7 +112,7 @@
     var items=rowsOf(data),historical=data.latest&&data.version.number!==data.latest.number,approved=R.currentCasesApproval(ctx.sys),state=A.preview?{ok:true,reasons:[]}:R.caseApprovalState(ctx.sys,null,null);
     var scenarios=data.groups.reduce(function(n,req){return n+(req.scenarios||[]).length;},0);
     return h`<section class="cases-workspace" aria-label="Test case review" data-tour="cases-page-intro">
-      <header class="cases-summary"><div class="cases-totals"><span>${icon('list-check',17)}<strong>${items.length}</strong> test cases</span><span><strong>${scenarios}</strong> scenarios</span><span><strong>${data.groups.length}</strong> requirements</span></div><div class="cases-version">${data.versions.length>1?h`<label><span class="sr-only">Case-set version</span><select class="c-select" data-action="cases-version-view">${data.versions.map(function(v){return h`<option value="${v.number}"${v.number===data.version.number?A.util.raw(' selected'):''}>Version ${v.number}${v.number===data.latest.number?' · Current':''}</option>`;})}</select></label>`:h`<span>Version ${data.version.number}</span>`}<span class="cases-status${data.approval?' is-approved':''}">${historical?'Historical':data.approval?'Approved':'Draft'}</span></div></header>
+      <header class="cases-summary"><div class="cases-totals"><span>${icon('list-check',17)}<strong>${items.length}</strong> test cases</span><span><strong>${scenarios}</strong> scenarios</span><span><strong>${data.groups.length}</strong> requirements</span></div><div class="cases-version"><span class="cases-status${data.approval?' is-approved':''}">${historical?'Historical':data.approval?'Approved':'Draft'}</span></div></header>
       <div class="cases-browser"><div class="cases-toolbar"><label class="cases-search">${icon('search',18)}<span class="sr-only">Search test cases</span><input type="search" placeholder="e.g. withdrawn consent" value="${view.search}" data-cases-search></label><label class="cases-select"><span class="sr-only">Filter by requirement</span><select class="c-select" data-action="cases-filter-view" data-filter="requirement"><option value="">All requirements</option>${data.groups.map(function(req){return h`<option value="${req.reqId}"${view.requirement===req.reqId?A.util.raw(' selected'):''}>${req.reqId} · ${req.reqTitle}</option>`;})}</select></label><label class="cases-select"><span class="sr-only">Filter by case type</span><select class="c-select" data-action="cases-filter-view" data-filter="type"><option value="">All types</option>${R.CASE_TYPES.map(function(type){return h`<option value="${type.key}"${view.type===type.key?A.util.raw(' selected'):''}>${type.label} (${items.filter(function(item){return item.caseType===type.key;}).length})</option>`;})}</select></label></div><div data-cases-results>${results(ctx)}</div></div>
       ${!approved||historical?h`<footer class="cases-approval" data-tour="cases-decision">${A.ui.button({label:'Request changes',action:'cases-request-changes',variant:'secondary'})}${A.ui.button({label:'Approve',action:'cases-approve-version',variant:'approve',data:{version:data.version.number},disabled:!ctx.user||!!historical||!state.ok,disabledReason:!ctx.user?'Sign in to approve.':historical?'Select the current version to approve.':state.reasons[0]})}</footer>`:''}
     </section>`;
@@ -152,7 +179,7 @@
     // An instant job can finish during boot, while store-driven redraws are suppressed.
     if(!hadVersion&&R.latestCaseVersion(ctx.sys))setTimeout(function(){if(A.ctx().pageKey==='cases'&&A.ctx().sys.id===ctx.sys.id)A.rerender();},0);
     var search=el.querySelector('[data-cases-search]');
-    if(search)search.oninput=function(){view.search=search.value;updateResults(A.ctx());};
+    if(search)search.oninput=function(){view.search=search.value;featureStates.clear();updateResults(A.ctx());};
   }
   var actions=Object.assign({},shared.actions,{
     'cases-open-view':function(ctx,el){
@@ -160,16 +187,22 @@
       if(item)setExpanded(ctx,item,!expanded.has(item.testId));
       updateExpandAll();
     },
+    'cases-toggle-feature':function(ctx,el){
+      setFeatureExpanded(el,el.getAttribute('aria-expanded')==='false');
+      updateExpandAll();
+    },
     'cases-toggle-all':function(ctx){
-      var items=filtered(rowsOf(selected(ctx))), open=items.some(function(item){return !expanded.has(item.testId);});
+      var items=filtered(rowsOf(selected(ctx)));
+      var open=items.some(function(item){return !featureExpanded(item.reqId)||!expanded.has(item.testId);});
+      document.querySelectorAll('[data-action="cases-toggle-feature"]').forEach(function(heading){setFeatureExpanded(heading,open);});
       items.forEach(function(item){setExpanded(ctx,item,open);});
       updateExpandAll();
     },
     'cases-edit-open':function(ctx,el){changeCase(ctx,el.dataset.case,false);},
     'cases-delete-open':function(ctx,el){changeCase(ctx,el.dataset.case,true);},
-    'cases-filter-view':function(ctx,el){view[el.dataset.filter]=el.value;updateResults(ctx);},
+    'cases-filter-view':function(ctx,el){view[el.dataset.filter]=el.value;featureStates.clear();updateResults(ctx);},
     'cases-clear-filter':function(ctx){
-      view.search='';view.requirement='';view.type='';
+      view.search='';view.requirement='';view.type='';featureStates.clear();
       var search=document.querySelector('[data-cases-search]');
       search.value='';
       document.querySelectorAll('[data-action="cases-filter-view"]').forEach(function(select){select.value='';});
@@ -179,5 +212,5 @@
     'cases-request-changes':function(ctx){var data=selected(ctx);A.ui.requestChangesSheet(ctx,'testCases',{topic:'Test cases',version:data.version&&data.version.number,href:ctx.nav.href('cases',{sys:ctx.sys.id,view:'cases',caseSet:data.version&&data.version.number})});},
     'cases-approve-version':function(ctx,el){var data=selected(ctx);if(A.preview){A.ui.advanceAfterApproval(ctx,'cases');return;}if(data.latest&&data.version.number===data.latest.number&&Number(el.dataset.version)===data.latest.number)return A.ui.approveVersion(ctx,'testCases',data.latest.number);}
   });
-  A.page('cases',{stage:'cases',requiresSystem:true,coach:false,views:{cases:{title:function(){return 'Test cases';},subtitle:function(){return 'Review the scenarios, test steps and expected results.';},status:shared.status,render:render,mount:mount,update:mount}},defaultView:function(){return 'cases';},actions:actions,forms:shared.forms,onLeave:function(){shared.onLeave();view.project=null;}});
+  A.page('cases',{stage:'cases',requiresSystem:true,coach:false,versionSelection:function(ctx){return selected(ctx).version?.number;},views:{cases:{title:function(){return 'Test cases';},subtitle:function(){return 'Review the scenarios, test steps and expected results.';},status:shared.status,render:render,mount:mount,update:mount}},defaultView:function(){return 'cases';},actions:actions,forms:shared.forms,onLeave:function(){shared.onLeave();view.project=null;}});
 })();

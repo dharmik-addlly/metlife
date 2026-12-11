@@ -1112,7 +1112,7 @@
   function executionReasons(sys) {
     var out = inputReasons(sys);
     if (!A.syntheticData || !A.syntheticData.currentApproval(sys)) out.push('Approve the current ER-based test dataset before execution.');
-    if (!sys.gates.preview || sys.gates.preview.status !== 'approved') out.push('Approve the current Interactive Prototype before execution.');
+    if (!sys.gates.preview || sys.gates.preview.status !== 'approved') out.push('Approve the current Interactive preview before execution.');
     if (A.accessKit && A.accessKit.missingGrants(sys,['repo','boards','pipeline','jfrog']).length) out.push('Confirm current permitted repository and build-tool access.');
     out.push('No isolated execution adapter is connected. Build, tests, scans, migrations and deployment remain unrun.');
     return out;

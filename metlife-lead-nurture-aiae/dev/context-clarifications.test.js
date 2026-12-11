@@ -65,47 +65,53 @@ test('important clarifications are marked and every question has one text box', 
   assert.equal(r.progress, '0 of 8 required answered');
   assert.equal(r.stage, 'Context · Clarification questions');
   assert.equal(r.repeatSubtitle, false);
-  assert.equal(r.submit, 'Save and go to Review');
+  assert.equal(r.submit, 'Check answers');
 });
 
-test('required answers are validated and skipped questions are distinct from unknown answers', () => {
+test('AIAE asks successive follow-ups and blocks Review until required answers are clear', () => {
   const r = browser(`(async () => {
-    const A = AIAE; A.preview = false;
-    const form = () => document.querySelector('[data-form="ctx-clarifications"]');
+    const A=AIAE;
+    A.preview=false;
+    const ctx=()=>A.ctx(), form=()=>document.querySelector('[data-form="ctx-clarifications"]');
+    const row=id=>form().querySelector('[data-clarification="'+id+'"]');
+    const set=(id,value)=>{
+      const input=row(id).querySelector('textarea');
+      input.value=value;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    };
     form().requestSubmit();
-    const rejected = form().querySelectorAll('[data-error="1"]').length === 8 && A.ctx().sys.context.clarifications.every(q => q.status === 'pending');
-    const previousScope = JSON.stringify({channels:A.ctx().sys.channels,journeys:A.ctx().sys.journeys,handoff:A.ctx().sys.handoff});
-    const rows = [...form().querySelectorAll('[data-clarification]')];
-    rows.forEach(row => { const t = row.querySelector('textarea'), id = row.dataset.clarification; t.value = id === 'brd-permission' ? 'Renewal | request for more cover' : id === 'brd-data' ? 'Not sure' : t.required ? 'Written answer for ' + id : ''; t.dispatchEvent(new Event('input', { bubbles: true })); });
-    const dirty = form().querySelector('[data-clarification-save-status]').textContent;
-    A.rerender();
-    const draftKept = form().querySelector('[data-clarification="brd-entry"] textarea').value === 'Written answer for brd-entry';
-    const progress = form().querySelector('[data-clarification-progress]').textContent;
-    form().requestSubmit(); await new Promise(r => setTimeout(r, 200)); A.jobs.stopTimers();
-    const c = A.ctx().sys.context, skipped = c.clarifications[8], unknown = c.clarifications[3], q = c.clarifications[2];
-    const records = c.clarifications.every(q => !!q.answeredBy && !!q.at);
-    const exactText = q.answer === 'Renewal | request for more cover' && q.answerLabel === 'Renewal | request for more cover';
-    const scopePreserved = previousScope === JSON.stringify({channels:A.ctx().sys.channels,journeys:A.ctx().sys.journeys,handoff:A.ctx().sys.handoff});
-    const brief = A.contextKit.understandingDocument(A.ctx().sys, A.ctx().content('context'));
-    const answerIncluded = JSON.stringify(brief).includes('Renewal | request for more cover');
-    const version = c.clarificationVersions.length;
-    const chat = A.chat.history(A.ctx()).some(m => m.text.includes('Renewal | request for more cover'));
-    const understanding = A.ctx().view === 'analysis';
-    A.nav.setView('conversation'); await new Promise(r => setTimeout(r, 100));
-    const reviewIds = [...document.querySelectorAll('[data-clarification]')].map(row => row.dataset.clarification);
-    return { rejected, stableOrder: JSON.stringify(reviewIds) === JSON.stringify(rows.map(row => row.dataset.clarification)), dirty, draftKept, progress, records, exactText, scopePreserved, answerIncluded, version, chat, understanding,
-      unknown: unknown.answerLabel === 'Unknown' && !unknown.skippedByChoice && !A.contextKit.hasClearAnswer(unknown),
-      skipped: skipped.status === 'skipped' && skipped.skippedByChoice && skipped.answerLabel === 'Skipped' && skipped.answer === null,
-      summary: document.querySelector('.p-context-clarifyreview__head h2').textContent,
-      saved: document.querySelector('[data-clarification-save-status]').textContent,
-      review: [...document.querySelectorAll('[data-form="ctx-clarification-review"] [data-clarification] > fieldset')].every(el => el.disabled) };
+    const missing=form().querySelectorAll('[data-error="1"]').length===8;
+    for (const item of form().querySelectorAll('[data-clarification]')) if (item.querySelector('textarea').required)
+      set(item.dataset.clarification,item.querySelector('.c-help').textContent.slice(5));
+    set('brd-data','Not sure');
+    set('brd-permission','Email');
+    form().requestSubmit();
+    const asksForConsent=row('brd-permission').querySelector('[role="alert"]').textContent.includes('permission recorded');
+    const asksForSystems=row('brd-data').querySelector('[role="alert"]').textContent.includes('Name the systems');
+    const draftRetained=row('brd-data').querySelector('textarea').value==='Not sure';
+    const firstProgress=form().querySelector('[data-clarification-progress]').textContent;
+    const sys=ctx().sys, content=ctx().content('context'), K=A.contextKit;
+    const blockedApprovals=!K.approveUnderstanding(sys,content,ctx().user.id).ok && !A.lifecycle.canApprove(sys,'context',ctx().user).ok &&
+      !A.registry.jobDefs['context.package'].canStart(sys);
+    A.nav.setView('analysis');
+    const directReviewBlocked=!!document.querySelector('.c-empty[data-tone="locked"]') && !document.querySelector('[data-tour="understanding"]');
+    A.nav.setView('conversation');
+    set('brd-data','Salesforce stores lead records and receives recorded outcomes from the policy system daily.');
+    set('brd-permission','Email only when Salesforce records consent.');
+    form().requestSubmit();
+    const asksForLimits=row('brd-permission').querySelector('[role="alert"]').textContent.includes('What contact limits apply');
+    const held=ctx().view==='conversation' && !sys.context.clarificationVersions?.length;
+    const accepted='Email only when Salesforce records consent; stop on withdrawal and send at most two emails per week.';
+    set('brd-permission',accepted);
+    form().requestSubmit();
+    await new Promise(resolve=>setTimeout(resolve,150)); A.jobs.stopTimers();
+    const finalAnswer=sys.context.clarifications.find(q=>q.id==='brd-permission').answer;
+    const optionalOmitted=sys.context.clarifications.filter(q=>q.status==='skipped').length===4;
+    const advances=ctx().view==='analysis' && sys.context.clarificationVersions.length===1 && !K.clarificationsOpen(sys,content).length;
+    return {missing,asksForConsent,asksForSystems,draftRetained,firstProgress,blockedApprovals,directReviewBlocked,asksForLimits,held,optionalOmitted,advances,exactAnswer:finalAnswer===accepted};
   })()`, initial, 9344);
-  for (const key of ['rejected', 'stableOrder', 'unknown', 'draftKept', 'records', 'exactText', 'scopePreserved', 'answerIncluded', 'chat', 'understanding', 'skipped', 'review']) assert.equal(r[key], true, key);
-  assert.equal(r.dirty, 'Draft saved');
-  assert.equal(r.progress, '8 of 8 required answered');
-  assert.equal(r.summary, 'Answered 7 · Unknown 1 · Skipped 4');
-  assert.equal(r.version, 1);
-  assert.equal(r.saved, 'Saved');
+  assert.equal(r.firstProgress,'6 of 8 required answered');
+  for (const [key,value] of Object.entries(r)) if (key!=='firstProgress') assert.equal(value,true,key);
 });
 
 test('partial clarification drafts survive reload and clear after submission', () => {
@@ -125,7 +131,7 @@ test('partial clarification drafts survive reload and clear after submission', (
     if (A.ctx().params.draftTest === 'resume') {
       const result = { required: text('brd-entry').value, optional: text('brd-follow-up').value,
         status: form.querySelector('[data-clarification-save-status]').textContent };
-      form.querySelectorAll('textarea[required]').forEach(field => { if (!field.value) enter(field, 'Not sure'); });
+      form.querySelectorAll('textarea[required]').forEach(field => { if (!field.value) enter(field, field.closest('[data-clarification]').querySelector('.c-help').textContent.slice(5)); });
       form.requestSubmit();
       A.jobs.stopTimers();
       return { ...result, view: A.ctx().view, versions: A.ctx().sys.context.clarificationVersions.length };
@@ -141,7 +147,12 @@ test('partial clarification drafts survive reload and clear after submission', (
 test('saved answers can be edited or cancelled without losing older revisions', () => {
   const r = browser(`(async () => {
     const A = AIAE; A.preview = false;
-    const original = A.ctx().sys.context.clarifications[0].answerLabel;
+    const c0=A.ctx().sys.context;
+    const permission=c0.clarifications.find(q=>q.id==='brd-permission');
+    permission.answer=permission.answerLabel='Email only with recorded consent; stop when consent is withdrawn.';
+    c0.clarifications.forEach(q=>{ if(!q.answerLabel){q.status='answered';q.answer=q.answerLabel=q.id==='brd-data'?'Salesforce and the policy system sync daily.':q.hint;} });
+    A.rerender();
+    const original = c0.clarifications[0].answerLabel;
     const row = () => document.querySelector('[data-clarification="brd-entry"]');
     const before = row().textContent;
     document.querySelector('[data-action="ctx-edit-clarifications"]').click();
@@ -151,16 +162,16 @@ test('saved answers can be edited or cancelled without losing older revisions', 
     const cancelled = row().textContent === before && !Object.keys(A.ctx().session.clarificationDrafts || {}).length;
     document.querySelector('[data-action="ctx-edit-clarifications"]').click();
     t = row().querySelector('textarea');
-    t.value = 'Use the approved business brief'; t.dispatchEvent(new Event('input', { bubbles: true }));
+    t.value = 'Paid search and adviser referral forms'; t.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('[data-form="ctx-clarifications"]').requestSubmit();
     await new Promise(r => setTimeout(r, 150)); A.jobs.stopTimers();
     const c = A.ctx().sys.context;
     return { cancelled, value: c.clarifications[0].answerLabel, freeText: c.clarifications[0].freeText,
       originalPreserved: c.clarificationVersions[0].questions[0].answerLabel === original,
-      latestVersion: c.clarificationVersions.at(-1).questions[0].answerLabel === 'Use the approved business brief' };
+      latestVersion: c.clarificationVersions.at(-1).questions[0].answerLabel === 'Paid search and adviser referral forms' };
   })()`, answered, 9345);
   assert.equal(r.cancelled, true);
-  assert.equal(r.value, 'Use the approved business brief');
+  assert.equal(r.value, 'Paid search and adviser referral forms');
   assert.equal(r.freeText, true);
   assert.equal(r.originalPreserved, true);
   assert.equal(r.latestVersion, true);
@@ -191,7 +202,7 @@ test('unchanged legacy answers retain their structured values, measures and sour
   const r = browser(`(async () => {
     const A = AIAE; A.preview = false;
     A.ctx().sys.successMeasures = ['Policy-sale conversion'];
-    A.ctx().sys.context.clarifications.forEach((q,i) => { q.status='answered'; q.answer='legacy-value-'+i; q.answerLabel='Recorded response '+(i+1); });
+    A.ctx().sys.context.clarifications.forEach((q,i) => { q.status='answered'; q.answer='legacy-value-'+i; q.answerLabel=q.id==='brd-permission'?'Email with recorded consent; stop on withdrawal.':q.id==='brd-data'?'Salesforce and the policy system sync daily.':'Recorded response '+(i+1); });
     const source = A.ctx().sys.context.sources[0];
     A.ctx().sys.context.clarifications[0].sourceRef = {kind:'file', id:source.id, name:source.name};
     const fields = q => ({answer:q.answer || null, label:q.answerLabel || null, secondary:q.secondaryAnswer || null, secondaryLabel:q.secondaryAnswerLabel || null, source:q.sourceRef || {kind:'person'}});

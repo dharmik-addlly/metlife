@@ -260,21 +260,21 @@
       greeting: greet('design', function (ctx, i, done) {
         var s = sys(ctx), cp = (s && s.checkpoint) || '';
         if (done) return 'Next, I prepare Test Cases for review against the approved architecture.';
-        if (cp === 'design.ready' || cp === 'data.approved') return 'Solution Design prepares system, infrastructure and AI architecture from approved Requirements and Data Design. Test Cases and the Interactive Prototype have separate stages after architecture approval.';
+        if (cp === 'design.ready' || cp === 'data.approved') return 'Solution Design prepares system, infrastructure and AI architecture from approved Requirements and Data Design. Test Cases and the Interactive preview have separate stages after architecture approval.';
         return 'Review the system, infrastructure and AI architecture and requirement coverage before approving this version.';
       }),
       chips: ['What does each architecture view show?', 'How do I review the prototype?', 'What does the coverage grid check?', 'Who reviews the design?'],
       intents: [
-        { keywords: ['prototype', 'version', 'screen'], reply: 'After Test Cases are approved, open Interactive Prototype. Explore the shared template, then select Next to continue.' },
+        { keywords: ['prototype', 'version', 'screen'], reply: 'After Test Cases are approved, open Interactive preview. Explore the shared template, then select Next to continue.' },
         { keywords: ['view', 'tab', 'architecture'], reply: 'Lead journey shows how one lead moves through the system. System parts shows the building blocks. Connections shows what talks to what. Data & privacy shows where personal data goes. Where it runs shows the environments.' },
         { keywords: ['coverage', 'grid', 'matrix'], reply: 'The coverage grid checks that every requirement appears in both the architecture and the prototype. A gap blocks the approval and says what is missing.' }
       ]
     },
 
     cases: {
-      greeting:greet('cases',function(){return 'Review the scenarios, inputs and expected outcomes against the approved architecture. The assigned reviewer approves this case-set version before the Interactive Prototype.';}),
+      greeting:greet('cases',function(){return 'Review the scenarios, inputs and expected outcomes against the approved architecture. The assigned reviewer approves this case-set version before the Interactive preview.';}),
       chips:['What comes next?','What is locked after approval?'],
-      intents:[{keywords:['next'],reply:'Interactive Prototype follows approved Test Cases. Synthetic Test Data follows the prototype, before Implementation Planning.'},{keywords:['lock','approval'],reply:'Approval preserves expected outcomes for this exact case set. Corrections create a new version with renewed review.'}]
+      intents:[{keywords:['next'],reply:'Interactive preview follows approved Test Cases. Synthetic Test Data follows the prototype, before Implementation Planning.'},{keywords:['lock','approval'],reply:'Approval preserves expected outcomes for this exact case set. Corrections create a new version with renewed review.'}]
     },
     prototype:{
       greeting:greet('prototype',function(){return 'Explore the shared Lead Management template, then select Next to continue to Synthetic Test Data.';}),

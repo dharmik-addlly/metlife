@@ -17,6 +17,7 @@
     },
 
     /* Japan · Digital Sales */
+    { id: 'p-jp-admin', name: 'Akira Watanabe', initials: 'AW', title: 'Market administrator, Japan', roleLabel: 'Market admin', market: 'JP', persona: true, tone: 4, roles: roles(JP, ['admin']) },
     { id: 'p-kenji', name: 'Kenji Sato', initials: 'KS', title: 'Customer Data Manager', roleLabel: 'Data Owner', market: 'JP', persona: true, tone: 2, roles: roles(JP, ['dataOwner']) },
     { id: 'p-yuki', name: 'Yuki Mori', initials: 'YM', title: 'Solution Architect', roleLabel: 'Design Reviewer · Architecture', market: 'JP', persona: true, tone: 3, roles: roles(JP, ['designReviewer']) },
     { id: 'p-haruto', name: 'Haruto Ito', initials: 'HI', title: 'Information Security Lead', roleLabel: 'Security Owner', market: 'JP', persona: true, tone: 4, roles: roles(JP, ['securityOwner']) },
@@ -45,6 +46,7 @@
       id: 'p-admin', name: 'Ishaan Verma', initials: 'IV', title: 'AIAE Platform Administrator, sample workspace', roleLabel: 'Administrator',
       market: 'JP', persona: true, admin: true, tone: 4, roles: (function () { var o = {}; o[JP] = ['admin']; o[IN] = ['admin']; return o; })()
     },
-    { id: 'p-meera', name: 'Meera Joshi', initials: 'MJ', title: 'CRM Platform Lead', roleLabel: 'Viewer', market: 'IN', persona: true, tone: 1, roles: roles(IN, []) }
+    { id: 'p-meera', name: 'Meera Joshi', initials: 'MJ', title: 'CRM Platform Lead', roleLabel: 'Viewer', market: 'IN', persona: true, tone: 1, roles: roles(IN, []) },
+    { id: 'p-nao', name: 'Nao Ito', initials: 'NI', title: 'Project Analyst', market: 'JP', persona: true, tone: 1, roles: roles(JP, []) }
   ]);
 })();

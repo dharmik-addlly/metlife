@@ -11,7 +11,7 @@ function run(args) {
   return JSON.parse(result.stdout);
 }
 
-test('Generate and simulate batches of one to ten leads from the register', () => {
+test('Generate batches of one to ten leads from New enquiry', () => {
   const expression = `(async () => {
     const A=AIAE, J=A.japanPrototype;
     const login=document.querySelector('form[data-kind=login]');
@@ -20,21 +20,30 @@ test('Generate and simulate batches of one to ten leads from the register', () =
     login.requestSubmit();await A.productLoading.idle();
     document.querySelector('.jp-sidebar [data-screen=leads]').click();await A.productLoading.idle();
     const state=J.state(A.ctx()), initial=state.leads.length, original=JSON.stringify(state.leads);
-    const form=()=>document.querySelector('.jp-page-head form[data-kind=demo-batch]');
+    const header=document.querySelector('.jp-page-head');
+    if(header.querySelector('select')||header.innerText.includes('Create & simulate'))throw Error('Obsolete register controls');
+    const form=()=>document.querySelector('form[data-kind=scenario-demo]');
+    const openGenerator=async()=>{
+      document.querySelector('main [data-screen=capture]').click();await A.productLoading.idle();
+      document.querySelector('[data-command=toggle-demo-generator]').click();
+    };
+    await openGenerator();
     const options=Array.from(form().elements.count.options, option=>Number(option.value));
-    for(const count of [0,11,1.5]) J.submit(A.ctx(),form(),{count});
+    for(const count of [0,11,1.5]) J.submit(A.ctx(),form(),{count,scenario:'S4'});
     const rejects=state.leads.length===initial;
     for(const count of [1,10]){
+      if(!form())await openGenerator();
+      form().elements.scenario.value='S4';
       form().elements.count.value=String(count);
       form().querySelector('button[type=submit]').click();await A.productLoading.idle();
       if(state.leads.length!==initial+(count===1?1:11))throw Error('Wrong batch size');
     }
-    const batch=state.leads.slice(0,10), stages=new Set(batch.map(lead=>lead.stage));
+    const batch=state.leads.slice(0,10);
     return {options,rejects,originalIntact:original===JSON.stringify(state.leads.slice(11)),
       unique:new Set(state.leads.slice(0,11).map(lead=>lead.id)).size===11,
       sameBatch:batch.every(lead=>lead.demoBatchId===batch[0].demoBatchId&&lead.history.some(e=>e.text.includes(lead.demoBatchId))),
       newBatch:batch[0].demoBatchId!==state.leads[10].demoBatchId,
-      routed:['Persona review','Content review','Consent hold'].every(stage=>stages.has(stage)),
+      routed:batch.every(lead=>lead.scenario==='S4'),
       visible:document.querySelector('.jp-register-row').dataset.id===batch[0].id};
   })()`;
   const [report]=run(['--port','9861','--eval',expression,'index.html']);
@@ -47,12 +56,13 @@ test('Direct sign-in keeps the demo guide closed, including with stale tour para
     const guide = AIAE.tour;
     const panel = () => document.querySelector('.s-tour__panel');
     const form = document.querySelector('form[data-kind=login]');
-    const closedBeforeSignIn = !guide.isOpen() && !guide.activeStep() && !panel();
+    const reviewBar = () => document.querySelector('.jp-prototype-review');
+    const closedBeforeSignIn = !guide.isOpen() && !guide.activeStep() && !panel() && !reviewBar();
     form.elements.email.value = 'advisor@example.test';
     form.elements.password.value = 'Demo123!';
     form.requestSubmit();await AIAE.productLoading.idle();
     const p = AIAE.ctx().params;
-    return closedBeforeSignIn && p.jpScreen === 'dashboard' &&
+    return closedBeforeSignIn && !reviewBar() && p.jpScreen === 'dashboard' &&
       !p.demo && !p.tourId && !guide.isOpen() && !panel() &&
       document.querySelector('.s-tour__pill').checkVisibility();
   })()`;
@@ -108,20 +118,9 @@ test('Workspace sign-in and assigned reviewer permissions protect decisions', ()
       await signOut();
     }
     go('signup');
-    const signup = document.querySelector('form[data-kind=signup]');
-    signup.elements.name.value = 'Demo signup';
-    signup.elements.email.value = 'advisor@example.test';
-    signup.elements.password.value = 'Demo123!';
-    signup.elements.confirmPassword.value = 'Demo123!';
-    signup.elements.terms.checked = true;
-    signup.requestSubmit();await AIAE.productLoading.idle();
-    results.assignedAccountProtected = !s.signedIn && !!signup.querySelector('.jp-form-error').textContent;
-    signup.elements.email.value = 'signup-check@example.test';
-    signup.elements.password.value = 'Demo123!';
-    signup.requestSubmit();await AIAE.productLoading.idle();
-    go('reviews', lead.id);
-    results.signupReadOnly = s.signedIn && reviewForms().length === 0;
-    await signOut();
+    results.publicSignupRemoved = !!document.querySelector('form[data-kind=login]') && !document.querySelector('[data-kind=signup],[data-screen=signup]');
+    go('users');
+    results.usersRequiresLogin = !!document.querySelector('form[data-kind=login]') && !document.querySelector('[data-kind=member-create]');
     await signIn('advisor@example.test');
     go('reviews', lead.id);
     const approved = [...document.querySelectorAll('form[data-kind=review]')].find(form => form.elements.lead.value === lead.id);
@@ -129,7 +128,7 @@ test('Workspace sign-in and assigned reviewer permissions protect decisions', ()
     approved.elements.message.value = decision.message;
     approved.elements.note.value = decision.note;
     approved.requestSubmit();await AIAE.productLoading.idle();
-    results.approvalAttributed = lead.messages.at(-1).approved &&
+    results.approvalAttributed = lead.messages.at(-1).review?.decision === 'Approved' &&
       lead.history.some(row => row.agent === 'G1' && row.actor?.email === 'advisor@example.test');
     await signOut();
     go('reviews', lead.id);
@@ -173,7 +172,7 @@ for (const width of [1440, 390]) {
       J.state(A.ctx()).leads[0].needs = 'Keep sample edits while navigating the demo';
       document.querySelector('[data-action="tour-next"]').click();
       await wait();
-      result.next = A.tour.activeStep().id === 'JP-SIGNUP' && A.ctx().params.jpScreen === 'signup';
+      result.next = A.tour.activeStep().id === 'JP-SIGNUP' && A.ctx().params.jpScreen === 'login';
       document.querySelector('[data-action="tour-prev"]').click();
       await wait();
       result.back = A.tour.activeStep().id === 'JP-LOGIN';

@@ -1,0 +1,66 @@
+{
+  "updates": {
+    "AIAE platform foundation": {
+      "completed": "Login API issue resolved. Project Settings, Workspace Settings and global search integrated; token usage visibility added. Project creation and lifecycle UI, theme and responsiveness improved.",
+      "remaining": "Complete toast messages, notifications and feedback actions; validate settings, search, persistence and hosted operation. Revised ETA needs confirmation."
+    },
+    "Requirements-to-code workflow": {
+      "completed": "Data Design, Solution Design and Test Cases integration completed. Lifecycle UI, open-question and assumption chat, stage prompts/content improved; expanded prototype preview toolbar fixed.",
+      "remaining": "Continue Data Design page redesign and remaining UI feedback; verify the integrated workflow across stages and close outstanding integration gaps."
+    },
+    "Generated POC build": {
+      "completed": "Backend generation, execution, checks and repair capabilities implemented. Build-stage testing is underway, with exception and recovery cases being developed.",
+      "remaining": "Complete build-stage testing, exception/recovery coverage and result validation; generate and verify the agreed POC."
+    },
+    "Guardrails + evaluators": {
+      "completed": "Text-input validation added. Exception handling and recovery logic improved across stages; technical debt cleanup progressed alongside existing access and execution controls.",
+      "remaining": "Validate security and input controls, failure handling and recovery paths through integrated tests; address remaining reliability gaps."
+    },
+    "Configured reviews + returned results": {
+      "completed": "Document review integrated; single-approver option added. Activity tab created for human-action monitoring, alongside existing version-bound decisions and stage gates.",
+      "remaining": "Validate approver behaviour, permissions, persisted decisions and Activity records across the lifecycle."
+    },
+    "Development checks + Japan-reference validation": {
+      "completed": "Test Cases integration completed. Build-stage testing and exception/recovery scenario development underway; stage reliability and execution stability improvements implemented.",
+      "remaining": "Complete regression and exception/recovery tests, resolve findings, and capture evidence for end-to-end platform and Japan-reference validation."
+    }
+  },
+  "new_tasks": [
+    {
+      "name": "Lead Management Prototype creation",
+      "status": "Completed",
+      "pic": "Addlly",
+      "eta": "7–11 Dec 2026",
+      "completed": "Lead Management Prototype completed during the week of 7–11 December.",
+      "remaining": "Creation complete. Review with Agnisha is tracked separately.",
+      "document": "Add link",
+      "link": "https://example.com/documents/lead-management-prototype",
+      "start": "2026-12-07",
+      "finish": "2026-12-11"
+    },
+    {
+      "name": "Lead Management Prototype review",
+      "status": "Pending",
+      "pic": "Agnisha + Addlly",
+      "eta": "TBD",
+      "completed": "Completed prototype ready for review.",
+      "remaining": "Review with Agnisha and capture feedback; review date needs confirmation.",
+      "document": "",
+      "link": "",
+      "start": null,
+      "finish": null
+    },
+    {
+      "name": "Responses to Priscilla’s questions — preparation",
+      "status": "Completed",
+      "pic": "Addlly",
+      "eta": "7–11 Dec 2026",
+      "completed": "Answers to Priscilla’s questions prepared during the week of 7–11 December.",
+      "remaining": "Any further clarification or follow-up needs confirmation.",
+      "document": "Add link",
+      "link": "https://example.com/documents/priscilla-responses",
+      "start": "2026-12-07",
+      "finish": "2026-12-11"
+    }
+  ]
+}

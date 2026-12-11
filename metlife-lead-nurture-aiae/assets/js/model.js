@@ -266,7 +266,7 @@
       { id: 'approve-design', label: 'Approve Solution Design', gate: 'design', view: 'architecture' }
     ],
     cases: [{id:'draft-test-cases',label:'Generate test cases',ms:'drafted',view:'cases'},{id:'approve-test-cases',label:'Review and approve Test Cases',gate:'testCases',view:'cases'}],
-    prototype:[{id:'prepare-prototype',label:'Prepare the Interactive Prototype',ms:'created',view:'prototype'},{id:'approve-prototype',label:'Approve the Interactive Prototype',gate:'preview',view:'prototype'}],
+    prototype:[{id:'prepare-prototype',label:'Prepare the Interactive preview',ms:'created',view:'prototype'},{id:'approve-prototype',label:'Approve the Interactive preview',gate:'preview',view:'prototype'}],
     synthetic:[{id:'prepare-data',label:'Generate or upload test data',ms:'prepared',view:'data'},{id:'validate-data',label:'Preview ER-checked data',ms:'validated',view:'data'},{id:'approve-test-data',label:'Approve Synthetic Test Data',gate:'synthetic',view:'data'}],
     plan: [
       { id: 'build-plan', label: 'Create the Build plan', ms: 'planCreated', view: 'plan' },
@@ -309,7 +309,7 @@
   };
   var GATE_VIEW = { context: 'documents', repoBaseline: 'package', requirements: 'review', testCases: 'cases', data: 'model', design: 'architecture', arb: 'governance', preview: 'prototype', synthetic: 'data', plan: 'plan', budget: 'budget', code: 'build', uatRelease: 'evidence', golive: 'handover', enterprise: 'delivery', uat: 'testing', acceptance: 'decision' };
   var APPROVE_LABEL = {
-    context: 'Approve the context package', repoBaseline: 'Verify the repository baseline', requirements: 'Approve requirements', testCases: 'Approve and lock the test and UAT cases', data: 'Approve data design', design: 'Approve design', arb: 'Record the registration and ARB approval', preview: 'Approve the Interactive Prototype', synthetic:'Approve Synthetic Test Data',
+    context: 'Approve the context package', repoBaseline: 'Verify the repository baseline', requirements: 'Approve requirements', testCases: 'Approve and lock the test and UAT cases', data: 'Approve data design', design: 'Approve design', arb: 'Record the registration and ARB approval', preview: 'Approve the Interactive preview', synthetic:'Approve Synthetic Test Data',
     plan: 'Approve the Build plan', code: 'Task checks pass automatically', uatRelease: 'Approve the final test evidence',
     uat: 'Sign off user testing', golive: 'Accept the handover', budget: 'Approve time and budget',
     enterprise: 'Approve the MetLife UAT deployment', acceptance: 'Accept the POC'
@@ -543,6 +543,8 @@
     var g = sys && sys.gates ? sys.gates[gateKey] : null;
     var def = AIAE.GATES[gateKey];
     if (!g || !def) return { ok: false, approved: false, pending: [], reason: 'This approval does not exist.' };
+    var clarificationHold = gateKey === 'context' && !opts.replay && AIAE.contextKit.clarificationHold(sys,AIAE.content(sys,'context'));
+    if (clarificationHold) return {ok:false,approved:false,pending:[],reason:clarificationHold};
     if(gateKey==='code'&&!AIAE.preview&&(!AIAE.buildModel||!AIAE.buildModel.canRelease(sys)))return {ok:false,approved:false,pending:[],reason:'The exact candidate needs actual execution/check evidence; the local preview cannot approve it.'};
     if(def.retired)return {ok:false,approved:false,pending:[],reason:'This workflow was removed. Continue from Plan to Build.'};
     if(gateKey==='plan'){var pm=AIAE.planModel,po=pm&&pm.options(sys),pe=pm&&pm.guard(sys,po);if(!pm||pe||opts.by!==po.by||opts.planVersion!==po.version||opts.planBasis!==po.basis||pm.reasons(sys).length)return {ok:false,approved:false,pending:[],reason:pe||'Use the current Plan review decision.'};}
@@ -637,6 +639,8 @@
     if (!g || !def) { res.reasons.push('This approval does not exist.'); return res; }
     if(def.retired){res.reasons.push('This workflow was removed.');return res;}
     var uid = userIdOf(user);
+    var clarificationHold = gateKey === 'context' && AIAE.contextKit.clarificationHold(sys,AIAE.content(sys,'context'));
+    if (clarificationHold) { res.reasons.push(clarificationHold); return res; }
     // Prototype reviews are acknowledgements; they do not alter execution/check results.
     if (AIAE.prototypeApprovalsOpen && !def.auto && gateKey !== 'code') {
       res.approved = g.status === 'approved';
@@ -989,11 +993,11 @@
       res.blockers.push(prevKey === 'repoBaseline'
         ? 'Repository baseline must be verified (Repository Owner) before requirements begin.'
         : prevKey === 'testCases'
-          ? 'Test and UAT cases must be approved and locked (QA Lead and Business Owner) before the Interactive Prototype begins.'
+          ? 'Test and UAT cases must be approved and locked (QA Lead and Business Owner) before the Interactive preview begins.'
           : prevKey === 'arb'
             ? 'Registration and ARB approval (Governance Owner) must be recorded before the plan is final.'
             : prevKey === 'preview'
-              ? 'Approve the Interactive Prototype before preparing Synthetic Test Data.'
+              ? 'Approve the Interactive preview before preparing Synthetic Test Data.'
               : 'Unlocks when ' + AIAE.GATES[prevKey].label.toLowerCase() + ' ' + (/s$/.test(AIAE.GATES[prevKey].label) ? 'are' : 'is') + ' approved.');
       return res;
     }

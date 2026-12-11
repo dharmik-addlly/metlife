@@ -587,6 +587,51 @@
     </div></div>`;
   }
 
+  var auditColumns = [
+    {key:'time',label:'Timestamp (UTC)',className:'u-tabular'},
+    {key:'actor',label:'Changed by'},
+    {key:'screen',label:'Screen'},
+    {key:'action',label:'Change'}
+  ];
+  function auditLogs(ctx) {
+    var rows = AIAE.projectAudit.rows(ctx);
+    return h`<section aria-label="Project audit history" data-project-audit>
+      ${ctx.ui.table({caption:'Project audit history',captionHidden:true,columns:auditColumns,rows:rows,
+        empty:'No changes have been recorded for this project yet.'})}
+    </section>`;
+  }
+  var excelLoading;
+  function loadAuditExcel() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    if (!excelLoading) excelLoading = new Promise(function (resolve,reject) {
+      var script = document.createElement('script');
+      script.src = 'assets/vendor/sheetjs/xlsx.full.min.js';
+      script.onload = function () { if (window.XLSX) resolve(window.XLSX); else reject(); };
+      script.onerror = reject;
+      document.body.appendChild(script);
+    }).catch(function (error) { excelLoading = null; throw error; });
+    return excelLoading;
+  }
+  async function exportAudit(ctx,button) {
+    if (!AIAE.projectAudit.rows(ctx).length || button.disabled) return;
+    button.disabled = true;
+    try {
+      var X = await loadAuditExcel(), current = AIAE.ctx();
+      var rows = current.sys?.id === ctx.sys.id && AIAE.projectAudit.rows(current);
+      if (!rows?.length) return;
+      var sheet = X.utils.aoa_to_sheet([auditColumns.map(function (col) { return col.label; })].concat(rows.map(function (row) {
+        return auditColumns.map(function (col) { return String(row[col.key]); });
+      })));
+      sheet['!cols'] = [22,26,36,54].map(function (width) { return {wch:width}; });
+      sheet['!autofilter'] = {ref:sheet['!ref']};
+      var book = X.utils.book_new();
+      X.utils.book_append_sheet(book,sheet,'Audit logs');
+      X.writeFile(book,ctx.sys.id.replace(/[^a-z0-9_-]/gi,'-')+'-audit-logs.xlsx');
+    } catch (error) {
+      ctx.ui.toast({tone:'warning',text:'The Excel file could not be downloaded. Try again.'});
+    } finally { button.disabled = false; }
+  }
+
   AIAE.page('system', {
     requiresSystem: true,
     layout: 'dashboard',
@@ -602,10 +647,20 @@
             if (el) setTimeout(function () { el.scrollIntoView({ block: 'start' }); }, 50);
           }
         }
+      },
+      audit: {
+        label: 'Audit logs', compactHead: false, render: auditLogs,
+        title: function () { return 'Audit logs'; },
+        subtitle: function () { return 'See who changed this project, what they changed, and when.'; },
+        headerActions: function (ctx) {
+          return ctx.ui.button({label:'Export Excel',icon:'download',variant:'primary',action:'p-system-audit-export',
+            disabled:!AIAE.projectAudit.rows(ctx).length,disabledReason:'There are no recorded changes to export.'});
+        }
       }
     },
     defaultView: function () { return 'overview'; },
     actions: {
+      'p-system-audit-export': exportAudit,
       'p-system-retry': function () { AIAE.nav.setView(null, { sim: '' }); },
       'p-system-delete': async function (ctx) {
         var id = ctx.sys.id;

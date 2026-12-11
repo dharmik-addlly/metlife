@@ -262,12 +262,44 @@
     if(ui$.sourceSelectionProject!==ctx.sys.id){ui$.sourceSelectionProject=ctx.sys.id;ui$.sourceSelection=DM.sourceList(ctx.sys).map(function(src){return src.id;});}
     return ui$.sourceSelection;
   }
+  function sourcePreviewLink(id,label,version){
+    return h`<button type="button" class="data-source-preview-link" data-action="data-source-preview" data-src="${id}" data-version="${version ?? ''}" aria-haspopup="dialog">${raw(U.escapeLiteral(label))}</button>`;
+  }
+  function sourceVersionRecord(ctx,id,version){
+    var current=DM.sourceRecord(ctx.sys,id);
+    if(!current||version==null||current.version===version)return current;
+    return arr(current.history).find(function(entry){return entry.version===version;});
+  }
+  function sourceFieldDetails(rec){
+    return rec.fields.length?h`<div class="data-source-fields">${rec.fields.map(function(field){return h`<div class="data-source-field"><div><strong>${raw(U.escapeLiteral(field.name))}</strong><span>${field.type||'Type not specified'}</span></div>${field.meaning?h`<p>${field.meaning}</p>`:''}</div>`;})}</div>`:h`<p class="data-source-fields-empty">No field definitions supplied for this source.</p>`;
+  }
+  function showSourcePreview(ctx,el){
+    var id=el.dataset.src,version=el.dataset.version===''?null:Number(el.dataset.version);
+    var rec=sourceVersionRecord(ctx,id,version),source,node;
+    if(!rec&&ctx.view!=='sources'){
+      var c=ctx.view==='mapping'?lib(ctx):DM.mappingContent(ctx.sys,selectedFlow(ctx)?.lineage?.mappingVersion);
+      source=arr(c.sources).find(function(entry){return entry.id===id;});
+      node=DM.nodeOf(c,id);
+      if(source&&node)rec={name:source.name,system:source.system,table:source.table,fields:node.fields.map(function(f){return {name:f.label,type:f.type,meaning:f.meaning};})};
+    }
+    if(!rec)return ui().toast({tone:'warning',text:'This source version is no longer available.'});
+    var file=rec.file?.name||rec.table;
+    var sample=!rec.file&&rec.system==='Local POC workbook'&&rec.version===0&&AIAE.sourceWorkbookPreviews?.[id];
+    if(sample&&sample.name!==file)sample=null;
+    var columns=sample?.columns||rec.fields.map(function(field){return field.name;});
+    var rows=sample?.rows||arr(rec.preview).map(function(row){return columns.map(function(column){return row[column];});});
+    var input=rec.sourceRef&&arr(ctx.sys.context?.sources).find(function(item){return item.id===rec.sourceRef&&item.name===file&&item.status==='read'&&(item.version||null)===(rec.sourceVersion||null);});
+    if(!rows.length&&input&&(input.text||input.sections?.length))return AIAE.widgets.docViewer.open(Object.assign({},input,{sections:input.sections?.length?input.sections:[{title:'Document text',body:input.text}]}));
+    var body=rows.length?h`<p class="data-source-preview-note">${sample?'Synthetic sample workbook':'Saved file preview'} · ${rows.length} of ${sample?.total||rec.file?.rowCount||rows.length} rows${sample?' · '+sample.sheet:''}</p>
+      <div class="c-table-wrap data-source-preview-table" role="region" tabindex="0" aria-label="Source file rows"><table class="c-table c-table--compact"><caption class="sr-only">${raw(U.escapeLiteral(file))} rows</caption><thead><tr>${columns.map(function(col){return h`<th scope="col">${raw(U.escapeLiteral(col))}</th>`;})}</tr></thead><tbody>${rows.map(function(row){return h`<tr>${columns.map(function(_,i){return h`<td>${raw(U.escapeLiteral(row[i]??''))}</td>`;})}</tr>`;})}</tbody></table></div>`:h`<p class="data-source-preview-note">${rec.file?'No rows are available to preview for this file.': 'This project has no preview file for this source. The saved field definitions are shown below.'}</p>${sourceFieldDetails(rec)}`;
+    ui().modal.open({title:raw(U.escapeLiteral(file||rec.name)),description:[rec.name,rec.system].filter(Boolean).join(' · '),size:'lg',secondary:'Close',body:body});
+  }
   function sourceRow(ctx,src,selected){
     var rec=DM.sourceRecord(ctx.sys,src.id);
     var role=src.direction==='out'?'Destination':src.direction==='ref'?'Reference':'Source';
     return h`<tr data-src="${src.id}">
       <td><label class="data-source-choice"><input type="checkbox" class="data-source-select" data-action="data-source-select" data-src="${src.id}" aria-label="Include ${rec.name}" ${raw(selected?'checked':'')}></label></td>
-      <th scope="row" id="p-data-src-${src.id}">${rec.name}</th><td>${rec.system}${rec.table?' · '+rec.table:''}</td>
+      <th scope="row" id="p-data-src-${src.id}">${raw(U.escapeLiteral(rec.name))}</th><td>${sourcePreviewLink(src.id,[rec.system,rec.file?.name||rec.table].filter(Boolean).join(' · ')||rec.name,rec.version)}</td>
       <td>${role}</td><td>${rec.fields.length}</td>
       <td>${ui().button({label:'View details',ariaLabel:'View details for '+rec.name,action:'data-source-view',data:{src:src.id},variant:'secondary',size:'sm'})}</td>
     </tr>`;
@@ -276,7 +308,7 @@
     var rec=DM.sourceRecord(ctx.sys,el.dataset.src);
     if(!rec)return;
     ui().modal.open({title:rec.name,description:[rec.system,rec.table].filter(Boolean).join(' · '),secondary:'Close',
-      body:rec.fields.length?h`<div class="data-source-fields">${rec.fields.map(function(field){return h`<div class="data-source-field"><div><strong>${field.name}</strong><span>${field.type||'Type not specified'}</span></div>${field.meaning?h`<p>${field.meaning}</p>`:''}</div>`;})}</div>`:h`<p class="data-source-fields-empty">No field definitions supplied for this source.</p>`});
+      body:sourceFieldDetails(rec)});
   }
   function mountSourceTable(ctx,el){
     var all=el.querySelector('[data-action="data-source-select-all"]');
@@ -285,7 +317,7 @@
   function renderPrototypeSources(ctx, srcs) {
     var ids=sourceSelection(ctx),candidate=Object.assign({},ctx.sys,{data:Object.assign({},ctx.sys.data,{selectedSourceIds:ids})});
     var reasons=AIAE.preview?[]:DM.sourceReadiness(candidate,true),basis=DM.mappingBasis(ctx.sys);
-    return h`<div class="p-data-sources-page data-sources-modern"><header class="data-sources-heading" data-tour="data-page-intro"><div><h2>Source systems <span>${srcs.length}</span></h2><p>Select the sources to include in field mapping.</p></div></header>
+    return h`<div class="p-data-sources-page data-sources-modern"><header class="data-sources-heading" data-tour="data-page-intro"><div><h2>Source systems <span>${srcs.length}</span></h2><p>Select the sources to include in field mapping. To add or update an input, attach it in Conversation.</p></div>${ui().button({label:'Open project files',action:'shell-toggle-explorer',variant:'secondary',size:'sm',icon:'folder'})}</header>
       <div class="c-table-wrap data-source-table" data-tour="source-grid" role="region" aria-label="Source systems" tabindex="0"><table class="c-table"><caption class="sr-only">Sources for field mapping</caption>
         <thead><tr><th scope="col"><label class="data-source-select-all"><input type="checkbox" data-action="data-source-select-all" ${raw(srcs.length&&ids.length===srcs.length?'checked':'')} ${raw(!srcs.length?'disabled':'')}>Select all</label></th>
           <th scope="col">Source name</th><th scope="col">System / file</th><th scope="col">Role</th><th scope="col">Fields</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
@@ -416,7 +448,6 @@
   function mappingToolbar(ctx) {
     var v=mappingSelected(ctx), store=slice(ctx).mapping, ro=mappingReadOnly(ctx);
     return h`<div class="p-mapping-toolbar"><div><strong>${v ? 'Version '+v.id : 'In review'}</strong><span>${v ? (ro ? 'Approved version' : 'Editable draft')+' · '+(person(v.by) || 'Local preparation') : 'Review source-to-target decisions'}</span></div><div class="u-pkg-actions">
-      ${store && store.versions.length ? h`<label class="c-field"><span class="c-field__label">Mapping version</span><select class="c-select" data-action="data-mapping-history">${store.versions.map(function(ver){return h`<option value="${ver.id}" ${v && v.id===ver.id ? raw('selected') : ''}>Version ${ver.id}${ver.id===store.currentId ? ' · current' : ' · historical'}</option>`;})}</select></label>` : ''}
       ${!AIAE.preview ? ui().button({label:'Refresh inputs',action:'data-mapping-refresh',variant:'secondary',size:'sm'}) : ''}
       ${!AIAE.preview && v ? ui().button({label:'New draft',action:'data-mapping-draft',variant:'secondary',size:'sm'}) : ''}
       ${v ? ui().button({label:'Compare versions',action:'data-mapping-view-compare',variant:'tertiary',size:'sm'}) : ''}
@@ -488,33 +519,72 @@
       return t ? [t.title,t.rule,t.extra].filter(Boolean).join(' — ') : id;
     });
   }
-  function mappingExcelView(ctx, c, maps) {
-    var rows = [], version = mappingSelected(ctx);
-    function add(from, to, m, status) {
-      var source = from && DM.nodeOf(c,DM.splitRef(from).node), target = to && DM.entityOf(c,DM.splitRef(to).node);
-      rows.push({source:source && source.title, field:from && (DM.sourceField(c,from) || {}).label || from,
-        rules:m && (mappingRules(c,m).join(' · ') || (m.contract || {}).conversion || 'No transformation listed'), target:target && target.title,
-        column:to && (DM.targetField(c,to) || {}).label || to, status:m ? mappingFieldLabel(m.status) : status,
-        kind:m ? 'mapping' : from ? 'field' : 'target', ref:m ? m.id : from || to});
-    }
-    maps.forEach(function (m) { add(m.from,m.to,m); });
-    var diagram = mapData(ctx);
+  var mappingRowColumns = [
+    {key:'source',label:'Source system'}, {key:'field',label:'Source field'}, {key:'rules',label:'Transformation'},
+    {key:'target',label:'Target entity'}, {key:'column',label:'Target field'}, {key:'status',label:'Status'}
+  ];
+  function mappingRow(c, from, to, mapping, status) {
+    var source = from && DM.nodeOf(c,DM.splitRef(from).node);
+    var field = from && DM.sourceField(c,from);
+    var target = to && DM.entityOf(c,DM.splitRef(to).node);
+    return {
+      source: source && source.title,
+      sourceId: source && (source.source || source.id),
+      sourceVersion: field && field.sourceVersion,
+      field: field && field.label || from,
+      rules: mapping && (mappingRules(c,mapping).join(' · ') || (mapping.contract || {}).conversion || 'No transformation listed'),
+      target: target && target.title,
+      column: to && (DM.targetField(c,to) || {}).label || to,
+      status: mapping ? mappingFieldLabel(mapping.status) : status,
+      kind: mapping ? 'mapping' : from ? 'field' : 'target',
+      ref: mapping ? mapping.id : from || to,
+      from: from
+    };
+  }
+  function mappingRows(ctx, c, maps) {
+    var version = mappingSelected(ctx), diagram = mapData(ctx);
+    var rows = maps.map(function (m) { return mappingRow(c,m.from,m.to,m); });
     diagram.nodes.forEach(function (node) { node.fields.forEach(function (f) {
-      if (!maps.some(function (m) { return m.from===f.ref; })) add(f.ref,null,null,node.outOfScope ? 'Out of scope' : f.state==='not-needed' ? 'Excluded' : 'Not mapped');
+      if (!maps.some(function (m) { return m.from===f.ref; })) {
+        rows.push(mappingRow(c,f.ref,null,null,node.outOfScope ? 'Out of scope' : f.state==='not-needed' ? 'Excluded' : 'Not mapped'));
+      }
     }); });
     diagram.targets.forEach(function (entity) { entity.fields.forEach(function (f) {
-      if (!maps.some(function (m) { return m.to===f.ref; })) add(null,f.ref,null,version && version.rules[f.ref] ? 'Recorded rule' : 'No source mapped');
+      if (!maps.some(function (m) { return m.to===f.ref; })) {
+        rows.push(mappingRow(c,null,f.ref,null,version && version.rules[f.ref] ? 'Recorded rule' : 'No source mapped'));
+      }
     }); });
+    return rows;
+  }
+  function mappingExcelView(ctx, c, maps) {
+    var columns=mappingRowColumns.map(function(col){return col.key!=='source'?col:Object.assign({},col,{render:function(row){return row.sourceId?sourcePreviewLink(row.sourceId,row.source,row.sourceVersion):null;}});});
     return h`<section id="data-mapping-panel-excel"${raw(AIAE.prototypeApprovalsOpen ? ' aria-label="Field mapping spreadsheet"' : ' role="tabpanel" aria-labelledby="data-mapping-tab-excel"')}>${ui().table({
-      className:'p-mapping-sheet',caption:'Field mappings',captionHidden:true,rows:rows,columns:[
-        {key:'source',label:'Source system'},{key:'field',label:'Source field'},{key:'rules',label:'Transformation'},
-        {key:'target',label:'Target entity'},{key:'column',label:'Target field'},{key:'status',label:'Status'},
-        {label:'Details',render:function (r) { return ui().button({label:'View details',size:'sm',variant:'secondary',action:'data-mapping-detail-view',data:{kind:r.kind,id:r.ref}}); }}
-      ]})}</section>`;
+      className:'p-mapping-sheet',caption:'Field mappings',captionHidden:true,rows:mappingRows(ctx,c,maps),
+      columns:columns.concat({label:'Details',render:function (r) {
+        return ui().button({label:'View details',size:'sm',variant:'secondary',action:'data-mapping-detail-view',data:{kind:r.kind,id:r.ref}});
+      }})
+    })}</section>`;
+  }
+  function mappingSourceFile(ctx, c, node, version) {
+    if (!node) return null;
+    var source = arr(c.sources).find(function (entry) { return entry.id === node.source || entry.id === node.id; });
+    var record = sourceVersionRecord(ctx,source ? source.id : node.source || node.id,version);
+    var table = source && source.table;
+    var name = record && record.file && record.file.name ||
+      (table && /\.(xlsx?|xlsm|xlsb|csv|tsv|jsonl?|ndjson|parquet|txt|zip)$/i.test(table) ? table : null);
+    return name ? sourcePreviewLink(source ? source.id : node.source || node.id,name,version) : null;
+  }
+  function mappingRowDetails(ctx, c, row) {
+    var details = mappingRowColumns.map(function (col) { return {label:col.label,value:row[col.key],empty:'Not applicable'}; });
+    var node = row.from && DM.nodeOf(c,DM.splitRef(row.from).node);
+    var field = row.from && DM.sourceField(c,row.from);
+    details.splice(1,0,{label:'Source file name',value:mappingSourceFile(ctx,c,node,field && field.sourceVersion),
+      empty:row.from ? 'No file recorded' : 'No source mapped'});
+    return ui().dl(details);
   }
   function showMappingDetail(ctx, kind, id) {
     var c=lib(ctx), maps=displayMappingMaps(ctx), version=mappingSelected(ctx);
-    var obj, related, fields=[], decision;
+    var obj, related, fields=[], decision, row;
     switch (kind) {
       case 'connections':
         related=maps.filter(function(m){return id.includes(m.id);});
@@ -533,8 +603,12 @@
     if (!obj) return;
     function fact(label,value) { if (value) fields.push({label:label,value:value}); }
     fact('Reference',id);
-    if(kind==='field')fact('Source system',DM.nodeOf(c,DM.splitRef(id).node).title);
-    if(kind==='target')fact('Target entity',DM.entityOf(c,DM.splitRef(id).node).title);
+    if ((kind==='field' || kind==='target') && !related.length) {
+      row = mappingRows(ctx,c,maps).find(function (item) { return item.kind===kind && item.ref===id; });
+    }
+    if (kind==='source') fact('Source file name',mappingSourceFile(ctx,c,obj,obj.fields[0] && obj.fields[0].sourceVersion) || 'No file recorded');
+    if (kind==='field' && !row && !related.length) fact('Source system',DM.nodeOf(c,DM.splitRef(id).node).title);
+    if (kind==='target' && !row && !related.length) fact('Target entity',DM.entityOf(c,DM.splitRef(id).node).title);
     fact('Description',obj.subtitle || obj.meaning || obj.description || obj.desc);
     fact('Data type',obj.type); fact('Technical name',obj.tech); fact('Rule',obj.rule);
     fact('Additional information',obj.extra); fact('Notes',obj.note); fact('Other fields',obj.moreNote);
@@ -548,20 +622,22 @@
         return {label:mappingFieldLabel(pair[0].replace(/([a-z])([A-Z])/g,'$1 $2')),value:String(pair[1])};
       }));
     }
-    var body=h`<div class="p-mapping-detail">${ui().dl(fields)}${contract(decision)}
-      ${related.map(function(m){return h`<section><h3>${DM.refLabel(c,m.from)} → ${DM.refLabel(c,m.to)}</h3>
-        <p>${m.from} → ${m.to}</p><p>${m.id} · ${mappingFieldLabel(m.status)}</p>
-        ${mappingRules(c,m).map(function(rule){return h`<p>${rule}</p>`;})}
+    var body=h`<div class="p-mapping-detail">${ui().dl(fields)}
+      ${row ? mappingRowDetails(ctx,c,row) : ''}${contract(decision)}
+      ${related.map(function(m){return h`<section>
+        ${kind!=='mapping' ? h`<h3>${m.id}</h3>` : ''}
+        ${mappingRowDetails(ctx,c,mappingRow(c,m.from,m.to,m))}
+        ${ui().dl([{label:'Field references',value:m.from+' → '+m.to}])}
         ${[m.rationale,m.issue,m.precedence,m.rule].filter(Boolean).map(function(text){return h`<p>${text}</p>`;})}
         ${contract(m)}${samplesTable(m.samples,'Source example','Target example')}</section>`;})}
-      ${!related.length?h`<p>No mapping recorded for this item.</p>`:''}</div>`;
+      ${!related.length && !row ? h`<p>No mapping recorded for this item.</p>` : ''}</div>`;
     ui().modal.open({title:obj.title || obj.label || id,description:'Field mapping',body:body,form:false,size:'lg',secondary:'Close'});
   }
   function prototypeMappingView(ctx, c, version, maps) {
     var current=DM.mappingVersion(ctx.sys),approved=DM.currentMappingApproval(ctx.sys)&&version&&current&&version.id===current.id;
     var historical=version&&current&&version.id!==current.id,fields=DM.scopeFields(c),sources=arr(c.map.nodes);
     var blockers=AIAE.preview?[]:DM.sourceReadiness(ctx.sys),stale=version&&version.basis!==DM.mappingBasis(ctx.sys);
-    return h`<div class="p-data-sources-page data-mapping-modern"><header class="data-mapping-heading" data-tour="data-page-intro"><div><h2>Field mapping</h2><p>${sources.length} systems · ${fields.length} source fields · ${maps.length} mappings</p></div><span class="data-mapping-version">${version?'Version '+version.id:'Preview'}</span></header>
+    return h`<div class="p-data-sources-page data-mapping-modern"><header class="data-mapping-heading" data-tour="data-page-intro"><div><h2>Field mapping</h2><p>${sources.length} systems · ${fields.length} source fields · ${maps.length} mappings</p><p>Select a source name in Excel view to preview it. Use Request changes to revise a mapping or Conversation to attach an updated file.</p></div><span class="data-mapping-version">${version?'Version '+version.id:'Preview'}</span></header>
       ${ui().segmented({name: 'mapping-view', label: 'Field mapping view', className: 'data-mapping-switch',
         active: ui$.mappingTab, action: 'data-mapping-toggle-view',
         items: [{key: 'diagram', label: 'Diagram'}, {key: 'excel', label: 'Excel view'}]})}
@@ -748,13 +824,15 @@
     ];
   }
   function leadJourneyView(ctx) {
-    var v=selectedFlow(ctx),phases=applicationFlow(ctx),inputs=DM.sourceList(ctx.sys).filter(function(src){return src.direction!=='out'&&src.direction!=='ref';}),index=0;
+    var v=selectedFlow(ctx),phases=applicationFlow(ctx),index=0;
+    var mapping=v?.lineage?.mappingVersion&&DM.mappingVersion(ctx.sys,v.lineage.mappingVersion);
+    var inputs=(mapping ? mapping.content.sources : DM.sourceList(ctx.sys)).filter(function(src){return src.direction!=='out'&&src.direction!=='ref';});
     var decisions={session:'Access allowed?',validation:'Data valid?',consent:'Contact allowed?',qualification:'Consultation ready?'};
     var branches={session:{text:'Retry sign-in / access help',label:'No',back:'login'},validation:{text:'Correct missing data',label:'No'},consent:{text:'Contact on hold',label:'No'},qualification:{text:'Continue follow-ups',label:'No',back:'nurture'}};
     return h`<section class="lead-flow" aria-label="Connected application flowchart from login to sign-out" data-tour="lead-flow">
       <header class="lead-flow-intro"><div><span class="lead-flow-eyebrow">COMPLETE APPLICATION FLOW</span><h3>From sign-in to consultation and sign-out</h3><p>Follow the arrows. Select any step for its inputs, actions and outcome.</p></div><span class="lead-flow-design">${icon('git-branch',{size:14})}Proposed flow</span></header>
       <div class="flowchart-legend" aria-label="Flowchart symbols"><span><i data-shape="terminal"></i>Start / end</span><span><i data-shape="process"></i>Process</span><span><i data-shape="decision"></i>Decision</span><span><i data-shape="branch"></i>Alternative path</span></div>
-      <div class="lead-flow-sources"><span class="lead-flow-end-icon">${icon('database',{size:18})}</span><div><h4>Selected lead sources <span>${inputs.length}</span></h4><div class="lead-flow-source-list">${inputs.length?inputs.map(function(src){var node=v&&v.lineage&&arr(v.lineage.nodes).find(function(n){return n.id===src.id;});return h`<span>${node&&node.title||DM.sourceRecord(ctx.sys,src.id).name}</span>`;}):h`<span>No input source selected</span>`}</div></div></div>
+      <div class="lead-flow-sources"><span class="lead-flow-end-icon">${icon('database',{size:18})}</span><div><h4>Selected lead sources <span>${inputs.length}</span></h4><div class="lead-flow-source-list">${inputs.length?inputs.map(function(src){var node=arr(v?.lineage?.nodes).find(function(n){return n.id===src.id;});return sourcePreviewLink(src.id,node?.title||src.name,node?.fields[0]?.sourceVersion); }):h`<span>No input source selected</span>`}</div></div></div>
       <div class="application-flow-graph" data-application-flow><div class="application-flow-edges" data-application-edges aria-hidden="true"></div>${phases.map(function(phase,phaseIndex){return h`<section class="application-flow-phase" aria-labelledby="application-flow-phase-${phaseIndex}"><header><span>${String(phaseIndex+1).padStart(2,'0')}</span><div><h4 id="application-flow-phase-${phaseIndex}">${phase.title}</h4><p>${phase.summary}</p></div></header>${phaseIndex===0?h`<span class="flowchart-start" data-flow-start>Start</span>`:''}
         <ol class="lead-flow-stages" start="${index+1}" aria-label="${phase.title}">${phase.steps.map(function(step){index++;var shape=decisions[step.key]?'decision':step.key==='signout'?'terminal':'process',branch=branches[step.key];return h`<li class="lead-flow-step" data-step="${step.key}" id="flow-step-${step.key}"><div class="flowchart-node-slot"><button type="button" class="flowchart-node" data-shape="${shape}" data-action="data-flow-step-open" data-step="${step.key}" aria-label="Step ${index}: ${step.title}. View details.">${shape==='decision'?h`<svg class="flowchart-diamond" viewBox="0 0 180 116" preserveAspectRatio="none" aria-hidden="true"><polygon points="90,2 178,58 90,114 2,58"></polygon></svg>`:''}<span class="flowchart-number">${String(index).padStart(2,'0')}</span><strong>${decisions[step.key]||step.title}</strong>${shape!=='decision'?h`<span class="application-flow-caption">${step.caption}</span>`:''}</button></div>${branch?h`<div class="flowchart-branch lead-flow-branch" data-flow-branch="${step.key}" data-return-to="${branch.back||''}">${branch.text}</div>`:''}</li>`;})}</ol>
       </section>`;})}<div class="sr-only" data-flow-connections></div></div>
@@ -804,7 +882,7 @@
   function prototypeFlowView(ctx) {
     var v=selectedFlow(ctx),current=DM.flowVersion(ctx.sys),ok=DM.currentFlowApproval(ctx.sys);
     var ready=AIAE.preview||v&&current&&v.id===current.id&&(AIAE.prototypeApprovalsOpen||v.basis===DM.flowBasis(ctx.sys)&&DM.currentMappingApproval(ctx.sys));
-    return h`<div class="p-data-sources-page data-mapping-modern"><header class="data-mapping-heading" data-tour="data-page-intro"><div><h2>Data flow</h2><p>The complete user and data journey, from login to the final outcome and sign-out.</p></div>${v?h`<span class="data-mapping-version">Version ${v.id}</span>`:''}</header>
+    return h`<div class="p-data-sources-page data-mapping-modern"><header class="data-mapping-heading" data-tour="data-page-intro"><div><h2>Data flow</h2><p>Select a step for details or a source name to preview its data. Use Request changes for updates.</p></div>${v?h`<span class="data-mapping-version">Version ${v.id}</span>`:''}</header>
       ${leadJourneyView(ctx)}
       <footer class="data-source-approval" data-tour="decision-bar"><div><strong>${ok?'Data flow approved':'Review data flow'}</strong><span>ER Diagram is next</span></div><div class="u-pkg-actions">${!ok?h`${ui().button({label:'Request changes',variant:'secondary',action:'data-request-changes'})}${ui().button({label:'Approve',variant:'approve',action:'data-approve-flow',data:{project:ctx.sys.id,version:v&&v.id,basis:DM.flowBasis(ctx.sys)},disabled:!ctx.user||!ready,disabledReason:!ctx.user?'Sign in to approve.':!ready?'Preparing the current data flow.':null})}`:''}</div></footer>
     </div>`;
@@ -824,7 +902,7 @@
       <div class="p-data-flow-cover__status"><span class="p-data-flow-pill ${ok ? 'p-data-flow-pill--approved' : preview ? '' : 'p-data-flow-pill--review'}">${icon(ok ? 'check-circle' : preview ? 'eye' : 'clock',{size:14})}${status}</span><dl class="p-data-flow-metrics">${preview ? h`<div><dd>${referenceCount}</dd><dt>Defined stages</dt></div><div><dd>${arr(reference.sources).length}</dd><dt>Source systems</dt></div>` : h`<div><dd>${sp.stages.length}</dd><dt>Defined stages</dt></div><div><dd>${sp.edges.length}</dd><dt>Flow links</dt></div>`}</dl></div></header>
       ${dataViewTabs('flow', 'Data flow view', ui$.flowTab, {diagram: 'Diagram', stages: 'Stage contracts'})}
       ${preview ? h`<div id="data-flow-panel-diagram" role="tabpanel" aria-labelledby="data-flow-tab-diagram"${raw(ui$.flowTab!=='diagram' ? ' hidden' : '')}>${flowReferenceView(ctx)}</div><section class="p-data-flow-reference-contracts" id="data-flow-panel-stages" role="tabpanel" aria-labelledby="data-flow-tab-stages" data-tour="data-flow-contracts"${raw(ui$.flowTab!=='stages' ? ' hidden' : '')}><h3>Stage contracts</h3><p>These stages explain the proposed journey. Review each stage’s inputs, outputs, ownership and failure rules before approval.</p><ol>${Object.keys(reference.flow.stages).map(function(key,index){var stage=reference.flow.stages[key];return h`<li><span>${String(index+1).padStart(2,'0')}</span><div><h4>${stage.title || stage.label || key.charAt(0).toUpperCase()+key.slice(1)}</h4><p>${stage.does || stage.purpose || stage.body || stage.description || 'Review the source inputs, output and failure behavior for this stage.'}</p><dl><div><dt>Reads</dt><dd>${arr(stage.reads).join(', ') || 'Not recorded'}</dd></div><div><dt>Writes</dt><dd>${arr(stage.writes).join(', ') || 'Not recorded'}</dd></div></dl><p></p></div><span class="p-data-flow-pill">${(demoReviews[ctx.sys.id+':flow']||{})[1] ? 'Reviewed' : 'Review pending'}</span></li>`;})}</ol></section>` : h`
-      <section class="p-data-flow-tools" aria-label="Flow versions and review"><div class="p-data-flow-tools__version">${store ? h`<label class="c-field"><span class="c-field__label">Flow version</span><select class="c-select" data-action="data-flow-history">${store.versions.map(function(ver){return h`<option value="${ver.id}" ${v && v.id===ver.id ? raw('selected') : ''}>Version ${ver.id}${ver.id===store.currentId ? ' · current' : ' · historical'}</option>`;})}</select></label>` : h`<div><strong>Start with your approved mapping</strong><p>Prepare a flow version to begin reviewing stages and handoffs.</p></div>`}${v ? h`<span class="p-data-flow-mode">${icon(ro ? 'lock' : 'edit',{size:13})}${ro ? 'Approved version' : 'Editable draft'}<span>Mapping Version ${v.lineage.mappingVersion}</span></span>` : ''}</div><div class="u-pkg-actions">
+      <section class="p-data-flow-tools" aria-label="Flow versions and review"><div class="p-data-flow-tools__version">${!store ? h`<div><strong>Start with your approved mapping</strong><p>Prepare a flow version to begin reviewing stages and handoffs.</p></div>` : ''}${v ? h`<span class="p-data-flow-mode">${icon(ro ? 'lock' : 'edit',{size:13})}${ro ? 'Approved version' : 'Editable draft'}<span>Mapping Version ${v.lineage.mappingVersion}</span></span>` : ''}</div><div class="u-pkg-actions">
         ${!AIAE.preview ? ui().button({label:v ? 'Refresh flow inputs' : 'Prepare flow contracts',action:'data-flow-refresh',variant:v ? 'secondary' : 'primary',size:'sm'}) : ''}
         ${!AIAE.preview && v ? ui().button({label:'New flow draft from current',action:'data-flow-draft',variant:'secondary',size:'sm'}) : ''}
         ${v ? ui().button({label:'Compare flow versions',action:'data-flow-view-compare',variant:'tertiary',size:'sm'}) : ''}
@@ -997,7 +1075,7 @@
     return h`<section class="p-data-contracts" aria-label="Data model versions and review">
       <p>Local schema review only. No table, migration, constraint or protection rule is created or executed here. The schema describes intent; it is not a running database.</p>
       ${AIAE.preview ? h`<p>Review schema columns, relationships and protection items before approval.</p>` : ''}
-      <div class="u-pkg-actions">${store && store.versions.length ? h`<label class="c-field"><span class="c-field__label">Schema version</span><select class="c-select" data-action="data-model-history">${store.versions.map(function (ver) { return h`<option value="${ver.id}" ${v && v.id === ver.id ? raw('selected') : ''}>Version ${ver.id}${ver.id === store.currentId ? ' · current' : ' · historical'}</option>`; })}</select></label>` : ''}
+      <div class="u-pkg-actions">
         ${!AIAE.preview ? ui().button({ label: v ? 'Refresh schema inputs' : 'Prepare the schema', action: 'data-model-refresh', variant: 'secondary', size: 'sm' }) : ''}
         ${!AIAE.preview && v ? ui().button({ label: 'New draft from current', action: 'data-model-draft', variant: 'secondary', size: 'sm' }) : ''}
         ${v ? ui().button({ label: 'Compare versions', action: 'data-model-view-compare', variant: 'tertiary', size: 'sm' }) : ''}
@@ -1049,6 +1127,7 @@
     var v = selectedModel(ctx), relations = v ? v.lineage.relations : arr(lib(ctx).relations);
     var ok = !!(AIAE.preview && ctx.sys.gates.data.sample && ctx.sys.gates.data.status === 'approved') || DM.currentModelApproval(ctx.sys), ready = AIAE.preview || !!(v && (AIAE.prototypeApprovalsOpen || v.basis === DM.modelBasis(ctx.sys)));
     return h`<section class="data-model-modern" aria-label="Entity relationship diagram">
+      <p class="u-subtle">Review tables, keys and relationships. Use Request changes to revise the model and Files to check source documents.</p>
       <div class="data-model-workspace"><div class="p-data-erd-host" data-erd-host data-tour="erd"></div>
         <ul class="sr-only" aria-label="Table relationships">${relations.map(function (r) { return h`<li>${r.from} → ${r.to}. ${r.label}</li>`; })}</ul>
       </div>
@@ -1384,6 +1463,7 @@
     'data-src-unconfirm': function (ctx, el) { if (!sourceActor(ctx)) return; commit(ctx,'Undo source review',function(sys){DM.unconfirmSource(sys,el.dataset.src,{by:sourceActor(ctx),version:el.dataset.version,projectId:el.dataset.project});}); },
     'data-src-confirm-all': function (ctx) { ui().toast({tone:'warning',text:'Review each source individually.'}); },
     'data-source-view':showSourceDetails,
+    'data-source-preview':showSourcePreview,
     'data-source-select': function(ctx,el){var ids=sourceSelection(ctx);ui$.sourceSelection=el.checked?ids.concat(el.dataset.src):ids.filter(function(id){return id!==el.dataset.src;});ctx.rerender();},
     'data-source-select-all': function(ctx,el){ui$.sourceSelection=el.checked?DM.allSources(ctx.sys).map(function(src){return src.id;}):[];ctx.rerender();},
     'data-approve-sources': function (ctx,el) {
@@ -1619,6 +1699,11 @@
   }
 
   AIAE.page('data', {
+    versionSelection: function (ctx) {
+      if (ctx.view==='mapping') return mappingSelected(ctx)?.id;
+      if (ctx.view==='flow') return selectedFlow(ctx)?.id;
+      if (ctx.view==='model') return selectedModel(ctx)?.id;
+    },
     stage: 'data', requiresSystem: true, layout: 'dashboard',
     title: function (ctx, view) {
       if (ctx.sys && preparationPending(ctx)) return 'Preparing data design';

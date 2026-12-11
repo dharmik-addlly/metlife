@@ -3,6 +3,49 @@ const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
 const path = require('node:path');
 
+async function checkBackNavigation(){
+  const A=AIAE,q=selector=>document.querySelector(selector);
+  const click=async selector=>{q(selector).click();await A.productLoading.idle();};
+  const screen=()=>q('.jp-app')?.dataset.screenName;
+  async function traverse(action,expected){
+    const popped=new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error('History did not reach '+expected)),4000);
+      window.addEventListener('popstate',()=>{clearTimeout(timer);resolve();},{once:true});
+    });
+    action();await popped;
+    if(screen()!==expected)throw Error('Expected '+expected+' after history navigation, got '+screen());
+  }
+  const login=q('[data-kind=login]');
+  login.elements.email.value='advisor@example.test';login.elements.password.value='Demo123!';
+  login.requestSubmit();await A.productLoading.idle();
+  await click('nav [data-screen=leads]');
+  const search=q('[data-action=jp-search]'),email=A.japanPrototype.state(A.ctx()).leads.find(l=>l.email).email;
+  search.value=email;search.dispatchEvent(new Event('input',{bubbles:true}));
+  const id=q('.jp-register-row').dataset.id;
+  await click('.jp-register-row');
+  if(!q('.jp-back').checkVisibility()||q('.jp-back').textContent.trim()!=='Back to Leads')throw Error('Missing visible return to Leads');
+  await click('.jp-detail-links [data-screen=consent]');
+  await traverse(()=>q('.jp-back').click(),'lead');
+  if(A.ctx().params.id!==id)throw Error('Wrong lead on return');
+  await traverse(()=>q('.jp-back').click(),'leads');
+  if(q('[data-action=jp-search]').value!==email||q('.jp-register-row').dataset.id!==id)throw Error('Filtered register lost');
+  await traverse(()=>history.forward(),'lead');
+  await traverse(()=>history.back(),'leads');
+  await click('nav [data-screen=campaigns]');
+  await click('main [data-screen=email-library]');
+  await traverse(()=>q('.jp-back').click(),'campaigns');
+  // A link opened directly has no previous in-app entry.
+  A.japanPrototype.go(A.ctx(),'lead',id,{replace:true});
+  q('.jp-back').click();
+  return screen()==='leads';
+}
+for(const width of [1440,390])test('Return to the originating workspace screen at '+width+'px',()=>{
+  const run=spawnSync(process.execPath,['dev/smoke.js','--port',String(width===1440?9796:9797),'--width',String(width),'--eval','('+checkBackNavigation.toString()+')()','index.html'],
+    {cwd:path.resolve(__dirname,'..'),encoding:'utf8',timeout:90000});
+  assert.equal(run.status,0,run.stdout+run.stderr);
+  const [report]=JSON.parse(run.stdout);assert.deepEqual(report.errors,[]);assert.equal(report.eval,true,JSON.stringify(report.eval));
+});
+
 async function exerciseJourney() {
   const A = window.AIAE, J = A.japanPrototype;
   const go = (screen,id) => J.go(A.ctx(),screen,id);
@@ -53,7 +96,8 @@ async function exerciseJourney() {
   const journeyVisible=!!one('.jp-journey-checkpoint');
   async function score(value,reference) {
     await click('[data-command=demo-mode]');
-    await submit('demo-score',{score:value,reference},one('dialog[open]'));
+    document.querySelector('.jp-demo-score').open=true;
+    await submit('demo-score',{score:value,reference},one('[data-demo-lead]'));
     await new Promise(resolve=>setTimeout(resolve,220));
   }
   await score(.45,'Test feed 1');

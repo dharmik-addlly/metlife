@@ -5,12 +5,90 @@
   'use strict';
   var AIAE = window.AIAE;
 
+  var roles = {dataOwner:'Data Owner', technicalOwner:'Technical Owner', businessOwner:'Business Owner'};
+  var tools = {key:'project',label:'Project tools',views:[{key:'files',label:'Inputs & files'},{key:'settings',label:'Project settings'},{key:'audit',label:'Audit logs'}]};
+  var logs = {key:'improvements',label:'Logs & recommendations',views:AIAE.PAGES.improvements.views};
+  function stages() { return AIAE.aiaeStages().concat([logs, tools]); }
+  function stageFor(page) {
+    if (page === 'system') return tools;
+    if (page === 'improvements') return logs;
+    if (page === 'prototype') return AIAE.stage('prototype');
+    return AIAE.stageByPage(page);
+  }
+  function ownerRoles(member) {
+    if (!member) return [];
+    if (member.screenRoles) return member.screenRoles;
+    var previous = member.roles || [];
+    var owners = Object.keys(roles).filter(function (role) {
+      return previous.includes(role) || role === 'technicalOwner' && previous.includes('techLead');
+    });
+    if (owners.length) return owners;
+    if (previous.some(function (r) { return ['requester','uatBiz','budgetOwner','compliance','governanceOwner'].includes(r); })) return ['businessOwner'];
+    if (previous.some(function (r) { return ['qaLead','designReviewer','securityOwner','prReviewer','uatTech','deploymentOwner','opsOwner'].includes(r); })) return ['technicalOwner'];
+    return [];
+  }
+  function members(session, workspace) {
+    return session.p_wsMembers?.[workspace.id] || workspace.members || [];
+  }
+  function localUsers(session) {
+    return Object.values(session?.p_wsMembers || {}).flat().filter(function (member) { return member.account; });
+  }
+  function directoryEmail(person) {
+    return person.name.toLowerCase().replace(/\s+/g,'.') + '@example.com';
+  }
+  async function passwordHash(password, salt) {
+    var key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+    var bits = await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:Uint8Array.from(salt),iterations:600000}, key, 256);
+    return btoa(String.fromCharCode(...new Uint8Array(bits)));
+  }
+  function screens(stage) {
+    if (stage.key === 'design') return [{key:'infrastructure',label:'Infrastructure architecture'},{key:'ai',label:'AI architecture'}];
+    if (stage.key === 'prototype') return [{key:'lead-gen',label:'Lead Gen form'},{key:'admin',label:'Admin Portal'}];
+    return stage.views;
+  }
+  function isAdmin(user, workspaceId, session) {
+    if (user?.admin) return true;
+    var workspace = AIAE.workspace(workspaceId);
+    return !!(workspace && members(session || {},workspace).some(function (member) {
+      return member.userId===user?.id && member.roles?.includes('admin');
+    }));
+  }
+  function permits(ctx, stage, key) {
+    var ws = ctx.ws;
+    if (!ws) return false;
+    if (isAdmin(ctx.user,ws.id,ctx.session)) return true;
+    var policy = ctx.session.p_wsRoleScreens?.[ws.id];
+    var member = members(ctx.session, ws).find(function (m) { return m.userId === ctx.user?.id; });
+    // Existing demo checkpoints can open another market before it has configured access.
+    if (!member) return !!(AIAE.preview && !policy && !ctx.session.p_wsMembers?.[ws.id]);
+    if (!policy && !member.screenRoles) return true;
+    return ownerRoles(member).some(function (role) {
+      var grants = policy?.[role];
+      return !grants || grants.includes(stage.key + '.' + key);
+    });
+  }
+  function visible(ctx, stage) {
+    return screens(stage).filter(function (screen) { return permits(ctx, stage, screen.key); });
+  }
+  function canView(ctx, stage, view) {
+    if (!stages().includes(stage) || stage === tools && view === 'overview') return true;
+    if (stage.key === 'data' && view === 'cases') return permits(ctx,AIAE.stage('cases'),'cases');
+    var options = visible(ctx, stage);
+    if (!view || stage.key === 'prototype' || stage.key === 'design') return options.length > 0;
+    var parent = {context:{package:'analysis',documents:'analysis'},test:{evidence:'final',running:'final'}}[stage.key];
+    var key = parent?.[view] || (stage.views.some(function (v) { return v.key === view; }) ? view : stage.views[0].key);
+    return options.some(function (screen) { return screen.key === key; });
+  }
+  AIAE.workspaceAccess = {roles:roles, ownerRoles:ownerRoles, members:members, stages:stages, stageFor:stageFor, screens:screens, visible:visible, canView:canView, isAdmin:isAdmin,
+    localUsers:localUsers, directoryEmail:directoryEmail, passwordHash:passwordHash};
+
   AIAE.defineWorkspaces([
     {
       id: 'ws-jp-digital-sales', name: 'Japan', shortName: 'Digital Sales', department: 'Digital Sales',
       market: 'JP', region: 'Japan', instance: 'Digital Sales AIAE instance',
       description: 'Lead management systems for MetLife Digital Sales. Proof of concept on sample data.',
       members: [
+        { userId: 'p-jp-admin', roles: ['admin'], ssoGroup: 'AIAE-JP-Workspace-Admins' },
         { userId: 'u-aiko', roles: ['requester', 'businessOwner', 'designReviewer', 'prReviewer'], ssoGroup: 'AIAE-JP-DigitalSales-Owners' },
         { userId: 'p-priya', roles: ['viewer'], ssoGroup: 'AIAE-JP-DigitalSales-Viewers' },
         { userId: 'p-kenji', roles: ['dataOwner'], ssoGroup: 'AIAE-JP-DigitalSales-Approvers' },

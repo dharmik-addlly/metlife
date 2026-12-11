@@ -54,13 +54,19 @@ test('email/password login validates credentials, selects identities and signs o
     submit('ishaan.verma@example.com', 'Demo123!');
     await wait(1400);
     const admin = {...AIAE.store.get().session};
-    const destination = new URL(AIAE.nav.href('admin', {ws: admin.workspaceId}), location.href);
+    const destination = new URL(AIAE.nav.href('systems', {ws: admin.workspaceId}), location.href);
     const leavesPreview = !AIAE.preview && !destination.searchParams.has('preview') && !destination.searchParams.has('tour');
     const savedAdmin = JSON.parse(localStorage.getItem(AIAE.store.key)).session.userId;
+    AIAE.runAction('p-index-signout');
+    await wait(60);
+    submit('akira.watanabe@example.com', 'Demo123!');
+    await wait(1400);
+    const market = {...AIAE.store.get().session};
     const passwordsStored = /Demo123!|wrong-password/.test(JSON.stringify(AIAE.store.get()) + JSON.stringify(localStorage) + window.name);
     return {initial, emptyBlocked, malformedBlocked, wrongBlocked, unknownBlocked,
       errorVisible, errorText, passwordCleared, busy, standard: {signedIn: standard.signedIn, userId: standard.userId},
-      signedOut, admin: {signedIn: admin.signedIn, userId: admin.userId}, routes, passwordsStored, leavesPreview, savedAdmin};
+      signedOut, admin: {signedIn: admin.signedIn, userId: admin.userId},
+      market: {signedIn:market.signedIn,userId:market.userId}, routes, passwordsStored, leavesPreview, savedAdmin};
   })()`, ['index.html?coach=0',
     'index.html?view=sign-in&firstrun=1&tsys=jp-newsletter&tour=0&coach=0',
     'index.html?view=sign-in&tour=0&preview=1&freeze=1&coach=0'], 9571);
@@ -75,8 +81,9 @@ test('email/password login validates credentials, selects identities and signs o
     assert.match(result.errorText, /Invalid email or password/);
     assert.deepEqual(result.standard, {signedIn: true, userId: 'u-aiko'});
     assert.deepEqual(result.admin, {signedIn: true, userId: 'p-admin'});
-    assert.deepEqual(result.routes.map(route => route.page), ['systems', 'admin']);
-    assert.ok(result.routes.every(route => route.params.ws === 'ws-jp-digital-sales'));
+    assert.deepEqual(result.market, {signedIn:true,userId:'p-jp-admin'});
+    assert.deepEqual(result.routes.map(route => route.page), ['systems', 'systems', 'systems']);
+    assert.deepEqual(result.routes.map(route=>route.params.ws),['ws-jp-digital-sales','all','ws-jp-digital-sales']);
     assert.equal(result.passwordsStored, false);
     assert.equal(result.leavesPreview, true);
     assert.equal(result.savedAdmin, 'p-admin');

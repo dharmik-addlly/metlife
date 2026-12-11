@@ -24,7 +24,7 @@
     { key: 'data', label: 'Data Design', role: 'dataOwner', help: 'Mappings, data flows and the ER model.' },
     { key: 'design', label: 'Solution Design', role: 'designReviewers', help: 'System, infrastructure and AI architecture.' },
     { key: 'cases', label: 'Test Cases', role: 'qaLead', help: 'Requirement coverage, cases and expected results.' },
-    { key: 'prototype', label: 'Interactive Prototype', role: 'businessOwner', help: 'Interactive screens and workflow review.' },
+    { key: 'prototype', label: 'Interactive preview', role: 'businessOwner', help: 'Interactive screens and workflow review.' },
     { key: 'synthetic', label: 'Synthetic Test Data', role: 'qaLead', help: 'Generated or uploaded records, ER validation and dataset approval.' },
     { key: 'plan', label: 'Implementation Plan', role: 'designReviewers', help: 'Build tasks, dependencies and estimates.' },
     { key: 'test', label: 'Application Testing & Handover', role: 'qaLead', help: 'Regression, test evidence, the handover pack and Business UAT sheet.' }

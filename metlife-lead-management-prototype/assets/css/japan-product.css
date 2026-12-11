@@ -46,13 +46,14 @@
 .jp-app[data-theme="dark"] .jp-sidebar nav button[aria-current="page"] {color:#fff;background:#214569;box-shadow:inset 3px 0 #9acbff;}
 .jp-app .jp-main {padding:12px 12px 64px;min-width:0;}
 .jp-app .jp-main>.jp-content {max-width:1440px;margin:auto;padding:0;border:0;border-radius:0;box-shadow:none;background:transparent;gap:12px;}
+.jp-app .jp-back {display:inline-flex;align-self:flex-start;justify-self:start;width:fit-content;max-width:100%;min-height:36px;margin:0 0 4px;color:var(--link);}
 .jp-app .jp-card,.jp-app .jp-register,.jp-app .jp-intake-sheet,.jp-app .jp-ref-surface {
   border:1px solid var(--border);border-radius:22px;background:var(--bg-surface);box-shadow:var(--jp-surface-shadow);}
 .jp-app .jp-card {padding:16px;}
 .jp-app .jp-card-head h2 {font-size:15px;line-height:1.4;font-weight:650;color:var(--text);}
 .jp-app .jp-btn {border-radius:999px;}
-.jp-app .jp-btn.is-primary {background:linear-gradient(100deg,#0b4aa6,#004eb2,#003b86);color:white;border-color:transparent;}
-.jp-app[data-theme="dark"] .jp-btn.is-primary {background:linear-gradient(#40382f,#29231e);border-color:#746043;color:#f5ecd8;}
+.jp-app .jp-btn.is-primary {--button-gradient:linear-gradient(100deg,#0b4aa6,#004eb2,#003b86);color:white;border-color:transparent;}
+.jp-app[data-theme="dark"] .jp-btn.is-primary {--button-gradient:linear-gradient(#40382f,#29231e);border-color:#746043;color:#f5ecd8;}
 .jp-app .jp-kpis {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;border:0;overflow:visible;background:transparent;}
 .jp-app .jp-kpi {position:relative;min-height:146px;display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;padding:15px;border:1px solid var(--border);border-radius:22px;background:var(--bg-surface);box-shadow:var(--jp-surface-shadow);}
 .jp-app .jp-kpi-icon,.jp-ref-metrics i {display:inline-grid;place-items:center;width:36px;height:36px;border-radius:12px;background:#edf5ff;color:#0b5fff;border:1px solid #d6e7ff;}
@@ -103,13 +104,21 @@
 .jp-auth-form h2 {font-size:25px;color:inherit;}
 .jp-auth-form .jp-form {display:grid;text-align:left;margin:25px 0 12px;border:1px solid #e7e9ef;border-radius:17px;padding:24px;box-shadow:0 4px 24px rgb(15 23 42 / 6%);}
 .jp-auth-form .jp-demo {text-align:left;}
-.jp-auth-form .jp-form-foot .jp-btn {width:100%;background:linear-gradient(100deg,#7c3aed,#5b21b6);border-color:transparent;border-radius:12px;box-shadow:0 10px 24px rgb(124 58 237 / 24%);}
+.jp-auth-form .jp-form-foot .jp-btn {width:100%;--button-gradient:linear-gradient(100deg,#7c3aed,#5b21b6);border-color:transparent;border-radius:12px;box-shadow:0 10px 24px rgb(124 58 237 / 24%);}
 .jp-product .jp-auth-form .jp-field input {height:48px;border-radius:12px;background:white;color:#182034;}
 .jp-auth[data-theme="dark"] .jp-auth-form {background:#0c0c0d;color:#fafafa;}
 .jp-auth[data-theme="dark"] .jp-auth-form :is(p,label,.jp-check,summary) {color:#cbcbd4;}
 .jp-auth[data-theme="dark"] .jp-auth-form .jp-form,.jp-auth[data-theme="dark"] .jp-auth-theme {background:#161618;color:#eee;border-color:#35353d;}
 .jp-auth[data-theme="dark"] .jp-field input {background:#1c1c1f;color:#fafafa;border-color:#3b3b42;}
-.jp-auth[data-theme="dark"] .jp-form-foot .jp-btn {background:linear-gradient(#463c30,#262018);color:#f1e4cd;}
+.jp-auth[data-theme="dark"] .jp-form-foot .jp-btn {--button-gradient:linear-gradient(#463c30,#262018);color:#f1e4cd;}
+/* Keep the gradient painted throughout hover; only its opaque blend color changes. */
+.jp-product .jp-btn.is-primary,
+.jp-product .jp-btn.is-primary:hover:not(:disabled) {
+  background:var(--button-gradient,linear-gradient(180deg,color-mix(in srgb,var(--primary) 82%,white),var(--primary))) var(--button-tint,#fff);
+  background-blend-mode:var(--button-blend,multiply);
+}
+.jp-product [data-theme="dark"] {--button-tint:#000;--button-hover-tint:#191919;--button-blend:screen;}
+.jp-product .jp-btn.is-primary:hover:not(:disabled) {background-color:var(--button-hover-tint,#dedede);}
 @media(max-width:1023px){
   .jp-app .jp-topbar {min-height:56px;height:56px;padding:6px 10px;}
   .jp-app .jp-topbar .jp-nav-open {display:grid;}
@@ -229,3 +238,70 @@
 }
 .jp-followup h3, .jp-evidence-block h3 {margin-block:0 .5rem;}
 .jp-followup p, .jp-evidence-block p {max-width:72ch;}
+
+/* Keep sign-in within the available viewport, including the AIAE preview toolbar. */
+.jp-auth {
+  height:calc(100dvh - var(--jp-preview-bar-height,0px));
+  min-height:0;
+}
+.jp-product:has(>.jp-auth) {min-height:0;}
+.jp-auth-form, .jp-auth-story {min-height:0; overflow-y:auto;}
+.jp-auth-form {height:100%; padding:50px clamp(18px,3vw,48px) 18px; align-items:safe center;}
+.jp-auth-form .jp-auth-mark {width:44px; height:44px; margin-bottom:8px; padding:8px;}
+.jp-auth-form h2 {margin-bottom:4px;}
+.jp-auth-form .jp-form {margin:14px 0 8px; padding:16px 20px; gap:12px;}
+.jp-auth-form .jp-demo {margin:8px 0;}
+.jp-auth-form .jp-demo ul {padding-inline-start:20px;}
+.jp-auth-story {padding-block:clamp(18px,4vh,32px); gap:clamp(14px,3vh,28px);}
+.jp-auth-story .jp-auth-path {margin-top:20px;}
+@media(max-height:740px) {
+  .jp-auth-form .jp-auth-mark {display:none;}
+  .jp-auth-form .jp-form-foot .jp-btn, .jp-product .jp-auth-form .jp-field input {height:42px; min-height:42px;}
+}
+.jp-app[data-screen-name="users"] .jp-form {max-width:720px;}
+
+.jp-product:has(.jp-app[data-screen-name="users"]), .jp-app[data-screen-name="users"] {
+  min-height:calc(100dvh - var(--jp-preview-bar-height,0px));
+}
+.jp-app[data-screen-name="users"] {grid-template-rows:56px minmax(calc(100dvh - 56px - var(--jp-preview-bar-height,0px)),1fr);}
+.jp-app[data-screen-name="users"] .jp-main {padding-bottom:20px;}
+@media(min-width:1024px) {
+  .jp-app[data-screen-name="users"] {grid-template-rows:74px minmax(calc(100dvh - 74px - var(--jp-preview-bar-height,0px)),1fr);}
+  .jp-app[data-screen-name="users"] .jp-sidebar {height:calc(100dvh - var(--jp-preview-bar-height,0px));}
+}
+@media(max-width:740px) {
+  .jp-app[data-screen-name="users"] .jp-page-head {flex-direction:row;align-items:center;}
+  .jp-app[data-screen-name="users"] .jp-form {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;}
+  .jp-app[data-screen-name="users"] .jp-field:has(input), .jp-app[data-screen-name="users"] .jp-form-foot {grid-column:1/-1;}
+  .jp-app[data-screen-name="users"] .jp-field {gap:3px;}
+}
+
+.jp-demo-control {position:relative;}
+.jp-demo-control > button[aria-expanded="true"] {color:var(--primary);background:var(--jp-soft);}
+.jp-demo-control > button[aria-expanded="true"] svg:last-child {transform:rotate(180deg);}
+.jp-demo-body {position:absolute;z-index:12;top:calc(100% + 6px);width:min(292px,calc(100vw - 16px));max-height:min(62dvh,470px);overflow:auto;overscroll-behavior:contain;display:grid;gap:10px;padding:12px;background:var(--bg-surface);color:var(--text);text-align:start;border:1px solid var(--border);border-radius:12px;box-shadow:var(--jp-surface-shadow);font-size:13px;line-height:1.45;}
+.jp-demo-body[hidden] {display:none;}
+.jp-demo-body :is(h3,p) {margin:0;}
+.jp-demo-body p {color:var(--text-2);}
+.jp-demo-body h3,.jp-demo-stage strong {font-size:13px;}
+.jp-demo-stage {display:grid;justify-items:start;gap:6px;padding-bottom:10px;border-bottom:1px solid var(--border);}
+.jp-demo-stage details {max-width:100%; overflow-wrap:anywhere;}
+.jp-demo-events {display:grid;gap:0;}
+.jp-demo-event {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;border:0;border-radius:5px;background:transparent;color:var(--text);font:inherit;padding:6px 8px;text-align:start;cursor:pointer;}
+.jp-demo-event:is(:hover,:focus-visible) {background:var(--jp-soft);}
+.jp-demo-event span {color:var(--text-3);font-variant-numeric:tabular-nums;}
+.jp-demo-event[data-event="bounce"] {margin-top:4px;border-top:1px solid var(--border);border-radius:0;}
+.jp-demo-event:is([data-event="bounce"],[data-event="unsubscribe"]) {color:var(--danger,var(--text));}
+.jp-demo-score summary,.jp-demo-stage summary {color:var(--link);cursor:pointer;}
+.jp-demo-score .jp-form {grid-template-columns:minmax(0,1fr);margin-top:10px;}
+@media(pointer:coarse){.jp-demo-event {min-height:44px;}}
+
+.jp-permissions .jp-permission-intro {margin:0 0 16px;color:var(--text-2);}
+.jp-permissions .jp-form {grid-template-columns:minmax(0,1fr);gap:16px;}
+.jp-permission-purposes {min-width:0;margin:0;padding:0;border:0;}
+.jp-permission-purposes legend {padding:0;font-size:14px;font-weight:600;color:var(--text);}
+.jp-permission-purposes p,.jp-permission-source small,.jp-permission-effect {color:var(--text-3);font-size:13px;}
+.jp-permission-purposes .jp-check {margin-top:6px;}
+.jp-permission-source small {display:block;margin-top:4px;}
+.jp-form:has([name="permission"] option[value="unknown"]:checked) .jp-permission-purposes,
+.jp-form:has([name="permission"] option[value="granted"]:checked) .jp-permission-effect {display:none;}

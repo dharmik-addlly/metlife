@@ -717,7 +717,7 @@
     if(AIAE.ui && AIAE.ui.beginStageNavigation){var stage=AIAE.stageByPage(pageKey);AIAE.ui.beginStageNavigation(stage?AIAE.stageLabel(stage,(AIAE.ctx().sys||{}).market):null);}
     location.href = href(pageKey, p);
   }
-  function setView(view, extra) {
+  function setView(view, extra, entry) {
     if (currentPageKey === 'context' && (view === 'clarify' || view === 'questions')) view = 'conversation';
     var q = parseQuery(location.search);
     var next = Object.assign({}, q, parseHash(location.hash));
@@ -728,8 +728,20 @@
     });
     var qs = buildQuery(next);
     var url = hereUrl() + (qs ? '?' + qs : '');
-    var ok = replaceUrl(url);
-    if (ok) {
+    var ok;
+    if (entry) {
+      var method = entry.push ? 'pushState' : 'replaceState';
+      try {
+        history[method](entry.state, '', url);
+      } catch (e) {
+        // File previews can restrict query changes while allowing same-document fragments.
+        var fragment = new URLSearchParams(qs);
+        Object.keys(q).forEach(function(k){if(!fragment.has(k))fragment.set(k,'');});
+        history[method](entry.state, '', '#' + fragment.toString());
+      }
+      ok = true;
+    } else ok = replaceUrl(url);
+    if (ok && !entry) {
       /* Verify the browser really took it (some file:// setups ignore the call silently). */
       var check = parseQuery(location.search);
       ok = (next.view || '') === (check.view || '');
@@ -835,7 +847,7 @@
       || (currentPageKey==='design'&&['design-request-changes','design-gate-approve','review-resolve'].indexOf(name)!==-1)
       || (currentPageKey==='data'&&['data-demo-review-confirm','data-approve-sources','data-approve-mapping','data-approve-flow','data-approve-model'].indexOf(name)!==-1)
       || (currentPageKey==='cases'&&name==='cases-approve-version')
-      || (currentPageKey==='prototype'&&['jp-go','jp-action','jp-pick','jp-search'].indexOf(name)!==-1)
+      || (currentPageKey==='prototype'&&['jp-go','jp-back','jp-action','jp-pick','jp-search'].indexOf(name)!==-1)
       || (currentPageKey==='interactive-prototype'&&name==='wf-prototype-approve')
       || (currentPageKey==='synthetic-data'&&name==='sd-approve')
       || (currentPageKey==='requirements'&&['req-review','req-unreview','req-answer','req-q-reopen'].indexOf(name)!==-1)

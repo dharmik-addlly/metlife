@@ -32,15 +32,42 @@ async function verifyPreviewScreens(){
   tray.querySelector('[data-command=notification-read]').click();
   const marked=document.querySelector('[data-command=notifications]').getAttribute('aria-label').includes('0 unread');
   await new Promise(resolve=>setTimeout(resolve,220));
-  go('settings');form('member-edit').closest('details').open=true;
-  await submit('member-edit',{email:'ops.viewer@example.test',name:'Sample viewer',role:'Viewer',access:'Active'});
+  document.querySelector('.jp-sidebar [data-screen=users]').click();await A.productLoading.idle();
+  document.querySelector('[data-command=member-new]').click();
+  await submit('member-create',{email:'ops.viewer@example.test',name:'Sample user',role:'Manager',access:'Active',password:'Initial-pass-1'});
+  const openMember=()=>document.querySelector('[data-command=member-select][data-id="ops.viewer@example.test"]').click();
+  openMember();await submit('member-edit',{name:'Updated viewer',role:'Viewer',access:'Inactive',password:'Changed-pass-2'});
+  J.action(A.ctx(),{dataset:{command:'signout'}});
+  const tryLogin=async(password)=>{const f=form('login');f.elements.email.value='ops.viewer@example.test';f.elements.password.value=password;f.requestSubmit();await A.productLoading.idle();return !!form('login')?.querySelector('.jp-form-error').textContent;};
+  const inactiveBlocked=await tryLogin('Changed-pass-2');
+  await signIn('admin@example.test');go('users');openMember();await submit('member-edit',{name:'Updated viewer',role:'Viewer',access:'Active'});
   go('profile');await submit('profile-edit',{name:'Operations administrator'});
   const profile=document.querySelector('main').textContent.includes('Operations administrator');
   go('settings');await submit('runtime',{intake:'manual',scan:'On',seconds:120,limit:10});
+  if(form('scenario-demo'))throw Error('Demo generation is still in Settings');
+  async function openDemoForm(){
+    go('leads');
+    document.querySelector('main [data-screen=capture]').click();await A.productLoading.idle();
+    const header=document.querySelector('.jp-intake-sheet .jp-page-head'),button=header.querySelector('button[aria-controls="jp-demo-generator"]');
+    const buttonBox=button.getBoundingClientRect(),titleBox=header.querySelector('h1').getBoundingClientRect();
+    if(buttonBox.top>=titleBox.bottom||buttonBox.left<titleBox.right||Math.abs(header.getBoundingClientRect().right-buttonBox.right)>4)throw Error('Generator button is not at the right of the title');
+    const enquiry=form('capture').elements.name;
+    enquiry.value='Unsubmitted enquiry';
+    button.click();button.click();
+    if(form('scenario-demo').checkVisibility()||button.getAttribute('aria-expanded')!=='false'||enquiry.value!=='Unsubmitted enquiry')throw Error('Toggling the generator disturbed the enquiry');
+    button.click();
+    const demo=form('scenario-demo');
+    if(!demo.checkVisibility()||demo.elements.scenario.options.length!==7||
+       Array.from(demo.elements.count.options,o=>o.value).join(',')!=='1,2,3,4,5,6,7,8,9,10')throw Error('Missing scenario or batch size');
+  }
+  await openDemoForm();
   await submit('scenario-demo',{scenario:'S4',count:1});
   const dormant=s.leads[0];
+  if(document.querySelector('.jp-register-row')?.dataset.id!==dormant.id)throw Error('Generated lead missing from register');
+  go('settings');
   document.querySelector('[data-command=scan-dormant]').click();await A.productLoading.idle();
   const revival=dormant.stage==='Revival review'&&s.rules.scan.eligible>0;
+  await openDemoForm();
   await submit('scenario-demo',{scenario:'S1',count:2});
   const leads=s.leads.slice(0,2),manual=leads.every(l=>l.stage==='New');
   go('campaigns');await submit('ops-batch',{scenario:'S1',count:2});
@@ -66,8 +93,9 @@ async function verifyPreviewScreens(){
   await submit('bulk-content',{facts:true,note:'Checked both recipients, draft copy and disclosures.'});
   const bulk=boxes.length===2&&leads.every(l=>l.messages.at(-1).approved)&&leads.every(l=>l.sent===0);
   go('review-detail',dormant.id);
-  J.action(A.ctx(),{dataset:{command:'signout'}});await signIn('ops.viewer@example.test');
-  go('settings');const access=!form('member-edit')&&!form('runtime');
+  J.action(A.ctx(),{dataset:{command:'signout'}});const oldPasswordBlocked=await tryLogin('Initial-pass-1');await submit('login',{email:'ops.viewer@example.test',password:'Changed-pass-2'});
+  go('users');const restricted=!document.querySelector('[data-screen=users], [data-command=member-new]') && !document.querySelector('.jp-app[data-screen-name=users]');
+  go('settings');const access=inactiveBlocked&&oldPasswordBlocked&&restricted&&!form('member-edit')&&!form('runtime');
   return {notices,marked,japanese,guarded,profile,revival,manual,batch,activity,report,matched,bulk,access};
 }
 for(const width of [1440,390])test('Preview operations and role boundaries at '+width+'px',()=>{

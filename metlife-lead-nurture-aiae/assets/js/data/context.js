@@ -401,6 +401,49 @@
   };
   H.isUnclearAnswer=function(value){return H.isMissingAnswer(value)||/^(?:yes|no|ok|okay|sure|fine|same|as above|confirmed)[.!]?$/i.test(String(value).trim())||/\b(not sure|unsure|maybe|tbd|to be decided|not decided|don.t know)\b/i.test(String(value));};
   H.hasClearAnswer=function(question){return question.status==='answered'&&!H.isUnclearAnswer(question.answerLabel||question.answer);};
+  var optionalClarifications = ['brd-follow-up', 'brd-duplicates', 'brd-outcome-reporting', 'brd-process-gaps'];
+  H.clarificationRequired = function (q) { return !!q.required && !optionalClarifications.includes(q.id); };
+  H.clarificationOmitted = function (q) {
+    return !H.clarificationRequired(q) && q.status === 'skipped' && q.skippedByChoice;
+  };
+  H.clarificationIssue = function (q, value) {
+    var text = String(value || '').trim();
+    if (!text && !H.clarificationRequired(q)) return '';
+    if (H.isUnclearAnswer(text) || /^(?:as (?:usual|needed|required|appropriate)|(?:we )?(?:use |follow )?(?:the )?(?:usual|standard|existing|current|normal|same|company) (?:process|rules?|polic(?:y|ies)|procedure|approach)|(?:see|refer to) (?:the )?(?:document|brief|source|policy|attachment)|ask (?:the )?team|will (?:check|confirm)(?: later)?|pending|ask|it depends)[.!?…]*$/i.test(text)) {
+      return q.hint || 'Please confirm a specific answer. ' + q.text;
+    }
+    if (q.id === 'brd-permission') {
+      if (!/\b(?:email|e-mail|phone|calls?|sms|text|whatsapp|chat|mail|push|messages?|no (?:outbound |direct )?contact)\b/i.test(text)) return 'Which channels are allowed, or is outbound contact excluded?';
+      if (!/\b(?:consent|permission|opt[- ]?(?:in|out)|authori[sz]\w+|agree[sd]?|no (?:outbound |direct )?contact)\b/i.test(text)) return 'Where is permission recorded and what prevents contact when it is missing or withdrawn?';
+      if (!/\b(?:limits?|maximum|cap|per (?:lead|day|week|month)|every|within|hours?|days?|weeks?|months?|stop|no (?:outbound |direct )?contact|no more than)\b/i.test(text)) return 'What contact limits apply, such as allowed hours, frequency, or when to stop?';
+    }
+    if (q.id === 'brd-data' && !/\b(?:connect\w*|integrat\w*|sync\w*|transfer\w*|share\w*|send\w*|receiv\w*|manual\w*|import\w*|export\w*|same system|single system|no other systems?|standalone|separate|one system|same platform|only system|feeds?|api)\b/i.test(text)) {
+      return 'How do these systems share data today? If the data stays in one system or is transferred manually, confirm that.';
+    }
+    return '';
+  };
+  H.additionalClarifications = function (c, definitions) {
+    var separate = (c.clarifications || []).some(function (q) { return q.id === 'clarify-readiness' || q.referenceVersion && q.referenceVersion === AIAE.japanReference?.version; });
+    var decisions = separate ? [] : (definitions || []).flatMap(function (def) {
+      var record = (c.questions || []).find(function (q) { return q.id === def.id; });
+      if (!record || record.inheritedFrom || ['goal','journeys','measures'].includes(def.panel) || !def.required && def.type !== 'conflict') return [];
+      return [Object.assign({}, def, record, {required:true,additional:true,origin:'decision'})];
+    });
+    return decisions.concat((c.packageQuestions || []).map(function (q) {
+      return Object.assign({}, q, {required:q.required !== false,additional:true,origin:'package'});
+    }));
+  };
+  H.clarificationsOpen = function (sys, content) {
+    var c = sys.context || {};
+    return (c.clarifications || []).concat(H.additionalClarifications(c, content.questions)).filter(function (q) {
+      return H.clarificationRequired(q) && (!H.hasClearAnswer(q) || H.clarificationIssue(q, q.answerLabel || q.answer) || q.secondaryUnknown);
+    });
+  };
+  H.clarificationHold = function (sys, content) {
+    if (AIAE.preview || sys.gates?.context?.status === 'approved') return '';
+    var count = H.clarificationsOpen(sys, content).length;
+    return count ? 'Return to Clarification questions to resolve ' + AIAE.util.plural(count, 'required answer') + ' before continuing.' : '';
+  };
   function L() { return AIAE.lifecycle; }
   function metrics(sys) { return (sys && sys.metrics) || {}; }
   H.files = function (sys, content) {
@@ -531,7 +574,10 @@
       var key = mapping[q.id] || q.id, topic = topics.filter(function (t) { return t.id === key; })[0];
       if (!topic) { var def = added[key] || { title: q.topic || q.text, icon: 'file-text' }; topic = { id: key, title: def.title, icon: def.icon, facts: [], clarificationIds: [], pendingAnswers: [] }; topics.push(topic); }
       topic.clarificationIds.push(q.id);
-      if (!H.hasClearAnswer(q)) { topic.pendingAnswers.push({ id: q.id, text: q.text, status: q.status==='answered'&&H.isMissingAnswer(q.answerLabel||q.answer)?'skipped':q.status }); return; }
+      if (!H.hasClearAnswer(q) || H.clarificationIssue(q,q.answerLabel || q.answer)) {
+        if (!H.clarificationOmitted(q)) topic.pendingAnswers.push({id:q.id,text:q.text,status:'pending'});
+        return;
+      }
       var text = q.answerLabel || q.answer || '';
       if (q.secondaryAnswerLabel && !H.isUnclearAnswer(q.secondaryAnswerLabel)) text += '\n' + (q.secondary && q.secondary.label || 'Success measures') + ': ' + q.secondaryAnswerLabel;
       topic.facts.push({ id: 'answer-' + q.id, text: text, clarificationId: q.id, label: q.topic || q.text, by: q.answeredBy || null, at: q.at || null,
@@ -685,7 +731,8 @@
   H.approveUnderstanding = function (sys, content, actorId) {
     if (AIAE.preview) return { ok: false, reason: 'The preview cannot approve saved work.' };
     if (!actorId || AIAE.store && AIAE.store.get().session.userId !== actorId || (!AIAE.prototypeApprovalsOpen && H.understandingReviewers(sys).indexOf(actorId) === -1) || !AIAE.person(actorId)) return { ok: false, reason: 'Only the assigned Context reviewer can approve this understanding.' };
-    if (!AIAE.prototypeApprovalsOpen && (sys.context.clarifications || []).some(function (q) { return q.status === 'pending'; })) return { ok: false, reason: 'Save your clarification answers before approval.' };
+    var hold = H.clarificationHold(sys, content);
+    if (hold) return {ok:false, reason:hold};
     if (!AIAE.prototypeApprovalsOpen && (!(sys.context.sources || []).length || sys.context.sources.some(function (s) { return s.status !== 'read' && s.status !== 'quarantined' && s.status !== 'unreadable'; }))) return { ok: false, reason: 'Finish processing the inputs before approval.' };
     if (H.currentUnderstandingApproval(sys, content)) return { ok: false, reason: 'This understanding is already approved.' };
     var record = { number:(sys.context.understandingApprovals||[]).length+1,by: actorId, at: Date.now(), basis: H.understandingBasis(sys, content),document:AIAE.util.clone(H.understandingDocument(sys,content)) };
@@ -712,7 +759,7 @@
     }); });
     var unknowns = [];
     (c.clarifications || []).forEach(function (q) {
-      if (q.status === 'skipped') unknowns.push({ id: q.id, text: q.text, ownerId: q.unknown && q.unknown.ownerId || null, action: q.unknown && q.unknown.action || null, sourceRef: q.sourceRef || null });
+      if (q.status === 'skipped' && !H.clarificationOmitted(q)) unknowns.push({ id: q.id, text: q.text, ownerId: q.unknown && q.unknown.ownerId || null, action: q.unknown && q.unknown.action || null, sourceRef: q.sourceRef || null });
       if (q.secondaryUnknown) unknowns.push({ id: q.id + '-secondary', text: (q.secondary && q.secondary.label || 'Success measure') + ' · ' + q.text, ownerId: q.secondaryUnknown.ownerId || null, action: q.secondaryUnknown.action || null, sourceRef: q.sourceRef || null });
     });
     brief.assumptions.forEach(function(item){if(!unknowns.some(function(row){return row.id===item.id;}))unknowns.push({id:item.id,text:item.label+' — '+item.reason,workingBasis:item.workingBasis,ownerId:null,action:null});});
@@ -759,6 +806,8 @@
   };
   H.packageReadiness = function (sys, content) {
     var c = sys.context || {}, sources = c.sources || [], reasons = [];
+    var hold = H.clarificationHold(sys, content);
+    if (hold) reasons.push(hold);
     if (AIAE.prototypeApprovalsOpen) return reasons;
     var people = Object.keys(AIAE.registry.people || {}).map(function (id) { return AIAE.registry.people[id]; }).filter(function (p) { return p.market === sys.market || p.roles && p.roles[sys.workspaceId]; });
     function owner(id) { return people.some(function (p) { return p.id === id; }); }
@@ -769,7 +818,6 @@
     var reviewed = sources.map(function (s) { return { id: s.id, docId: s.docId || null, name: s.name, bytes: s.bytes || null, status: s.status, unreadable: !!s.unreadable, quarantineReason: s.quarantineReason || null, version: s.version || null, ownerId: s.ownerId || null, permittedUse: s.permittedUse || null, metadataPending: s.metadataPending ? { ownerId: s.metadataPending.ownerId || null, action: s.metadataPending.action || null } : null }; });
     if (!c.sourceDetails || !Array.isArray(c.sourceDetails.sources) || JSON.stringify(c.sourceDetails.sources) !== JSON.stringify(reviewed) || sources.some(function (s) { return (!s.version || !owner(s.ownerId) || !s.permittedUse) && !(s.metadataPending && owner(s.metadataPending.ownerId) && s.metadataPending.action); })) reasons.push('Source details need a current review and responsibility for missing metadata.');
     if (sources.some(function (s) { return !s.permittedUse; })) reasons.push('Permitted use must be recorded for every source before drafting.');
-    if ((c.clarifications || []).some(function (q) { return q.status === 'skipped' && (!q.unknown || !owner(q.unknown.ownerId) || !q.unknown.action) || q.secondaryUnknown && (!owner(q.secondaryUnknown.ownerId) || !q.secondaryUnknown.action); })) reasons.push('Questionnaire unknowns need an Input owner and Next action.');
     var conflictDef = (content.questions || []).filter(function (q) { return q.type === 'conflict'; })[0];
     var rec = conflictDef && (c.questions || []).filter(function (q) { return q.id === conflictDef.id && H.hasClearAnswer(q) && q.answer !== 'ask'; })[0];
     (content.topics || []).forEach(function (topic) { (topic.facts || []).forEach(function (f) {
@@ -902,7 +950,7 @@
   });
   AIAE.defineJob('context.package', {
     agent: 'discovery', title: 'Drafting the context package',
-    canStart:function(sys){return !AIAE.preview&&(AIAE.prototypeApprovalsOpen||!!H.currentUnderstandingApproval(sys,AIAE.content(sys,'context')));},
+    canStart:function(sys){var content = AIAE.content(sys,'context');return !AIAE.preview&&!H.clarificationHold(sys,content)&&(AIAE.prototypeApprovalsOpen||!!H.currentUnderstandingApproval(sys,content));},
     signature:function(sys){return JSON.stringify(H.packageBasis(sys));},
     steps: function (sys, content) {
       return content.package.map(function (d) { return { id: d.id, label: 'Drafting the ' + d.title.toLowerCase() + '…', ms: 900, detail: d.purpose }; });
@@ -914,6 +962,8 @@
     },
     complete: function (sys, content) {
       var blocked = AIAE.prototypeApprovalsOpen||H.currentUnderstandingApproval(sys,content)?[]:['Approve the current overall understanding before drafting the Context Package.'];
+      var hold = H.clarificationHold(sys, content);
+      if (hold) blocked.unshift(hold);
       if (blocked.length) { sys.context.packageDraftHold = blocked; return; }
       H.upsertPackage(sys, content, 'draft', Date.now(), false);
       sys.context.packageDraftHold = null;
@@ -958,6 +1008,7 @@
   AIAE.defineStageView('context', function (sys) {
     if (!sys || !sys.context) return null;
     var c = sys.context;
+    if (H.clarificationHold(sys, AIAE.content(sys, 'context'))) return 'conversation';
     if ((c.package || []).length || (sys.gates && sys.gates.context && sys.gates.context.status === 'approved')) return 'analysis';
     if ((c.clarifications || []).some(function (q) { return q.status === 'pending'; }) || c.conversation) return 'conversation';
     return 'analysis';
@@ -981,7 +1032,7 @@
   function nextStep(sys) {
     var c = sys.context;
     if (!c) return null;
-    var clarifications = (c.clarifications || []).filter(function (q) { return q.status === 'pending'; }).length;
+    var clarifications = H.clarificationHold(sys, AIAE.content(sys,'context')) ? H.clarificationsOpen(sys, AIAE.content(sys,'context')).length : (c.clarifications || []).filter(function (q) { return q.status === 'pending'; }).length;
     if (clarifications) return { label: 'Continue the conversation (' + clarifications + ' questions)', view: 'conversation' };
     var running = sys.jobs && sys.jobs['context.analysis'] && sys.jobs['context.analysis'].status === 'running';
     if (running) return { label: 'AIAE is reading your documents', view: 'analysis', kind: 'wait' };

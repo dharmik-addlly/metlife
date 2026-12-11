@@ -121,7 +121,8 @@
   });
   var product={
     login:guide('Access the sample Lead Management workspace.','Use the demo account to explore the application screens.','The preview uses isolated sample records rather than a production account.'),
-    signup:guide('Create an account in the sample application.','Enter the account details and review the form requirements before submitting.'),
+    signup:guide('Sign in with your workspace account.','Contact your workspace admin if you need access.'),
+    users:guide('Manage access to this workspace.','Create a user, assign a role, reset a password or change account access.'),
     dashboard:guide('A summary of the sample lead pipeline and work requiring attention.','Open a lead or follow the pending review and handoff items to continue its workflow.'),
     capture:guide('Create a new enquiry while retaining its origin and permissions.','Enter the submitted contact details, enquiry type, source and consent evidence.','The enquiry can proceed through identity, permission and journey review.'),
     leads:guide('The current lead records and their next actions.','Search or filter the list, then open a lead to review its history and pending work.'),

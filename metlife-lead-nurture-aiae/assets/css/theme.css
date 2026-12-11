@@ -78,12 +78,6 @@
 
   .s-nav__item, .s-rail__row { border-radius: var(--r-md); }
   .s-nav__item { height: 36px; color: var(--n-700); }
-  .s-nav__item[aria-current="page"], .s-nav__item[aria-pressed="true"],
-  .s-rail__item[data-active="1"] > .s-rail__row {
-    background: var(--blue-50); color: var(--blue-800);
-  }
-  .s-nav__item[aria-current="page"]::before, .s-nav__item[aria-pressed="true"]::before,
-  .s-rail__item[data-active="1"] > .s-rail__row::after { left: -8px; width: 3px; height: 18px; background: var(--primary); }
 
   /* The "current system" card at the top of the system sidebar. */
   .s-mini {

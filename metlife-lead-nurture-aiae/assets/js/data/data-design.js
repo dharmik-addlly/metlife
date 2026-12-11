@@ -509,6 +509,19 @@
       return true;
     });
   }
+  function recordSourceVersion(sys, by) {
+    var data = st(sys), history = data.sourceVersions || (data.sourceVersions = U.clone(data.sourceApprovals || []));
+    var selected = sourceList(sys).map(function (source) { return source.id; });
+    var rows = allSources(sys).map(function (source) {
+      var row = sourceRecord(sys,source.id);
+      return {id:row.id,version:row.version,name:row.name,system:row.system,table:row.table,fields:U.clone(row.fields || [])};
+    });
+    var last = history.at(-1);
+    function signature(sources, ids) { return JSON.stringify([sources.map(function (row) { return [row.id,row.version]; }),ids]); }
+    if (!last || signature(last.sources,last.selectedSourceIds) !== signature(rows,selected)) {
+      history.push({number:(last?.number || 0)+1,at:Date.now(),by:by,selectedSourceIds:selected,sources:rows});
+    }
+  }
   function saveSource(sys, id, patch, by, expectedVersion, expectedProject) {
     if (!knownActor(sys, by)) return { ok:false, reason:'Select a known project reviewer.' };
     if (expectedProject !== sys.id) return {ok:false,reason:'This source editor belongs to another project.'};
@@ -524,7 +537,9 @@
     next.history = (prior.history || []).concat([old]);
     ['name','system','table','direction','sourceRef','sourceVersion','ownerId','permittedUse','permissionNote','provenance','fields','preview','file','pending'].forEach(function (key) { if (Object.prototype.hasOwnProperty.call(patch,key)) next[key] = U.clone(patch[key]); });
     next.version = prior.version + 1; next.updatedAt = Date.now(); next.updatedBy = by; next.review = null;
+    recordSourceVersion(sys,by);
     s.sourceRecords[id] = next; s.sources[id] = { status:'found', at:next.updatedAt }; s.matched = false; sync(sys);
+    recordSourceVersion(sys,by);
     return { ok:true, record:next };
   }
   function sourceReasons(sys, id) {
@@ -1296,12 +1311,14 @@
     // Validate every record before recording the single review across the source list.
     if (sources.some(function(src){return sourceRecord(sys,src.id).projectId!==sys.id;})) return {ok:false,reasons:['Review sources from this project only.']};
     var at=Date.now();
+    recordSourceVersion(sys,opts.by);
     st(sys).selectedSourceIds=ids.slice();
     sources.forEach(function(src){confirmSource(sys,src.id,{projectId:sys.id,version:sourceRecord(sys,src.id).version,by:opts.by,at:at});});
     var data=st(sys);
     data.sourceApprovals=data.sourceApprovals||[];
     var review={projectId:sys.id,number:data.sourceApprovals.length+1,by:opts.by,at:at,basis:mappingBasis(sys),selectedSourceIds:ids.slice(),sources:sources.map(function(src){return U.clone(sourceRecord(sys,src.id));})};
     data.sourceApprovals.push(review);
+    recordSourceVersion(sys,opts.by);
     return {ok:true,review:review};
   }
   function addSource(sys, src) {
@@ -1309,8 +1326,10 @@
     var s = st(sys);
     var id = 'src-added-' + (s.added.length + 1);
     var rec = Object.assign({ id: id, direction: 'in', icon: 'database', fieldCount: 0, at: Date.now(), by: who() }, src, { id: id, status:'needs-review', fieldCount:0, added:true });
+    recordSourceVersion(sys,src.by);
     s.added.push(rec);
     sync(sys);
+    recordSourceVersion(sys,src.by);
     return rec;
   }
   function setProtection(sys, id, on) { var s = st(sys); s.protection[id] = !!on; sync(sys); }

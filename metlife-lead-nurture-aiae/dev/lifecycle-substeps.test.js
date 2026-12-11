@@ -15,7 +15,7 @@ function browser(expression, pages, port, width = 1440) {
   });
 }
 
-test('only stages with multiple visible substeps expand in the lifecycle sidebar', () => {
+test('lifecycle groups link to each stage without duplicating single-view stages', () => {
   const cases = [
     ['context', 'context', 'analysis', 'context.ready', ['conversation', 'analysis']],
     ['requirements', 'requirements', 'review', 'requirements.review', []],
@@ -31,14 +31,14 @@ test('only stages with multiple visible substeps expand in the lifecycle sidebar
   const pages = cases.map(([,page,view,at]) => page+'.html?'+new URLSearchParams({sys:'jp-newsletter',view,at,u:'1',coach:'0'}));
   const results = browser(`(async()=>{
     for(let i=0;i<150&&!window.AIAE?.booted;i++)await new Promise(r=>setTimeout(r,40));
-    const item=document.querySelector('.s-rail__item[data-active="1"]'),parent=item.querySelector('a[aria-current="step"]');
-    return {stage:item.dataset.stage,parent:new URL(parent.href).pathname.split('/').pop(),
-      expanded:Number(item.dataset.expanded==='1'),
-      routes:[...item.querySelectorAll('.s-rail__sub')].map(link=>new URL(link.href).searchParams.get('view'))};
+    const link=document.querySelector('.s-rail__sub[aria-current="page"]');
+    const routes=[...document.querySelectorAll('a.s-rail__sub[data-stage="'+link.dataset.stage+'"]')];
+    return {stage:link.dataset.stage,parent:new URL(link.href).pathname.split('/').pop(),
+      count:routes.length, routes:routes.length>1?routes.map(item=>new URL(item.href).searchParams.get('view')):[]};
   })()`, pages, 9450);
   results.forEach((result,i)=>{
     const [stage,page,,,routes]=cases[i];
-    assert.deepEqual(result,{stage,parent:page+'.html',expanded:routes.length?1:0,routes},pages[i]);
+    assert.deepEqual(result,{stage,parent:page+'.html',count:routes.length||1,routes},pages[i]);
   });
 });
 

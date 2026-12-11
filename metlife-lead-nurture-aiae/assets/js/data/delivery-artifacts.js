@@ -69,6 +69,11 @@
   add('implementation-plan','Implementation plan',documentText(pack.plan,0));
   add('prototype-specification','Prototype specification',documentText(pack.prototype,0));
   add('approvals','Approval records',documentText(pack.approvals,0));
+  add('setup-and-operating-notes','Setup, operating notes and known limitations',[
+   '## Preview the prototype\nUnzip the complete pack. Serve the prototype folder locally and open index.html. This demo uses sample data and does not connect to MetLife sign-in or live integrations.',
+   '## Review and operate\nUse the approved implementation plan and approval record to confirm the version being handed over. Review application test evidence and record business test results in the Business UAT sheet. Keep that sheet with the release records.',
+   '## Known limitations\nThe recorded checks cover the browser prototype. The separate reference application, production CI, external integrations, security scans and business UAT are not verified by those checks. Follow the target environment and release instructions agreed with MetLife before any deployment.'
+  ].join('\n\n'));
   ['ai','infrastructure'].forEach(function(kind){
    out['documents/'+kind+'-architecture.svg']={title:kind==='ai'?'AI architecture diagram':'Infrastructure diagram',content:A.widgets.architecture.toSvg(kind,design,sys),encoding:'utf8',type:'image/svg+xml'};
   });

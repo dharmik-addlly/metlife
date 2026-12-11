@@ -134,8 +134,9 @@
   function pageHeader(ctx, list) {
     return h`<header class="s-pagehead p-systems-head" data-tour="welcome-cards">
       <div class="s-pagehead__text" data-tour="systems-page-intro"><h1 class="s-pagehead__title" id="s-page-title">Your projects</h1>
-        <p class="s-pagehead__sub">${ctx.marketScope.name} <span aria-hidden="true">·</span> ${U.plural(list.length, 'project')}</p></div>
-      ${list.length && ctx.marketScope.id === ctx.session.workspaceId ? h`<div class="s-pagehead__actions">${ctx.ui.button({ label: 'New project', variant: 'primary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })}</div>` : ''}
+        <p class="s-pagehead__sub">${AIAE.market(ctx.marketScope.market)?.name || ctx.marketScope.name} <span aria-hidden="true">·</span> ${U.plural(list.length, 'project')}</p></div>
+      <div class="s-pagehead__actions">${ctx.ui.button(Object.assign({label:'New project',variant:'primary',icon:'plus'},
+        ctx.regionalAdmin && !AIAE.workspace(ctx.marketScope.id) ? {action:'shell-new-project-market',haspopup:'menu'} : {href:ctx.nav.href('new-system',{step:'start',ws:ctx.marketScope.id})}))}</div>
     </header>`;
   }
   function guidance(ctx) {
@@ -155,17 +156,18 @@
   }
 
   /* ---------------------------------------------------------------- portfolio */
-  function kpis(ctx, list) {
-    var ui = ctx.ui;
-    var inUse = list.filter(function (s) { return s.status === 'in-use'; });
-    var waiting = pendingHere(ctx).length;
-    var hand = inUse.reduce(function (n, s) { return n + handoffs(s); }, 0);
-    return h`<div class="p-systems-kpis" data-tour="kpis">
-      ${ui.kpiTile({ label: 'In progress', value: list.length - inUse.length, hint: 'Design, build and review' })}
-      ${ui.kpiTile({ label: 'With outcome data', value: inUse.length, hint: 'Sample data' })}
-      ${ui.kpiTile({ label: 'Waiting for you', value: waiting, href: ctx.nav.href('approvals', {}), hint: waiting ? 'Open your approvals' : 'Nothing to approve' })}
-      ${ui.kpiTile({ label: 'Advisor handoffs', value: hand ? hand.toLocaleString('en-US') : 0, hint: 'Sample data' })}
-    </div>`;
+  function projectName(ctx, sys) {
+    var market = AIAE.market(sys.market);
+    return h`${ctx.regionalAdmin && market ? h`<span class="s-project-market" title="${market.name}">${sys.market}</span> ` : ''}<span>${sys.name}</span>`;
+  }
+  function projectSummary(ctx, list) {
+    var live = list.filter(function (sys) { return sys.status === 'in-use'; });
+    return h`<section class="p-systems-kpis" aria-label="Projects summary" data-tour="kpis">
+      ${ctx.ui.kpiTile({label:'In progress',value:list.length-live.length,hint:'Design, build and review'})}
+      ${ctx.ui.kpiTile({label:'With outcome data',value:live.length,hint:'Sample data'})}
+      ${ctx.ui.kpiTile({label:'Waiting for you',value:pendingHere(ctx).length,hint:'Open your approvals',href:ctx.nav.href('approvals')})}
+      ${ctx.ui.kpiTile({label:'Advisor handoffs',value:live.reduce(function (count, sys) { return count+handoffs(sys); },0).toLocaleString(),hint:'Sample data'})}
+    </section>`;
   }
   function stageOptions(ctx, list) {
     var seen = {}, out = [{ value: '', label: 'All stages' }];
@@ -213,7 +215,7 @@
       : h`<div class="p-systems-card__prog"><div class="p-systems-card__progrow"><span>Overall progress</span><span class="p-systems-card__pct">${prog.overallPct}%</span></div>${ui.progressBar(prog.overallPct, { size: 4, label: 'Sample progress', autoTone: false })}</div>`;
     return h`<li class="p-systems-cell"${dataAttrsFor(ctx, s)}><article class="p-systems-card${needs ? ' is-needs' : ''}"${raw(i === 0 ? ' data-tour="system-card"' : '')} aria-labelledby="p-sc-${s.id}">
       <div class="p-systems-card__top"><span class="p-systems-card__stage" data-live="${inUse ? '1' : '0'}">${inUse ? 'Business outcomes' : AIAE.stageLabel(stageKey, s.market)}</span><span class="p-systems-card__state">${inUse ? 'Sample data' : ownerState}</span></div>
-      <h2 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}">${s.name}</a></h2>
+      <h3 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}">${projectName(ctx,s)}</a></h3>
       <p class="p-systems-card__desc">${inUse ? String(s.description || '').replace(/ Running in the Japan POC environment on sample traffic\.$/, '') + ' · Sample data' : s.description}</p>
       ${body}
       <div class="p-systems-card__foot">
@@ -228,7 +230,7 @@
       var prog = L(ctx).progress(s), inUse = s.status === 'in-use';
       var next = inUse ? { href: ctx.nav.systemHref(s, { view: 'overview' }), label: 'Open project', ownerShort: '' } : L(ctx).nextStep(s, ctx.user);
       return h`<tr class="p-systems-cell"${dataAttrsFor(ctx, s)}>
-        <th scope="row"><a href="${ctx.nav.systemHref(s)}" class="p-systems-tname">${s.name}</a><span class="p-systems-tsub">${arr(s.journeys).join(' · ')}</span></th>
+        <th scope="row"><a href="${ctx.nav.systemHref(s)}" class="p-systems-tname">${projectName(ctx,s)}</a><span class="p-systems-tsub">${arr(s.journeys).join(' · ')}</span></th>
         <td>${inUse ? 'Business outcomes · Sample data' : AIAE.stageLabel(prog.currentStage, s.market)}</td>
         <td class="is-num">${inUse ? '—' : prog.overallPct + '%'}</td>
         <td><a href="${next.href}">${next.label}</a>${inUse ? '' : h`<span class="p-systems-towner" data-owner="${next.ownerType}">${next.ownerShort || 'Next step'}</span>`}</td>
@@ -262,7 +264,7 @@
     var waiting = pendingHere(ctx).length;
     return h`<section class="p-systems-continue" data-tour="continue-row" aria-label="Continue where you left off">
       <span class="p-systems-continue__ring">${ui.progressRing(sys.status === 'in-use' ? 100 : prog.overallPct, { size: 40, tone: sys.status === 'in-use' ? 'success' : null, label: 'Sample progress' })}</span>
-      <div class="p-systems-continue__text"><span class="p-systems-continue__eyebrow">Continue where you left off</span><span class="p-systems-continue__name">${sys.name}</span><span class="p-systems-continue__where">${where}</span></div>
+      <div class="p-systems-continue__text"><span class="p-systems-continue__eyebrow">Continue where you left off</span><span class="p-systems-continue__name">${projectName(ctx,sys)}</span><span class="p-systems-continue__where">${where}</span></div>
       <div class="p-systems-continue__actions">
         ${waiting ? h`<a class="p-systems-waitchip" href="${ctx.nav.href('approvals', {})}">${ui.icon('user-check', { size: 14 })}<span>${U.plural(waiting, 'approval')} waiting for you</span></a>` : ''}
         ${ui.button({ label: sys.status === 'in-use' ? 'Open project' : 'Continue', variant: 'primary', iconRight: 'arrow-right', href: target })}
@@ -271,10 +273,7 @@
   }
   function portfolio(ctx, list) {
     var ui = ctx.ui;
-    var returning = !firstTime(ctx);
     return h`
-      ${returning ? continueRow(ctx, list) : ''}
-      ${kpis(ctx, list)}
       ${filters(ctx, list)}
       <p class="p-systems-filter-count" role="status"></p>
       ${layout === 'table' ? tableView(ctx, list) : h`<ul class="p-systems-grid" aria-label="Projects">${list.map(function (s, i) { return card(ctx, s, i); })}</ul>`}
@@ -284,18 +283,21 @@
   function render(ctx) {
     var ui = ctx.ui;
     if (ctx.sim === 'loading') {
-      return h`<div class="p-systems-loading"><header class="s-pagehead"><div class="s-pagehead__text"><h1 class="s-pagehead__title" id="s-page-title">Lead-management projects</h1><p class="s-pagehead__sub">Loading sample project data…</p></div></header>${ui.skeleton({ kind: 'tiles', count: 4 })}${ui.skeleton({ kind: 'card', count: 3 })}</div>`;
+      return h`<div class="p-systems-loading"><header class="s-pagehead"><div class="s-pagehead__text"><h1 class="s-pagehead__title" id="s-page-title">Your projects</h1><p class="s-pagehead__sub">Loading sample project data…</p></div></header>${ui.skeleton({ kind: 'tiles', count: 4 })}${ui.skeleton({ kind: 'card', count: 3 })}</div>`;
     }
     if (ctx.sim === 'error') {
-      return h`<header class="s-pagehead"><div class="s-pagehead__text"><h1 class="s-pagehead__title" id="s-page-title">Lead-management projects</h1></div></header>${ui.errorState({ title: 'Sample state: projects did not load', body: 'This simulated error changed no project data. Try again.', retryAction: 'p-systems-retry' })}`;
+      return h`<header class="s-pagehead"><div class="s-pagehead__text"><h1 class="s-pagehead__title" id="s-page-title">Your projects</h1></div></header>${ui.errorState({ title: 'Sample state: projects did not load', body: 'This simulated error changed no project data. Try again.', retryAction: 'p-systems-retry' })}`;
     }
     var list = ctx.sim === 'empty' ? [] : systemsHere(ctx);
     return h`${pageHeader(ctx, list)}
-      ${list.length ? portfolio(ctx, list) : h`<div class="p-systems-empty">${ui.emptyState(ctx.marketScope.id === ctx.session.workspaceId ? {
-        illustration: 'folder', title: 'Start your first project',
-        body: 'Bring your requirements. AIAE helps you turn them into a reviewable application.',
-        actions: [ui.button({ label: 'Create a project', variant: 'primary', icon: 'plus', href: ctx.nav.href('new-system', { step: 'start' }) })], boxed: true
-      } : { illustration: 'folder', title: 'No projects in ' + ctx.marketScope.name, boxed: true })}</div>`}
+      ${projectSummary(ctx,list)}
+      <section class="p-project-list" aria-label="Projects">
+        ${list.length ? portfolio(ctx,list) : h`<div class="p-systems-empty">${ui.emptyState({
+          illustration:'folder', title:AIAE.workspace(ctx.marketScope.id)||ctx.marketScope.id==='all'?'Start your first project':'No projects in '+ctx.marketScope.name,
+          body:AIAE.workspace(ctx.marketScope.id)||ctx.marketScope.id==='all'?'Bring your requirements. AIAE helps you turn them into a reviewable application.':'Choose a configured market to start a project.', boxed:true
+        })}</div>`}
+      </section>
+      ${list.length && !firstTime(ctx) ? continueRow(ctx,list) : ''}
       ${guidance(ctx)}`;
   }
 

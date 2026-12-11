@@ -163,7 +163,10 @@
     var results = r ? h`<section class="p-change-results" data-tour="change-results">
         <div class="p-change-verdict">${ui().icon('check-circle', { size: 32 })}<div><p class="p-change-verdict__big">${r.passed} of ${r.total} passed</p><p class="p-change-muted">${r.existing} existing scenarios plus ${r.added} new ones, on ${ctx.sys.metrics.sampleLeads || 500} sample leads. No guardrail was broken.</p></div><div class="p-change-effect"><span>Expected effect</span><strong>${d.effect}</strong><span class="p-change-muted">${d.effectNote}</span></div></div>
         ${compareTable(ctx, c, d)}
-        <p class="p-change-code">${ui().linkButton({ label: 'View code changes', muted: true, icon: 'code', href: ctx.nav.href('build', { sys: ctx.sys.id, view: 'changes', tab: 'code' }) })}<span class="p-change-muted">For engineers. The diff and the linked test evidence are there to read; the checks decide what merges.</span></p>
+        <p class="p-change-code">${d.recId==='REC-01' && d.diff.reqId==='REQ-06'
+          ? ui().button({ label: 'View sample code comparison', variant: 'secondary', icon: 'code', action: 'chg-sample-diff-open' })
+          : ui().linkButton({ label: 'Browse implementation code', muted: true, icon: 'code', href: ctx.nav.href('build', { sys: ctx.sys.id, view: 'build' }) })}
+          <span class="p-change-muted">Compare the proposed behavior with the baseline and review the check results above.</span></p>
       </section>` : h`<p class="p-change-muted" data-tour="change-results">Results appear here as soon as the tests finish. Version ${c.baseVersion} keeps running meanwhile.</p>`;
     /* No person approves code: the PR and CI checks decide, as in the first delivery. */
     var codeAction = ui().button({ label: 'Continue to UAT', variant: 'primary', iconRight: 'arrow-right', action: 'chg-view', data: { view: 'user-check' } });
@@ -224,6 +227,20 @@
     views: { scope: v(scope, 'scope'), 'build-test': v(buildTest, 'build-test'), 'user-check': v(userCheck, 'user-check'), release: v(release, 'release') },
     defaultView: function (ctx) { return CK().viewFor(chg(ctx)); },
     actions: {
+      'chg-sample-diff-open': function(ctx) {
+        var c=chg(ctx), d=D(ctx,c);
+        if(!c||!c.results||!d||d.recId!=='REC-01'||d.diff.reqId!=='REQ-06')return;
+        var all=c.answers.q1==='all';
+        var before='export function shouldHandOff(lead) {\n  return lead.requestedConsultation || lead.priority >= 80;\n}';
+        var after=all?'export function shouldHandOff(lead) {\n  return lead.requestedConsultation || lead.priority >= 70;\n}'
+          :'export function shouldHandOff(lead) {\n  const threshold = lead.visitedConsultationPage ? 70 : 80;\n  return lead.requestedConsultation || lead.priority >= threshold;\n}';
+        var diff=AIAE.widgets.diff;
+        ui().modal.open({ title:'Sample code comparison', description:d.diff.reqId+' · Version '+c.baseVersion+' to Version '+c.workingVersion, width:830, size:'lg', secondary:'Close',
+          body:h`<p>Illustrative frontend code for this walkthrough. It does not represent a repository commit, and no code is changed here.</p>
+            <p><a href="${ctx.nav.href('requirements',{sys:ctx.sys.id,view:'review',req:d.diff.reqId})}">${d.diff.reqTitle}</a> · <code>src/handoff/priority.js</code></p><p>${c.results.passed} of ${c.results.total} walkthrough checks passed.</p>
+            <div class="c-table-wrap" role="region" aria-label="Code changes by line" tabindex="0"><table class="c-table"><thead><tr><th scope="col">Before</th><th scope="col">After</th><th scope="col">Source</th></tr></thead><tbody>${diff.ops(before,after).map(function(line){return h`<tr><td>${line.a<0?'':line.a+1}</td><td>${line.b<0?'':line.b+1}</td><td><code style="white-space:pre-wrap">${(line.t==='add'?'+ ':line.t==='del'?'- ':'  ')+line.text}</code></td></tr>`;})}</tbody></table></div>`
+        });
+      },
       'chg-open-conversation': function () { if (AIAE.shell) AIAE.shell.openAsk(true); },
       'chg-retry': function (ctx) { ctx.nav.setView(null, { sim: null }); },
       'chg-view': function (ctx, el) { ctx.nav.setView(el.getAttribute('data-view'), { change: chg(ctx).id }); },

@@ -14,8 +14,8 @@
   body[data-page="workspace"] .p-workspace-person > span:last-child { display: flex; flex-direction: column; min-width: 0; }
   body[data-page="workspace"] .p-workspace-person__name { font-weight: var(--fw-semibold); color: var(--text); }
   body[data-page="workspace"] .p-workspace-person__title { margin-top: 2px; font-size: var(--fs-12); font-weight: var(--fw-regular); color: var(--text-2); }
-  body[data-page="workspace"] .p-workspace-access { font-size: var(--fs-13); color: var(--text-2); }
-  body[data-page="workspace"] .p-workspace-member-actions { display: flex; justify-content: flex-end; gap: var(--sp-1); white-space: nowrap; }
+  body[data-page="workspace"] .p-workspace-member-actions { padding-inline: var(--sp-4); text-align: center; vertical-align: middle; white-space: nowrap; }
+  body[data-page="workspace"] .p-workspace-member-actions > span { display: flex; align-items: center; gap: var(--sp-1); width: max-content; margin-inline: auto; }
   body[data-page="workspace"] .p-workspace-sub { display: block; margin-top: 2px; font-size: var(--fs-12); font-weight: var(--fw-regular); color: var(--text-2); }
   body[data-page="workspace"] .p-workspace-rolename { font-weight: var(--fw-semibold); }
   body[data-page="workspace"] .p-workspace-repos { max-width: var(--w-reading); }
@@ -32,10 +32,16 @@
   body[data-page="workspace"] .p-workspace-regs li { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
   body[data-page="workspace"] .p-workspace-out { margin: 0; padding-left: var(--sp-5); font-size: var(--fs-14); line-height: var(--lh-16); color: var(--text-2); }
   body[data-page="workspace"] .p-workspace-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+  .p-workspace-role-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); border-top: 1px solid var(--border); padding-top: var(--sp-3); }
+  .p-workspace-screen-group { display: grid; gap: var(--sp-2); margin: 0; border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--sp-3); }
+  .p-workspace-screen-group legend { padding-inline: var(--sp-1); font-weight: var(--fw-semibold); }
+  .p-workspace-screen-group label { display: flex; align-items: center; gap: var(--sp-2); cursor: pointer; }
   @media (max-width: 1023px) {
     body[data-page="workspace"] .p-workspace-about { grid-template-columns: 1fr; }
   }
   @media (max-width: 720px) {
+    body[data-page="workspace"] .p-workspace-members .p-workspace-card__head { flex-wrap: wrap; }
+    body[data-page="workspace"] .p-workspace-members .p-workspace-card__actions { flex: 1 1 100%; margin-left: 0; }
     body[data-page="workspace"] .p-workspace-provider .p-workspace-card__head { display:grid; grid-template-columns:auto minmax(0, 1fr); }
     body[data-page="workspace"] .p-workspace-provider .p-workspace-card__actions { grid-column:1/-1; margin-left:0; }
     body[data-page="workspace"] .p-workspace-repolist li { flex-wrap: wrap; overflow-wrap: anywhere; }
@@ -48,9 +54,8 @@
     body[data-page="workspace"] .p-workspace-members tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-4); }
     body[data-page="workspace"] .p-workspace-members tbody tr + tr { border-top: 1px solid var(--border); }
     body[data-page="workspace"] .p-workspace-members tbody th, body[data-page="workspace"] .p-workspace-members tbody td { display: block; padding: 0; border: 0; background: transparent; }
-    body[data-page="workspace"] .p-workspace-members tbody th, body[data-page="workspace"] .p-workspace-members td[data-label="Roles"] { grid-column: 1 / -1; }
-    body[data-page="workspace"] .p-workspace-members td[data-label="Access group"] { align-self: center; }
-    body[data-page="workspace"] .p-workspace-members td[data-label="Access group"]::before { content: 'Access: '; color: var(--text-3); font-size: var(--fs-12); }
+    body[data-page="workspace"] .p-workspace-members td[data-label="Roles"] { grid-column: 1 / -1; }
+    body[data-page="workspace"] .p-workspace-members td[data-label="Actions"] { grid-column: 2; grid-row: 1; align-self: center; }
     body[data-page="workspace"] .p-workspace-person { min-width: 0; }
   }
 }

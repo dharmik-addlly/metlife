@@ -17,7 +17,7 @@ test('conversation history unifies old threads and answers without duplicate nav
       legacy: history.some(m => m.id === 'legacy-2'),
       design: history.some(m => m.id === 'design-3'),
       answers: history.some(m => m.source === 'clarification'),
-      sidebarSubsteps: document.querySelectorAll('.s-rail__sub').length,
+      sidebarSubsteps: document.querySelectorAll('a.s-rail__sub[data-stage="context"]').length,
       conversationButtons: document.querySelectorAll('.s-sysheader [data-action="shell-toggle-ask"]').length,
       historySearch: !!document.querySelector('#conversation-search'),
       epoch: document.body.textContent.includes('1 Jan 1970'),
@@ -35,7 +35,7 @@ test('conversation history unifies old threads and answers without duplicate nav
   assert.equal(report.eval.legacy, true);
   assert.equal(report.eval.design, true);
   assert.equal(report.eval.answers, true);
-  assert.equal(report.eval.sidebarSubsteps, 3);
+  assert.equal(report.eval.sidebarSubsteps, 2);
   assert.equal(report.eval.conversationButtons, 1);
   assert.equal(report.eval.historySearch, true);
   assert.equal(report.eval.epoch, false);

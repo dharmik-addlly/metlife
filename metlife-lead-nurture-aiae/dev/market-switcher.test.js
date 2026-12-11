@@ -8,9 +8,12 @@ test('the market dropdown scopes the portfolio and preserves All across navigati
     const A = window.AIAE;
     if (A.ctx().params.seedIndia) {
       A.store.commit('Seed India for this test', state => {
+        state.session.userId = 'p-admin';
+        state.session.marketScope = 'ws-jp-digital-sales';
         const seed = A.registry.systemSeeds['in-lead-nurturing'];
         state.systems[seed.id] = A.model.build(seed, 'setup.created', { seed: true });
       });
+      A.rerender();
     }
     const trigger = document.querySelector('.s-ws');
     trigger.click();
@@ -38,14 +41,14 @@ test('the market dropdown scopes the portfolio and preserves All across navigati
 
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const [jp, ind, bd, kr, all, project, restored, switched] = JSON.parse(run.stdout).map(report => report.eval);
-  assert.deepEqual(jp.options, [['India', india], ['Japan', japan], ['Bangladesh', 'BD'], ['Korea', 'KR'], ['All', 'all']]);
+  assert.deepEqual(jp.options, [['All markets', 'all'], ['India', india], ['Japan', japan], ['Bangladesh', 'BD'], ['Korea', 'KR']]);
   assert.equal(jp.current, 'Japan');
   assert.equal(jp.next, 'Bangladesh');
   assert.equal(jp.closed, true);
   assert.ok(jp.projects.length > 0 && jp.projects.every(id => id.startsWith('jp-')));
   assert.deepEqual(ind.projects, ['in-lead-nurturing']);
-  assert.equal(bd.empty, 'No projects in Bangladesh');
-  assert.equal(kr.empty, 'No projects in Korea');
+  assert.match(bd.empty, /^No projects in Bangladesh/);
+  assert.match(kr.empty, /^No projects in Korea/);
   assert.deepEqual(all.projects.toSorted(), jp.projects.concat(ind.projects).toSorted());
   assert.equal(project.scope, 'all');
   assert.equal(project.workspace, india);

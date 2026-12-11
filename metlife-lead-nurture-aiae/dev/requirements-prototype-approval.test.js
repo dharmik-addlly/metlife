@@ -1,3 +1,4 @@
+const confirmedClarifications = require('./confirmed-clarifications');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
@@ -9,7 +10,7 @@ for (const width of [1440, 390]) test(`prototype requirements approve with unres
     const A=AIAE; A.preview=false; A.nav.go=()=>{};
     const s=A.ctx().sys, R=A.requirementsModel;
     if(A.ctx().pageKey==='context') {
-      s.context.clarifications.forEach(q=>{q.status='skipped';q.answer=q.answerLabel=null;});
+      ${confirmedClarifications}
       A.contextKit.approveUnderstanding(s,A.content(s,'context'),A.ctx().user.id);
       A.registry.jobDefs['context.package'].complete(s,A.content(s,'context'));A.rerender();
       document.querySelector('[data-action=ctx-pkg-approve]').click();

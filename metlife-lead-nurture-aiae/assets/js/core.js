@@ -150,7 +150,9 @@
   AIAE.defineAssistant = function (obj) { R.assistant = deepMerge(R.assistant, obj); };
   AIAE.page = function (key, def) { def.key = key; R.pages[key] = def; };
   AIAE.market = function (code) { return R.markets[code] || null; };
-  AIAE.person = function (id) { return R.people[id] || null; };
+  AIAE.person = function (id) {
+    return R.people[id] || AIAE.workspaceAccess?.localUsers(state?.session).find(function (member) { return member.userId === id; })?.account.person || null;
+  };
   // Temporary prototype policy; assignments remain available for the later restricted workflow.
   AIAE.prototypeApprovalsOpen = true;
   AIAE.repositoryBaselineRequired = false;
@@ -169,7 +171,7 @@
     { key: 'design', label: 'Solution Design', page: 'design', gate: 'design', group: 'Design & plan',
       views: [{ key: 'architecture', label: 'Architecture & approval' }] },
     { key: 'cases', label: 'Test Cases', page: 'cases', gate: 'testCases', group: 'Design & plan', views: [{key:'cases',label:'Generate, review & approve'}] },
-    { key: 'prototype', label: 'Interactive Prototype', page: 'interactive-prototype', gate: 'preview', group: 'Design & plan', views: [{key:'prototype',label:'Prototype & approval'}] },
+    { key: 'prototype', label: 'Interactive preview', page: 'interactive-prototype', gate: 'preview', group: 'Design & plan', views: [{key:'prototype',label:'Preview & Approval'}] },
     { key: 'synthetic', label: 'Synthetic Test Data', page: 'synthetic-data', gate: 'synthetic', group: 'Design & plan', views: [{key:'data',label:'Dataset'}] },
     { key: 'plan', label: 'Implementation Plan', page: 'plan', gate: 'plan', group: 'Design & plan',
       views: [{ key: 'plan', label: 'Plan' }] },
@@ -192,10 +194,10 @@
   AIAE.aiaeStages = function () { return AIAE.stages.slice(0, AIAE.stages.findIndex(function (st) { return st.key === 'test'; }) + 1); };
   AIAE.PAGES = {
     index: { title: 'Sign in', views: [{ key: 'sign-in', label: 'Sign in' }] },
-    systems: { title: 'Lead management systems' },
+    systems: { title: 'My projects' },
     'new-system': { title: 'New lead management system', steps: [{ key: 'start', label: 'Inputs' }, { key: 'people', label: 'Approvers' }, { key: 'repository', label: 'Repository' }] },
-    system: { title: 'System overview', views: [{ key: 'overview', label: 'Overview' }, { key: 'settings', label: 'Settings' }] },
-    workspace: { title: 'Workspace settings' },
+    system: { title: 'System overview', views: [{ key: 'overview', label: 'Overview' }, { key: 'settings', label: 'Settings' }, { key: 'audit', label: 'Audit logs' }] },
+    workspace: { title: 'Admin Settings' },
     approvals: { title: 'Approvals' },
     admin: { title: 'Conversations' },
     budget: { title: 'Time & budget removed' },
@@ -239,7 +241,7 @@
     plan: { label: 'Build plan', roles: ['designReviewers'], stage: 'plan' },
     budget: { label: 'Retired budget record', roles: [], stage: 'plan', retired: true, substage: true },
     /* v2.2 06b/06c: the deployed prototype preview (a container build) is accepted by the Business Product Owner before coding. */
-    preview: { label: 'Interactive prototype', roles: ['businessOwner'], stage: 'prototype', page: 'interactive-prototype' },
+    preview: { label: 'Interactive preview', roles: ['businessOwner'], stage: 'prototype', page: 'interactive-prototype' },
     synthetic: { label: 'Synthetic test data', roles: ['qaLead'], stage: 'synthetic', page: 'synthetic-data' },
     code: { label: 'Build task checks', roles: [], stage: 'build', auto: true },
     uatRelease: { label: 'Final test evidence', roles: ['businessOwner', 'uatTech'], stage: 'test' },
@@ -277,7 +279,7 @@
     return (s.labelByMarket && market && s.labelByMarket[market]) || s.label;
   };
   AIAE.routeTitle = function (pageKey, viewKey, sys) {
-    if (pageKey === 'systems') return 'Lead-management projects';
+    if (pageKey === 'systems') return 'My projects';
     if (pageKey === 'new-system' && viewKey === 'start') return 'New project';
     if (pageKey === 'new-system' && viewKey === 'people') return 'Reviewers and contacts';
     if (pageKey === 'new-system' && viewKey === 'repository') return 'Repository';
@@ -620,11 +622,13 @@
   function commit(label, fn) {
     if (!state) init({});
     var originalSystems = AIAE.preview ? U.clone(state.systems) : null;
+    var audit = !commitDepth && !originalSystems && AIAE.projectAudit ? AIAE.projectAudit.before(state,label) : null;
     var result;
     commitDepth += 1;
     try { result = typeof fn === 'function' ? fn(state) : undefined; }
     finally { commitDepth -= 1; if (originalSystems) state.systems = originalSystems; }
     if (commitDepth > 0) return result;        // nested commit: the outer one persists
+    if (audit) AIAE.projectAudit.record(state,label,audit);
     refreshProjectNames(state);
     afterCommitHooks.forEach(function (h) {
       try { h(state, label); } catch (e) { console.error('AIAE: after-commit hook failed', e); }
@@ -804,6 +808,14 @@
     var p = {};
     if (sys) p.sys = sys.id;
     var v = bestView(sys, stageKey);
+    if (sys && AIAE.workspaceAccess) {
+      var session = store.session();
+      var scope = {session:session,ws:AIAE.workspace(sys.workspaceId),user:AIAE.person(session.userId)};
+      if (!AIAE.workspaceAccess.canView(scope, st, v)) {
+        var alternative = st.views.find(function (item) { return AIAE.workspaceAccess.canView(scope,st,item.key); });
+        if (alternative) v = alternative.key;
+      }
+    }
     if (v) p.view = v;
     return href(st.page, p);
   }
@@ -859,7 +871,7 @@
       || (currentPageKey==='interactive-prototype'&&name==='wf-prototype-approve')
       || (currentPageKey==='synthetic-data'&&['sd-approve','sd-source','sd-use-sample','sd-table','sd-page','sd-page-size'].includes(name))
       || (currentPageKey==='requirements'&&['req-review','req-unreview','req-answer','req-q-reopen','req-edit','req-cancel'].indexOf(name)!==-1)
-      || (currentPageKey==='context'&&['ctx-edit-clarifications','ctx-cancel-clarification-edit','ctx-understanding-request','ctx-understanding-approve','ctx-pkg-export'].indexOf(name)!==-1);
+      || (currentPageKey==='context'&&['ctx-edit-clarifications','ctx-cancel-clarification-edit','ctx-understanding-request','ctx-understanding-approve','ctx-pkg-export','ctx-pkg-reopen','ctx-pkg-back-edit','ctx-pkg-cancel'].indexOf(name)!==-1);
     var previewDetail = ['design-it-copy', 'plan-task', 'arch-node', 'arch-node-fs', 'arch-fullscreen', 'proto-compare', 'data-next-conflict', 'data-erd-clear', 'build-cfg', 'diff-file', 'test-evidence-drawer', 'delivery-result-detail', 'uat-evidence-sheet', 'uat-copy-link', 'ops-guard', 'ops-node', 'ops-ask', 'req-goto'].indexOf(name) !== -1;
     if (AIAE.preview && !sampleInteraction && !previewDetail && !/^(tour-(?!run|reset)|shell-(?!signout|reset)|nav$|gate-record$)/.test(name) && !/(?:^|-)(?:open|view|show|tab|range|filter|download|close|expand|collapse|zoom|inspect|search|history|toggle|mode|more|select|preview)(?:-|$)/.test(name)) {
       if (AIAE.ui) AIAE.ui.toast({ tone: 'info', text: 'Use Next to follow this workflow, or select a page from the lifecycle.' });
@@ -886,8 +898,8 @@
     if (ev.defaultPrevented || (typeof ev.button === 'number' && ev.button !== 0)) return;
     var el = ev.target && ev.target.closest ? ev.target.closest('[data-action]') : null;
     if (!el) {
-      var stageLink=ev.target&&ev.target.closest?ev.target.closest('a.s-rail__row'):null;
-      if(stageLink&&!ev.ctrlKey&&!ev.metaKey&&!ev.shiftKey&&!ev.altKey&&AIAE.ui&&AIAE.ui.beginStageNavigation)AIAE.ui.beginStageNavigation(stageLink.querySelector('.s-rail__label').textContent);
+      var stageLink=ev.target&&ev.target.closest?ev.target.closest('a[data-stage-link]'):null;
+      if(stageLink&&!ev.ctrlKey&&!ev.metaKey&&!ev.shiftKey&&!ev.altKey&&AIAE.ui&&AIAE.ui.beginStageNavigation)AIAE.ui.beginStageNavigation(stageLink.querySelector('.s-rail__sublabel').textContent);
       return;
     }
     if (isFieldControl(el)) return;
@@ -918,7 +930,7 @@
       || (name==='shell-ask-send'&&AIAE.shell&&AIAE.shell.isRequestChanges()) || (currentPageKey==='prototype'&&['pp-signup','pp-prefs','pp-signin','la-email-signin','jp-form'].indexOf(name)!==-1)
       || (currentPageKey==='design'&&['design-add-comment','design-ai-limits'].indexOf(name)!==-1)
       || (currentPageKey==='requirements'&&['req-answer-text','req-save'].indexOf(name)!==-1)
-      || (currentPageKey==='context'&&name==='ctx-clarifications');
+      || (currentPageKey==='context'&&['ctx-clarifications','ctx-pkg-preview'].includes(name));
     if (AIAE.preview && !sampleForm) return;
     var h = resolveHandler('form', name);
     if (!h) { console.warn('AIAE: no handler for form "' + name + '"'); return; }
@@ -1088,12 +1100,15 @@
     var sys = p.sys ? (st.systems[p.sys] || null) : null;
     var ws = AIAE.workspace(sys ? sys.workspaceId : session.workspaceId) || null;
     var workspacePage = currentPageKey === 'workspace' || currentPageKey === 'new-system';
-    var scope = (workspacePage ? null : marketOption(session.marketScope)) || ws;
+    var user = AIAE.person(session.userId) || null;
+    var regionalAdmin = !!(user && user.admin);
+    var scope = workspacePage ? ws : AIAE.preview ? marketOption(session.marketScope) || ws :
+      regionalAdmin ? marketOption(session.marketScope) || marketOption('all') : accountWorkspace(user) || ws;
     var def = activeDef;
     var stageKey = def && def.stage ? def.stage : ((AIAE.stageByPage(currentPageKey) || {}).key || null);
     var ctx = {
       state: st, session: session, sys: sys, ws: ws, marketScope: scope,
-      user: AIAE.person(session.userId) || null,
+      user: user, regionalAdmin: regionalAdmin,
       market: AIAE.market(sys ? sys.market : (ws && ws.market)) || null,
       params: p, view: null, sim: p.sim || null,
       page: def, pageKey: currentPageKey, stage: stageKey,
@@ -1102,8 +1117,30 @@
       rerender: function () { AIAE.rerender(); }
     };
     ctx.view = resolveView(def, ctx);
+    if (ctx.sys && !p.view && AIAE.workspaceAccess) {
+      var stage = AIAE.workspaceAccess.stageFor(currentPageKey);
+      if (stage && !AIAE.workspaceAccess.canView(ctx, stage, ctx.view)) {
+        var first = AIAE.workspaceAccess.visible(ctx, stage)[0];
+        if (first) ctx.view = first.key;
+      }
+    }
     return ctx;
   };
+
+  function guardScreen(ctx) {
+    if (!ctx.sys || !AIAE.workspaceAccess) return false;
+    var access = AIAE.workspaceAccess;
+    var stage = access.stageFor(ctx.pageKey);
+    if (!stage || !access.stages().includes(stage)) return false;
+    var variant = stage.key === 'design' ? ctx.params.kind : stage.key === 'prototype' ? ctx.params.surface : null;
+    if (ctx.pageKey === 'prototype') variant = 'admin';
+    if (access.canView(ctx, stage, ctx.view) && (!variant || !access.screens(stage).some(function (v) { return v.key === variant; }) ||
+        access.visible(ctx, stage).some(function (v) { return v.key === variant; }))) return false;
+    state.session.flash = {tone:'info', text:'Your workspace role does not include this screen.'};
+    persist();
+    location.replace(href('systems', {tour:null,tourId:null,track:null,at:null,preview:null}));
+    return true;
+  }
 
   /* ================================================================ 5h. render (fallback until the shell exists) */
   function fallbackRender(ctx) {
@@ -1211,7 +1248,7 @@
       else go('systems', {});
       return;
     }
-    if (AIAE.tour && AIAE.tour.guard(ctx)) return;
+    if (guardScreen(ctx) || AIAE.tour && AIAE.tour.guard(ctx)) return;
     var snap = captureUi(ctx.view === lastRenderedView);
     try {
       if (AIAE.shell && typeof AIAE.shell.render === 'function') AIAE.shell.render(ctx);
@@ -1225,6 +1262,9 @@
   /* ================================================================ 5i. boot */
   function marketOption(id) {
     return (AIAE.marketOptions || []).find(function (option) { return option.id === id; });
+  }
+  function accountWorkspace(user) {
+    return user && (R.workspaces[user.workspaceId] || Object.values(R.workspaces).find(function (ws) { return ws.market === user.market; }));
   }
   AIAE.workspaceInScope = function (scopeId, workspaceId) {
     return scopeId === 'all' ? !!AIAE.workspace(workspaceId) : scopeId === workspaceId;
@@ -1253,13 +1293,20 @@
     var linkedSystem = p.sys && (state.systems[p.sys] || R.systemSeeds[p.sys]);
     // Direct links use the selected local prototype account; explicit sign-out stays signed out.
     if (AIAE.prototypeApprovalsOpen && linkedSystem && AIAE.person(s.userId) && !s.signedOut) s.signedIn = true;
-    if (p.ws && R.workspaces[p.ws]) delete s.marketScope;
-    else if (marketOption(p.ws)) s.marketScope = p.ws;
-    if (linkedSystem && R.workspaces[linkedSystem.workspaceId]) {
-      s.workspaceId = linkedSystem.workspaceId;
-      if (s.marketScope !== 'all') delete s.marketScope;
-    } else if (p.ws && R.workspaces[p.ws]) s.workspaceId = p.ws;
-    else if (!R.workspaces[s.workspaceId]) s.workspaceId = defaultWorkspaceId();
+    var person = AIAE.person(s.userId);
+    var home = accountWorkspace(person);
+    if (home && !person.admin && (!AIAE.preview || person.workspaceId)) {
+      s.workspaceId = home.id;
+      delete s.marketScope;
+    } else {
+      var requested = marketOption(p.ws)?.id;
+      if (requested) s.marketScope = requested;
+      if (linkedSystem && R.workspaces[linkedSystem.workspaceId]) {
+        s.workspaceId = linkedSystem.workspaceId;
+        if (s.marketScope && s.marketScope !== 'all') s.marketScope = s.workspaceId;
+      } else if (R.workspaces[requested]) s.workspaceId = requested;
+      else if (!R.workspaces[s.workspaceId]) s.workspaceId = defaultWorkspaceId();
+    }
     if (p.firstrun === '1') { s.firstRun = { welcome: true, coach: {} }; s.lastVisited = null; s.lastSeenAt = null; }
     if (p.returning === '1') {
       s.signedIn = true;
@@ -1395,7 +1442,7 @@
       }
 
       var ctx = AIAE.ctx();
-      if (AIAE.tour && AIAE.tour.guard(ctx)) { suppressRerender -= 1; return; }
+      if (guardScreen(ctx) || AIAE.tour && AIAE.tour.guard(ctx)) { suppressRerender -= 1; return; }
       var s = state.session;
       var now = Date.now();
       if (!s.seenAt || now - s.seenAt > 30 * 60e3) s.lastSeenAt = s.seenAt || null;   // a "visit" = 30+ min gap
