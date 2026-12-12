@@ -26,6 +26,15 @@ def script_failure(errors: list[Error]) -> str:
         )
         if match:
             return f"The click handler references undefined JavaScript name {match[1]}."
+    if any(
+        re.search(r"invalid or unexpected token|unterminated string", str(error), re.I)
+        for error in errors
+    ):
+        return (
+            "The browser could not parse the preview JavaScript. Check string "
+            "delimiters and escape literal line breaks in quoted sample content. "
+            "Verify that each inline script parses before changing navigation."
+        )
     return "The preview raised a JavaScript error."
 
 
@@ -389,7 +398,9 @@ def main() -> int:
                         return 2
                     except Error:
                         print(
-                            "The sample sign-in journey did not reach its next "
+                            script_failure(errors)
+                            if errors
+                            else "The sample sign-in journey did not reach its next "
                             "screens. Provide working sample credentials and route "
                             "sign-in and the next action to visible destinations."
                         )

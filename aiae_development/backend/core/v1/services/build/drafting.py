@@ -49,6 +49,7 @@ from core.v1.services.build.coding_workspace import CodingWorkspace
 from core.v1.services.build.diagnosis import (
     browser_locator_gaps,
     diagnose_failure,
+    reject_repeated_source_failure,
     source_gate_failure,
 )
 from core.v1.services.build.editing import ProjectRepair, apply_repair, repair_project
@@ -196,6 +197,14 @@ def _reusable_build_check(
         and (
             active_case_ids is None
             or check.executed_test_ids == sorted(active_case_ids)
+            or (
+                not passing_revision
+                and previous.task_execution is not None
+                and set(previous.task_execution.active_test_ids) == active_case_ids
+                and previous.diagnoses
+                and previous.diagnoses[-1].category == "application"
+                and source_gate_failure(check)
+            )
         )
         and check.runtime_sha256 == (profile_hash(profile) if profile else None)
     ):
@@ -404,6 +413,9 @@ async def _prepare_verification(
             profile,
             cache_root=cache_root,
             image_id=image_id,
+            on_repair=lambda: report(
+                "verification_repair", "Correcting and rechecking acceptance tests"
+            ),
         )
         validate_suite(verification, case_ids, requirements, profile)
         verification_revisions = []
@@ -779,6 +791,9 @@ async def _draft_build(
                 image_id=image_id,
                 priority_cases=frozenset(task_metadata.active_test_ids),
                 on_priority_ready=first.set_result,
+                on_repair=lambda: report(
+                    "verification_repair", "Correcting and rechecking acceptance tests"
+                ),
             )
         )
         verification_work.push_async_callback(_stop_verification, verification_job)
@@ -1185,6 +1200,17 @@ async def _draft_build(
 
                     try:
                         if (
+                            journal.is_file()
+                            and (
+                                workspace / f"source-draft-{state.attempt}.json"
+                            ).is_file()
+                            and state.project is not None
+                            and state.checks
+                            and files_hash(state.project.files)
+                            != state.checks[-1].project_sha256
+                        ):
+                            raise CodingStalled("A saved edit is ready to check.")
+                        if (
                             recovery_journal.is_file()
                             or journal.is_file()
                             and stalled_turns(
@@ -1219,9 +1245,20 @@ async def _draft_build(
                             and bool(evidence.review_messages)
                             and state.project.files == previous.project.files
                         )
-                        if isinstance(error, CodingStalled) and (
-                            state.checks or unchanged_revision
-                        ):
+                        needs_patch = bool(state.checks) or unchanged_revision
+                        if needs_patch and state.checks and not unchanged_revision:
+                            source_hash = files_hash(state.project.files)
+                            if all(
+                                c.project_sha256 != source_hash for c in state.checks
+                            ):
+                                try:
+                                    await validate(state.project)
+                                except ValueError:
+                                    pass
+                                else:
+                                    # The tool already saved a valid, untested edit.
+                                    needs_patch = False
+                        if isinstance(error, CodingStalled) and needs_patch:
                             report(
                                 "repair",
                                 (
@@ -1384,7 +1421,9 @@ async def _draft_build(
                 )
                 prepared = None
 
-                async def validate_diagnosed_repair(repair: ProjectRepair) -> None:
+                async def validate_diagnosed_repair(
+                    repair: ProjectRepair, failed_check: BuildCheck = result
+                ) -> None:
                     """Validate a gate patch under the original source policy."""
                     nonlocal prepared
                     candidate = apply_repair(
@@ -1398,6 +1437,11 @@ async def _draft_build(
                     )
                     candidate = reuse_approved_preview(candidate, evidence)
                     validate_project(candidate, plan, profile)
+                    reject_repeated_source_failure(
+                        files_hash(candidate.files),
+                        failed_check,
+                        [*(previous.checks if previous else ()), *state.checks],
+                    )
                     prepared = candidate
 
                 diagnosis = await diagnose_failure(
@@ -1539,12 +1583,12 @@ async def _draft_build(
         blocking_reason = (
             "Source repair budget exhausted; inspect saved execution evidence."
         )
-        report("recovery", "Automatic code repair reached its attempt limit")
+        report("recovery", "Saving the remaining findings and repair history")
     report(
         "completed",
         "Build checks passed; ready for human review"
         if ready
-        else "Build stopped; execution and diagnosis evidence saved",
+        else "Checks still need repair. Results and diagnosis are saved.",
     )
     calls = state.model_requests + provider.calls
     for key, value in state.stage_timings_ms.items():

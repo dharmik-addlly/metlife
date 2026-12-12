@@ -27,7 +27,7 @@ from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.schemas import GenerationFeedback, ModelCall
 from core.v1.services.requirements.case_baseline import case_sections
 from utils.v1.atomic_files import write_text_atomic
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ProviderUnavailableError, SavedBuildRepairError
 
 
 async def generate_checked(
@@ -39,6 +39,7 @@ async def generate_checked(
     review: Callable[[BaseModel, AIRequest], Awaitable[None] | None] | None = None,
     max_attempts: int = 3,
     max_total_attempts: int = 6,
+    resume_source_repair: bool = False,
 ) -> BaseModel:
     """Keep model output, validation and usage accounting consistent across roles."""
     current = request
@@ -149,6 +150,16 @@ async def generate_checked(
             if unchanged_rejection or attempt == attempt_limit - 1:
                 if isinstance(error, QualityReviewError):
                     raise
+                if (
+                    resume_source_repair
+                    and repair_checkpoint is not None
+                    and not unchanged_rejection
+                    and len(corrections) < max_total_attempts
+                ):
+                    raise SavedBuildRepairError(
+                        "provider_invalid_response",
+                        message="The source repair and feedback are saved.",
+                    ) from error
                 raise ProviderUnavailableError("provider_invalid_response") from error
             current = replace(
                 current,

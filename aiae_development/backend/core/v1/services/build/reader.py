@@ -8,10 +8,15 @@ import hashlib
 import json
 from difflib import unified_diff
 from io import BytesIO
+from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-from core.v1.services.build.schemas import BuildBundle, ProjectFile
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.v1.services.build.schemas import BuildBundle, BuildDetails, ProjectFile
 from core.v1.services.lifecycle.artifact_reader import ReviewedArtifactReader
+from core.v1.storage.artifact_storage import ArtifactStorage
+from model.api.v1.auth import CurrentPrincipal
 
 
 class BuildReader(ReviewedArtifactReader[BuildBundle]):
@@ -19,6 +24,25 @@ class BuildReader(ReviewedArtifactReader[BuildBundle]):
 
     artifact_kind = "build_candidate"
     schema = BuildBundle
+
+    @classmethod
+    async def detail(
+        cls,
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system_id: UUID,
+        artifact_id: UUID,
+        storage: ArtifactStorage,
+    ) -> BuildBundle:
+        """Read display metadata independently of the executable runtime contract."""
+        return await cls.bundle(
+            session,
+            principal,
+            system_id,
+            artifact_id,
+            storage,
+            view_schema=BuildDetails,
+        )
 
     @staticmethod
     def source_zip(bundle: BuildBundle) -> bytes:

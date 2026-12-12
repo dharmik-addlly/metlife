@@ -101,6 +101,7 @@ class ContextAgentState(TypedDict, total=False):
     correlation_id: str
     artifact_ids: list[str]
     data_design_source_ids: list[str] | None
+    data_mapping_blocker: str | None
     question_batch_id: str
     context_package_artifact_id: str
     replaces_context_package_id: str | None

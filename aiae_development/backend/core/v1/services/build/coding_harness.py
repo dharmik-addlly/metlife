@@ -8,12 +8,14 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from fnmatch import fnmatchcase
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import perf_counter, time_ns
 
 
@@ -53,6 +55,12 @@ def test_failure_diagnostics(
 
 def main() -> None:
     """Synchronize source and run only operator-approved command indices."""
+    with ExitStack() as resources:
+        run_batch(resources)
+
+
+def run_batch(resources: ExitStack) -> None:
+    """Keep test data local to one command batch in the warm container."""
     payload = json.loads(Path(sys.argv[1]).read_text())
     profile = json.loads(Path("/runtime.json").read_text())
     work, project = Path("/work"), Path("/work/project")
@@ -127,6 +135,15 @@ def main() -> None:
                 "Diagnostic command is outside the provisioned tool policy"
             )
         actions.append(("diagnostic", offset, command))
+    if any(command["stage"] == "test" for _, _, command in actions):
+        # Setup may seed the application. Preserve those records across retries
+        # while discarding test writes, including writes from a failed suite.
+        seed_data = work / "data"
+        if seed_data.is_symlink():
+            raise RuntimeError("Developer data directory cannot be a symlink")
+        test_data = resources.enter_context(TemporaryDirectory(dir=work))
+        shutil.copytree(seed_data, test_data, dirs_exist_ok=True, symlinks=True)
+        environment["AIAE_DATA_DIR"] = test_data
     for kind, index, command in actions:
         if command["stage"] == "acceptance":
             raise RuntimeError("Acceptance commands belong to independent verification")

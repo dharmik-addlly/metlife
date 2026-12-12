@@ -11,6 +11,8 @@ presented as fact. Check material trust boundaries, write ownership, and failure
 paths for clear responsibilities and observable controls. A proposed option is
 valid when the evidence motivates it and the decision remains open.
 
+Review the inferred execution model even if the BRD never names a framework. Given an evidenced multi-step wait, timer or human decision that survives restarts, verify the proposed design explains thread identity, checkpoint durability, event re-entry and replay protection. Judge orchestration and model integration independently. Challenge either an unjustified framework added to a simple app or an ordinary request handler proposed for required durable orchestration without an equivalent persistence mechanism.
+
 Check runtime AI only where it belongs to the delivered application. Verify its
 evidence boundary, output validation, authorization before side effects, recovery,
 and how approved quality targets would be measured. When the evidence specifies a

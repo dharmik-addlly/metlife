@@ -30,7 +30,6 @@ class ReviewReplacementTests(unittest.IsolatedAsyncioTestCase):
             response_schema=ContextPackageOutput,
             model="test",
             prompt_version="test",
-            max_output_tokens=None,
             thinking_level="low",
         )
         finding = QualityReviewError(
@@ -87,7 +86,6 @@ class ReviewReplacementTests(unittest.IsolatedAsyncioTestCase):
             response_schema=ContextPackageOutput,
             model="test",
             prompt_version="test",
-            max_output_tokens=None,
             thinking_level="low",
         )
         finding = QualityReviewError(

@@ -4,6 +4,7 @@ import asyncio
 import unittest
 from types import SimpleNamespace
 
+from config.v1.build_config import BuildConfig
 from core.v1.services.build.parallel_tasks import IndependentTasks, merge_project
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.planning.schemas import PlanningBundle
@@ -27,23 +28,35 @@ class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
         scope = TaskBuildScope(
             plan.plan.tasks[0], ("TASK-000",), SimpleNamespace(project=base)
         )
+        tasks = [
+            plan.plan.tasks[0].model_copy(update={"task_id": f"TASK-{i:03d}"})
+            for i in range(1, 13)
+        ]
         started, cancelled = set(), set()
         running = asyncio.Event()
 
         async def build(*args, task_scope):
             identity = task_scope.task.task_id
             started.add(identity)
-            if len(started) == 2:
+            if len(started) == len(tasks):
                 running.set()
             try:
                 await asyncio.Event().wait()
             finally:
                 cancelled.add(identity)
 
-        async with IndependentTasks(2, builder=build) as pool:
-            pool.launch(plan.plan.tasks, scope, None, None, None, None)
+        settings = BuildConfig(_env_file=None)
+        async with IndependentTasks(
+            settings.AIAE_BUILD_PARALLEL_TASKS, builder=build
+        ) as pool:
+            pool.launch(tasks[:3], scope, None, None, settings, None)
+            first = dict(pool.pending)
+            pool.launch(tasks, scope, None, None, settings, None)
+            self.assertTrue(
+                all(pool.pending[key] is value for key, value in first.items())
+            )
             await asyncio.wait_for(running.wait(), 1)
-            self.assertEqual(started, {"TASK-001", "TASK-002"})
+            self.assertEqual(started, {task.task_id for task in tasks})
             # Dependent tasks are never sent to this eligible wave by the scheduler.
         self.assertEqual(cancelled, started)
 

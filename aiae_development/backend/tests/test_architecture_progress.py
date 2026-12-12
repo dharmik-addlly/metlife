@@ -20,7 +20,6 @@ class ArchitectureProgressTests(unittest.IsolatedAsyncioTestCase):
             response_schema=ArchitectureDesign,
             model="fixture",
             prompt_version="progress-fixture",
-            max_output_tokens=None,
             thinking_level="low",
         )
 

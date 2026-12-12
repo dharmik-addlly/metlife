@@ -11,6 +11,9 @@ decision and omit duplicates. Stop only the dependent path.
 
 ## Model the journey
 
+Trace the running application from its users' point of view before drawing any import path. Derive the set of journeys from the approved stories: who starts work, which record or workflow instance is created, which independent actions, events or timers advance it, where human decisions pause it, and how operators see and act on outcomes. Include the evidenced operational reads (work lists, detail views, reports and configuration) and the writes they depend on. Historical imports and synthetic seeding belong on a separate supporting branch only when in scope. They must not stand in for live intake, the operator workflow or runtime events. For a stateless application, show only the applicable request and result.
+For resumable work, show the thread identity, checkpoint write and subsequent resume using the same business record. Trace pending work, scheduled re-entry, withdrawals or cancellations, and idempotent effects where required. Make clear what happens if the process restarts between the decision and its effect.
+
 - Begin at the first evidenced screen, user action, or external arrival. Show the
   named inputs, submission, material checks and movements, and visible outcome.
   Group named fields on one form when their entry order is unspecified. Separate
@@ -46,3 +49,5 @@ decision and omit duplicates. Stop only the dependent path.
   belongs in the flow, and give the reason. Do not classify it in both places.
 - Return only the Data Flow schema with sequential IDs starting at `STEP-001`.
   If no requirement involves operational data, return no steps and a null start.
+
+Reference each approved workflow state entity in the input_ids or output_ids of the steps that read or write it.

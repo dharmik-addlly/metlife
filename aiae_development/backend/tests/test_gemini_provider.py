@@ -190,7 +190,6 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             response_schema=GroundedChatOutput,
             model="gemini-3.5-flash-lite",
             prompt_version="context-chat-v1",
-            max_output_tokens=4096,
             thinking_level="low",
         )
 
@@ -402,7 +401,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             generation_config.response_schema, compact_schema(GroundedChatOutput)
         )
         self.assertEqual(generation_config.response_mime_type, "application/json")
-        self.assertEqual(generation_config.max_output_tokens, 4096)
+        self.assertNotIn("max_output_tokens", generation_config.model_fields_set)
         self.assertEqual(generation_config.thinking_config.thinking_level, "LOW")
         contents = call.contents
         binary_parts = [
@@ -457,7 +456,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             client_factory=FakeClientFactory(FakeClient(models)),
         )
 
-        await provider.generate(replace(self.request(), max_output_tokens=None))
+        await provider.generate(self.request())
 
         self.assertIsNone(models.calls[0].config.max_output_tokens)
 
@@ -485,7 +484,6 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             response_schema=request.response_schema,
             model=request.model,
             prompt_version=request.prompt_version,
-            max_output_tokens=request.max_output_tokens,
             thinking_level=request.thinking_level,
         )
 
@@ -508,6 +506,47 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 FakeResponse(parsed=None, text='{"answer":"cut off'), GroundedChatOutput
             )
 
+    def test_raw_document_controls_validation_even_when_sdk_supplies_a_parsed_value(
+        self,
+    ):
+        valid = {"answer": "complete", "evidence_basis": "documents"}
+        for raw, category in (
+            (
+                '{"answer":"first","answer":"second","evidence_basis":"documents"}',
+                "json",
+            ),
+            (
+                '{"answer":"ok","evidence_basis":"documents","private-extra-value": 1}',
+                "schema",
+            ),
+            ('{"answer": NaN, "evidence_basis":"documents"}', "json"),
+            ("```json\n{}\n```", "json"),
+        ):
+            with (
+                self.subTest(category=category),
+                self.assertRaises(ProviderUnavailableError) as failed,
+            ):
+                GeminiAIProvider._validate_output(
+                    FakeResponse(parsed=valid, text=raw), GroundedChatOutput
+                )
+            self.assertEqual(failed.exception.diagnostics["category"], category)
+            self.assertNotIn("private-extra-value", str(failed.exception.diagnostics))
+
+    def test_truncation_rejects_a_valid_prefix_with_a_distinct_public_reason(self):
+        from types import SimpleNamespace
+
+        value = {"answer": "complete", "evidence_basis": "documents"}
+        with self.assertRaises(ProviderUnavailableError) as failed:
+            GeminiAIProvider._validate_output(
+                FakeResponse(
+                    parsed=value,
+                    candidates=[SimpleNamespace(finish_reason="MAX_TOKENS")],
+                ),
+                GroundedChatOutput,
+            )
+        self.assertEqual(failed.exception.error_code, "provider_output_truncated")
+        self.assertEqual(failed.exception.diagnostics["category"], "truncated")
+
     def test_schema_repair_feedback_has_paths_without_rejected_values(self) -> None:
         with self.assertRaises(ProviderUnavailableError) as raised:
             GeminiAIProvider._validate_output(
@@ -516,6 +555,23 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertIn("answer", raised.exception.detail)
         self.assertNotIn("private-value", raised.exception.detail)
+        self.assertEqual(raised.exception.diagnostics["response_source"], "sdk_parsed")
+        self.assertIsNone(raised.exception.raw_response)
+        self.assertNotIn("response_sha256", raised.exception.diagnostics)
+
+    async def test_stream_truncation_preserves_all_visible_parts(self):
+        async def frames():
+            yield FakeResponse(parsed=None, text='{"answer":')
+            yield FakeResponse(
+                parsed=None, text='"cut', candidates=[FakeCandidate("MAX_TOKENS")]
+            )
+
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            await GeminiAIProvider._collect_stream(
+                frames(), GroundedChatOutput, lambda _: None
+            )
+        self.assertEqual(failure.exception.raw_response, '{"answer":"cut')
+        self.assertEqual(failure.exception.error_code, "provider_output_truncated")
 
     def test_client_factory_and_client_boundary_do_not_use_any(self) -> None:
         def contains_any(annotation: object) -> bool:

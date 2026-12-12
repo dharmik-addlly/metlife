@@ -64,7 +64,7 @@ async def read_task_build(
     storage: Storage,
 ) -> BuildBundle:
     """Expose actual task scope, pending cases and cumulative execution evidence."""
-    return await TaskBuildReader.bundle(
+    return await TaskBuildReader.detail(
         session, principal, system_id, artifact_id, storage
     )
 
@@ -148,7 +148,7 @@ async def get_build(
     storage: Storage,
 ) -> BuildBundle:
     """Return source, task links, test evidence and repair attempts."""
-    return await BuildReader.bundle(session, principal, system_id, artifact_id, storage)
+    return await BuildReader.detail(session, principal, system_id, artifact_id, storage)
 
 
 @router.get("/{system_id}/builds/{artifact_id}/source.zip")

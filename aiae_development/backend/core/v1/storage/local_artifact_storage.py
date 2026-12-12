@@ -51,7 +51,12 @@ class LocalArtifactStorage:
         size_bytes = 0
         output = None
         try:
-            output = await asyncio.to_thread(temporary.open, "xb")
+            output = await asyncio.to_thread(
+                open,
+                temporary,
+                "xb",
+                opener=lambda path, flags: os.open(path, flags, 0o600),
+            )
             while chunk := await content.read(self._chunk_bytes):
                 size_bytes += len(chunk)
                 if size_bytes > self._max_size_bytes:

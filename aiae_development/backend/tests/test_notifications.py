@@ -1,5 +1,6 @@
 """Transactional notification routing, read isolation, and workflow resolution."""
 
+import json
 import unittest
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
@@ -28,6 +29,35 @@ from tests.foundation_fakes import FoundationDatabaseTestCase
 from utils.v1.enum import RoleKey
 from utils.v1.errors import NotFoundError
 from utils.v1.section_access import KIND_GATES
+
+
+class FailureReasonTests(unittest.IsolatedAsyncioTestCase):
+    async def test_decode_and_semantic_failures_have_distinct_safe_explanations(self):
+        run = AgentRun(
+            system_id=uuid4(),
+            system_version_id=uuid4(),
+            correlation_id=uuid4(),
+            current_stage="data_flow",
+            error_code="provider_invalid_response",
+        )
+        for summary, expected in [
+            ({"validation": {"category": "json"}}, "invalid JSON"),
+            ({"validation": {"category": "schema"}}, "required format"),
+            ({"failure_type": "QualityReviewError"}, "Retry this step"),
+            (
+                {"failure_type": "InvalidReviewResponseError"},
+                "substantiate its verdict",
+            ),
+            ({"validation": {"category": []}}, "reachable outcomes"),
+        ]:
+            with self.subTest(summary=summary):
+                session = AsyncMock()
+                session.scalars.return_value = [
+                    json.dumps({**summary, "private": "sensitive value"})
+                ]
+                message = await service.failure_reason(session, run)
+                self.assertIn(expected, message)
+                self.assertNotIn("sensitive value", message)
 
 
 class NotificationTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTestCase):

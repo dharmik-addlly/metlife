@@ -84,6 +84,20 @@ class AnchoredRepairTests(unittest.TestCase):
                 original, ProjectRepair(edits=[edit]), protected_paths=frozenset({path})
             )
 
+    def test_unchanged_anchor_preserves_other_effective_edits(self):
+        original = project(500)
+        result = apply_repair(
+            original,
+            ProjectRepair(
+                edits=[
+                    FileEdit(path="app.py", old_text="500 OK", new_text="500 OK"),
+                    FileEdit(path="app.py", old_text="500 OK", new_text="200 OK"),
+                ]
+            ),
+        )
+        self.assertIn("200 OK", result.files[0].content)
+        self.assertIn("500 OK", original.files[0].content)
+
     def test_all_independent_path_errors_are_returned_in_one_correction(self):
         original = project()
         replacements = [

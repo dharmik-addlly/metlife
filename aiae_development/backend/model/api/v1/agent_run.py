@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from model.api.v1.build import (
     DecideBuildAction,
@@ -58,6 +58,7 @@ from model.api.v1.requirements import (
     StartRequirementsAction,
     StartTestCasesAction,
 )
+from utils.v1.errors import public_review_message
 
 DurableAgentRequest = Annotated[
     StartArchitectureAction
@@ -119,6 +120,12 @@ class AgentRunResponse(StrictResponse):
     started_at: datetime | None
     completed_at: datetime | None
 
+    @field_validator("current_message")
+    @classmethod
+    def public_message(cls, value: str | None) -> str | None:
+        """Keep historical reviewer reports out of polling and run summaries."""
+        return public_review_message(value) if value else value
+
 
 class AgentRunSubmissionResponse(AgentRunResponse):
     """Return a submitted run and whether an idempotency key reused it."""
@@ -134,3 +141,13 @@ class AgentRunEventResponse(StrictResponse):
     payload: dict[str, object]
     correlation_id: UUID
     created_at: datetime
+
+    @field_validator("payload")
+    @classmethod
+    def public_event(cls, value: dict[str, object]) -> dict[str, object]:
+        """Apply the same public message during durable event replay."""
+        if value.get("error_code") == "provider_invalid_response":
+            message = value.get("message")
+            if isinstance(message, str):
+                return {**value, "message": public_review_message(message)}
+        return value

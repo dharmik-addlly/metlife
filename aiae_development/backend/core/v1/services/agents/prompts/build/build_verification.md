@@ -104,6 +104,17 @@ Apply only categories relevant to the approved project:
   behavior. Missing external services remain explicit blockers; stubs are not proof
   of real integration behavior.
 
+For a state transition, establish each material precondition on the same record
+the assertion will inspect. Check the values actually present in approved
+fixture rows. If the fixture lacks the required history, exercise the approved
+operations that create it. Observe the pre-transition state, invoke the trigger
+and verify the resulting state. An isolated fixture must be loaded into the
+test's own datastore before the test relies on it.
+
+For a role-denial case, sign in through the supported login with the fixture's
+valid limited-role account and verify that login succeeds before exercising
+the restricted operation. A login failure cannot establish a role denial.
+
 Use controlled resource/network faults for failure requirements and demonstrate the
 application encountered the fault. Isolate test data and bound setup/cleanup.
 

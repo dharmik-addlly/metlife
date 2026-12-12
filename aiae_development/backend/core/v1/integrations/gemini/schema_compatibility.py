@@ -20,6 +20,15 @@ def compact_schema(schema: type[BaseModel]) -> dict | None:
             for key, child in value.items():
                 if key in {"maxItems", "maxLength"}:
                     changed = True
+                elif key in {
+                    "properties",
+                    "$defs",
+                    "patternProperties",
+                    "dependentSchemas",
+                }:
+                    result[key] = {name: visit(node) for name, node in child.items()}
+                elif key in {"enum", "const", "default", "examples"}:
+                    result[key] = child
                 else:
                     result[key] = visit(child)
             return result

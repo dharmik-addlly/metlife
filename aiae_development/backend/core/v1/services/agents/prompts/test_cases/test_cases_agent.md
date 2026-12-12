@@ -10,6 +10,8 @@
   scenarios only when the same setup, actions and assertions prove each one.
 - Use the fewest cases that preserve distinct preconditions, actions, and outcomes.
   There is no mandatory category quota. Choose the category for what the case proves.
+  For an approved decision table, vary the deciding field across its branches and
+  assert each observed result. A single table-driven case can cover several rows.
   Mark checks mandatory when a failure would violate a critical
   consent, permission, safety, data-boundary or recovery obligation.
 - Requirements define the behavior to prove. Approved mapping, feasibility, flow,
@@ -73,3 +75,15 @@ decisions do not belong in this output.
   call APIs, inspect source, mock responses or simulate a server fault. Keep the
   complete automated steps and expectations separately. Technical cases have no
   business UAT view. A draft UAT view never claims business sign-off or execution.
+
+For evidenced restart or replay behavior, use the approved flow and ER recovery
+records to choose an interruption point, capture the business and workflow
+identities, resume with the same event or decision, and assert the observable
+result and effect count. When the external provider is unavailable, distinguish
+a controlled acknowledgment fixture from real delivery. Do not add restart
+or model-inference tests to a stateless project without that scope.
+For a process-restart requirement, include a technical case that stops and starts
+the application against the same saved data. Resuming a paused item in a running
+process only exercises the human decision. For independent workflow instances,
+verify that resuming one leaves the other pending. For a retryable effect, verify
+its persisted outcome after repeated delivery of the same logical event.

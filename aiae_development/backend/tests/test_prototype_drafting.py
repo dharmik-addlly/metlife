@@ -1,6 +1,7 @@
 """Check reviewed draft reuse and prompt-based repair without a live AI provider."""
 
 import hashlib
+import json
 import unittest
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
@@ -39,7 +40,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
     async def test_browser_conflict_keeps_the_exact_draft_for_revalidation(self):
         app = application_output()
         request = AIRequest(
-            "Prototype", (), (), PrototypeApplication, "fixture", "v1", None, "low"
+            "Prototype", (), (), PrototypeApplication, "fixture", "v1", "low"
         )
         provider = AsyncMock()
         provider.generate.return_value = _agent_result(app, "application")
@@ -65,7 +66,6 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             PrototypeApplication,
             "fixture",
             "v1",
-            None,
             "low",
         )
         revision = PrototypeApplicationRevision(
@@ -141,7 +141,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             update={"html": app.html.split("<body", 1)[0] + "<body><header class="}
         )
         request = AIRequest(
-            "Prototype", (), (), PrototypeApplication, "fixture", "fixture", None, "low"
+            "Prototype", (), (), PrototypeApplication, "fixture", "fixture", "low"
         )
 
         def check(output):
@@ -187,7 +187,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_anchor_falls_back_to_document_and_still_validates(self):
         app = application_output()
         request = AIRequest(
-            "Prototype", (), (), PrototypeApplication, "fixture", "fixture", None, "low"
+            "Prototype", (), (), PrototypeApplication, "fixture", "fixture", "low"
         )
         provider = AsyncMock()
         bad_patch = PrototypeApplicationRevision(
@@ -235,7 +235,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
     async def test_last_attempt_replacement_still_requires_review_and_can_resume(self):
         app = application_output()
         request = AIRequest(
-            "Prototype", (), (), PrototypeApplication, "fixture", "fixture", None, "low"
+            "Prototype", (), (), PrototypeApplication, "fixture", "fixture", "low"
         )
         updated = app.model_copy(
             update={"html": app.html.replace("</body>", "<p>Fixed</p></body>")}
@@ -313,10 +313,13 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         provider = LifecycleProvider(
             [_agent_result(plan, "plan"), _agent_result(app, "html")]
         )
-        with patch(
-            "core.v1.services.prototype.drafting.verify_rendered_navigation",
-            new_callable=AsyncMock,
-        ) as verify:
+        with (
+            patch(
+                "core.v1.services.prototype.drafting.verify_rendered_navigation",
+                new_callable=AsyncMock,
+            ) as verify,
+            patch.object(provider, "generate", wraps=provider.generate) as generate,
+        ):
             await draft_prototype(provider, evidence)
         verify.assert_awaited_once_with(
             app.html,
@@ -324,6 +327,16 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             entry_transitions=[("SCR-001", "SCR-002")],
             journeys=[(journey.actor, journey.screen_ids) for journey in plan.journeys],
         )
+        browser_source = next(
+            s
+            for s in generate.call_args.args[0].sources
+            if s.category == "prototype_browser_evidence"
+        )
+        report = json.loads(browser_source.content)
+        self.assertEqual(
+            report["html_sha256"], hashlib.sha256(app.html.encode()).hexdigest()
+        )
+        self.assertEqual(report["sign_in_journey"], [["SCR-001", "SCR-002"]])
 
     async def test_recheck_saved_runtime_navigation_before_requesting_a_rewrite(self):
         source_id = uuid4()
@@ -457,7 +470,14 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                 first.output.model_dump_json(),
             ),
         )
-        for changed in ("none", "qa", "requirements", "data", "whole-prototype"):
+        for changed in (
+            "none",
+            "qa",
+            "requirements",
+            "data",
+            "whole-prototype",
+            "revalidate",
+        ):
             with self.subTest(inputs_changed=changed):
                 current = replace(evidence, prior=prior)
                 if changed == "requirements":
@@ -469,6 +489,8 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                             replace(qa, object_id=uuid4(), checksum_sha256="b" * 64),
                         ),
                     )
+                elif changed == "revalidate":
+                    current = replace(current, object_id=uuid4(), revalidate_prior=True)
                 elif changed == "data":
                     current = replace(
                         current,
@@ -523,7 +545,9 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                             application_request.messages, current.review_messages
                         )
                 else:
-                    self.assertEqual(len(provider.requests), 1)
+                    self.assertEqual(
+                        len(provider.requests), 0 if changed == "revalidate" else 1
+                    )
                     self.assertEqual(
                         result.output.application, first.output.application
                     )
@@ -562,7 +586,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
         request = AIRequest(
-            "Generate HTML", (), (), PrototypeApplication, "fixture", "v1", None, "low"
+            "Generate HTML", (), (), PrototypeApplication, "fixture", "v1", "low"
         )
 
         result = await reviewed_draft(
@@ -587,7 +611,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
     async def test_exhausted_review_resumes_candidate_without_redrafting(self):
         candidate = application_output()
         request = AIRequest(
-            "Generate HTML", (), (), PrototypeApplication, "fixture", "v1", None, "low"
+            "Generate HTML", (), (), PrototypeApplication, "fixture", "v1", "low"
         )
         storage = MemoryArtifactStorage()
         provider = AsyncMock()
@@ -615,7 +639,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
     async def test_review_timeout_resumes_review_of_the_validated_draft(self):
         candidate = application_output()
         request = AIRequest(
-            "Generate HTML", (), (), PrototypeApplication, "fixture", "v1", None, "low"
+            "Generate HTML", (), (), PrototypeApplication, "fixture", "v1", "low"
         )
         storage = MemoryArtifactStorage()
         provider = AsyncMock()
@@ -655,7 +679,6 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             PrototypeApplication,
             "fixture",
             "fixture",
-            None,
             "low",
         )
         missing = ArtifactQualityReview(
@@ -800,7 +823,6 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             response_schema=PrototypePlan,
             model="fixture",
             prompt_version="fixture",
-            max_output_tokens=None,
             thinking_level="low",
         )
         with self.assertRaises(ProviderUnavailableError):
@@ -834,7 +856,6 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             response_schema=PrototypePlan,
             model="fixture",
             prompt_version="fixture",
-            max_output_tokens=None,
             thinking_level="low",
         )
         failing = LifecycleProvider([_agent_result(broken, str(i)) for i in range(3)])
@@ -983,7 +1004,6 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             response_schema=PrototypePlan,
             model="fixture",
             prompt_version="fixture",
-            max_output_tokens=None,
             thinking_level="low",
         )
         result = await reviewed_draft(

@@ -202,7 +202,6 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertGreater(len(provider.requests), 2)
-        self.assertTrue(all(r.max_output_tokens is None for r in provider.requests))
         self.assertTrue(
             all(
                 len(request.sources[0].content.encode()) <= 4_096

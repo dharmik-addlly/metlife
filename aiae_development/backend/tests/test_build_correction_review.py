@@ -305,10 +305,6 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(value, valid)
         self.assertEqual(provider.generate.await_count, 2)
         self.assertIn("COR-001", provider.generate.call_args.args[0].messages[-1].text)
-        self.assertEqual(
-            provider.generate.call_args.args[0].max_output_tokens,
-            request.max_output_tokens,
-        )
         self.assertFalse(provider.generate.call_args.args[0].sources)
         self.assertNotIn(
             project().model_dump_json(),

@@ -19,7 +19,9 @@ class GeminiConfigTests(unittest.TestCase):
         self.assertEqual(config.GEMINI_MODEL, "gemini-3.6-flash")
         self.assertIsNone(config.GEMINI_REVIEW_MODEL)
         self.assertIsNone(config.GEMINI_BUILD_MODEL)
-        self.assertEqual(config.GEMINI_BUILD_MAX_OUTPUT_TOKENS, 65536)
+        self.assertFalse(
+            any(key.endswith("_MAX_OUTPUT_TOKENS") for key in type(config).model_fields)
+        )
         self.assertNotIn(
             "GEMINI_REQUIREMENTS_MAX_OUTPUT_TOKENS", type(config).model_fields
         )
@@ -41,7 +43,7 @@ class GeminiConfigTests(unittest.TestCase):
             "context-package-v14",
         )
         self.assertEqual(config.GEMINI_REQUIREMENTS_PROMPT_VERSION, "requirements-v16")
-        self.assertEqual(config.GEMINI_TEST_CASES_PROMPT_VERSION, "test-cases-v19")
+        self.assertEqual(config.GEMINI_TEST_CASES_PROMPT_VERSION, "test-cases-v21")
         self.assertEqual(config.GEMINI_HISTORY_MESSAGE_LIMIT, 40)
         self.assertEqual(config.GEMINI_MAX_SOURCE_ARTIFACTS, 20)
         self.assertEqual(config.GEMINI_MAX_SOURCE_CHARACTERS, 300_000)

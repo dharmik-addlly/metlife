@@ -26,6 +26,16 @@ class Bounded(BaseModel):
 
 
 class GeminiSchemaCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    def test_schema_keywords_used_as_property_names_or_examples_are_preserved(self):
+        class NamedBounds(BaseModel):
+            maxLength: str = Field(max_length=3)
+            example: dict = Field(default={"maxItems": 2})
+
+        props = compact_schema(NamedBounds)["properties"]
+        self.assertIn("maxLength", props)
+        self.assertNotIn("maxLength", props["maxLength"])
+        self.assertEqual(props["example"]["default"], {"maxItems": 2})
+
     async def exercise(self, payload):
         models = SimpleNamespace(
             generate_content=AsyncMock(return_value=FakeResponse(parsed=payload))

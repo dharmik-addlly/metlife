@@ -1,0 +1,13 @@
+# Japan lead nurturing for Test 567
+
+Deliver an operator application with Japanese and English presentation. Use the Japan reference requirements, orchestration design, email catalogue, parity checks and four synthetic workbook schemas supplied with this project. A marketer must be able to follow a lead from import to a reviewed Japanese email or an internal adviser handoff. Provide working Dashboard, Leads, Lead Detail, Campaigns, Agents, Reviews, Review Detail, Activity, Analytics, Settings, Profile and sign-in views. Connect counts and detail links to persisted records. Display operator times in Asia/Tokyo and store event instants in UTC.
+
+## Delivery decisions
+
+Support all seven reference journeys and all five human review gates. Use saved scenario settings and stage-specific content and reasons from the reference. Keep suppression, intake identity, scoring thresholds, cadence, approved revisions and authorization deterministic. A source OPT_IN value of 1 suppresses contact in this fixture. A missing, invalid or ambiguous permission value holds contact for review. Recheck consent and approved content when processing a delayed send. Never infer a named life event from a yes/no answer. Rejected drafts must be revised before sending. Resolve duplicate and unlinked source events visibly. Create at most one internal handoff per approved decision.
+
+Provide a server-side Vertex AI Gemini adapter for Japanese intent analysis, draft generation and adviser briefs. Obtain credentials through Google Application Default Credentials with runtime-configured project, location and supported model. Send only the synthetic or permitted fields needed for the task. Validate structured results, attribute each suggestion to the available evidence, and persist the model and template revision. A timeout, invalid response or missing configuration leaves the work available for retry or human review. Operator actions, timers and permissions must work independently of a model response. Display Japanese drafts before approval. Use synthetic leads and internal delivery receipts for technical UAT.
+
+## Acceptance
+
+Demonstrate source import, routing priority, age boundaries, opt-out and unknown-consent holds, G1 edits and rejection, all review roles, a quiet-hours recheck, a restart with a pending review or timer, duplicate events, and distinct suppressed, simulated-send and handoff totals. Verify isolated-workspace access, persisted decisions and a JP/EN browser journey through a real lead. Exercise the Gemini adapter against a configured provider on synthetic input and record whether the response was live or simulated. Package documented setup, example data, exact code revision, test results and business UAT steps.

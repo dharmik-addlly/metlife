@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.conversation import ConversationService
@@ -18,8 +18,8 @@ from core.v1.services.lifecycle.evidence_queries import approved_input
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import ConversationCreateRequest
-from model.database.v1 import AuditEvent, Execution
-from utils.v1.enum import LifecycleStage
+from model.database.v1 import AgentRun, Approval, AuditEvent, Conversation, Execution
+from utils.v1.enum import ApprovalStatus, ConversationStatus, LifecycleStage
 from utils.v1.errors import ConflictError
 from utils.v1.section_access import require_section_editor
 
@@ -32,10 +32,20 @@ async def reopen_artifact_for_qa(
     comment: str,
     correlation_id: UUID,
     *,
-    artifact_kind: Literal["architecture_design", "html_prototype", "build_candidate"],
+    artifact_kind: Literal[
+        "entity_relationship_design",
+        "architecture_design",
+        "html_prototype",
+        "build_candidate",
+    ],
 ) -> dict:
     """Preserve old approvals and require a fresh candidate and fresh review gates."""
     expected, target, view = {
+        "entity_relationship_design": (
+            LifecycleStage.SOLUTION_DESIGN,
+            LifecycleStage.DATA_DESIGN,
+            "data_model",
+        ),
         "architecture_design": (
             LifecycleStage.TEST_CASES,
             LifecycleStage.SOLUTION_DESIGN,
@@ -58,22 +68,16 @@ async def reopen_artifact_for_qa(
     await session.refresh(scope.system)
     require_section_editor(scope, principal, artifact_kind)
 
+    allowed_stages = {expected}
+    if artifact_kind == "html_prototype":
+        allowed_stages.update({LifecycleStage.SYNTHETIC_DATA, LifecycleStage.PLANNING})
+    if artifact_kind == "entity_relationship_design":
+        allowed_stages.add(LifecycleStage.SYNTHETIC_DATA)
     if (
         scope.system.working_version_id != version_id
-        or scope.system.current_stage
-        not in (
-            {
-                LifecycleStage.SYNTHETIC_DATA,
-                LifecycleStage.PLANNING,
-                LifecycleStage.BUILD,
-            }
-            if artifact_kind == "html_prototype"
-            else {expected}
-        )
+        or scope.system.current_stage not in allowed_stages
     ):
-        raise ConflictError(
-            "QA reopening requires the immediately following lifecycle stage."
-        )
+        raise ConflictError("This artifact cannot be reopened at the current stage.")
     artifact = await latest_artifact(session, system_id, version_id, artifact_kind)
     if artifact.id != artifact_id:
         raise ConflictError("Only the newest approved artifact may be reopened.")
@@ -107,17 +111,78 @@ async def reopen_artifact_for_qa(
             raise ConflictError(
                 "Architecture can be reopened before test-case generation starts."
             )
+    if artifact_kind == "entity_relationship_design":
+        if await session.scalar(
+            select(AgentRun.id)
+            .where(
+                AgentRun.system_id == system_id,
+                AgentRun.system_version_id == version_id,
+                AgentRun.action != "chat",
+                AgentRun.status.in_(("queued", "running")),
+            )
+            .limit(1)
+        ):
+            raise ConflictError("Finish the active design run before reopening the ER.")
+        thread = await session.scalar(
+            select(Execution.thread_id)
+            .where(
+                Execution.system_id == system_id,
+                Execution.system_version_id == version_id,
+                Execution.output_artifact_id == artifact.id,
+                Execution.status == "succeeded",
+            )
+            .limit(1)
+        )
+        conversation = await session.get(Conversation, UUID(thread)) if thread else None
+        if (
+            conversation is None
+            or conversation.system_id != system_id
+            or conversation.system_version_id != version_id
+        ):
+            raise ConflictError("The saved ER review conversation is unavailable.")
+        conversation.stage_key = target
+        conversation.status = ConversationStatus.OPEN
+        conversation.resolved_at = None
+        conversation.resolution_summary = None
+        affected_gates = {"architecture"}
+        if scope.system.current_stage == LifecycleStage.SYNTHETIC_DATA:
+            affected_gates.update({"test_cases", "prototype", "synthetic_data"})
+        downstream_reviews = update(Approval).where(
+            Approval.system_id == system_id,
+            Approval.system_version_id == version_id,
+            Approval.gate_key.in_(affected_gates),
+            Approval.invalidated_at.is_(None),
+            Approval.superseded_by_id.is_(None),
+        )
+        # Preserve the original signer, time and decision for historical approvals.
+        await session.execute(
+            downstream_reviews.where(Approval.status == ApprovalStatus.APPROVED).values(
+                invalidated_at=func.now()
+            )
+        )
+        comment = f"[data_design:model] {comment}"
+        await session.execute(
+            downstream_reviews.where(Approval.status == ApprovalStatus.PENDING).values(
+                status=ApprovalStatus.INVALIDATED,
+                invalidated_at=func.now(),
+                approver_id=principal.user_id,
+                decided_at=func.greatest(func.now(), Approval.requested_at),
+                comment="The approved ER input was reopened for technical review.",
+            )
+        )
+    else:
+        scope.system.current_stage = target
+        await session.flush()
+        conversation = await ConversationService.create(
+            session,
+            principal,
+            system_id,
+            version_id,
+            ConversationCreateRequest(stage_key=target, view_key=view),
+            correlation_id,
+            commit=False,
+        )
     scope.system.current_stage = target
-    await session.flush()
-    conversation = await ConversationService.create(
-        session,
-        principal,
-        system_id,
-        version_id,
-        ConversationCreateRequest(stage_key=target, view_key=view),
-        correlation_id,
-        commit=False,
-    )
     await add_feedback(session, conversation.id, principal.user_id, comment)
     session.add(
         AuditEvent(

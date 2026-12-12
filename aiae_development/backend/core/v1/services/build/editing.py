@@ -151,7 +151,7 @@ def apply_repair(
             continue
         file = files[edit.path]
         count = file.content.count(edit.old_text)
-        if count != edit.expected_occurrences or edit.old_text == edit.new_text:
+        if count != edit.expected_occurrences:
             lines = file.content.splitlines()
             anchor_lines = edit.old_text.splitlines()
             match = SequenceMatcher(
@@ -321,6 +321,7 @@ async def repair_project(
             )
         ),
         repair_checkpoint=repair_checkpoint,
+        resume_source_repair=True,
     )
     return apply_repair(
         project, repair, allowed_tasks=allowed_tasks, protected_paths=protected_paths

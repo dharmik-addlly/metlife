@@ -1,0 +1,9 @@
+case_id,fixture_id,operator_action,expected_evidence
+JP567-01,JP-Q101,Review and edit first Japanese email,Only approved version appears once in simulated send history
+JP567-02,JP-Q107,Start a campaign for a suppressed synthetic lead,Suppression reason visible and zero outbound records
+JP567-03,JP-Q108,Import unknown permission and attempt nurture,Permission review hold before any contact
+JP567-04,JP-R203,Route consultation with missing email,G2 review then adviser brief and no email
+JP567-05,JP-Q104,Reject dormant revival with reason,Audit record and cooldown with zero outbound records
+JP567-06,JP-Q105,Replay a product click using the same source event identifier,One engagement update and one audit trail
+JP567-07,JP-Q102,Generate an evidence-grounded Japanese draft,No invented family event and G1 remains pending
+JP567-08,JP-Q103,Restart the service during a review,Same thread and pending review visible after sign-in

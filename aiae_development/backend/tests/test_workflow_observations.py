@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 from core.v1.services.telemetry.observations import (
     ObservedProvider,
@@ -19,6 +20,36 @@ from tests.delivery_stage_results import architecture
 
 
 class ObservationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rejected_text_is_saved_under_the_scoped_evidence_prefix_only(self):
+        source = AsyncMock()
+        failure = StructuredResponseError(
+            ArchitectureDesign, "json", "Invalid JSON", raw="sensitive rejected text"
+        )
+        source.generate.side_effect = failure
+        journal = WorkflowObservations()
+        storage = AsyncMock()
+        prefix = f"evidence/{uuid4()}/{uuid4()}/invalid-responses/{uuid4()}"
+        journal.failure_evidence = (storage, prefix)
+        request = AIRequest(
+            "instruction", (), (), ArchitectureDesign, "model", "v1", "low"
+        )
+        for unavailable in (False, True):
+            storage.save.side_effect = OSError("unavailable") if unavailable else None
+            with self.assertRaises(StructuredResponseError) as raised:
+                await ObservedProvider(source, journal).generate(request)
+            row = journal.rows[-1]
+            self.assertIs(raised.exception, failure)
+            self.assertNotIn("sensitive rejected text", str(row))
+            self.assertEqual(
+                row["response_retention"],
+                "unavailable" if unavailable else "restricted_evidence",
+            )
+            capture = storage.save.await_args.kwargs
+            self.assertEqual(capture["object_key"], f"{prefix}/{row['id']}.json")
+            self.assertEqual(
+                await capture["content"].read(128), b"sensitive rejected text"
+            )
+
     async def test_persist_checks_existing_observations_in_one_query(self):
         journal = WorkflowObservations()
         now = datetime.now(UTC).isoformat()
@@ -62,7 +93,6 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
             response_schema=ArchitectureDesign,
             model="evaluation",
             prompt_version="arch-v1",
-            max_output_tokens=100,
             thinking_level="low",
         )
         with self.assertRaises(RuntimeError):

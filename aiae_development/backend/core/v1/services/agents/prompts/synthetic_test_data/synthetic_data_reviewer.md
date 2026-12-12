@@ -14,6 +14,10 @@ out of the verdict.
   note alone is not evidence of a stored fixture. Reject a row that already records
   the outcome instead of the required starting state. Check every named fixture
   and independent variant.
+- When the prerequisite specifies previous actions, trace their count to actual
+  stored values, related events or concrete setup operations before the trigger.
+  Counting matching actors proves the population size. Check their action history
+  separately, including when an evidence quote mentions both counts.
 - For explicit pre-action counts, verify each count, scope and filter against the
   quoted prerequisite, including every stated subtotal even if the total matches.
   Single-table counts were checked over the selected seed, not always the whole
@@ -40,3 +44,5 @@ Use missing for prerequisites
 that the fixture should supply and unsupported for an unjustified disposition.
 For an empty baseline give one applicability verdict. Report a
 defect once. Leave `decision_checks` empty and never imply the tests ran.
+
+Check that suspended workflow instances are created through their supported runtime interface. Invented opaque checkpoint payloads cannot establish a valid suspended instance.

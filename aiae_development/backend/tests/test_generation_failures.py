@@ -87,9 +87,10 @@ class GenerationFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             finding["correction"], "Assert that loading feedback is visible."
         )
-        self.assertIn("TC-031", failure.message)
-        self.assertIn("Loading feedback is not asserted", failure.message)
-        self.assertIn(finding["correction"], failure.message)
+        self.assertIn("Retry this step", failure.message)
+        self.assertNotIn("TC-031", failure.message)
+        self.assertNotIn(finding["issue"], failure.message)
+        self.assertNotIn(finding["correction"], failure.message)
         self.assertEqual(str(failure), failure.message)
         self.assertNotIn("PRIVATE_CANDIDATE_SOURCE", saved["result_summary"])
 

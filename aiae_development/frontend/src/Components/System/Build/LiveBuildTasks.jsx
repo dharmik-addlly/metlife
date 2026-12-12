@@ -18,6 +18,7 @@ const statuses = {
   not_started: { label: "Not started" },
   in_progress: { label: "In progress", tone: "info" },
   completed: { label: "Complete", tone: "success" },
+  awaiting_repair: { label: "Awaiting repair", tone: "warning" },
   needs_attention: { label: "Blocked", tone: "warning" },
   waiting_for_answer: { label: "Waiting for an answer", tone: "warning" },
   stopped: { label: "Stopped", tone: "warning" },

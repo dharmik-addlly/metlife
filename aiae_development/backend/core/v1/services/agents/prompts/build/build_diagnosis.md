@@ -18,6 +18,14 @@ If native output reports passing tests but host evidence is missing or malformed
 classify that report/harness problem as environment; do not invent an application or
 test assertion defect. Verification affected_paths must start with verification/.
 
+When a test requires an already classified or enrolled record, trace the
+specific operation or fixture fields that actually establish the classification.
+A scenario name embedded in an opaque record ID or memo supplies no such state.
+If the setup omits a required input and consequently activates a different
+approved rule, diagnose that setup and retain the original outcome assertions.
+Developer fixtures and independently frozen acceptance fixtures follow their
+respective repair paths.
+
 Compare dated fixture setup with the runner's recorded execution time. If an
 ordinary task creation or edit uses a calendar literal that has already passed,
 repair the fixture to compute its valid date from the runtime clock. Preserve

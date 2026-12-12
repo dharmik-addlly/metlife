@@ -376,6 +376,12 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(generated, [])
 
     async def test_combined_review_repairs_only_the_identified_partition(self):
+        await self.check_partition_repairs(late_finding=False)
+
+    async def test_new_partition_finding_on_third_review_repairs_in_same_run(self):
+        await self.check_partition_repairs(late_finding=True)
+
+    async def check_partition_repairs(self, *, late_finding):
         generated = []
         corrections = {
             "TC-001": "Use the frozen JSON field",
@@ -451,6 +457,7 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                             for index, (key, correction) in enumerate(
                                 corrections.items()
                             )
+                            if not late_finding or index == int(combined == 3)
                         ],
                     )
                 )
@@ -471,12 +478,19 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             args = (provider, request, case_ids, {"REQ-001"}, profile)
-            with self.assertRaises(QualityReviewError):
-                await draft_verification(*args, cache_root=Path(directory))
-            self.assertEqual(len(list(Path(directory).glob("*.repair.json"))), 2)
-            await draft_verification(*args, cache_root=Path(directory))
-        self.assertEqual(generated.count("TC-001"), 4)
-        self.assertEqual(generated.count("TC-002"), 4)
+            if not late_finding:
+                with self.assertRaises(QualityReviewError):
+                    await draft_verification(*args, cache_root=Path(directory))
+                self.assertEqual(len(list(Path(directory).glob("*.repair.json"))), 2)
+            progress = []
+            await draft_verification(
+                *args,
+                cache_root=None if late_finding else Path(directory),
+                on_repair=lambda: progress.append("repair"),
+            )
+            self.assertEqual(len(progress), 3 if late_finding else 0)
+        self.assertEqual(generated.count("TC-001"), 3 if late_finding else 4)
+        self.assertEqual(generated.count("TC-002"), 2 if late_finding else 4)
         self.assertEqual(generated.count("TC-003"), 1)
         self.assertEqual(combined, 4)
 
@@ -572,6 +586,50 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
             next(s.content for s in scoped.sources if s.category == "html_prototype")
         )
         self.assertEqual(trimmed["plan"]["screens"], document["plan"]["screens"])
+
+    def test_partition_resolves_only_stored_fixture_cells(self):
+        request = initial_request(build_evidence())
+        dataset = {
+            "tables": [
+                {
+                    "entity_id": "E",
+                    "columns": ["id", "state"],
+                    "rows": [[1, "new"], [2, "active"]],
+                }
+            ],
+            "scenario_coverage": [
+                {
+                    "test_id": "TC-001",
+                    "rows": [{"entity_id": "E", "row": 2}],
+                    "execution_input": "evaluate",
+                },
+                {"test_id": "TC-002", "rows": []},
+            ],
+        }
+        source = next(s for s in request.sources if s.category == "synthetic_dataset")
+        request = replace(
+            request, sources=(replace(source, content=json.dumps(dataset)),)
+        )
+        scoped = verification_context(request, {"TC-001"})
+        projected = json.loads(scoped.sources[0].content)
+        self.assertEqual(projected["tables"], dataset["tables"])
+        self.assertEqual(
+            projected["scenario_coverage"],
+            [
+                {
+                    "test_id": "TC-001",
+                    "rows": [
+                        {
+                            "entity_id": "E",
+                            "row": 2,
+                            "stored_values": {"id": 2, "state": "active"},
+                        }
+                    ],
+                    "execution_input": "evaluate",
+                }
+            ],
+        )
+        self.assertEqual(json.loads(request.sources[0].content), dataset)
 
     async def test_completed_partition_survives_another_partition_failure(self):
         request = initial_request(

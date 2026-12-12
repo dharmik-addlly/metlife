@@ -12,7 +12,7 @@ from tests.build_fixture import build_evidence
 
 
 class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
-    async def failure_activity(self, message, error_code=None, *, event_type="workflow_failed", status="failed"):
+    async def failure_activity(self, message, error_code=None, *, event_type="workflow_failed", status="failed", step=None):
         source = next(
             row.source
             for row in build_evidence().additional
@@ -42,7 +42,7 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
                             ),
                         },
                     ),
-                    (event_type, {"message": message, "error_code": error_code}),
+                    (event_type, {"message": message, "error_code": error_code, "step": step}),
                 ],
                 1,
             )
@@ -71,6 +71,16 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
             )
         return result
 
+    async def test_saved_task_repair_is_visible_during_an_active_run(self):
+        result = await self.failure_activity(
+            "Checks need repair. Source and results saved.",
+            event_type="workflow_progress",
+            status="running",
+            step="task_needs_repair",
+        )
+        self.assertEqual(result["tasks"][0]["status"], "awaiting_repair")
+        self.assertEqual(result["logs"], [])
+
     async def test_delivery_retry_failure_belongs_to_the_task(self):
         result = await self.failure_activity("GitHub request timed out")
         task = result["tasks"][0]
@@ -78,13 +88,16 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task["logs"][-1]["message"], "GitHub request timed out")
         self.assertEqual(result["logs"], [])
 
-    async def test_review_finding_is_not_replaced_by_generic_validation_message(self):
+    async def test_historical_review_findings_stay_out_of_user_activity(self):
         message = (
             "Generated output failed quality review: TC-031. "
             "Loading feedback is not asserted. Correction: Check the loading indicator."
         )
         result = await self.failure_activity(message, "provider_invalid_response")
-        self.assertEqual(result["tasks"][0]["logs"][-1]["message"], message)
+        public = result["tasks"][0]["logs"][-1]["message"]
+        self.assertIn("Retry this step", public)
+        self.assertNotIn("TC-031", public)
+        self.assertNotIn("Correction:", public)
         self.assertEqual(result["tasks"][0]["status"], "needs_attention")
 
     async def test_invalid_reviewer_response_keeps_its_explanation(self):

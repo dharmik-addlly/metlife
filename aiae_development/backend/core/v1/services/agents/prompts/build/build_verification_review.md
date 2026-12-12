@@ -45,6 +45,13 @@ For an approved responsive case, inspect assertions about actual rendered geomet
 accessibility or operability at the specified widths. Setting a viewport or saving a
 screenshot alone leaves the responsive outcome unverified.
 
+For a transition case, locate the setup that establishes its starting state,
+the operation that triggers the change and the observation on the same record.
+Compare the setup with the literal approved fixture values. A row identifier
+or a scenario description alone cannot establish a counter, history or state.
+For a role-denial case, require a successful login as the intended role before
+the protected operation and check its authorization result.
+
 Compare shared fixture assumptions across cases and approved requirements. If
 an open policy value is explicitly injected only by an isolated test according to
 the public contract, evaluate the approved behavior at that fixture boundary.
@@ -78,6 +85,8 @@ For persisted revocable sessions, distinguish signed-token validity from active-
 lookup, including absent and revoked records. For credential validation failures, check
 that public errors and captured logs do not expose submitted secrets. Apply these only
 where the approved contract includes credentials or revocable sessions.
+For a permission denial, check that the same enrolled actor can first perform an
+allowed operation. An unknown account or expired login exercises authentication.
 Build malformed semantic inputs using valid transport bytes and prove the request or
 invocation executed. A fixture exception before application execution proves nothing.
 Assert rejected writes preserve state and valid input still succeeds.

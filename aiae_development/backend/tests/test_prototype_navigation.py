@@ -84,6 +84,14 @@ _PASSWORD_HTML = (
     "Set AIAE_RUN_CONTAINER_TESTS=1 to run offline Chromium.",
 )
 class PrototypeNavigationTests(IsolatedAsyncioTestCase):
+    async def test_multiline_string_reports_syntax_failure_before_sign_in(self):
+        invalid = _HTML.replace("<script>", "<script>const draft = 'first\nsecond';")
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(
+                invalid, [], entry_transitions=[("SCR-001", "SCR-002")]
+            )
+        self.assertIn("parse the preview JavaScript", caught.exception.detail)
+
     async def test_shared_revision_replays_sign_in_before_comparing_protected_screens(
         self,
     ):

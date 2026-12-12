@@ -35,6 +35,7 @@ async def _generate(
         context.correlation_id,
         step,
         progress=runtime.stream_writer,
+        mapping_blocker=state.get("data_mapping_blocker"),
         source_artifact_ids=[UUID(item) for item in selected]
         if selected is not None
         else None,
@@ -42,6 +43,7 @@ async def _generate(
     context.results.set(f"data_design_{step.value}", response)
     return {
         "data_design_step": step.value,
+        "data_mapping_blocker": None,
         "data_design_artifact_id": str(response.artifact_id),
         "approval_ids": [str(item) for item in response.approval_ids],
         "phase": (

@@ -7,6 +7,18 @@ owning business workflow decisions.
 from pathlib import Path
 from traceback import walk_tb
 
+QUALITY_REVIEW_PAUSE = (
+    "The generated work needs another check against the approved requirements. "
+    "Retry this step to continue."
+)
+
+
+def public_review_message(message: str) -> str:
+    """Translate historical review messages that embedded private findings."""
+    if message.startswith("Generated output failed quality review:"):
+        return QUALITY_REVIEW_PAUSE
+    return message
+
 
 def error_path(error: BaseException) -> str:
     """Identify failing code without logging source, inputs, or local variables."""
@@ -55,6 +67,14 @@ class ConflictError(DomainError):
     """Report a conflict error failure with a stable backend meaning."""
 
     status_code = 409
+
+
+class ArtifactInputsChanged(ConflictError):
+    """The approved evidence or project feedback changed while a draft was running."""
+
+
+class MappingRevisionRequired(ConflictError):
+    """An independently reviewed ER design needs a change to its approved mapping."""
 
 
 class ConversationBusyError(ConflictError):
@@ -122,3 +142,9 @@ class ProviderUnavailableError(DomainError):
             else "AI provider is temporarily unavailable."
         )
         super().__init__(message or default_message)
+
+
+class SavedBuildRepairError(ProviderUnavailableError):
+    """An unfinished source repair can resume from its saved corrections."""
+
+    recoverable_response = True

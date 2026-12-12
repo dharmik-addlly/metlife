@@ -8,7 +8,6 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 
-from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
 from core.v1.services.agents.runtime.quality_review import review_artifact
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
@@ -305,10 +304,6 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                 "Saving the completed user stories",
                 "The user stories are ready",
             ],
-        )
-        self.assertEqual(
-            self.provider.requests[0].max_output_tokens,
-            gemini_config.GEMINI_CHUNK_MAX_OUTPUT_TOKENS,
         )
         conversation_id = UUID(str(requirement_event["conversation_id"]))
         requirement_id = UUID(

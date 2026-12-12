@@ -9,6 +9,7 @@ from uuid import UUID
 
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
+from sqlalchemy import select
 
 from core.v1.services.agents.graph.resume import (
     prepare_answers_resume,
@@ -24,6 +25,7 @@ from core.v1.services.agents.graph.validation import (
     require_phase,
 )
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.lifecycle.evidence_queries import approved_input
 from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import (
     ClarificationAnswersRequest,
@@ -39,6 +41,8 @@ from model.api.v1.delivery_stage import (
 from model.api.v1.planning import DecidePlanningAction
 from model.api.v1.prototype import DecidePrototypeAction
 from model.api.v1.requirements import DecideRequirementsAction, DecideTestCasesAction
+from model.database.v1 import AuditEvent, System
+from utils.v1.enum import LifecycleStage
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 from utils.v1.section_access import require_command_editor
 
@@ -111,6 +115,69 @@ class AgentGraphStreaming:
                 and snapshot.tasks[0].error is not None
             ):
                 return self._updates(graph, None, config, runtime_context)
+            # A reviewed ER can identify an independently owned record that only
+            # Field Mapping may add. Resume at mapping on an explicit revision.
+            if (
+                state["operation"] == "data_mapping_revision"
+                and snapshot.values.get("phase") == "data_model_started"
+                and len(snapshot.tasks) == 1
+                and snapshot.tasks[0].name == "data_model_agent"
+                and (
+                    str(snapshot.tasks[0].error).startswith("MappingRevisionRequired(")
+                    # Checkpoints saved before typed ER blockers used ConflictError.
+                    or str(snapshot.tasks[0].error).startswith(
+                        (
+                            "ConflictError('Update and approve Field Mapping before ",
+                            'ConflictError("Update and approve Field Mapping before ',
+                        )
+                    )
+                )
+            ):
+                flow, _ = await approved_input(
+                    runtime_context.session,
+                    UUID(state["system_id"]),
+                    UUID(state["system_version_id"]),
+                    "data_flow_design",
+                )
+                if str(flow.id) != snapshot.values.get("data_design_artifact_id"):
+                    raise ConflictError("Open the review for the latest approved flow.")
+                state["data_mapping_blocker"] = str(snapshot.tasks[0].error)
+                return self._updates(graph, state, config, runtime_context)
+            if state["operation"] == "data_model_revision" and snapshot.values.get(
+                "phase"
+            ) in {
+                "waiting_for_architecture_approval",
+                "architecture_started",
+                "completed",
+            }:
+                system_id, version_id = (
+                    UUID(state["system_id"]),
+                    UUID(state["system_version_id"]),
+                )
+                system = await runtime_context.session.get(System, system_id)
+                if (
+                    system
+                    and system.current_stage == LifecycleStage.DATA_DESIGN
+                    and system.working_version_id == version_id
+                ):
+                    er, _ = await approved_input(
+                        runtime_context.session,
+                        system_id,
+                        version_id,
+                        "entity_relationship_design",
+                    )
+                    if str(er.id) == snapshot.values.get(
+                        "data_design_artifact_id"
+                    ) and await runtime_context.session.scalar(
+                        select(AuditEvent.id)
+                        .where(
+                            AuditEvent.system_id == system_id,
+                            AuditEvent.subject_id == er.id,
+                            AuditEvent.event_type == "data_model.reopened_for_qa",
+                        )
+                        .limit(1)
+                    ):
+                        return self._updates(graph, state, config, runtime_context)
             require_phase(snapshot.values, revision_phases[state["operation"]])
         return self._updates(graph, state, config, runtime_context)
 

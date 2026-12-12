@@ -7,7 +7,7 @@ so a model diagnosis cannot weaken QA or change container privileges.
 import ast
 import json
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import replace
 from inspect import isawaitable
 
@@ -56,6 +56,29 @@ def source_gate_failure(result: BuildCheck) -> bool:
         }:
             return True
     return False
+
+
+def reject_repeated_source_failure(
+    source_sha256: str, current: BuildCheck, history: Iterable[BuildCheck]
+) -> None:
+    """Reject a patch that restores bytes rejected by the same source gates."""
+    if not (current.executor_sha256 and current.runtime_sha256 and current.image_id):
+        return
+    for check in history:
+        if (
+            check.project_sha256 == source_sha256
+            and check.purpose == "baseline"
+            and check.executor_sha256 == current.executor_sha256
+            and check.runtime_sha256 == current.runtime_sha256
+            and check.image_id == current.image_id
+            and check.verification_sha256 == current.verification_sha256
+            and source_gate_failure(check)
+        ):
+            raise ValueError(
+                "This patch restores the exact source of a failed quality check "
+                f"({source_sha256[:12]}). Address the underlying diagnostic "
+                "without reverting to a previously rejected implementation."
+            )
 
 
 def _playwright_text_selector_failure(

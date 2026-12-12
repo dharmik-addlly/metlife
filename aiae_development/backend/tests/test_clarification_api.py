@@ -350,7 +350,6 @@ class ClarificationServiceTests(
             load_agent_prompt(AgentPromptName.CLARIFICATION),
         )
         self.assertEqual(provider.requests[0].prompt_version, "clarification-v7")
-        self.assertIsNone(provider.requests[0].max_output_tokens)
         self.assertEqual(provider.requests[0].messages[0].role, "user")
 
     async def test_citations_reference_each_supplied_document_once(self) -> None:

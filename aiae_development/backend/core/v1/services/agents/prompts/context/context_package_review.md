@@ -11,6 +11,9 @@ stages, optional model steps, durable pause/resume and fallback limitations.
 
 For a supplied policy matrix compare the draft against each source row and column,
 including units and scenario identifiers. Cite the missing row or conflicting value.
+For routing or classification, trace each sourced input condition to its outcome,
+including precedence and fallback. A statement naming all possible outcomes leaves
+the rule incomplete if the reader cannot determine which one applies to a given input.
 Check that a business reader can identify the evidenced problem, intended outcome
 and release boundary without reading the technical inventory.
 

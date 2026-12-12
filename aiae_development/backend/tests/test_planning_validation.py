@@ -16,6 +16,21 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PlanningValidationTests(unittest.TestCase):
+    def test_plan_round_trips_and_validates_more_than_one_thousand_tasks(self):
+        plan = task_plan()
+        template = plan.tasks[0]
+        ids = [f"TASK-{number:03d}" for number in range(1, 1002)]
+        plan.tasks = [
+            template.model_copy(
+                update={"task_id": key, "depends_on": [ids[i - 1]] if i else []}
+            )
+            for i, key in enumerate(ids)
+        ]
+        plan.coverage[0].task_ids = ids
+        loaded = type(plan).model_validate_json(plan.model_dump_json())
+        validate_task_plan(loaded, {"REQ-001"}, {"TC-001"})
+        self.assertEqual([task.task_id for task in loaded.tasks], ids)
+
     def test_unlinked_requirement_feedback_names_the_missing_owner(self):
         task = task_plan().tasks[0]
         task.requirement_ids.append("REQ-002")

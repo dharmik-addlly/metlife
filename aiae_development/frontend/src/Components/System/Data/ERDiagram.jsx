@@ -545,7 +545,10 @@ function savedEntityPositions(entities, relationships, compact) {
 export function SavedEntityDiagram({ value }) {
   const [tab, setTab] = useState("diagram");
   const tabsId = useId();
-  const tabs = [{ id: "diagram", label: "ER diagram" }, { id: "notes", label: "Model notes" }];
+  const recovery = value.recovery_records ?? [];
+  const tabs = [{ id: "diagram", label: "ER diagram" }];
+  if (recovery.length) tabs.push({ id: "recovery", label: "Workflow recovery" });
+  tabs.push({ id: "notes", label: "Model notes" });
   const [selected, setSelected] = useState(null);
   const [lit, setLit] = useState(null);
   const [compact, setCompact] = useState(() => matchMedia("(max-width: 639px)").matches);
@@ -578,7 +581,9 @@ export function SavedEntityDiagram({ value }) {
         fk: !column.primary_key && connected(id, column.name).some((edge) => {
           if (edge.status === "proposed") return false;
           const peer = edge.from_entity_id === id ? [edge.to_entity_id, edge.to_field] : [edge.from_entity_id, edge.from_field];
-          return byId.get(peer[0])?.fields.some((item) => item.name === peer[1] && (item.primary_key || item.unique));
+          const peerFields = byId.get(peer[0])?.fields ?? [];
+          const singlePrimary = peerFields.filter((item) => item.primary_key).length === 1;
+          return peerFields.some((item) => item.name === peer[1] && (item.unique || (item.primary_key && singlePrimary)));
         }),
       })),
     },
@@ -631,7 +636,25 @@ export function SavedEntityDiagram({ value }) {
         className={tab === "diagram" ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]"}>
         {tab === "diagram" ? entities.length ? <ERDCanvas key={compact ? "stacked" : "columns"} nodes={nodes} edges={edges} nodeTypes={nodeTypes} onLit={setLit}
           minimumZoom={0.72} legend interactive={false} compact={compact}
-          className="card relative min-h-[220px] flex-1 overflow-hidden" /> : <p className="card p-5 text-sm leading-7 text-ink-2">{value.design_rationale || "—"}</p> : (
+          className="card relative min-h-[220px] flex-1 overflow-hidden" /> : <p className="card p-5 text-sm leading-7 text-ink-2">{value.design_rationale || "—"}</p> : tab === "recovery" ? (
+          <div className="card overflow-x-auto">
+            <table className="w-full text-left text-sm text-ink-2">
+              <caption className="sr-only">Workflow state and restart behavior by entity</caption>
+              <thead className="border-b border-line text-ink"><tr>
+                {["Entity", "Recovery key", "Resume trigger", "Restart and replay behavior"].map((heading) =>
+                  <th key={heading} scope="col" className="px-4 py-3">{heading}</th>)}
+              </tr></thead>
+              <tbody>{recovery.map((record) => (
+                <tr key={record.entity_id} className="border-b border-line align-top last:border-b-0">
+                  <th scope="row" className="px-4 py-3">{byId.get(record.entity_id)?.name ?? record.entity_id}</th>
+                  <td className="px-4 py-3 font-mono">{record.identity_fields.join(", ")}</td>
+                  <td className="px-4 py-3">{record.resume_trigger}</td>
+                  <td className="px-4 py-3">{record.recovery_rule}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        ) : (
           <div className="mx-auto w-full min-w-0 max-w-[900px] space-y-4 pb-1">
             <section className="card px-5 py-5 sm:px-6"><h3 className="type-section-title mb-3">Design rationale</h3><p className="whitespace-pre-wrap text-[14px] leading-7 text-ink-2">{value.design_rationale || "—"}</p></section>
             <section className="card px-5 py-5 sm:px-6"><h3 className="type-section-title mb-3">Data controls</h3>

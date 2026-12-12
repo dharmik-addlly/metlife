@@ -658,8 +658,6 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.assertIn("expected 2, found 1", repair.messages[-1].text)
         self.assertIn("expected 1, found 2", repair.messages[-1].text)
         self.assertIs(review.response_schema, ArtifactQualityReview)
-        for request in (draft, repair, review):
-            self.assertIsNone(request.max_output_tokens)
         identity = self._event_data(response, "synthetic_data_completed")[
             "synthetic_data_artifact_id"
         ]
@@ -818,7 +816,11 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.assertIs(review.response_schema, ArtifactQualityReview)
         self.assertEqual(
             [source.category for source in review.sources],
-            ["test_case_baseline", "candidate_for_review"],
+            ["test_case_baseline", "fixture_storage_schema", "candidate_for_review"],
+        )
+        self.assertEqual(
+            json.loads(review.sources[1].content)["columns"],
+            {"ENT-001": ["id", "email"], "ENT-002": ["id", "owner_id", "name"]},
         )
         self.assertIn("Review test-data coverage", review.system_instruction)
         self.assertFalse(

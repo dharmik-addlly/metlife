@@ -10,6 +10,8 @@ Extract project facts relevant to the requested project analysis
 from this source excerpt.
 Cover goal, scope, journeys, sources and fields, channels, rules, handoff, measures,
 assumptions, and open items. Preserve exceptions, exact thresholds, and conflicts.
+For decision tables or ordered rules written in prose, extract each distinct
+condition and its outcome together, including precedence and the default branch.
 For a reference application retain distinct operator capabilities, roles, background
 jobs, event and timer transitions, configurable defaults, integration and fallback
 paths, reporting and restart/recovery behavior. Preserve their observable outcomes,
@@ -32,6 +34,7 @@ output limit.
 Condense verified facts from one document for the supplied lifecycle focus. If no focus is supplied, condense for a Context Package.
 Keep material facts, exceptions, thresholds, and conflicting claims. Select only
 quotes that appear verbatim in the supplied fact ledger. Do not invent evidence.
+Keep the input predicates for every distinct decision outcome during condensation.
 Retain distinct reference capabilities and their branches, roles, automation,
 configuration, integrations, runtime orchestration and recovery. A shared topic
 label is not a substitute for the named steps or their authority and fallback.

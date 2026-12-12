@@ -9,6 +9,8 @@ independent material defect in the same review. If one correction fixes several
 symptoms, report the root defect once and list its affected steps or outcomes in
 that finding. Keep separate findings when they require separate corrections.
 
+Compare the *whole* graph to the operational journeys in the approved stories, including journeys missing from the candidate. Follow each primary operator view, customer or system trigger, pending work item and material read/write to its visible outcome. Reject a flow that substitutes loading fixture files for live work or merely lists requirement IDs. Where a workflow must survive interruption, follow the same instance across the pause, persisted state, authorized resume and single resulting effect. Check a live event separately from importing an identical historical row.
+
 1. Trace each approved scenario to the person, system, or external party that starts
    it, then to what the person sees or the receiving system gets. Check that
    actions, sequencing, joins, roles, and visible confirmations match the sources.
@@ -21,3 +23,5 @@ that finding. Keep separate findings when they require separate corrections.
 4. Read labels in diagram order. Flag jargon or repetition only when it hides a
    material condition, responsible party, or outcome. Do not require extra UI,
    controls, or implementation details absent from the evidence.
+
+For each required coverage ID, read the actual approved story. Identify where its trigger, read or write, and visible result occur. A reference on a related action cannot establish coverage of a different operator query. Cite the missing action or output when only part of the story is represented.

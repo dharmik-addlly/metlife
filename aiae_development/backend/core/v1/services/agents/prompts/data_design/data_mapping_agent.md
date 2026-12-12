@@ -29,11 +29,21 @@ including the reason when target_entities is empty. This is required output meta
   response, CLI output or library result may need a logical target and a field mapping
   even without persistence. A read-through response must map the consumed source fields
   to its logical output contract; absence of a database does not remove that obligation.
+- Set state_role on each target that owns durable workflow state. Leave it null on ordinary domain data.
+  Give the business instance a durable thread association before the first wait.
+  For effects that must survive retries, link the authorized revision, stable logical
+  effect identity, and acknowledged, uncertain or simulated outcome using actual
+  fields. If those facts share one record, explain its key and state transitions.
+- Work backwards from runtime restart and replay requirements, even when source spreadsheets have no state columns. Model distinct workflow instances, durable checkpoints or an engine-owned checkpoint store, pending review episodes, scheduled work, and replayable effect attempts/receipts when required. Identify the business record, thread, revision, due time and retry/idempotency keys where they apply. Distinguish technology-owned checkpoint persistence from application-owned queues, decisions and effects. Reuse an existing record only when its ownership, cardinality and retention fit. Do not add workflow storage to a stateless design.
+
 - Application-created reviews, holds, decisions, attempts, events, handoffs, and history
   may be proposed without uploaded mappings. Give each required persisted lifecycle its
   own identity, state, time, and parent association; include each start, completion,
   hold, resume, or transition time named by its purpose; explain its origin in the
   entity purpose.
+- Trace rejected and unlinked inputs before assuming a required parent ID.
+  Where the story requires later reconciliation, model how an orphan is identified,
+  retained, shown to an operator and resolved without double-counting it.
 - For an existing source, mark a mapping `confirmed` only when evidence supports source availability and target meaning. For an expressly authorized application-created source, apply the creation contract rule below instead. Use `suggested` for a plausible proposed target, `conflict` for contradictory
   evidence, and `missing` when the cited source field cannot supply the required target
   meaning. Preserve raw values when semantics are unknown. Use an identity transform

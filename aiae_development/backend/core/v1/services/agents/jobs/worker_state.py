@@ -24,6 +24,7 @@ from utils.v1.errors import (
     ConversationBusyError,
     DomainError,
     ProviderUnavailableError,
+    SavedBuildRepairError,
     error_path,
 )
 
@@ -262,7 +263,10 @@ class AgentRunWorkerState:
                     if run.conversation_id and not is_build
                     else None
                 )
-                build_retry = is_build and not error.recoverable_response
+                build_retry = is_build and (
+                    not error.recoverable_response
+                    or isinstance(error, SavedBuildRepairError)
+                )
                 if checkpoint or build_retry:
                     event = (
                         "build_retry_scheduled"

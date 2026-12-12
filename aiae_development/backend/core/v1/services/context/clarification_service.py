@@ -671,7 +671,6 @@ class ClarificationService:
             response_schema=ClarificationBatchOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=gemini_config.GEMINI_CLARIFICATION_PROMPT_VERSION,
-            max_output_tokens=None,
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
         )
 

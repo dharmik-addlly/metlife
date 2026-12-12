@@ -8,7 +8,6 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
-from config.v1.metiq_config import gemini_config
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.services.agents.jobs import AgentRunWorker
 from core.v1.services.agents.prompts import render_prompt
@@ -524,6 +523,28 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             )
         )
 
+        self.provider = LifecycleProvider([mapping_result()])
+        repaired = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "revise_data_design",
+                "step": "mapping",
+                "conversation_id": str(conversation_id),
+            },
+        )
+        self.assertEqual(repaired.status_code, 200, repaired.text)
+        self._event_data(repaired, "data_mapping_completed")
+        self.assertTrue(
+            any(
+                reason in message.text
+                for request in self.provider.requests
+                for message in request.messages
+            )
+        )
+        self.assertEqual(
+            parse_sse(repaired.text)[-1][0], "waiting_for_data_mapping_approval"
+        )
+
     async def test_repair_receives_integrity_and_quality_findings_together(self):
         await self._complete_requirements()
         invalid = data_sources_result()
@@ -651,6 +672,23 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             "Lead and application source fields are available for assessment.",
         )
         return conversation_id
+
+    async def test_new_design_conversation_keeps_explicit_source_selection(self):
+        await self._complete_requirements()
+        selected = await self._upload_source_document("chosen.md", "Lead records.")
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        started = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "start_data_design",
+                "source_artifact_ids": [str(selected)],
+            },
+        )
+        self._event_data(started, "data_mapping_completed")
+        for request in self.provider.requests:
+            names = {source.display_name for source in request.sources}
+            self.assertIn("chosen.md", names)
+            self.assertNotIn("data-readiness.md", names)
 
     async def test_selected_files_start_mapping_on_the_same_lifecycle(self) -> None:
         conversation_id = await self._complete_requirements(source_ready=True)
@@ -1236,6 +1274,157 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         ]
         self.assertNotEqual(newer, flow)
 
+    async def test_reopened_er_keeps_thread_and_regenerates_architecture(self):
+        from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
+
+        thread = await self._complete_requirements()
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+                model_result(),
+                _agent_result(architecture(), "a"),
+            ]
+        )
+        response = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={"action": "start_data_design", "conversation_id": str(thread)},
+        )
+        for step in ("mapping", "flow", "model"):
+            artifact_id = self._event_data(response, f"data_{step}_completed")[
+                "data_design_artifact_id"
+            ]
+            response = await self._decide_data(thread, step, artifact_id)
+        self.assertEqual(
+            parse_sse(response.text)[-1][0], "waiting_for_architecture_approval"
+        )
+        comment = "One thread must belong to a single business instance."
+        opened = await reopen_artifact_for_qa(
+            self.session,
+            self.principal,
+            self.system.id,
+            UUID(str(artifact_id)),
+            comment,
+            uuid4(),
+            artifact_kind="entity_relationship_design",
+        )
+        self.assertEqual(opened["conversation_id"], str(thread))
+        self.provider = LifecycleProvider([model_result()])
+        revision = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "revise_data_design",
+                "conversation_id": str(thread),
+                "step": "model",
+            },
+        )
+        self.assertEqual(
+            parse_sse(revision.text)[-1][0],
+            "waiting_for_data_model_approval",
+            revision.text,
+        )
+        self.assertTrue(
+            any(comment in m.text for r in self.provider.requests for m in r.messages)
+        )
+
+        self.provider = LifecycleProvider([_agent_result(architecture(), "a")])
+        new_er = self._event_data(revision, "data_model_completed")[
+            "data_design_artifact_id"
+        ]
+        regenerated = await self._decide_data(thread, "model", new_er)
+        self.assertEqual(
+            parse_sse(regenerated.text)[-1][0],
+            "waiting_for_architecture_approval",
+            regenerated.text,
+        )
+
+    async def test_reopen_er_after_prototype_preserves_signed_decisions(self):
+        from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
+
+        thread = await self._complete_requirements()
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+                model_result(),
+                _agent_result(architecture(), "a"),
+            ]
+        )
+        response = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={"action": "start_data_design", "conversation_id": str(thread)},
+        )
+        for step in ("mapping", "flow", "model"):
+            artifact_id = self._event_data(response, f"data_{step}_completed")[
+                "data_design_artifact_id"
+            ]
+            response = await self._decide_data(thread, step, artifact_id)
+        architecture_id = self._event_data(response, "architecture_completed")[
+            "architecture_artifact_id"
+        ]
+        await self.decide(thread, "decide_architecture", architecture_id)
+        from core.v1.services.agents.jobs.service import AgentRunService
+
+        next_run = await self.session.scalar(
+            select(AgentRun).where(
+                AgentRun.system_id == self.system.id,
+                AgentRun.status == "queued",
+                AgentRun.action == "start_test_cases",
+            )
+        )
+        self.assertIsNotNone(next_run)
+        await AgentRunService.cancel(
+            self.session, self.principal, self.system.id, next_run.id
+        )
+        signed = list(
+            await self.session.scalars(
+                select(Approval).where(
+                    Approval.subject_id == UUID(str(architecture_id)),
+                    Approval.status == "approved",
+                    Approval.invalidated_at.is_(None),
+                    Approval.superseded_by_id.is_(None),
+                )
+            )
+        )
+        self.assertTrue(signed)
+        original = {a.id: (a.approver_id, a.decided_at, a.comment) for a in signed}
+        # The architecture decision resolved the graph's original ER thread.
+        self.system.current_stage = LifecycleStage.SYNTHETIC_DATA
+        await self.session.commit()
+        await reopen_artifact_for_qa(
+            self.session,
+            self.principal,
+            self.system.id,
+            UUID(str(artifact_id)),
+            "Allow a lead to be imported before first enrollment.",
+            uuid4(),
+            artifact_kind="entity_relationship_design",
+        )
+        for approval in signed:
+            await self.session.refresh(approval)
+            self.assertIsNotNone(approval.invalidated_at)
+            self.assertEqual(approval.status, "approved")
+            self.assertEqual(
+                (approval.approver_id, approval.decided_at, approval.comment),
+                original[approval.id],
+            )
+        self.provider = LifecycleProvider([model_result()])
+        revision = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "revise_data_design",
+                "conversation_id": str(thread),
+                "step": "model",
+            },
+        )
+        self.assertEqual(
+            parse_sse(revision.text)[-1][0],
+            "waiting_for_data_model_approval",
+            revision.text,
+        )
+
     async def test_source_inventory_advances_to_three_review_gates(self) -> None:
         await self._complete_requirements()
         invalid_model = model_result()
@@ -1403,13 +1592,6 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(parse_sse(cases.text)[-1][0], "waiting_for_test_case_approval")
         completed = await self.decide(conversation_id, "decide_test_cases", test_id)
         self.assertEqual(parse_sse(completed.text)[-1][0], "workflow_completed")
-        self.assertTrue(
-            all(
-                request.max_output_tokens
-                in {None, 32768, gemini_config.GEMINI_CHUNK_MAX_OUTPUT_TOKENS}
-                for request in self.provider.requests
-            )
-        )
         for request in self.provider.requests[1:4]:
             categories = {source.category for source in request.sources}
             self.assertIn("data_source_catalog", categories)

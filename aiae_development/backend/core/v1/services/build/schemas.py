@@ -347,3 +347,15 @@ class BuildBundle(BuildModel):
     task_results: list[TaskBuildResult] = Field(default_factory=list)
     coding_observations: list[dict[str, str | int | None]] = Field(default_factory=list)
     repository_baseline: dict[str, str] | None = None
+
+
+class BuildRuntimeDetails(BuildRuntimeProfile):
+    """Display known runtime settings from artifacts saved by newer workers."""
+
+    model_config = ConfigDict(extra="ignore")
+
+
+class BuildDetails(BuildBundle):
+    """Read-only build evidence with forward-compatible runtime metadata."""
+
+    runtime: BuildRuntimeDetails | None = None

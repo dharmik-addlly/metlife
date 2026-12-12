@@ -92,13 +92,6 @@ async def generate_chunk(
     """Retry malformed or incomplete output without repeating other chunks."""
     started = perf_counter()
     results = []
-    request = replace(
-        request,
-        max_output_tokens=min(
-            request.max_output_tokens or gemini_config.GEMINI_CHUNK_MAX_OUTPUT_TOKENS,
-            gemini_config.GEMINI_CHUNK_MAX_OUTPUT_TOKENS,
-        ),
-    )
     for attempt in range(3):
         try:
             result = await provider.generate(request)

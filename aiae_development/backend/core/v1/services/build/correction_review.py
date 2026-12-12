@@ -132,7 +132,6 @@ async def correction_criteria(
             messages=feedback,
             response_schema=CorrectionCriteria,
             prompt_version="build-corrections-v2",
-            max_output_tokens=request.max_output_tokens,
             thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
         ),
         validate,

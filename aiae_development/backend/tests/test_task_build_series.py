@@ -29,6 +29,74 @@ from utils.v1.errors import ConflictError
 
 
 class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
+    async def test_delivery_walks_past_a_failed_independent_attempt(self):
+        merged_id, failed_id, candidate_id = (uuid4() for _ in range(3))
+        head = "a" * 40
+        source = project()
+        task = TaskBuildExecution(
+            task_id="TASK-003",
+            title="Independent change",
+            requirement_ids=["REQ-001"],
+            completed_task_ids=["TASK-001"],
+            active_test_ids=["TC-001"],
+            pending_test_ids=[],
+            previous_artifact_id=str(failed_id),
+            base_sha=head,
+        )
+        failed = SimpleNamespace(
+            status="checks_failed",
+            project=source,
+            checks=[check(passed=False)],
+            task_execution=task.model_copy(
+                update={
+                    "task_id": "TASK-002",
+                    "previous_artifact_id": str(merged_id),
+                }
+            ),
+        )
+        merged = SimpleNamespace(
+            project=source,
+            task_execution=task.model_copy(
+                update={
+                    "task_id": "TASK-001",
+                    "completed_task_ids": [],
+                }
+            ),
+        )
+        receipt = SimpleNamespace(
+            source_sha256=files_hash(source.files),
+            receipt={"status": "merged", "merge_sha": head},
+        )
+
+        async def require():
+            with patch(
+                "core.v1.services.github.task_delivery.task_bundle_under_lock",
+                AsyncMock(side_effect=[failed, merged]),
+            ):
+                session = SimpleNamespace(scalar=AsyncMock(side_effect=[None, receipt]))
+                await _require_merged_predecessor(
+                    session,
+                    uuid4(),
+                    uuid4(),
+                    candidate_id,
+                    None,
+                    task,
+                    set(task.completed_task_ids),
+                )
+
+        await require()
+        failed.status = "checks_passed"
+        with self.assertRaises(ConflictError):
+            await require()
+        failed.status = "checks_failed"
+        task.completed_task_ids.append("TASK-002")
+        with self.assertRaises(ConflictError):
+            await require()
+        task.completed_task_ids.pop()
+        receipt.receipt["merge_sha"] = "b" * 40
+        with self.assertRaises(ConflictError):
+            await require()
+
     async def test_delivery_follows_a_different_task_review_of_the_merged_source(self):
         system_id, version_id, current_id, reviewed_id, merged_id = (
             uuid4() for _ in range(5)
@@ -96,6 +164,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         updated = old.model_copy(update={"project_sha256": "updated"})
         candidate = SimpleNamespace(
             checks=[old, updated],
+            verification_revisions=[],
             diagnoses=[
                 BuildDiagnosis(
                     category="application",
@@ -108,6 +177,16 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(_can_retry_source_failure(candidate))
         candidate.checks[-1] = old
         self.assertFalse(_can_retry_source_failure(candidate))
+        candidate.checks[-1] = old.model_copy(
+            update={"verification_sha256": "reviewed"}
+        )
+        self.assertFalse(_can_retry_source_failure(candidate))
+        candidate.verification_revisions = [
+            SimpleNamespace(
+                previous_sha256=old.verification_sha256, revised_sha256="reviewed"
+            )
+        ]
+        self.assertTrue(_can_retry_source_failure(candidate))
         candidate.checks[-1] = check()
         self.assertFalse(_can_retry_source_failure(candidate))
 

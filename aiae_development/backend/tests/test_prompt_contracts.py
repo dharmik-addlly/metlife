@@ -7,6 +7,7 @@ import unittest
 
 from openpyxl import load_workbook
 
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.agents.runtime.schemas import (
     TestCaseRetirement,
@@ -36,6 +37,7 @@ from core.v1.services.requirements.baseline_contract import (
     require_business_views,
     require_case_revision,
     require_revision_identity,
+    saved_case_retirements,
     saved_cases,
 )
 from core.v1.services.requirements.case_baseline import case_sections
@@ -250,6 +252,8 @@ class PromptContractTests(unittest.TestCase):
         after = RequirementsRenderer.test_cases(
             merged, requirements, scenarios
         ).markdown
+        self.assertEqual(saved_case_retirements(after), merged.retirements)
+        self.assertEqual(saved_case_retirements(before), [])
         require_case_revision(before, after, set(saved), merged)
         require_revision_identity(before, after, set(saved))
         for key, section in case_sections(before).items():
@@ -270,6 +274,15 @@ class PromptContractTests(unittest.TestCase):
         )
         scope = affected_screens(comments, plan)
         self.assertEqual(scope, {"SCR-001", "SCR-002"})
+        saved_comment = render_prompt(
+            "shared/evidence_service_messages",
+            "review_comment",
+            id="saved",
+            body="SCR-001 · Fix the first screen",
+        )
+        self.assertEqual(
+            affected_screens((AIMessage("user", saved_comment),), plan), scope
+        )
         self.assertEqual(
             affected_screens(
                 (AIMessage("user", "Make only the mobile CSS change in SCR-001."),),

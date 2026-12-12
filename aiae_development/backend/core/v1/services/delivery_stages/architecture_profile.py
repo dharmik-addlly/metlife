@@ -4,6 +4,7 @@ import json
 import re
 from collections.abc import Iterable
 
+from core.v1.services.delivery_stages.project_dependencies import project_dependencies
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureStackItem,
@@ -45,11 +46,16 @@ def profile_instructions(profile: BuildRuntimeProfile | None) -> str:
             "and leave frontend and backend technology inventory unconfirmed."
         )
     if profile.id == "react-fastapi":
+        features = [
+            row.name for row in project_dependencies(profile) if row.group == "feature"
+        ]
         return (
             "Build is pinned to React with TypeScript and Vite for the frontend, "
             "and FastAPI on Python for the backend. Use the labels React frontend "
-            "and FastAPI backend. Do not propose other frameworks, libraries or "
-            "transports in the application inventory."
+            "and FastAPI backend. To support the BRD, record selected "
+            "backend feature packages by their exact provisioned names. "
+            f"Verified optional packages: {', '.join(features) or 'none listed'}. "
+            "Document other needed dependencies and their provisioning in the design."
         )
     if profile.id == "python-browser":
         return (
@@ -153,7 +159,19 @@ def record_architecture_profile(
                 ),
             ]
         )
+    features = (
+        {
+            row.name.casefold()
+            for row in project_dependencies(profile)
+            if row.group == "feature"
+        }
+        if profile
+        else set()
+    )
     for item in output.technology_stack:
+        if item.layer == "backend" and item.name.casefold() in features:
+            stack.append(item)
+            continue
         if (
             item.layer != "azure"
             or app_ids

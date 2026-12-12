@@ -89,6 +89,18 @@ set candidate_location to an exact JSON pointer into the candidate, or a unique 
 items, name the expected location and leave candidate_quote null.
 <!-- /prompt -->
 
+## Test case locations
+
+<!-- Purpose: Maps stable case IDs to scenario claims when reviewing a reordered baseline. -->
+<!-- prompt: test_case_locations -->
+For a covered scenario, inspect the actual test steps and expected outcome. Use
+the stable TC identifier of the case you inspected as candidate_location. Copy the
+quote from that case. Revision can change array order, so a scenario's position
+in the coverage list does not identify its test case. This index lists the case
+IDs and their claimed scenario links. Judge the claims against the evidence.
+{case_index}
+<!-- /prompt -->
+
 <!-- Purpose: Requests one independently verifiable Context statement per covered item. -->
 <!-- prompt: context_candidate_locations -->
 For each covered item, copy a distinctive, contiguous quote from one statement's

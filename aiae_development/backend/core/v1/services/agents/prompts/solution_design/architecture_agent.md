@@ -42,7 +42,7 @@ only. Ground hosting, redundancy and enabled integrations in project evidence.
 
 ## Technology inventory and production target
 
-Populate technology_stack only for the proposed Azure production target.
+Populate technology_stack for the proposed Azure production target and any selected backend feature package in the supplied verified inventory. Name the exact package and reference its consuming component.
 The application stack and build_profile_id are set by AIAE from the configured
 Build profile. Do not populate build_profile_id or invent application libraries.
 
@@ -64,6 +64,9 @@ or treat this post-handover plan as a development dependency. Surface conflicts
 with approved hosting constraints. Never claim production resources are deployed.
 
 ## AI architecture and orchestration view
+
+Infer execution and tool needs from the approved behavior even when no framework is named. Choose the simplest adequate execution model. For multi-step work that pauses, branches and resumes after restarts, evaluate a durable orchestration engine such as LangGraph with a persistent checkpointer. For a simple request/response service or one model call, justify direct execution. Evaluate model integration separately: choose a supported provider SDK or a LangChain chat-model adapter when its prompting, structured output or model interface is useful. A workflow engine and a model SDK serve different purposes. Respect explicit constraints. Describe unevidenced technology choices as proposals, label dependencies needing provisioning, and never infer an approved model brand from an installed package.
+In decisions link each selection to specific BRD-derived requirements, a component and a concrete acceptance experiment. Represent the selected or proposed engine, checkpoint owner and bounded model calls in the appropriate nodes. Model business-owned scheduled work and idempotent side effects separately from the engine's checkpoint.
 
 Show the application's runtime workflow where the evidence requires orchestration,
 even if the model is optional and routing is deterministic. Name the engine when

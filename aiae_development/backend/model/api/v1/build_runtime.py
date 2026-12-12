@@ -99,6 +99,11 @@ class BuildRuntimeProfile(ProjectEnvironmentPlan):
     controller: str = "python3"
     verification_batch_size: int = Field(default=0, ge=0, le=12)
     verification_file_globs: list[str] = Field(default_factory=list, max_length=40)
+    backend_feature_versions: dict[str, str] = Field(
+        default_factory=dict,
+        max_length=80,
+        description="Feature packages confirmed by the custom image operator.",
+    )
     managed_files: dict[str, str] = Field(default_factory=dict, max_length=20)
     formatter_entrypoint: str | None = None
     platform_verification_capabilities: list[

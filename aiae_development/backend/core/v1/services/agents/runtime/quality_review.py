@@ -379,6 +379,22 @@ async def review_artifact(
     required_ids = (set(inventory) | (required_coverage_ids or set())) - set(
         coverage_subjects or ()
     )
+    if require_candidate_quotes and isinstance(output, TestCaseBaselineOutput):
+        case_index = {case.case_id: case.scenario_ids for case in output.cases}
+        review_request = replace(
+            review_request,
+            messages=(
+                *review_request.messages,
+                AIMessage(
+                    role="user",
+                    text=render_prompt(
+                        "shared/quality_review_messages",
+                        "test_case_locations",
+                        case_index=json.dumps(case_index),
+                    ),
+                ),
+            ),
+        )
     if coverage_subjects:
         review_request = replace(
             review_request,
@@ -433,7 +449,6 @@ async def review_artifact(
                     "version": review_request.prompt_version,
                     "model": review_request.model,
                     "thinking": review_request.thinking_level,
-                    "max_output_tokens": review_request.max_output_tokens,
                     "messages": [(m.role, m.text) for m in review_request.messages],
                     "sources": [
                         (

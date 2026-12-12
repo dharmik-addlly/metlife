@@ -9,6 +9,9 @@ approved flow and requirements for how data is used.
 
 - Keep every approved entity ID and field name unchanged. Keep each mapping ID on
   its approved target field. Add fields to existing entities only when the approved flow needs them and label those additions proposed. A missing independent record belongs in mapping_blockers, not in an existing field. Do not add or renumber entities. Number relationships from `REL-001`.
+- For each approved state_role, include a recovery_records row citing exact entity identity fields, the trigger on which the record is read, and the restart or replay rule. Specify ownership and what is rechecked before an effect.
+- Demonstrate recoverability for each evidenced wait: identify the workflow instance and durable checkpoint owner, the pending decision or timer, its relationship to the business record, and the key that prevents a repeated external effect. A lead status and audit timestamps alone cannot restore pending work. Represent engine-managed persistence as a logical store with an opaque thread/checkpoint reference; do not invent a vendor's private checkpoint schema. Keep durable business decisions, outbox entries and confirmed receipts distinguishable. Report a mapping blocker for an independent lifecycle absent from approved mapping.
+
 - Preserve independent records and history. If an approved flow step needs a separate
   record and no approved entity can represent it, add a `mapping_blockers` entry with
   the exact flow step ID and a short explanation of what Field Mapping must add.
@@ -47,3 +50,9 @@ approved flow and requirements for how data is used.
   set its minimum per record at the other end to `0` (optional), `1` (required), or
   `null` (unknown). Cite known bounds and explain open decisions in the relationship
   rationale. Omit the legacy relationship `required` flag.
+
+Before returning, inspect both endpoint field definitions for each supported relationship. A thread ID repeated across multiple checkpoints cannot uniquely identify one checkpoint by itself. Use an evidenced unique or primary field at the one end, or explain the proposed composite association and its bounds.
+For a supported parent-to-child foreign key, `from_minimum` is the minimum
+number of parents per child. Set it to zero if an imported record may exist
+before workflow enrollment assigns its thread. Record the reverse minimum
+separately using evidence about ownership of the parent's record.

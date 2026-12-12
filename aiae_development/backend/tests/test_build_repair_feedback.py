@@ -14,7 +14,7 @@ from core.v1.services.build.schemas import BuildCheck
 from tests.build_fixture import build_evidence
 from tests.build_runtime_fixture import build_test_profile, profiled_project
 from tests.test_build import project, reviewed_outcome
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ProviderUnavailableError, SavedBuildRepairError
 
 
 class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
@@ -128,6 +128,33 @@ class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
                     provider, request, reject, repair_checkpoint=checkpoint
                 )
         provider.generate.assert_awaited_once()
+
+    async def test_durable_source_repair_requeues_only_for_new_feedback(self):
+        candidate = project()
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=SimpleNamespace(output=candidate))
+        )
+        request = replace(
+            initial_request(build_evidence()), response_schema=type(candidate)
+        )
+
+        def reject(value):
+            raise ValueError("unresolved source edit")
+
+        with TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "source.repair.json"
+            options = dict(
+                repair_checkpoint=checkpoint, resume_source_repair=True, max_attempts=1
+            )
+            with self.assertRaises(SavedBuildRepairError):
+                await generate_checked(provider, request, reject, **options)
+            self.assertEqual(
+                json.loads(checkpoint.read_text())["candidate"], candidate.model_dump()
+            )
+            with self.assertRaises(ProviderUnavailableError) as repeated:
+                await generate_checked(provider, request, reject, **options)
+            self.assertFalse(repeated.exception.recoverable)
+            self.assertEqual(provider.generate.await_count, 2)
 
     async def test_interrupted_legacy_write_can_resume_and_validate_a_new_reply(self):
         candidate = project()

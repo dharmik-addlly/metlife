@@ -8,6 +8,7 @@ import hashlib
 from dataclasses import dataclass
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.prompts import render_prompt
@@ -22,7 +23,14 @@ from core.v1.services.lifecycle.evidence_queries import (
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
-from model.database.v1 import ArtifactObject, Conversation, Message, System
+from model.database.v1 import (
+    Approval,
+    ArtifactObject,
+    Conversation,
+    Execution,
+    Message,
+    System,
+)
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.enum import (
     ArtifactClassification,
@@ -58,6 +66,7 @@ class ApprovedEvidence:
     build_decision_answers: tuple[tuple[str, str], ...] = ()
     prior_owner_replies: tuple[PriorOwnerReply, ...] = ()
     decision_messages: tuple[AIMessage, ...] = ()
+    revalidate_prior: bool = False
 
     @property
     def generation_messages(self) -> tuple[AIMessage, ...]:
@@ -141,6 +150,45 @@ class ArtifactEvidenceService:
             version_id,
             output_kind,
         )
+        if output_kind == "html_prototype" and prior_row and conversation and comments:
+            # Earlier feedback is already represented by this prototype. Keep
+            # its full history in the fingerprint, and scope edits to new notes.
+            saved_at = await session.scalar(
+                select(Message.sequence_no)
+                .join(Execution, Message.generated_by_execution_id == Execution.id)
+                .where(
+                    Execution.output_artifact_id == prior_row[0].id,
+                    Message.conversation_id == conversation.id,
+                    Execution.status == "succeeded",
+                )
+                .order_by(Message.sequence_no.desc())
+                .limit(1)
+            )
+            if saved_at is not None:
+                comments = tuple(m for m in comments if m.sequence_no > saved_at)
+        revalidate_prior = False
+        if (
+            prior_row
+            and not comments
+            and output_kind in {"test_case_baseline", "html_prototype"}
+        ):
+            # An upstream correction can leave the signed content valid. Review
+            # its exact bytes against current inputs before asking for a rewrite.
+            revalidate_prior = bool(
+                await session.scalar(
+                    select(Approval.id)
+                    .where(
+                        Approval.system_id == system_id,
+                        Approval.system_version_id == version_id,
+                        Approval.subject_id == prior_row[0].id,
+                        Approval.status == "approved",
+                        Approval.invalidated_at.is_not(None),
+                        Approval.superseded_by_id.is_(None),
+                        Approval.input_fingerprint != fingerprint,
+                    )
+                    .limit(1)
+                )
+            )
         # Snapshot answers for this run without invalidating prior approval lineage.
         decision_messages = await load_decision_messages(session, system_id, version_id)
         await session.commit()
@@ -235,6 +283,7 @@ class ArtifactEvidenceService:
             prior=prior,
             additional=additional,
             decision_messages=decision_messages,
+            revalidate_prior=revalidate_prior,
         )
 
     @staticmethod

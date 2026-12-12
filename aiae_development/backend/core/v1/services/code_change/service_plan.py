@@ -99,7 +99,6 @@ class _CodeChangePlan:
                 response_schema=CodePlan,
                 model=gemini_config.GEMINI_MODEL,
                 prompt_version="code-plan-v3",
-                max_output_tokens=2500,
                 thinking_level="low",
             )
         )

@@ -108,7 +108,6 @@ class _CodeChangeEdit:
                 response_schema=CodeEditProposal,
                 model=gemini_config.GEMINI_MODEL,
                 prompt_version=prompt_version,
-                max_output_tokens=6000,
                 thinking_level="low",
             )
         )

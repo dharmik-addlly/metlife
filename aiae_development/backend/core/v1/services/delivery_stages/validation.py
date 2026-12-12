@@ -460,7 +460,10 @@ def validate_fixture_coverage(
                 or has_execution_input
                 or not (item.reason or "").strip()
             ):
-                invalid(f"{item.test_id} needs only a reason for {item.disposition}.")
+                count_errors.append(
+                    f"{item.test_id} needs only a reason for {item.disposition}. "
+                    "If setup is needed, use fixture and describe the execution input."
+                )
             if global_counts and item.disposition == "no_data":
                 invalid(
                     f"{item.test_id} has an approved stored dataset prerequisite, "

@@ -81,7 +81,6 @@ async def discover_context(
                 response_schema=RepositorySelection,
                 model=gemini_config.GEMINI_MODEL,
                 prompt_version=_PROMPT_VERSION,
-                max_output_tokens=1800,
                 thinking_level="low",
             )
         )

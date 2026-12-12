@@ -79,6 +79,8 @@ valid signing/session fixture. A literal opaque token or invented password hash 
 not authenticated state. Complete prerequisite reviews/permissions before testing a
 downstream action. Define observable ordering explicitly; random IDs do not establish
 creation order. Pending reviews and held/executed actions are distinct state objects.
+For role-denial cases, specify how the runner provisions a real lower-privilege
+account, signs in and confirms a permitted operation before testing the restricted one.
 
 For each HTTP operation specify the exact success status and complete JSON shape,
 and the exact status/shape for each required failure. For each configurable setting

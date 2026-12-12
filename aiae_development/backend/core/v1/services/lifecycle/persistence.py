@@ -51,7 +51,7 @@ from utils.v1.enum import (
     MessageSenderType,
     RoleKey,
 )
-from utils.v1.errors import ConflictError
+from utils.v1.errors import ArtifactInputsChanged, ConflictError
 
 
 class ArtifactPersistence:
@@ -138,7 +138,9 @@ class ArtifactPersistence:
                 tuple(item.source.category for item in evidence.additional),
             )
             if current != evidence.fingerprint:
-                raise ConflictError("Requirements inputs changed during generation.")
+                raise ArtifactInputsChanged(
+                    "Requirements inputs changed during generation."
+                )
             artifact = await GeneratedArtifactService.add_models(
                 session,
                 staged,

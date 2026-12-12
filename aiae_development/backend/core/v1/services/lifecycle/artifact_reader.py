@@ -6,7 +6,7 @@ returned only through the sandboxed preview shell; JSON artifacts remain downloa
 
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,7 +16,7 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import Approval, Artifact, ArtifactObject, Execution
 from utils.v1.enum import ArtifactStorageStatus
-from utils.v1.errors import NotFoundError
+from utils.v1.errors import ConflictError, NotFoundError
 
 
 class ReviewedArtifactReader[BundleT: BaseModel]:
@@ -122,6 +122,8 @@ class ReviewedArtifactReader[BundleT: BaseModel]:
         system_id: UUID,
         artifact_id: UUID,
         storage: ArtifactStorage,
+        *,
+        view_schema: type[BundleT] | None = None,
     ) -> BundleT:
         """Authorize and verify one saved artifact before exposing its typed bundle."""
         await ConversationScopeService.load_visible(session, principal, system_id)
@@ -143,4 +145,11 @@ class ReviewedArtifactReader[BundleT: BaseModel]:
             raise NotFoundError("Reviewed artifact not found.")
         await session.commit()
         data = await ArtifactEvidenceService.read_verified(storage, row)
-        return cls.schema.model_validate_json(data)
+        if view_schema is None:
+            return cls.schema.model_validate_json(data)
+        try:
+            return view_schema.model_validate_json(data)
+        except ValidationError as error:
+            raise ConflictError(
+                "This version of AIAE cannot display the saved artifact format."
+            ) from error

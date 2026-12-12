@@ -32,7 +32,7 @@ class GenerationReuseTests(unittest.IsolatedAsyncioTestCase):
             "TC-001 original input",
         )
         request = AIRequest(
-            "Review", (), (source,), SyntheticDataset, "fixture", "v1", None, "low"
+            "Review", (), (source,), SyntheticDataset, "fixture", "v1", "low"
         )
         verdict = ArtifactQualityReview(
             coverage=[
@@ -75,7 +75,7 @@ class GenerationReuseTests(unittest.IsolatedAsyncioTestCase):
         provider.generate.return_value = _agent_result(candidate, "draft")
         storage = MemoryArtifactStorage()
         request = AIRequest(
-            "Generate", (), (), SyntheticDataset, "fixture", "v1", None, "low"
+            "Generate", (), (), SyntheticDataset, "fixture", "v1", "low"
         )
         with (
             patch(
@@ -127,7 +127,7 @@ class GenerationReuseTests(unittest.IsolatedAsyncioTestCase):
     async def test_identical_pass_and_rejection_reuse_only_exact_review_inputs(self):
         candidate = dataset()
         request = AIRequest(
-            "Review", (), (), SyntheticDataset, "fixture", "v1", None, "low"
+            "Review", (), (), SyntheticDataset, "fixture", "v1", "low"
         )
         for status in ("covered", "missing"):
             with self.subTest(status=status):
@@ -191,7 +191,7 @@ class GenerationReuseTests(unittest.IsolatedAsyncioTestCase):
         provider = AsyncMock()
         provider.generate.return_value = _agent_result(revision, "repair")
         request = AIRequest(
-            "Generate", (), (), SyntheticDataset, "fixture", "v1", None, "low"
+            "Generate", (), (), SyntheticDataset, "fixture", "v1", "low"
         )
 
         def check(value):
@@ -221,7 +221,7 @@ class GenerationReuseTests(unittest.IsolatedAsyncioTestCase):
             "provider_invalid_response"
         )
         request = AIRequest(
-            "Review", (), (), SyntheticDataset, "fixture", "v1", None, "low"
+            "Review", (), (), SyntheticDataset, "fixture", "v1", "low"
         )
         storage = MemoryArtifactStorage()
         for _ in range(2):

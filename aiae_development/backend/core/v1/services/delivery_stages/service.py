@@ -148,7 +148,7 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
-        prompt_version = "architecture-v9" if is_architecture else "synthetic-data-v11"
+        prompt_version = "architecture-v10" if is_architecture else "synthetic-data-v12"
         profile = (
             planned_profile(BuildConfig().AIAE_BUILD_PROFILES)
             if is_architecture
@@ -213,7 +213,6 @@ class DeliveryStageService:
             model=gemini_config.GEMINI_MODEL,
             prompt_version=prompt_version,
             # Dataset generation, repair and review use the model's native capacity.
-            max_output_tokens=32768 if is_architecture else None,
             thinking_level="high" if is_architecture else "low",
         )
         dataset_review = (
@@ -228,7 +227,7 @@ class DeliveryStageService:
                     for source in generation_inputs
                     if source.category == "test_case_baseline"
                 ),
-                prompt_version="synthetic-data-review-v8",
+                prompt_version="synthetic-data-review-v9",
             )
             if not is_architecture and uploaded is None
             else None
@@ -320,6 +319,12 @@ class DeliveryStageService:
                                 "tables. Application-generated identities outside "
                                 "these columns belong in executable setup."
                             ),
+                            "entity_purposes": {
+                                e.entity_id: e.purpose for e in data_model.entities
+                            },
+                            "recovery_records": [
+                                r.model_dump() for r in data_model.recovery_records
+                            ],
                             "columns": {
                                 entity.entity_id: [
                                     field.name for field in entity.fields

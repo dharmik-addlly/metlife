@@ -18,6 +18,7 @@ _FEATURES = {
     "pwdlib": "Password hashing with Argon2",
     "email-validator": "Email address validation",
     "python-multipart": "Form submissions and file uploads",
+    "google-genai": "Server-side Gemini inference",
     "langgraph": "Stateful workflows",
     "langgraph-checkpoint-sqlite": "Save and resume workflow progress",
     "openpyxl": "Read and write Excel files",
@@ -43,7 +44,15 @@ def project_dependencies(profile: BuildRuntimeProfile) -> list[ProjectDependency
             if (match := _PIN.fullmatch(arg))
         ]
     if profile.id != "react-fastapi" or profile.image != "aiae-react-fastapi:build":
-        return []
+        return [
+            ProjectDependency(
+                name=name,
+                version=version,
+                group="feature",
+                purpose=_FEATURES.get(name.casefold()),
+            )
+            for name, version in profile.backend_feature_versions.items()
+        ]
     if any(
         profile.managed_files.get(path) != source
         for path, source in {

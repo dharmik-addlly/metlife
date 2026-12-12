@@ -113,6 +113,18 @@ async def _require_merged_predecessor(
                     "Preceding tasks must merge before the next task is delivered."
                 )
             return
+        # A saved failure adds an artifact to history without advancing the Git
+        # head. Its independent sibling still needs the last actual merge below.
+        if (
+            receipt is None
+            and task.mode == preceding_task.mode == "implementation"
+            and previous.status == "checks_failed"
+            and preceding_task.task_id not in completed
+            and preceding_task.completed_task_ids == task.completed_task_ids
+            and preceding_task.base_sha == task.base_sha
+        ):
+            task_parent = preceding_task.previous_artifact_id
+            continue
         if preceding_task.task_id != task.task_id:
             source = files_hash(previous.project.files)
             if (

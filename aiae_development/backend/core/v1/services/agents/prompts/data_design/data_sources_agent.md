@@ -18,6 +18,11 @@ requirements.
 - Create a separate source for each system, interface, file, stream, reference dataset,
   destination, or business-owned object whose identity, owner, direction, access,
   lifecycle, or fields differ. Do not combine separately named systems.
+- Follow approved runtime behavior as well as imports. For systems that resume work,
+  identify application-owned business events, pending decisions, scheduled work and
+  effect receipts where supported. Distinguish an engine-managed checkpoint store.
+  Cite the behavior authorizing creation. Keep implementation-derived keys proposed
+  in mapping rather than claiming they were observed in a workbook.
 - Include current sources and required unavailable sources. Use existence `missing` for
   a required future source rather than hiding it as a gap on another source.
 - Use existence `verified` only when supplied schema, sample, connection evidence, or an

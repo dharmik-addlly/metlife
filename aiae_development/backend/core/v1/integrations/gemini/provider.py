@@ -15,6 +15,7 @@ from contextlib import aclosing
 from time import perf_counter
 from typing import Protocol, cast
 
+import httpx
 from google import genai
 from google.auth import load_credentials_from_file
 from google.auth.credentials import Credentials
@@ -27,9 +28,13 @@ from pydantic_core import from_json
 from config.v1.metiq_config import GeminiConfig
 from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
 from core.v1.integrations.gemini.schema_compatibility import compact_schema
-from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult, AISource
 from core.v1.services.agents.runtime.schemas import GroundedChatOutput
+from core.v1.services.agents.runtime.structured_response import (
+    StructuredResponseError,
+    parse_response,
+    schema_error,
+)
 from utils.v1.constant import MAX_MESSAGE_BODY_LENGTH
 from utils.v1.errors import ProviderUnavailableError
 
@@ -239,7 +244,6 @@ class GeminiAIProvider:
                     if cached_content
                     else request.system_instruction,
                     cached_content=cached_content,
-                    max_output_tokens=request.max_output_tokens,
                     response_mime_type="application/json",
                     response_schema=wire_schema,
                     thinking_config=types.ThinkingConfig(
@@ -263,10 +267,14 @@ class GeminiAIProvider:
                 self._prompt_cache.invalidate(cache_name)
                 response = await send(None)
             output = self._validate_output(response, request.response_schema)
+        except (TimeoutError, httpx.TimeoutException) as exc:
+            self._raise_unavailable("provider_timeout", exc)
         except (DefaultCredentialsError, RefreshError) as exc:
             self._raise_unavailable("provider_authentication", exc)
         except ValidationError as exc:
-            self._raise_unavailable("provider_invalid_response", exc)
+            raise schema_error(
+                request.response_schema, exc, None, "sdk_validation"
+            ) from exc
         except ProviderUnavailableError:
             raise
         except genai_errors.APIError as exc:
@@ -317,8 +325,7 @@ class GeminiAIProvider:
         usage = None
         async with aclosing(stream):
             async for frame in stream:
-                if cls._is_safety_blocked(frame):
-                    raise ProviderUnavailableError("provider_safety")
+                cls._require_complete(frame, schema, preceding_text=raw)
                 if frame.usage_metadata is not None:
                     usage = frame.usage_metadata
                 text = frame.text
@@ -350,7 +357,7 @@ class GeminiAIProvider:
                     emit(answer[len(emitted) :])
                     emitted = answer
                     last_emit = now
-        output = schema.model_validate_json(raw)
+        output = parse_response(raw, schema)
         answer = getattr(output, "answer", None)
         if (
             getattr(output, "evidence_basis", None) not in {"out_of_scope", "none"}
@@ -438,76 +445,59 @@ class GeminiAIProvider:
         schema: type[BaseModel],
     ) -> BaseModel:
         """Validate output and raise a clear error when it is invalid."""
+        GeminiAIProvider._require_complete(response, schema)
+        raw = getattr(response, "text", None)
+        if isinstance(raw, str) and raw.strip():
+            return parse_response(raw, schema)
         parsed = getattr(response, "parsed", None)
         if parsed is None:
-            if GeminiAIProvider._is_safety_blocked(response):
-                raise ProviderUnavailableError("provider_safety")
-            # Some SDK responses expose JSON text without a populated parsed field.
-            # Apply the identical strict schema; never repair or truncate the JSON.
-            raw_text = getattr(response, "text", None)
-            if isinstance(raw_text, str) and raw_text.strip():
-                try:
-                    return schema.model_validate_json(raw_text)
-                except ValidationError as exc:
-                    logger.warning(
-                        "Gemini structured response rejected schema=%s issues=%s "
-                        "finish_reasons=%s thoughts_tokens=%s output_tokens=%s",
-                        schema.__name__,
-                        [(error["loc"], error["type"]) for error in exc.errors()],
-                        [
-                            str(getattr(c, "finish_reason", None))
-                            for c in getattr(response, "candidates", None) or ()
-                        ],
-                        getattr(
-                            getattr(response, "usage_metadata", None),
-                            "thoughts_token_count",
-                            None,
-                        ),
-                        getattr(
-                            getattr(response, "usage_metadata", None),
-                            "candidates_token_count",
-                            None,
-                        ),
-                    )
-                    raise GeminiAIProvider._schema_error(schema, exc) from exc
-            raise ProviderUnavailableError("provider_invalid_response")
-        if isinstance(parsed, schema):
-            return parsed
+            raise StructuredResponseError(
+                schema, "empty", "The model returned no structured content."
+            )
         if isinstance(parsed, BaseModel):
             parsed = parsed.model_dump(mode="json")
         try:
-            return schema.model_validate(parsed)
-        except ValidationError as exc:
-            raise GeminiAIProvider._schema_error(schema, exc) from exc
-        except TypeError as exc:
-            raise ProviderUnavailableError("provider_invalid_response") from exc
+            raw = json.dumps(parsed, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise StructuredResponseError(
+                schema, "json", "The model returned an unsupported value."
+            ) from exc
+        return parse_response(raw, schema, response_source="sdk_parsed")
 
     @staticmethod
-    def _schema_error(
-        schema: type[BaseModel], cause: ValidationError
-    ) -> ProviderUnavailableError:
-        """Give repair loops actionable schema paths without rejected source values."""
-        error = ProviderUnavailableError("provider_invalid_response")
-        error.detail = render_prompt(
-            "shared/provider_messages",
-            "schema_correction",
-            schema=schema.__name__,
-            issues=json.dumps(
-                [
-                    {
-                        "path": item["loc"],
-                        "issue": item["type"],
-                        **(
-                            {"message": item["msg"]}
-                            if item["type"] == "json_invalid"
-                            else {}
-                        ),
-                    }
-                    for item in cause.errors()
-                ]
-            ),
-        )
-        return error
+    def _require_complete(
+        response: GeminiResponse, schema: type[BaseModel], *, preceding_text: str = ""
+    ) -> None:
+        """Reject interrupted or blocked results before accepting structured output."""
+        if GeminiAIProvider._is_safety_blocked(response):
+            raise ProviderUnavailableError("provider_safety")
+        for candidate in getattr(response, "candidates", None) or ():
+            reason = getattr(candidate, "finish_reason", None)
+            reason = getattr(reason, "value", reason)
+            if reason == "MAX_TOKENS":
+                raise StructuredResponseError(
+                    schema,
+                    "truncated",
+                    "The model reached its output limit before it finished. "
+                    "Retry with a smaller independently verifiable section.",
+                    raw=(preceding_text + (getattr(response, "text", None) or ""))
+                    or None,
+                )
+            if reason in {
+                "RECITATION",
+                "BLOCKLIST",
+                "PROHIBITED_CONTENT",
+                "SPII",
+                "MODEL_ARMOR",
+                "SAFETY",
+            }:
+                raise ProviderUnavailableError("provider_safety")
+            if reason not in {None, "", "STOP", "FINISH_REASON_UNSPECIFIED"}:
+                raise StructuredResponseError(
+                    schema,
+                    "incomplete",
+                    "The model stopped before completing the response.",
+                )
 
     @staticmethod
     def _is_safety_blocked(response: GeminiResponse) -> bool:
@@ -529,6 +519,10 @@ class GeminiAIProvider:
         """Map error code to a stable API error code."""
         if status_code in {401, 403}:
             return "provider_authentication"
+        if status_code in {408, 504}:
+            return "provider_timeout"
+        if status_code == 400:
+            return "provider_invalid_request"
         if status_code == 429:
             return "provider_quota"
         return "provider_unavailable"

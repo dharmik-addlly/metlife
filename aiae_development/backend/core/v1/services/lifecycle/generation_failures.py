@@ -15,11 +15,17 @@ from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
     QualityReviewError,
 )
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
     ExecutionService,
 )
-from utils.v1.errors import DomainError, ProviderUnavailableError, error_path
+from utils.v1.errors import (
+    QUALITY_REVIEW_PAUSE,
+    DomainError,
+    ProviderUnavailableError,
+    error_path,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +35,19 @@ async def fail_provider(
     handle: ExecutionHandle,
     exc: BaseException,
 ) -> Never:
-    """Mark provider as failed and preserve safe failure evidence."""
+    """Record evidence before propagating the workflow failure."""
+    error = await record_provider_failure(session, handle, exc)
+    if error is not exc:
+        raise error from None
+    raise error
+
+
+async def record_provider_failure(
+    session: AsyncSession,
+    handle: ExecutionHandle,
+    exc: BaseException,
+) -> BaseException:
+    """Close the failed execution and return its public workflow error."""
     if isinstance(exc, ExceptionGroup):
         known_errors = exc.subgroup(DomainError)
         if known_errors is not None:
@@ -55,6 +73,14 @@ async def fail_provider(
         else "execution_blocked"
     )
     summary = "Generation stopped before a deliverable was saved."
+    if isinstance(exc, StructuredResponseError):
+        summary = json.dumps(
+            {
+                "failure_type": type(exc).__name__,
+                "message": exc.message,
+                "validation": exc.diagnostics,
+            }
+        )
     if isinstance(exc, QualityReviewError | InvalidReviewResponseError):
         findings = []
         if isinstance(exc, QualityReviewError):
@@ -75,15 +101,7 @@ async def fail_provider(
                 for finding in json.loads(exc.detail)["findings"][:20]
             ]
         if findings:
-            first = findings[0]
-            target = first.get("item_key") or first["location"]
-            message = (
-                f"Generated output failed quality review: {target[:200]}. "
-                f"{' '.join(first['issue'].split())[:600]} "
-                f"Correction: {' '.join(first['correction'].split())[:600]}"
-            )
-            if len(findings) > 1:
-                message += f" ({len(findings) - 1} additional review findings.)"
+            message = QUALITY_REVIEW_PAUSE
         else:
             message = (
                 "The AI quality review could not be validated. "
@@ -111,13 +129,11 @@ async def fail_provider(
             result_summary=summary,
         )
     )
-    if isinstance(exc, asyncio.CancelledError | DomainError):
-        raise exc
     if unexpected:
-        raise DomainError(
+        return DomainError(
             "Generation stopped before the deliverable could be saved. Try again."
-        ) from None
-    raise exc
+        )
+    return exc
 
 
 async def fail_staging(

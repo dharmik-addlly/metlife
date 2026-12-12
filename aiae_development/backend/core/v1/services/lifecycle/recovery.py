@@ -43,7 +43,7 @@ async def saved_deliverable(
         return None
     if (
         approvals
-        and all(item.status == "approved" for item in approvals)
+        and all(item.status in {"approved", "invalidated"} for item in approvals)
         and any(item.input_fingerprint != evidence.fingerprint for item in approvals)
     ):
         # The lifecycle already reopened this stage after an upstream change.

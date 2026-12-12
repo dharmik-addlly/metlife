@@ -61,7 +61,7 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.data_design import DataDesignArtifactResponse, DataDesignStep
 from model.database.v1 import WorkItem
-from utils.v1.errors import ConflictError, ProviderUnavailableError
+from utils.v1.errors import MappingRevisionRequired, ProviderUnavailableError
 
 _MAX_ATTEMPTS = 5
 
@@ -87,6 +87,7 @@ class DataDesignGenerationService:
         *,
         progress: ProgressReporter | None = None,
         source_artifact_ids: list[UUID] | None = None,
+        mapping_blocker: str | None = None,
     ) -> DataDesignArtifactResponse:
         """Generate, validate and persist one stage from exact approved evidence."""
         spec = SPECS[step]
@@ -109,6 +110,21 @@ class DataDesignGenerationService:
             progress=progress,
             source_artifact_ids=source_artifact_ids,
         )
+        if step is DataDesignStep.MAPPING and mapping_blocker:
+            evidence = replace(
+                evidence,
+                review_messages=(
+                    *evidence.review_messages,
+                    AIMessage(
+                        role="user",
+                        text=render_prompt(
+                            "data_design/generation_messages",
+                            "verified_mapping_blocker",
+                            blocker=mapping_blocker,
+                        ),
+                    ),
+                ),
+            )
         raw_context = (
             await prepare_workbooks(evidence.raw_context, session, storage, provider)
             if evidence.raw_context is not None
@@ -218,7 +234,6 @@ class DataDesignGenerationService:
             response_schema=spec.schema,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=spec.prompt_version,
-            max_output_tokens=None,
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
         )
         try:
@@ -307,6 +322,7 @@ class DataDesignGenerationService:
                 "data_design/generation_messages", "data_mapping_review_focus"
             )
         elif step is DataDesignStep.FLOW:
+            review_options["required_coverage_ids"] = requirement_ids
             review_options["focus"] = load_agent_prompt(
                 AgentPromptName.DATA_FLOW_REVIEWER
             )
@@ -408,7 +424,7 @@ class DataDesignGenerationService:
                         f"{item.flow_step_id}: {item.reason}"
                         for item in result.output.mapping_blockers
                     )
-                    raise ConflictError(
+                    raise MappingRevisionRequired(
                         "Update and approve Field Mapping before generating the ER "
                         f"diagram.\n{details}"
                     )
@@ -575,7 +591,24 @@ class DataDesignGenerationService:
                 *(item["mapping_id"] for item in mapping["mappings"]),
                 *(item["entity_id"] for item in mapping["target_entities"]),
             }
-            return DataDesignRenderer.flow(output, requirement_ids, data_ids)
+            flow = DataDesignRenderer.flow(output, requirement_ids, data_ids)
+            used = {
+                ref
+                for step in output.steps
+                for ref in (*step.input_ids, *step.output_ids)
+            }
+            used.update(
+                row["target_entity_id"]
+                for row in mapping["mappings"]
+                if row["mapping_id"] in used
+            )
+            for entity in mapping["target_entities"]:
+                if entity.get("state_role") and entity["entity_id"] not in used:
+                    raise DataDesignValidationError(
+                        f"Show the read or write of {entity['entity_id']} "
+                        f"({entity['state_role']}) in step inputs or outputs."
+                    )
+            return flow
         mapping = inputs["data_mapping_feasibility"]
         if blockers:
             flow_steps = {
@@ -597,6 +630,11 @@ class DataDesignGenerationService:
             {
                 item["entity_id"]: {field["name"] for field in item["fields"]}
                 for item in mapping["target_entities"]
+            },
+            state_roles={
+                item["entity_id"]: item["state_role"]
+                for item in mapping["target_entities"]
+                if item.get("state_role")
             },
         )
 

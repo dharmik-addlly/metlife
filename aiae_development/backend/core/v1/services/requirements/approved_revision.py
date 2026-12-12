@@ -176,7 +176,6 @@ async def generate_requirement_replacement(
             response_schema=RequirementOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=_PROMPT_VERSION,
-            max_output_tokens=gemini_config.GEMINI_CHUNK_MAX_OUTPUT_TOKENS,
             thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
         ),
         validate=validate,

@@ -9,9 +9,11 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import replace
 from inspect import getsource
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 
 from pydantic import Field, create_model
@@ -131,6 +133,7 @@ def verification_policy_identity() -> str:
     digest = hashlib.sha256()
     for name in (
         "verification_generation.py",
+        "prompt_context.py",
         "verification_integrity.py",
         "native_contract.py",
         "../agents/runtime/quality_review.py",
@@ -190,6 +193,7 @@ async def _draft_verification(
     *,
     priority_cases: frozenset[str] = frozenset(),
     on_priority_ready: Callable[[VerificationSuite], None] | None = None,
+    on_repair: Callable[[], None] | None = None,
 ) -> VerificationSuite:
     """Use optional operator-enabled batching for recursive native test runners."""
     request = verification_context(request)
@@ -477,13 +481,16 @@ async def _draft_verification(
             ],
         )
 
-    for review_attempt in range(3):
+    # Give a newly identified partition its own repair opportunity, including
+    # findings that first appear after other partitions have been corrected.
+    repairs = [0] * len(groups)
+    while True:
         async with asyncio.TaskGroup() as tasks:
             pending = [
                 tasks.create_task(part(i, selected))
                 for i, selected in enumerate(groups)
             ]
-            if on_priority_ready and priority_count and review_attempt == 0:
+            if on_priority_ready and priority_count and not any(repairs):
                 first_suites = [await task for task in pending[:priority_count]]
                 on_priority_ready(assemble(first_suites, priority_cases))
         suites = [task.result() for task in pending]
@@ -503,7 +510,7 @@ async def _draft_verification(
             if checkpoint is None:
                 raise
             findings = json.loads(error.detail)["findings"]
-            affected = False
+            affected = []
             for i, selected in enumerate(groups):
                 prefix = f"part-{i:03d}/"
                 scoped_findings = [
@@ -514,7 +521,7 @@ async def _draft_verification(
                 ]
                 if not scoped_findings:
                     continue
-                affected = True
+                affected.append(i)
                 path = checkpoint.with_suffix(f".part-{i:03d}.json")
                 candidate = suites[i].model_copy(
                     update={
@@ -536,8 +543,12 @@ async def _draft_verification(
                     ),
                 )
                 path.unlink(missing_ok=True)
-            if not affected or review_attempt == 2:
+            if not affected or any(repairs[i] >= 2 for i in affected):
                 raise
+            if on_repair:
+                on_repair()
+            for i in affected:
+                repairs[i] += 1
 
 
 def verification_checkpoint(
@@ -608,25 +619,24 @@ async def draft_verification(
     image_id: str = "",
     priority_cases: frozenset[str] = frozenset(),
     on_priority_ready: Callable[[VerificationSuite], None] | None = None,
+    on_repair: Callable[[], None] | None = None,
 ) -> VerificationSuite:
     """Reuse only a completed reviewed suite; failed generation never gets cached."""
-    path = (
-        verification_checkpoint(request, profile, cache_root, image_id)
-        if cache_root
-        else None
-    )
-    if path and (suite := read_reviewed_suite(path, cases, requirements, profile)):
+    with nullcontext(cache_root) if cache_root else TemporaryDirectory() as root:
+        path = verification_checkpoint(request, profile, Path(root), image_id)
+        if suite := read_reviewed_suite(path, cases, requirements, profile):
+            return suite
+        suite = await _draft_verification(
+            provider,
+            request,
+            cases,
+            requirements,
+            profile,
+            path,
+            priority_cases=priority_cases,
+            on_priority_ready=on_priority_ready,
+            on_repair=on_repair,
+        )
+        if cache_root:
+            save_snapshot(path, suite)
         return suite
-    suite = await _draft_verification(
-        provider,
-        request,
-        cases,
-        requirements,
-        profile,
-        path,
-        priority_cases=priority_cases,
-        on_priority_ready=on_priority_ready,
-    )
-    if path:
-        save_snapshot(path, suite)
-    return suite

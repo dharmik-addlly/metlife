@@ -2,9 +2,11 @@
 
 import json
 import unittest
+from unittest.mock import Mock
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.data_design.generation import DataDesignGenerationService
 from core.v1.services.data_design.rendering import DataDesignRenderer
 from core.v1.services.data_design.schemas import (
     DataFlowStep,
@@ -12,8 +14,10 @@ from core.v1.services.data_design.schemas import (
     Entity,
     EntityField,
     NonDataRequirement,
+    RecoveryRecord,
     Relationship,
 )
+from core.v1.services.data_design.specs import FLOW_SPEC
 from tests.test_data_design_lifecycle import (
     data_sources_result,
     flow_result,
@@ -29,6 +33,23 @@ _LEAD_ID_MAPPING = {"MAP-001": ("ENT-001", "lead_id")}
 
 class DataDesignRenderingTests(unittest.TestCase):
     """Reject structurally valid provider results that break approved references."""
+
+    def test_identifier_locator_must_exist_in_the_specific_cited_source(self):
+        source_id = uuid4()
+        output = flow_result(source_id).output
+        source = AISource(
+            source_id,
+            "requirements.md",
+            "requirement_baseline",
+            "text/markdown",
+            "REQ-0010 is a different identifier.",
+        )
+        other = AISource(
+            uuid4(), "earlier.md", "context_package", "text/markdown", "REQ-001"
+        )
+        with self.assertRaises(ProviderUnavailableError) as failed:
+            DataDesignRenderer.reference_ids(output, (source, other))
+        self.assertIn("REQ-001", failed.exception.detail)
 
     def test_all_invalid_creation_quotes_have_actionable_source_locations(self):
         output = data_sources_result().output.model_copy(deep=True)
@@ -68,6 +89,69 @@ class DataDesignRenderingTests(unittest.TestCase):
 
         with self.assertRaises(ProviderUnavailableError):
             DataDesignRenderer.model(output, {"ENT-001"}, _CONSENT_MAPPING)
+
+    def test_flow_must_reference_the_approved_state_record_or_its_field_mapping(self):
+        def source(kind, content):
+            return Mock(
+                source=AISource(
+                    uuid4(), kind, kind, "application/json", json.dumps(content)
+                )
+            )
+
+        evidence = Mock(
+            inputs=(
+                source("data_source_catalog", {"sources": [{"source_id": "SRC-001"}]}),
+                source(
+                    "data_mapping_feasibility",
+                    {
+                        "target_entities": [
+                            {"entity_id": "ENT-001"},
+                            {"entity_id": "ENT-002", "state_role": "timer"},
+                        ],
+                        "mappings": [
+                            {"mapping_id": "MAP-001", "target_entity_id": "ENT-002"}
+                        ],
+                    },
+                ),
+            )
+        )
+        output = flow_result().output.model_copy(deep=True)
+        output.steps[0].input_ids = ["SRC-001"]
+        output.steps[0].output_ids = ["ENT-001"]
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            DataDesignGenerationService._render(
+                FLOW_SPEC, output, evidence, {"REQ-001"}
+            )
+        self.assertIn("ENT-002", caught.exception.detail)
+        for reference in ("MAP-001", "ENT-002"):
+            output.steps[0].output_ids = ["ENT-001", reference]
+            DataDesignGenerationService._render(
+                FLOW_SPEC, output, evidence, {"REQ-001"}
+            )
+
+    def test_er_requires_recovery_behavior_for_approved_durable_entities(self):
+        output = model_result().output.model_copy(deep=True)
+        output.entities[0].fields[0].name = "thread_id"
+        output.entities[0].fields[0].primary_key = True
+        roles = {"ENT-001": "checkpoint"}
+        args = (output, {"ENT-001"}, {"MAP-001": ("ENT-001", "thread_id")})
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            DataDesignRenderer.model(*args, state_roles=roles)
+        self.assertIn("approved checkpoint", caught.exception.detail)
+        recovery = RecoveryRecord(
+            entity_id="ENT-001",
+            identity_fields=["absent"],
+            resume_trigger="Reviewer decision arrives.",
+            recovery_rule="Load the checkpoint before applying a decision.",
+        )
+        output.recovery_records = [recovery]
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.model(*args, state_roles=roles)
+        recovery.identity_fields = ["thread_id"]
+        self.assertIn(
+            "Load the checkpoint",
+            DataDesignRenderer.model(*args, state_roles=roles).markdown,
+        )
 
     def test_columns_cannot_be_borrowed_from_another_workbook(self) -> None:
         output = data_sources_result().output.model_copy(deep=True)
@@ -346,6 +430,18 @@ class DataDesignRenderingTests(unittest.TestCase):
                         failure.exception.detail,
                     )
 
+    def test_nullable_foreign_key_allows_a_child_before_workflow_enrollment(self):
+        output = self._related_model()
+        output.entities[1].fields[0].required = False
+        link = output.relationships[0]
+        link.from_minimum = 1
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING)
+        self.assertIn("REL-001", failure.exception.detail)
+        self.assertIn("from_minimum=0", failure.exception.detail)
+        link.from_minimum = 0
+        DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING)
+
     def test_model_renders_multilingual_names_and_endpoint_participation(self) -> None:
         output = self._related_model()
         output.entities[0].name = "見込み客"
@@ -451,14 +547,37 @@ class DataDesignRenderingTests(unittest.TestCase):
         with self.assertRaises(ProviderUnavailableError):
             DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING)
 
+    def test_one_column_of_composite_checkpoint_key_is_not_unique_by_itself(self):
+        output = self._related_model()
+        identity = output.entities[0].fields[0]
+        identity.unique = False
+        output.entities[0].fields.append(
+            identity.model_copy(
+                update={
+                    "name": "checkpoint_id",
+                    "mapping_ids": [],
+                    "source_references": ["approved logical checkpoint identity"],
+                }
+            )
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING)
+        identity.unique = True
+        DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING)
+
     def test_one_to_many_requires_unique_parent_field(self) -> None:
         """Do not treat a non-unique value as the parent side of a relationship."""
         output = self._related_model()
         output.entities[0].fields[0].primary_key = False
         output.entities[0].fields[0].unique = False
 
-        with self.assertRaises(ProviderUnavailableError):
+        output.relationships.append(
+            output.relationships[0].model_copy(update={"relationship_id": "REL-002"})
+        )
+        with self.assertRaises(ProviderUnavailableError) as caught:
             DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING)
+        for name in ("REL-001", "REL-002", "ENT-001.lead_id", "ENT-002.lead_id"):
+            self.assertIn(name, caught.exception.detail)
 
     @staticmethod
     def _related_model():

@@ -175,6 +175,9 @@ class AgentRunWorker(AgentRunWorkerState):
     ) -> None:
         """Execute one claimed command and persist its complete public event stream."""
 
+        # A workflow rollback expires the ORM instance before buffered events drain.
+        run_id = run.id
+
         def bind_conversation(conversation_id: UUID) -> None:
             """Bind conversation creation to the workflow transaction."""
             if run.conversation_id not in {None, conversation_id}:
@@ -262,8 +265,8 @@ class AgentRunWorker(AgentRunWorkerState):
         waiting = False
         try:
             async for event in prepared.events:
-                await self._record_event(run.id, event.name, event.data)
+                await self._record_event(run_id, event.name, event.data)
                 waiting = waiting or event.name in _WAITING_EVENTS
         finally:
             await prepared.aclose()
-        await self._complete(run.id, waiting=waiting)
+        await self._complete(run_id, waiting=waiting)

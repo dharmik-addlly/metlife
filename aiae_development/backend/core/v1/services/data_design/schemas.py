@@ -73,6 +73,19 @@ class TargetField(StructuredOutput):
     required: bool
 
 
+WorkflowStateRole = Literal[
+    "instance",
+    "checkpoint",
+    "review",
+    "timer",
+    "inbound_event",
+    "outbox",
+    "receipt",
+    "handoff",
+    "other",
+]
+
+
 class TargetEntity(StructuredOutput):
     """Define one proposed canonical entity before the final ER diagram."""
 
@@ -80,6 +93,10 @@ class TargetEntity(StructuredOutput):
     name: str = Field(min_length=1, max_length=120)
     purpose: str = Field(min_length=1, max_length=500)
     fields: list[TargetField] = Field(min_length=1)
+    state_role: WorkflowStateRole | None = Field(
+        default=None,
+        description="Durable workflow responsibility, when required for recovery.",
+    )
 
 
 class FieldMapping(StructuredOutput):
@@ -242,6 +259,15 @@ class MappingBlocker(StructuredOutput):
     reason: str = Field(min_length=1, max_length=350)
 
 
+class RecoveryRecord(StructuredOutput):
+    """Describe how the runtime uses a logical record across interruptions."""
+
+    entity_id: str = Field(pattern=r"^ENT-[0-9]{3}$")
+    identity_fields: list[str] = Field(min_length=1)
+    resume_trigger: str = Field(min_length=1, max_length=400)
+    recovery_rule: str = Field(min_length=1, max_length=700)
+
+
 class EntityRelationshipDesign(StructuredOutput):
     """Return the final logical entity model and unresolved design decisions."""
 
@@ -256,6 +282,7 @@ class EntityRelationshipDesign(StructuredOutput):
     relationships: list[Relationship]
     data_controls: list[str]
     unresolved_questions: list[str]
+    recovery_records: list[RecoveryRecord] = Field(default_factory=list)
     mapping_blockers: list[MappingBlocker] = Field(default_factory=list)
 
 

@@ -62,4 +62,7 @@ Do not reject on taste or require unapproved new screens. Do not infer browser
 execution from static code, host inspection states or a tour script.
 
 If no rendered evidence is supplied, label any viewport conclusion as static and block only when the markup or styles prove the defect. Do not assume clipping or count a static trace as a browser run.
+When supplied, navigation-check.json records the transitions exercised on these
+exact HTML bytes. Reconcile suspected startup errors with that observed result.
+Review untested actions and viewport behavior separately.
 <!-- /prompt -->

@@ -26,11 +26,11 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class IndependentTasks:
-    """Own bounded source-isolated candidates and cancel them when the series stops."""
+    """Run dependency-ready candidates and cancel unpublished work on stop."""
 
     def __init__(
         self,
-        limit: int,
+        limit: int | None,
         builder: Callable[..., Coroutine[object, object, AIResult[BuildBundle]]] = (
             draft_build
         ),
@@ -64,14 +64,17 @@ class IndependentTasks:
     ) -> None:
         """Start a wave only after a common tested scaffold and frozen QA exist."""
         if (
-            self.pending
-            or self.limit < 2
+            self.limit == 1
             or scope.previous is None
             or {t.task_id for t in scope.previous.project.tasks}
             != set(scope.completed_task_ids)
         ):
             return
-        for task in eligible[: self.limit]:
+        for task in eligible:
+            if self.limit is not None and len(self.pending) >= self.limit:
+                break
+            if task.task_id in self.pending:
+                continue
             candidate_scope = replace(scope, task=task)
             self.pending[task.task_id] = (
                 asyncio.create_task(

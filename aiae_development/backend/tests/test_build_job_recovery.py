@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import DEFAULT, AsyncMock, patch
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -18,9 +19,12 @@ from model.api.v1.build import ReviseBuildAction, StartBuildAction
 from model.database.v1 import AgentRun, AgentRunEvent, Message
 from tests.build_lifecycle_fixture import BuildLifecycleCase
 from utils.v1.errors import (
+    ArtifactInputsChanged,
     BuildChecksFailedError,
     BuildDecisionRequired,
+    ConflictError,
     ProviderUnavailableError,
+    SavedBuildRepairError,
 )
 
 
@@ -45,6 +49,39 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
             lease_seconds=120,
             poll_seconds=1,
         )
+
+    async def test_build_reloads_changed_inputs_once_without_another_user_action(self):
+        self.draft.side_effect = [ArtifactInputsChanged("Inputs changed."), DEFAULT]
+        response = await self._stream({"action": "start_build"})
+        self.assertIn("refresh_inputs", response.text)
+        self.assertIn("waiting_for_build_approval", response.text)
+        self.assertEqual(self.draft.await_count, 2)
+
+    async def test_buffered_event_after_rollback_preserves_workflow_error(self):
+        run = await self.submit()
+        run_id = run.id
+
+        async def events():
+            self.session.expire_all()
+            yield SimpleNamespace(name="workflow_progress", data={"step": "checks"})
+            raise ConflictError("The workflow inputs changed.")
+
+        prepared = SimpleNamespace(events=events(), aclose=AsyncMock())
+        with (
+            patch(
+                "core.v1.services.agents.jobs.worker.AgentWorkflowService.prepare_stream",
+                new=AsyncMock(return_value=prepared),
+            ),
+            patch.object(
+                self.worker, "_record_event", new_callable=AsyncMock
+            ) as record,
+            self.assertRaisesRegex(ConflictError, "workflow inputs changed"),
+        ):
+            await self.worker.execute_claimed(
+                self.session, run, self.principal, self.provider
+            )
+        record.assert_awaited_once_with(run_id, "workflow_progress", {"step": "checks"})
+        prepared.aclose.assert_awaited_once()
 
     async def submit(self, action=None):
         result = await AgentRunService.submit(
@@ -104,6 +141,22 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
             select(Message.id).where(Message.body == "Use the approved plan.")
         )
         self.assertEqual(len(list(messages)), 1)
+
+    async def test_saved_source_correction_resumes_once_without_a_user_retry(self):
+        run = await self.submit()
+        self.draft.side_effect = SavedBuildRepairError("provider_invalid_response")
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(
+            (run.status, run.current_step), ("queued", "build_retry_scheduled")
+        )
+        self.assertEqual(await self.alerts(), [])
+        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+        self.draft.side_effect = None
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual((run.status, run.attempt_count), ("waiting_human", 2))
 
     async def test_reclaimed_build_waits_for_previous_workers_conversation_lock(self):
         run = await self.submit()

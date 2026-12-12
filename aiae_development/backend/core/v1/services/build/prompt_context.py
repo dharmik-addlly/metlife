@@ -117,6 +117,36 @@ def _selected_case_text(content: str, selected: set[str]) -> str:
     return "\n".join(body for key, body in sections.items() if key in selected)
 
 
+def _selected_fixtures(content: str, selected: set[str]) -> str:
+    """Show the stored cells behind each selected case's one-based row references."""
+    try:
+        dataset = json.loads(content)
+    except ValueError, TypeError:
+        return content  # Earlier evidence can be plain text.
+    if not isinstance(dataset, dict) or not isinstance(
+        dataset.get("scenario_coverage"), list
+    ):
+        return content
+    tables = {table["entity_id"]: table for table in dataset.get("tables", [])}
+    coverage = []
+    for case in dataset["scenario_coverage"]:
+        if isinstance(case, str):
+            coverage.append(case)  # Legacy narrative coverage has no stable case key.
+            continue
+        if case["test_id"] not in selected:
+            continue
+        for reference in case.get("rows", []):
+            table = tables[reference["entity_id"]]
+            number = reference["row"]
+            if not 1 <= number <= len(table["rows"]):
+                raise ValueError("Approved fixture row reference is outside its table.")
+            reference["stored_values"] = dict(
+                zip(table["columns"], table["rows"][number - 1], strict=True)
+            )
+        coverage.append(case)
+    return json.dumps({**dataset, "scenario_coverage": coverage}, ensure_ascii=False)
+
+
 def verification_context(
     request: AIRequest,
     selected: set[str] | None = None,
@@ -137,6 +167,8 @@ def verification_context(
         content = source.content
         if source.category == "test_case_baseline" and selected:
             content = _selected_case_text(content, selected)
+        elif source.category == "synthetic_dataset" and selected:
+            content = _selected_fixtures(content, selected)
         sources.append(replace(source, content=content))
     return replace(request, sources=tuple(sources))
 

@@ -4,6 +4,7 @@ The outbox is written in the domain transaction. Projection can be retried by
 workers or a bell refresh; stable business keys preserve personal read state.
 """
 
+import json
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -11,6 +12,7 @@ from uuid import UUID
 
 from sqlalchemy import String, and_, case, cast, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB, insert
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from core.v1.services.lifecycle.review_sections import REVIEW_SECTIONS as SECTIONS
@@ -23,6 +25,7 @@ from model.database.v1 import (
     Artifact,
     ArtifactChangeRequest,
     Conversation,
+    Execution,
     GitHubDelivery,
     Message,
     Notification,
@@ -30,7 +33,7 @@ from model.database.v1 import (
     System,
     User,
 )
-from utils.v1.errors import NotFoundError
+from utils.v1.errors import QUALITY_REVIEW_PAUSE, NotFoundError
 from utils.v1.project_access import project_open_condition
 from utils.v1.section_access import can_edit_section
 
@@ -64,8 +67,89 @@ FAILURE_REASONS = {
     "provider_quota": "The AI service has reached its configured capacity limit.",
     "provider_invalid_response": "The AI response did not pass the required "
     "validation checks.",
+    "provider_output_truncated": (
+        "The model reached its output limit before the response "
+        "finished. Review the affected section before retrying."
+    ),
+    "provider_invalid_request": "The provider rejected the generation request format.",
+    "provider_safety": (
+        "The provider declined this generation. Review the inputs before resubmitting."
+    ),
     "workflow_failed": "The workflow could not complete the requested step.",
 }
+
+
+async def failure_reason(session: AsyncSession, run: AgentRun) -> str:
+    """Translate governed failure evidence into a project-safe notification reason."""
+    generic = FAILURE_REASONS.get(run.error_code, FAILURE_REASONS["workflow_failed"])
+    if run.error_code != "provider_invalid_response":
+        return generic
+    summaries = await session.scalars(
+        select(Execution.result_summary)
+        .where(
+            Execution.system_id == run.system_id,
+            Execution.system_version_id == run.system_version_id,
+            Execution.correlation_id == run.correlation_id,
+            Execution.status == "failed",
+        )
+        .order_by(Execution.started_at.desc())
+        .limit(12)
+    )
+    for summary in summaries:
+        try:
+            record = json.loads(summary or "")
+        except ValueError, TypeError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        validation = record.get("validation")
+        if isinstance(validation, dict) and isinstance(validation.get("category"), str):
+            reason = {
+                "schema": (
+                    "The generated fields did not match the required format. "
+                    "Review the affected artifact before retrying."
+                ),
+                "json": (
+                    "The model returned an invalid JSON document. The incomplete "
+                    "response was rejected."
+                ),
+                "empty": "The model returned no structured content.",
+                "incomplete": "The model stopped before the document was complete.",
+                "truncated": FAILURE_REASONS["provider_output_truncated"],
+            }.get(validation.get("category"))
+            if reason:
+                return reason
+        if record.get("failure_type") == "QualityReviewError":
+            return QUALITY_REVIEW_PAUSE
+        if record.get("failure_type") == "InvalidReviewResponseError":
+            return (
+                "The quality review could not substantiate its verdict. The "
+                "artifact still needs a verified review."
+            )
+    return {
+        "synthetic_data": (
+            "The test dataset failed its fixture or coverage checks. "
+            "Review its rows and setup against the approved ER and test "
+            "cases."
+        ),
+        "test_cases": (
+            "The acceptance tests failed their baseline or traceability "
+            "checks. Review the case IDs, replacements and expected "
+            "results."
+        ),
+        "prototype": (
+            "The prototype failed validation. Inspect the screen, "
+            "navigation or review findings in the project run."
+        ),
+        "data_model": (
+            "The ER design failed a validation check. Review the entity "
+            "keys, relationships and cited source material."
+        ),
+        "data_flow": (
+            "The data flow failed validation. Open the run to check its cited "
+            "sources, requirement coverage, branches and reachable outcomes."
+        ),
+    }.get(run.current_stage, generic)
 
 
 def identity(value):
@@ -474,10 +558,7 @@ async def project_notifications(session, system_id):
                     "reference": str(run.id),
                     "reason": "One or more required application checks did not pass."
                     if check_failure
-                    else FAILURE_REASONS.get(
-                        run.error_code,
-                        "The workflow could not complete the requested step.",
-                    ),
+                    else await failure_reason(session, run),
                 },
             )
     if active and artifacts_by_id:
@@ -1313,10 +1394,14 @@ async def notification_detail(session, principal, notification_id):
             "approval can proceed."
         )
     reason = details.get("reason")
-    if row.kind == "workflow_attention" and not reason and row.subject_id:
+    if (
+        row.kind == "workflow_attention"
+        and row.subject_id
+        and reason in {None, FAILURE_REASONS["provider_invalid_response"]}
+    ):
         run = await session.get(AgentRun, row.subject_id)
         if run and run.system_id == row.system_id:
-            reason = FAILURE_REASONS.get(run.error_code)
+            reason = await failure_reason(session, run)
     destination = sections[0].get("href") if len(sections) == 1 else None
     return {
         **item,

@@ -19,6 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.bytes_reader import BytesAsyncReader
 from model.database.v1 import Execution
 
 
@@ -55,6 +58,7 @@ class WorkflowObservations:
         self.attempts = Counter()
         self.steps = {}
         self.started = perf_counter()
+        self.failure_evidence: tuple[ArtifactStorage, str] | None = None
 
     def progress(self, data: dict) -> None:
         """Close a measured step on completion/advance, never infer correctness."""
@@ -223,7 +227,24 @@ class ObservedProvider:
                     ),
                 )
             return result
-        except BaseException:
+        except BaseException as exc:
+            if isinstance(exc, StructuredResponseError):
+                row["validation"] = exc.diagnostics
+                capture = self.journal.failure_evidence
+                if capture and exc.raw_response:
+                    storage, prefix = capture
+                    try:
+                        await storage.save(
+                            object_key=f"{prefix}/{row['id']}.json",
+                            content=BytesAsyncReader(exc.raw_response.encode()),
+                            content_type="application/octet-stream",
+                        )
+                    except Exception:
+                        # Preserve the original failure when storage is unavailable.
+                        row["response_retention"] = "unavailable"
+                    else:
+                        row["response_retention"] = "restricted_evidence"
+                row["error_code"] = exc.error_code
             row["status"] = "failed"
             raise
         finally:

@@ -235,7 +235,6 @@ async def _ocr_page(
             response_schema=OcrPageOutput,
             model=config.GEMINI_MODEL,
             prompt_version=_OCR_VERSION,
-            max_output_tokens=None,
             thinking_level=config.GEMINI_THINKING_LEVEL,
         )
     )

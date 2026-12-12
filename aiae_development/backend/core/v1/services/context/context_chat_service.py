@@ -912,7 +912,6 @@ class ContextChatService:
             response_schema=GroundedChatOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=gemini_config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION,
-            max_output_tokens=gemini_config.GEMINI_CHAT_MAX_OUTPUT_TOKENS,
             thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
         )
 

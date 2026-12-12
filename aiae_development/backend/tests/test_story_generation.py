@@ -126,7 +126,6 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             RequirementsBaselineOutput,
             "fake",
             "v1",
-            None,
             "medium",
         )
 
@@ -140,8 +139,6 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         result = await generate_chunk(provider, self.request())
         self.assertEqual(result, good)
         self.assertEqual(provider.generate.await_count, 2)
-        for call in provider.generate.await_args_list:
-            self.assertEqual(call.args[0].max_output_tokens, 16384)
         self.assertIn(
             "assigned chunk", provider.generate.call_args.args[0].messages[-1].text
         )

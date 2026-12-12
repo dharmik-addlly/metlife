@@ -6,6 +6,7 @@ edits preserve content and behavior outside the requested change.
 import re
 from html.parser import HTMLParser
 
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.prototype.schemas import PrototypePlan
 from core.v1.services.prototype.validation import _VOID_ELEMENTS, invalid
@@ -23,7 +24,20 @@ def affected_screens(
     known = {screen.screen_id for screen in previous.screens}
     selected = set()
     for message in messages:
-        body = re.sub(r"^REVIEW COMMENT \[[^\n]+\]\n", "", message.text)
+        body = message.text
+        header = re.match(r"^REVIEW COMMENT \[([^\n]+)\]\n", body)
+        if header:
+            prefix = render_prompt(
+                "shared/evidence_service_messages",
+                "review_comment",
+                id=header[1],
+                body="",
+            )
+            body = (
+                body.removeprefix(prefix)
+                if body.startswith(prefix)
+                else body[header.end() :]
+            )
         match = _TARGET.match(body)
         if not match:
             match = _EXPLICIT_TARGET.search(body)

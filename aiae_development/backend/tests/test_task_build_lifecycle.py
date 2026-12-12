@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
+from core.v1.services.agents.runtime.quality_review import InvalidReviewResponseError
 from core.v1.services.build.schemas import BuildReview
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.validation import (
@@ -12,6 +13,7 @@ from core.v1.services.build.validation import (
     source_contract,
 )
 from core.v1.services.github.task_delivery import qualified_task_build
+from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import _agent_result
 from tests.test_github_build_delivery import GitHubDeliveryCase
 from utils.v1.errors import ConflictError
@@ -30,6 +32,23 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
             "- **Expected result:** Availability meets the approved target."
         ),
     }
+
+    async def test_detail_accepts_new_runtime_metadata_only_for_display(self):
+        from pydantic import ValidationError
+
+        from core.v1.services.build.schemas import BuildBundle, BuildDetails
+        from tests.build_runtime_fixture import build_test_profile
+
+        record = self.output.model_dump(mode="json")
+        runtime = build_test_profile().model_dump(mode="json")
+        record["runtime"] = {**runtime, "future_worker_capabilities": ["example"]}
+        view = BuildDetails.model_validate(record)
+        self.assertEqual(view.runtime.model_dump(mode="json"), runtime)
+        with self.assertRaises(ValidationError):
+            BuildBundle.model_validate(record)
+        record["runtime"]["commands"] = "invalid"
+        with self.assertRaises(ValidationError):
+            BuildDetails.model_validate(record)
 
     async def test_failed_task_retry_preserves_user_feedback_before_generation(self):
         from sqlalchemy import select
@@ -121,6 +140,99 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
     async def stop_patches(self):
         for item in reversed(self.patches):
             item.stop()
+
+    async def test_failed_task_preserves_independent_delivery_and_retry_order(self):
+        await self._verify_independent_recovery(review_failure=False)
+
+    async def test_invalid_review_recovers_after_independent_work_in_same_run(self):
+        await self._verify_independent_recovery(review_failure=True)
+
+    async def _verify_independent_recovery(self, *, review_failure):
+        self.settings_git.GITHUB_AUTO_DELIVERY = False
+        self.settings.AIAE_BUILD_TASK_DELIVERY_REQUIRED = False
+        self.settings.AIAE_BUILD_PARALLEL_TASKS = 1
+        original = self.task_draft.side_effect
+        fixture = self.output.model_copy(deep=True)
+        calls = []
+        reject_first = True
+
+        original_contract = source_contract
+
+        def independent_plan(*args):
+            plan, cases = original_contract(*args)
+            task = plan.plan.tasks[0]
+            sibling = task.model_copy(update={"task_id": "TASK-002", "depends_on": []})
+            dependent = task.model_copy(
+                update={"task_id": "TASK-003", "depends_on": ["TASK-001"]}
+            )
+            plan.plan.tasks.extend([sibling, dependent])
+            return plan, cases
+
+        async def draft(*args, task_scope, **kwargs):
+            self.output = fixture.model_copy(deep=True)
+            result = await original(*args, task_scope=task_scope, **kwargs)
+            task_id = task_scope.task.task_id
+            template = fixture.project.tasks[0]
+            result.output.project.tasks = [
+                template.model_copy(update={"task_id": key})
+                for key in (*task_scope.completed_task_ids, task_id)
+            ]
+            calls.append((task_id, task_scope.completed_task_ids))
+            if review_failure and len(calls) == 1:
+                raise ExceptionGroup(
+                    "verification parts", [InvalidReviewResponseError()]
+                )
+            if not review_failure and reject_first and task_id == "TASK-001":
+                result.output.status = "checks_failed"
+                result.output.checks[-1].exit_code = 1
+            return result
+
+        self.task_draft.side_effect = draft
+        with (
+            patch(
+                "core.v1.services.build.task_generation.source_contract",
+                independent_plan,
+            ),
+            patch(__name__ + ".source_contract", independent_plan),
+        ):
+            first = await self._stream({"action": "start_build"})
+            self.assertIn("task_needs_repair", first.text)
+            if review_failure:
+                self.assertIn("waiting_for_build_approval", first.text)
+                self.assertEqual(
+                    calls,
+                    [
+                        ("TASK-001", ()),
+                        ("TASK-002", ()),
+                        ("TASK-001", ("TASK-002",)),
+                        ("TASK-003", ("TASK-002", "TASK-001")),
+                    ],
+                )
+                return
+            self.assertIn("workflow_failed", first.text)
+            self.assertEqual(
+                calls,
+                [
+                    ("TASK-001", ()),
+                    ("TASK-002", ()),
+                    ("TASK-001", ("TASK-002",)),
+                ],
+            )
+            reject_first = False
+            conversation_id = dict(parse_sse(first.text))["build_started"][
+                "conversation_id"
+            ]
+            retry = await self._stream(
+                {"action": "retry_current_step", "conversation_id": conversation_id}
+            )
+            self.assertIn("waiting_for_build_approval", retry.text)
+            self.assertEqual(
+                calls[3:],
+                [
+                    ("TASK-001", ("TASK-002",)),
+                    ("TASK-003", ("TASK-002", "TASK-001")),
+                ],
+            )
 
     async def test_failed_task_is_saved_and_blocks_git_and_final_build(self):
         self.output.status = "checks_failed"

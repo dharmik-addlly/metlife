@@ -169,6 +169,7 @@ async def revise_verification(
         system_instruction=load_agent_prompt(AgentPromptName.BUILD_VERIFICATION_REPAIR),
         response_schema=VerificationFileRepair,
         messages=(
+            *scoped.messages[1:],
             AIMessage(
                 role="user",
                 text=render_prompt(

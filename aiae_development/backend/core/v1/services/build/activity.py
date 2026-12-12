@@ -17,7 +17,7 @@ from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import AgentRun, AgentRunEvent, Execution
-from utils.v1.errors import NotFoundError
+from utils.v1.errors import QUALITY_REVIEW_PAUSE, NotFoundError, public_review_message
 
 _ACTIVE = {"queued", "running"}
 
@@ -95,15 +95,12 @@ async def read_build_task_activity(
         message = payload.get("message")
         if not isinstance(message, str) or not message:
             continue
-        if payload.get(
-            "error_code"
-        ) == "provider_invalid_response" and not message.startswith(
-            (
-                "Generated output failed quality review:",
-                "The AI quality review could not be validated.",
-            )
-        ):
-            message = "Build stopped because the AI output could not be validated."
+        if payload.get("error_code") == "provider_invalid_response":
+            message = public_review_message(message)
+            if message != QUALITY_REVIEW_PAUSE and not message.startswith(
+                "The AI quality review could not be validated."
+            ):
+                message = "Build stopped because the AI output could not be validated."
         step = payload.get("step")
         task_id = payload.get("task_id")
         if (
@@ -128,7 +125,9 @@ async def read_build_task_activity(
             current_tasks.pop(run.id, None)
         elif event.event_type == "build_decision_required" and run.status == "waiting_human":
             task["status"] = "waiting_for_answer"
-        elif event.event_type == "workflow_failed":
+        elif step == "task_needs_repair" and run.status in _ACTIVE:
+            task["status"] = "awaiting_repair"
+        elif step == "task_needs_repair" or event.event_type == "workflow_failed":
             task["status"] = "needs_attention"
         elif task["status"] != "completed" or step == "task_implementation":
             task["status"] = "in_progress" if run.status in _ACTIVE else "stopped"

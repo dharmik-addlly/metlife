@@ -121,7 +121,6 @@ async def draft_prototype(
         response_schema=PrototypePlan,
         model=gemini_config.GEMINI_MODEL,
         prompt_version=gemini_config.GEMINI_PROTOTYPE_PROMPT_VERSION,
-        max_output_tokens=gemini_config.GEMINI_PROTOTYPE_MAX_OUTPUT_TOKENS,
         thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
     )
     usage: list[AIResult] = []
@@ -175,7 +174,11 @@ async def draft_prototype(
                 and {item for item in prior_inputs if item[2] != "test_case_baseline"}
                 == {item for item in current_inputs if item[2] != "test_case_baseline"}
             )
-            if prior_inputs == current_inputs or qa_only_change:
+            if (
+                prior_inputs == current_inputs
+                or qa_only_change
+                or evidence.revalidate_prior
+            ):
                 prior_application = prior_bundle.application
                 previous_plan = prior_bundle.plan
                 affected = affected_screens(evidence.review_messages, previous_plan)
@@ -190,6 +193,7 @@ async def draft_prototype(
         max_attempts: int = 3,
         initial_candidate: BaseModel | None = None,
         recheck_rejected: Callable[[str], bool] | None = None,
+        review_sources: Callable[[], tuple[AISource, ...]] | None = None,
     ) -> BaseModel:
         """Reuse one reviewed draft or generate and validate its replacement."""
         return await reviewed_draft(
@@ -204,6 +208,7 @@ async def draft_prototype(
             initial_candidate=initial_candidate,
             recheck_rejected=recheck_rejected,
             review_messages=evidence.generation_messages,
+            review_sources=review_sources,
         )
 
     report_progress(
@@ -225,6 +230,7 @@ async def draft_prototype(
         request,
         check_inventory,
         render_prompt("interactive_prototype/drafting_messages", "inventory_review"),
+        initial_candidate=previous_plan if evidence.revalidate_prior else None,
     )
     assert isinstance(plan, PrototypePlan)
     report_progress(
@@ -238,6 +244,7 @@ async def draft_prototype(
         plan_json = plan.model_dump_json()
         journeys = [(journey.actor, journey.screen_ids) for journey in plan.journeys]
         verified_navigation = set()
+        browser_evidence: tuple[AISource, ...] = ()
         entry_transitions = []
         if plan.journeys:
             journey = plan.journeys[0].screen_ids
@@ -249,6 +256,8 @@ async def draft_prototype(
 
         async def check_application(value: PrototypeApplication) -> None:
             """Validate generated markup against the approved prototype plan."""
+            nonlocal browser_evidence
+            browser_evidence = ()
             transitions = validate_application(
                 value, plan, defer_rendered_navigation=True
             )
@@ -265,6 +274,25 @@ async def draft_prototype(
                     else:
                         await verify_rendered_navigation(value.html, transitions)
                     verified_navigation.add(key)
+                report = json.dumps(
+                    {
+                        "html_sha256": key.hex(),
+                        "result": "passed",
+                        "check": "Offline Chromium loaded the preview and exercised "
+                        "the listed transitions.",
+                        "sign_in_journey": entry_transitions,
+                        "additional_transitions": transitions,
+                    }
+                )
+                browser_evidence = (
+                    AISource(
+                        uuid5(NAMESPACE_URL, report),
+                        "navigation-check.json",
+                        "prototype_browser_evidence",
+                        "application/json",
+                        report,
+                    ),
+                )
             if prior_application is not None and affected is not None:
                 screens = [screen.screen_id for screen in plan.screens]
                 protected = set(screens) - affected
@@ -305,6 +333,7 @@ async def draft_prototype(
                 "interactive_prototype/drafting_messages", "application_review"
             ),
             max_attempts=5,
+            review_sources=lambda: browser_evidence,
             # Before rendered links were checked in a browser, these valid
             # documents could be parked as structural failures.
             recheck_rejected=lambda detail: detail.startswith(

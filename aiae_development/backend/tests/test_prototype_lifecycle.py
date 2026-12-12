@@ -139,6 +139,26 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
         )
         self.assertEqual(stale.status_code, 409)
 
+        latest_comment = "SCR-002 · Adjust the confirmation heading."
+        await self._stream(
+            {
+                "action": "decide_prototype",
+                "artifact_id": new_id,
+                "decision": "request_changes",
+                "comment": latest_comment,
+            }
+        )
+        self.set_outputs("Revised contact permission")
+        third = await self._stream({"action": "revise_prototype"})
+        self._event_data(third, "prototype_completed")
+        messages = [m.text for req in self.provider.requests for m in req.messages]
+        self.assertTrue(any(latest_comment in value for value in messages))
+        self.assertFalse(
+            any(
+                "Make the contact permission explanation" in value for value in messages
+            )
+        )
+
     async def test_changed_inputs_block_review_without_recording_approval(self):
         _, artifact_id = await self.start_prototype()
         await self.add_input("entity_relationship_design")

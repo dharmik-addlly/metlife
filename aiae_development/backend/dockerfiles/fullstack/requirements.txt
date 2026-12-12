@@ -16,3 +16,4 @@ mypy==1.19.0
 langgraph==1.2.15
 langgraph-checkpoint-sqlite==3.0.3
 openpyxl==3.1.5
+google-genai==1.75.0

@@ -123,7 +123,6 @@ async def draft_implementation_plan(
         model=gemini_config.GEMINI_MODEL,
         prompt_version=gemini_config.GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION
         + "-obligations",
-        max_output_tokens=None,
         thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
     )
     usage: list[AIResult] = []

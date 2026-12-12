@@ -12,6 +12,10 @@ and preserve unrelated valid rows.
   and field names. Match approved types, required fields, keys and relationships.
   If the approved ER design has no entities, return `tables: []`. Keep any
   case-specific inputs or setup limitations outside the tables. Never invent a table.
+- For an opaque engine-owned checkpoint store, leave fixture rows empty. If a case
+  needs a suspended instance, describe executable setup that reaches the wait
+  through the application and records the returned thread. Create authorized effects
+  through the workflow when testing replay or recovery.
 - Plan exact counts before sharing records. Reuse only rows that preserve every
   case's prerequisites. Fix an as-of time for relative dates in `execution_input`
   using the approved rule, then recount each case after assembling the dataset.
@@ -37,6 +41,10 @@ provide every variant when one case explicitly requires several independent runs
   the complete intended population plus required related records. Verify counts
   against the chosen seed before returning data. Switching modes without changing
   an incorrect seed does not fix it.
+  If a case requires an actor to have performed an action several times, identify
+  the stored counter or the related events that establish that history. When the
+  seed lacks the history, give the operations, actor and repetitions needed to
+  establish it in execution_input before invoking the case's trigger.
   For each explicit pre-action count expressible on a single stored table, provide
   a `count_checks` entry with the exact prerequisite quote, entity, expected count,
   and AND filters on actual fields for actor scope, status or time boundaries.

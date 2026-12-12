@@ -4,12 +4,15 @@ Only durable identifiers enter graph state. The candidate artifact contains actu
 check results; a failing candidate never creates approval requests or advances stage.
 """
 
+from functools import partial
 from uuid import UUID
 
 from langgraph.runtime import Runtime
 
+from core.v1.services.agents.runtime.progress import report_progress
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.build import BuildGenerationService
+from utils.v1.errors import ArtifactInputsChanged
 
 
 async def build_agent(
@@ -20,7 +23,8 @@ async def build_agent(
     context = runtime.context
     if context is None:
         raise RuntimeError("Agent runtime context is required.")
-    response = await BuildGenerationService.generate(
+    generate = partial(
+        BuildGenerationService.generate,
         context.session,
         context.principal,
         UUID(state["system_id"]),
@@ -31,6 +35,16 @@ async def build_agent(
         progress=runtime.stream_writer,
         approved_plan_id=context.approved_plan_id,
     )
+    try:
+        response = await generate()
+    except ArtifactInputsChanged:
+        report_progress(
+            runtime.stream_writer,
+            stage="build",
+            step="refresh_inputs",
+            message="Applying updated project inputs and resuming the build",
+        )
+        response = await generate()
     context.results.set("build", response)
     return {
         "build_artifact_id": str(response.artifact_id),

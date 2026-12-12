@@ -54,6 +54,7 @@ from core.v1.services.lifecycle.generated_artifact_service import (
 from core.v1.services.lifecycle.generation_failures import (
     fail_provider,
     fail_staging,
+    record_provider_failure,
 )
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -61,7 +62,22 @@ from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
 from model.database.v1 import GitHubConnection
 from utils.v1.enum import ArtifactClassification
-from utils.v1.errors import BuildChecksFailedError, ConflictError
+from utils.v1.errors import (
+    BuildChecksFailedError,
+    ConflictError,
+    DomainError,
+    ProviderUnavailableError,
+)
+
+
+def _task_response_error(error: BaseException) -> bool:
+    """Recognize local validation failures, including parallel review partitions."""
+    if isinstance(error, ExceptionGroup):
+        return all(_task_response_error(item) for item in error.exceptions)
+    return isinstance(error, ProviderUnavailableError) and error.error_code in {
+        "provider_invalid_response",
+        "provider_output_truncated",
+    }
 
 
 async def task_prior(
@@ -178,11 +194,19 @@ async def _load_task_history(
 
 
 def _can_retry_source_failure(bundle: BuildBundle) -> bool:
-    """Retry a diagnosed application failure only after a real source change."""
+    """Retry an application defect revealed by changed source or reviewed tests."""
     return (
         len(bundle.checks) >= 2
         and not bundle.checks[-1].passed
-        and bundle.checks[-1].project_sha256 != bundle.checks[-2].project_sha256
+        and (
+            bundle.checks[-1].project_sha256 != bundle.checks[-2].project_sha256
+            or any(
+                revision.previous_sha256 == bundle.checks[-2].verification_sha256
+                and revision.revised_sha256 == bundle.checks[-1].verification_sha256
+                and revision.previous_sha256 != revision.revised_sha256
+                for revision in bundle.verification_revisions
+            )
+        )
         and bool(bundle.diagnoses)
         and bundle.diagnoses[-1].category == "application"
     )
@@ -202,7 +226,7 @@ async def draft_task_series(
     *,
     after_plan_approval: bool = False,
 ) -> AIResult[BuildBundle]:
-    """Resume the exact approved series; a failed task or merge stops later work."""
+    """Integrate checked tasks and resume independent work around failed checks."""
     started = perf_counter()
     import httpx
 
@@ -297,6 +321,7 @@ async def draft_task_series(
         previous = None
     bundles, delivered = [], []
     retried: set[str] = set()
+    deferred: dict[str, tuple[int, DomainError]] = {}
     previous_id = str(prior.artifact_id) if prior else None
     async with (
         httpx.AsyncClient(timeout=git_settings.GITHUB_HTTP_TIMEOUT_SECONDS) as http,
@@ -320,16 +345,43 @@ async def draft_task_series(
             )
             baseline_files = tuple(await bound_source(client, bound))
         while len(delivered) < len(scheduled):
+            runnable = [
+                task
+                for task in scheduled
+                if task.task_id not in delivered
+                and task_is_runnable(task)
+                and set(task.depends_on) <= set(completed)
+            ]
+            available = [task for task in runnable if task.task_id not in deferred]
+            # Replay successful receipts in their recorded integration order.
+            # A sibling may have merged while an earlier planned task needed repair.
             ready = next(
                 (
                     task
-                    for task in scheduled
-                    if task.task_id not in delivered
-                    and set(task.depends_on) <= set(completed)
+                    for task in available
+                    if not revision
+                    and (saved := records.get(task.task_id)) is not None
+                    and saved[1].status == "checks_passed"
+                    and saved[1].task_execution is not None
+                    and saved[1].task_execution.completed_task_ids == completed
                 ),
                 None,
             )
-            if ready is None or not task_is_runnable(ready):
+            if ready is None:
+                ready = next(iter(available), None)
+            if ready is None and deferred:
+                ready = next(
+                    (
+                        task
+                        for task in runnable
+                        if deferred[task.task_id][0] < len(delivered)
+                    ),
+                    None,
+                )
+                if ready is None:
+                    raise next(iter(deferred.values()))[1]
+                del deferred[ready.task_id]
+            if ready is None:
                 raise ConflictError("No dependency-ready approved task is available.")
             if bound is not None:
                 await session.refresh(bound)
@@ -343,7 +395,16 @@ async def draft_task_series(
                     )
             else:
                 prior, latest = await task_prior(session, system_id, evidence, storage)
-                retry = existing[1] if existing else previous
+                retry = previous
+                if existing:
+                    candidate = existing[1]
+                    metadata = candidate.task_execution
+                    if (
+                        metadata
+                        and metadata.completed_task_ids == completed
+                        and (bound is None or metadata.base_sha == bound.base_sha)
+                    ):
+                        retry = candidate
                 scope = TaskBuildScope(
                     task=ready,
                     completed_task_ids=tuple(completed),
@@ -385,6 +446,7 @@ async def draft_task_series(
                             for t in scheduled
                             if t.task_id not in delivered
                             and t.task_id not in records
+                            and t.task_id not in deferred
                             and task_is_runnable(t)
                             and set(t.depends_on) <= set(completed)
                         ]
@@ -395,7 +457,22 @@ async def draft_task_series(
                         scope, provider, evidence, settings, progress
                     )
                 except BaseException as error:
-                    await fail_provider(session, handle, error)
+                    if revision or not _task_response_error(error):
+                        await fail_provider(session, handle, error)
+                    failure_reason = await record_provider_failure(
+                        session, handle, error
+                    )
+                    if not isinstance(failure_reason, DomainError):
+                        raise failure_reason from None
+                    deferred[ready.task_id] = (len(delivered), failure_reason)
+                    report_progress(
+                        progress,
+                        stage="build",
+                        step="task_needs_repair",
+                        message="Review saved. Checking for other ready tasks.",
+                        task_id=ready.task_id,
+                    )
+                    continue
                 response = await persist_task(
                     session,
                     principal,
@@ -420,17 +497,28 @@ async def draft_task_series(
                         stage="build",
                         step="task_retry",
                         message=(
-                            "Resuming from the saved repair because the application "
-                            "changed and checks still failed"
+                            "Rechecking the remaining defect using the saved repair"
                         ),
                         task_id=ready.task_id,
                     )
                     continue
-                raise BuildChecksFailedError(
+                failure = BuildChecksFailedError(
                     ready.task_id
                     + " did not pass its checks or review. Inspect /build-tasks/"
                     + str(artifact_id)
                 )
+                if revision:
+                    raise failure
+                records[ready.task_id] = (artifact_id, bundle)
+                deferred[ready.task_id] = (len(delivered), failure)
+                report_progress(
+                    progress,
+                    stage="build",
+                    step="task_needs_repair",
+                    message="Checks need repair. Source and results saved.",
+                    task_id=ready.task_id,
+                )
+                continue
             last_delivery = summaries[-1] if revision and summaries else None
             if (
                 use_git

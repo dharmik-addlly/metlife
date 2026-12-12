@@ -235,7 +235,6 @@ async def prepare_workbooks(
                     response_schema=WorkbookLayout,
                     model=gemini_config.GEMINI_MODEL,
                     prompt_version="workbook-layout-v1",
-                    max_output_tokens=None,
                     thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
                 )
             )

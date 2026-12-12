@@ -28,16 +28,52 @@ from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
 )
 from tests.agent_stream_results import requirements_result
+from tests.agent_stream_results import test_cases_result as case_fixture
 from utils.v1.errors import ProviderUnavailableError
 
 
 class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_revised_cases_use_stable_ids_for_scenario_citations(self):
+        candidate = case_fixture().output
+        candidate.cases.reverse()
+        case = candidate.cases[-1]
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence=case.scenario_ids[0],
+                    candidate_location=case.case_id,
+                    candidate_quote=case.expected_result,
+                    status="covered",
+                    explanation="The case checks the saved outcome.",
+                )
+            ],
+            findings=[],
+            decision_checks=[],
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = AIResult(
+            review, "fake", "test", 1, 1, 1, "a" * 64
+        )
+        request = AIRequest(
+            "Review", (), (), type(candidate), "test", "v1", "low"
+        )
+        await review_artifact(
+            provider,
+            request,
+            candidate,
+            require_candidate_quotes=True,
+            required_coverage_ids=set(case.scenario_ids),
+        )
+        provider.generate.assert_awaited_once()
+        messages = provider.generate.call_args.args[0].messages
+        self.assertTrue(any('"TC-001": ["REQ-001-SC-01"]' in m.text for m in messages))
+
     async def test_decision_conflict_preserves_a_recorded_answer_during_repair(self):
         candidate = GroundedChatOutput(
             answer="The deadline window is open.", evidence_basis="conversation"
         )
         request = AIRequest(
-            "Review", (), (), GroundedChatOutput, "test", "v1", None, "low"
+            "Review", (), (), GroundedChatOutput, "test", "v1", "low"
         )
         review = ArtifactQualityReview(
             coverage=[
@@ -85,7 +121,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                 },
             ]
         )
-        request = AIRequest("Review", (), (), Baseline, "test", "v1", None, "low")
+        request = AIRequest("Review", (), (), Baseline, "test", "v1", "low")
         for quote, valid in [("First rule", True), ("Second rule", False)]:
             with self.subTest(quote=quote):
                 review = ArtifactQualityReview(
@@ -133,7 +169,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                 {"expected_result": "Second result"},
             ]
         )
-        request = AIRequest("Review", (), (), Cases, "test", "v1", None, "low")
+        request = AIRequest("Review", (), (), Cases, "test", "v1", "low")
         for quote, valid in [("First result", True), ("Second result", False)]:
             with self.subTest(quote=quote):
                 review = ArtifactQualityReview(
@@ -174,7 +210,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         candidate = requirements_result(uuid4()).output
         quote = candidate.requirements[0].acceptance_scenarios[0].then
         request = AIRequest(
-            "Review", (), (), type(candidate), "test", "v1", None, "low"
+            "Review", (), (), type(candidate), "test", "v1", "low"
         )
         review = ArtifactQualityReview(
             coverage=[
@@ -205,7 +241,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_jsonpath_does_not_allow_wrong_quotes_or_wildcard_paths(self):
         candidate = GroundedChatOutput(answer="Actual answer", evidence_basis="none")
         request = AIRequest(
-            "Review", (), (), type(candidate), "test", "v1", None, "low"
+            "Review", (), (), type(candidate), "test", "v1", "low"
         )
         for path, quote in [("$.answer", "Invented quote"), ("$.*", candidate.answer)]:
             with self.subTest(path=path):
@@ -238,7 +274,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             answer="Actual saved answer", evidence_basis="none"
         )
         request = AIRequest(
-            "Review", (), (), type(candidate), "test", "v1", None, "low"
+            "Review", (), (), type(candidate), "test", "v1", "low"
         )
         review = ArtifactQualityReview(
             coverage=[
@@ -277,7 +313,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             answer="Validate the business rule", evidence_basis="none"
         )
         request = AIRequest(
-            "Design", (), (), type(candidate), "test", "v1", None, "low"
+            "Design", (), (), type(candidate), "test", "v1", "low"
         )
         subjects = {"ARCH-INFRASTRUCTURE-NODE-001": ("answer", candidate.answer)}
         key = next(iter(subjects))
@@ -360,7 +396,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
         request = AIRequest(
-            "Review Context", (), (), type(candidate), "test", "v1", None, "low"
+            "Review Context", (), (), type(candidate), "test", "v1", "low"
         )
         provider = AsyncMock()
 
@@ -449,7 +485,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(location=location, quote=quote, case_count=len(cases)):
                 candidate = Baseline(cases=cases)
                 request = AIRequest(
-                    "Review", (), (), Baseline, "test", "v1", None, "low"
+                    "Review", (), (), Baseline, "test", "v1", "low"
                 )
                 review = ArtifactQualityReview(
                     coverage=[
@@ -489,7 +525,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         candidate = GroundedChatOutput(answer="Saved draft", evidence_basis="documents")
         provider = AsyncMock()
         request = AIRequest(
-            "Describe the draft", (), (), type(candidate), "test", "v1", None, "low"
+            "Describe the draft", (), (), type(candidate), "test", "v1", "low"
         )
         wrong = ArtifactQualityReview(
             coverage=[
@@ -525,7 +561,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             answer="Public fault controls", evidence_basis="documents"
         )
         request = AIRequest(
-            "Define fixtures", (), (), type(candidate), "test", "v1", None, "low"
+            "Define fixtures", (), (), type(candidate), "test", "v1", "low"
         )
         incomplete = ArtifactQualityReview(
             coverage=[
@@ -585,7 +621,6 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             type(candidate),
             "test",
             "v1",
-            None,
             "low",
         )
         incomplete = ArtifactQualityReview(
@@ -662,7 +697,6 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             type(candidate),
             "test",
             "v1",
-            None,
             "low",
         )
         review = ArtifactQualityReview(
@@ -696,7 +730,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             answer="Inspect workflow state", evidence_basis="documents"
         )
         request = AIRequest(
-            "Generate", (), (), type(candidate), "test", "v1", None, "low"
+            "Generate", (), (), type(candidate), "test", "v1", "low"
         )
 
         def result(quote):
@@ -753,7 +787,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_each_baseline_receives_one_complete_review(self):
         candidate = requirements_result(uuid4()).output
         request = AIRequest(
-            "Generate", (), (), type(candidate), "test", "v1", None, "low"
+            "Generate", (), (), type(candidate), "test", "v1", "low"
         )
         clear = ArtifactQualityReview(
             coverage=[
@@ -809,7 +843,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_story_conflict_blocks_even_when_baseline_review_passes(self):
         candidate = requirements_result(uuid4()).output
         request = AIRequest(
-            "Generate stories", (), (), type(candidate), "test", "v1", None, "low"
+            "Generate stories", (), (), type(candidate), "test", "v1", "low"
         )
         conflict = ArtifactQualityReview(
             coverage=[
@@ -880,7 +914,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             review, "fake", "test", 1, 1, 1, "a" * 64
         )
         request = AIRequest(
-            "Generate", (), (), type(candidate), "test", "v1", None, "low"
+            "Generate", (), (), type(candidate), "test", "v1", "low"
         )
         with self.assertRaises(QualityReviewError) as caught:
             await review_artifact(provider, request, candidate)
@@ -910,7 +944,6 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             GroundedChatOutput,
             "test",
             "v1",
-            None,
             "low",
         )
         candidate = GroundedChatOutput(
@@ -952,7 +985,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_material_finding_returns_without_changing_candidate(self):
         request = AIRequest(
-            "Generate", (), (), GroundedChatOutput, "test", "v1", None, "low"
+            "Generate", (), (), GroundedChatOutput, "test", "v1", "low"
         )
         candidate = GroundedChatOutput(answer="Unknown", evidence_basis="none")
         provider = AsyncMock()
@@ -981,7 +1014,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_minor_or_low_confidence_findings_are_advisory(self):
         request = AIRequest(
-            "Generate", (), (), GroundedChatOutput, "test", "v1", None, "low"
+            "Generate", (), (), GroundedChatOutput, "test", "v1", "low"
         )
         candidate = GroundedChatOutput(answer="Unknown", evidence_basis="none")
         provider = AsyncMock()
@@ -1027,7 +1060,7 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_focus_is_a_reviewer_instruction(self):
         request = AIRequest(
-            "Generate", (), (), GroundedChatOutput, "test", "v1", None, "low"
+            "Generate", (), (), GroundedChatOutput, "test", "v1", "low"
         )
         candidate = GroundedChatOutput(answer="Unknown", evidence_basis="none")
         provider = AsyncMock()

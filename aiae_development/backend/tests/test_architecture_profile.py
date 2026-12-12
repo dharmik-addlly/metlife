@@ -77,6 +77,36 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(names["Application Insights"].component_ids, ["api"])
         self.assertEqual(draft.views[0].nodes[0].technology, "Node / Express")
 
+    def test_workflow_libraries_require_selection_and_verified_provisioning(self):
+        draft = architecture()
+        selected = ArchitectureStackItem(
+            layer="backend",
+            name="LangGraph",
+            purpose="Resume a pending business review.",
+            component_ids=["api"],
+        )
+        draft.technology_stack = [selected]
+
+        def names(profile):
+            return {
+                row.name.lower()
+                for row in record_architecture_profile(draft, profile).technology_stack
+            }
+
+        self.assertIn("langgraph", names(self.react))
+        self.assertNotIn(
+            "langgraph", names(self.react.model_copy(update={"image": "other:tag"}))
+        )
+        custom = self.react.model_copy(
+            update={
+                "image": "other:tag",
+                "backend_feature_versions": {"langgraph": "1.2.15"},
+            }
+        )
+        self.assertIn("langgraph", names(custom))
+        draft.technology_stack = []
+        self.assertNotIn("langgraph", names(self.react))
+
     def test_ambiguous_and_historical_profiles_do_not_invent_a_build_stack(self):
         self.assertIsNone(planned_profile([self.python, self.react]))
         self.assertIsNone(

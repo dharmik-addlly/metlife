@@ -12,6 +12,7 @@ from core.v1.services.agents.runtime.schemas import (
     BusinessUATView,
     TestCaseBaselineOutput,
     TestCaseOutput,
+    TestCaseRetirement,
     TestCaseRevisionOutput,
 )
 from core.v1.services.requirements.case_baseline import case_sections
@@ -59,6 +60,20 @@ def saved_cases(markdown: str) -> dict[str, TestCaseOutput]:
     except KeyError, IndexError, ValidationError, ValueError:
         return {}
     return parsed
+
+
+def saved_case_retirements(markdown: str) -> list[TestCaseRetirement]:
+    """Read the migration notes saved before the active test cases."""
+    header = re.split(r"(?m)^## TC-", markdown, maxsplit=1)[0]
+    return [
+        TestCaseRetirement(
+            prior_case_id=old, replacement_case_id=new or None, reason=reason
+        )
+        for old, new, reason in re.findall(
+            r"(?m)^- (TC-[0-9]{3,}) (?:replaced by (TC-[0-9]{3,})|retired)\. (.+)$",
+            header,
+        )
+    ]
 
 
 def merge_case_revision(

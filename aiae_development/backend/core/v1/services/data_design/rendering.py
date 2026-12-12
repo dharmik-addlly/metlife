@@ -7,6 +7,7 @@ then creates concise Markdown while preserving the provider output as canonical 
 import json
 import re
 from dataclasses import dataclass
+from uuid import UUID
 
 from pydantic import BaseModel
 
@@ -85,11 +86,10 @@ class DataDesignRenderer:
         """Reject invented immutable IDs and filename/ID mismatches in citations."""
         by_id = {str(source.artifact_id): source.display_name for source in sources}
         if isinstance(output, DataFlowDesign):
-            allowed = {
-                source.artifact_id
-                for source in sources
-                if source.category != "data_flow_design"
-            }
+            allowed: dict[UUID, list[AISource]] = {}
+            for source in sources:
+                if source.category != "data_flow_design":
+                    allowed.setdefault(source.artifact_id, []).append(source)
             for step in output.steps:
                 for cite in step.evidence:
                     if cite.artifact_id not in allowed:
@@ -98,6 +98,23 @@ class DataDesignRenderer:
                             f"{cite.artifact_id}. Use a supplied supporting artifact, "
                             "not a previous flow draft."
                         )
+                    anchor = cite.locator.rsplit("#", 1)[-1].strip()
+                    if re.fullmatch(r"(?:REQ|ENT|MAP|SRC|TC)-[0-9]{3}", anchor):
+                        supplied = allowed[cite.artifact_id]
+                        texts = [
+                            s.content for s in supplied if isinstance(s.content, str)
+                        ]
+                        if texts and all(
+                            s.media_type.startswith("text/")
+                            or s.media_type == "application/json"
+                            for s in supplied
+                        ):
+                            exact = rf"(?<![\w-]){re.escape(anchor)}(?![\w-])"
+                            if not any(re.search(exact, text) for text in texts):
+                                DataDesignRenderer._invalid(
+                                    f"{step.step_id} cites {anchor}, which is absent "
+                                    "from the cited artifact. Use its exact locator."
+                                )
         if isinstance(output, DataSourceCatalog):
             authority_issues = []
             for item in output.sources:
@@ -560,6 +577,8 @@ class DataDesignRenderer:
         approved_entity_ids: set[str],
         mapping_targets: dict[str, tuple[str, str]],
         approved_fields: dict[str, set[str]] | None = None,
+        *,
+        state_roles: dict[str, str] | None = None,
     ) -> RenderedDataDesign:
         """Render a logical ER diagram and reject invalid relationship references."""
         value = EntityRelationshipDesign.model_validate(output)
@@ -579,6 +598,21 @@ class DataDesignRenderer:
             item.entity_id: {field.name for field in item.fields}
             for item in value.entities
         }
+        recovery_ids = [record.entity_id for record in value.recovery_records]
+        DataDesignRenderer._unique(recovery_ids, "workflow recovery entity")
+        for entity_id, role in (state_roles or {}).items():
+            if entity_id not in recovery_ids:
+                DataDesignRenderer._invalid(
+                    f"Describe recovery for {entity_id}, the approved {role} record."
+                )
+        for record in value.recovery_records:
+            available = fields.get(record.entity_id, set())
+            missing = set(record.identity_fields) - available
+            if missing:
+                DataDesignRenderer._invalid(
+                    f"Recovery for {record.entity_id} references missing fields "
+                    f"{sorted(missing)}."
+                )
         field_details = {
             item.entity_id: {field.name: field for field in item.fields}
             for item in value.entities
@@ -639,7 +673,19 @@ class DataDesignRenderer:
         DataDesignRenderer._unique(
             [item.relationship_id for item in value.relationships], "relationship"
         )
+        unique_endpoints = set()
+        for entity in value.entities:
+            primary = [field for field in entity.fields if field.primary_key]
+            for field in entity.fields:
+                if field.unique or (field.primary_key and len(primary) == 1):
+                    unique_endpoints.add((entity.entity_id, field.name))
+        key_issues = []
         for relation in value.relationships:
+            endpoints = (
+                f"{relation.relationship_id}: "
+                f"{relation.from_entity_id}.{relation.from_field}"
+                f" -> {relation.to_entity_id}.{relation.to_field}"
+            )
             DataDesignRenderer._subset(
                 {relation.from_entity_id, relation.to_entity_id}, entity_ids, "entity"
             )
@@ -648,13 +694,27 @@ class DataDesignRenderer:
                 or relation.to_field not in fields[relation.to_entity_id]
             ):
                 DataDesignRenderer._invalid(
-                    "Every relationship field must exist in its entity."
+                    f"{endpoints}: each endpoint must exist in its entity."
                 )
             from_field = field_details[relation.from_entity_id][relation.from_field]
             to_field = field_details[relation.to_entity_id][relation.to_field]
+            if (
+                relation.status == "supported"
+                and relation.cardinality in {"one_to_one", "one_to_many"}
+                and relation.from_minimum == 1
+                and to_field.required is False
+            ):
+                DataDesignRenderer._invalid(
+                    f"{endpoints}: from_minimum=1 requires every "
+                    f"{relation.to_entity_id} row to have a parent, but "
+                    f"{relation.to_field} is explicitly nullable. Set "
+                    "from_minimum=0 when the child can exist before the association, "
+                    "or document the evidence requiring a non-null foreign key."
+                )
             if from_field.data_type.casefold() != to_field.data_type.casefold():
                 DataDesignRenderer._invalid(
-                    "Relationship fields must use the same logical data type."
+                    f"{endpoints}: types {from_field.data_type} and "
+                    f"{to_field.data_type} differ."
                 )
             if relation.status == "proposed" and not relation.rationale.strip():
                 DataDesignRenderer._invalid(
@@ -668,22 +728,26 @@ class DataDesignRenderer:
             if (
                 relation.status == "supported"
                 and relation.cardinality == "one_to_many"
-                and not (from_field.primary_key or from_field.unique)
+                and (relation.from_entity_id, relation.from_field)
+                not in unique_endpoints
             ):
-                DataDesignRenderer._invalid(
-                    "A one-to-many relationship must start from a unique parent field."
-                )
+                key_issues.append(f"{endpoints} requires a unique parent field.")
             if (
                 relation.status == "supported"
                 and relation.cardinality == "one_to_one"
                 and not (
-                    (from_field.primary_key or from_field.unique)
-                    and (to_field.primary_key or to_field.unique)
+                    (relation.from_entity_id, relation.from_field) in unique_endpoints
+                    and (relation.to_entity_id, relation.to_field) in unique_endpoints
                 )
             ):
-                DataDesignRenderer._invalid(
-                    "A one-to-one relationship requires unique fields on both sides."
-                )
+                key_issues.append(f"{endpoints} requires unique fields on both sides.")
+        if key_issues:
+            DataDesignRenderer._invalid(
+                "\n".join(key_issues)
+                + "\nUse an evidenced unique parent or correct the direction. When "
+                "uniqueness or a composite join remains unconfirmed, mark the link "
+                "proposed and explain its basis."
+            )
         lines = ["# Entity Relationship Diagram", "", value.design_rationale, ""]
         if value.entities:
             lines.extend(["```mermaid", "erDiagram"])
@@ -743,6 +807,14 @@ class DataDesignRenderer:
                 )
                 row = " | ".join(DataDesignRenderer._table_cell(cell) for cell in cells)
                 lines.append(f"| {row} |")
+            lines.append("")
+        if value.recovery_records:
+            lines.extend(["## Workflow recovery", ""])
+            for record in value.recovery_records:
+                lines.append(
+                    f"- {record.entity_id} ({', '.join(record.identity_fields)}): "
+                    f"{record.resume_trigger} {record.recovery_rule}"
+                )
             lines.append("")
         for relation in value.relationships:
             left = f"{relation.from_entity_id}.{relation.from_field}"

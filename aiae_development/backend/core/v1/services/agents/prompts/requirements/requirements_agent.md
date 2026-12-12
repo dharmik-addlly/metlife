@@ -34,6 +34,9 @@ implementation stories. Every requirement must cite that approved package.
 - Add only the applicable user experience, business rule, integration, identity and
   security, data, observability, and operations details. State trigger or input, rule,
   state change or processing, observable result, and supported failure behavior.
+- Carry source-backed decision tables into the owning story. Preserve each
+  predicate, precedence and result so two inputs on opposite sides of a rule
+  have independently verifiable outcomes. Retain any pilot-only scope.
 - Mark a detail `specified` only when evidence decides it. Use `decision_required` and
   name the missing decision when a product, policy, interface, threshold, mapping,
   owner, or behavior remains open.

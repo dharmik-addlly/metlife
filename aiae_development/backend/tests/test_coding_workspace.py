@@ -80,6 +80,28 @@ def coding_project() -> BuildProject:
     "Enable Docker tool integration checks",
 )
 class CodingWorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_repeated_developer_suite_starts_with_setup_data(self):
+        profile = coding_profile()
+        profile.commands[0].argv[-1] += (
+            "; import os; (Path(os.environ['AIAE_DATA_DIR']) / 'seed').touch()"
+        )
+        profile.commands[3].argv[-1] = (
+            "import os; from pathlib import Path; "
+            "data = Path(os.environ['AIAE_DATA_DIR']); "
+            "assert (data / 'seed').exists(); "
+            "assert Path('/work/install-count').read_text() == '1'; "
+            "(data / 'test-record').touch(exist_ok=False)"
+        )
+        with TemporaryDirectory() as directory:
+            workspace = CodingWorkspace(profile, profile.image, Path(directory))
+            try:
+                for _ in range(2):
+                    result = await workspace.execute(coding_project(), [3], 30)
+                    self.assertEqual(result["exit_code"], 0, result["output"])
+                self.assertEqual(workspace.counter, 2)
+            finally:
+                await workspace.close()
+
     async def test_quality_failures_are_collected_without_running_build(self):
         profile = coding_profile()
         profile.commands = [

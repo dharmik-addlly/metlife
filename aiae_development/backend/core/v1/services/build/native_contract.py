@@ -31,6 +31,8 @@ class NativeReportError(ValueError):
 def profile_hash(profile: BuildRuntimeProfile) -> str:
     """Bind execution and revisions to the exact operator-supplied configuration."""
     excluded = set() if profile.acceptance_server else {"acceptance_server"}
+    if not profile.backend_feature_versions:
+        excluded.add("backend_feature_versions")
     return hashlib.sha256(
         profile.model_dump_json(exclude=excluded).encode()
     ).hexdigest()

@@ -26,6 +26,7 @@ from core.v1.services.build.diagnosis import (
     DiagnosedRepair,
     _browser_launch_failure,
     diagnose_failure,
+    reject_repeated_source_failure,
     source_gate_failure,
 )
 from core.v1.services.build.drafting import (
@@ -631,11 +632,39 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.output.status, "checks_passed")
 
     async def test_stalled_repair_falls_back_to_anchored_edit_and_real_checks(self):
+        await self._check_stalled_repair(saved_edit=False)
+
+    async def test_stalled_repair_checks_an_unexecuted_saved_edit_first(self):
+        await self._check_stalled_repair(saved_edit=True)
+
+    async def _check_stalled_repair(self, *, saved_edit):
         before, after = profiled_project(500), profiled_project()
+        results = iter([check(passed=False), check()])
+
+        async def execute(project, *args, **kwargs):
+            return next(results).model_copy(
+                update={"project_sha256": files_hash(project.files)}
+            )
+
+        turns = 0
+
+        async def code(*args, **kwargs):
+            nonlocal turns
+            turns += 1
+            if turns == 1:
+                return before
+            if saved_edit:
+                args[-1](after, None)
+            raise CodingStalled("Inspections stalled.")
+
         provider = ProfiledBuildProvider(
             [
                 _agent_result(verification(), "qa"),
-                _agent_result(project_repair(before, after), "repair"),
+                *(
+                    []
+                    if saved_edit
+                    else [_agent_result(project_repair(before, after), "repair")]
+                ),
                 _agent_result(
                     CodeReviewAssessment(
                         summary="Reviewed",
@@ -652,11 +681,11 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             patch(drafting + "image_identity", AsyncMock(return_value="sha256:test")),
             patch(
                 drafting + "code_with_tools",
-                AsyncMock(side_effect=[before, CodingStalled("Inspections stalled.")]),
+                AsyncMock(side_effect=code),
             ),
             patch(
                 drafting + "DockerBuildRunner.check",
-                AsyncMock(side_effect=[check(passed=False), check()]),
+                AsyncMock(side_effect=execute),
             ) as runner,
         ):
             result = await draft_build(
@@ -707,6 +736,59 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(
                 _reusable_build_check(*args, {"TC-001"}, passing_revision=True)
             )
+
+    def test_source_repair_cannot_cycle_back_to_failed_bytes(self):
+        before = gate_failure().model_copy(
+            update={
+                "runtime_sha256": "runtime",
+                "executor_sha256": "executor",
+                "project_sha256": "first-source",
+            }
+        )
+        current = before.model_copy(update={"project_sha256": "second-source"})
+        history = [before, current]
+        with self.assertRaisesRegex(ValueError, "restores the exact source"):
+            reject_repeated_source_failure("first-source", current, history)
+        reject_repeated_source_failure("third-source", current, history)
+        reject_repeated_source_failure(
+            "first-source",
+            current.model_copy(update={"image_id": "new-image"}),
+            history,
+        )
+        before.timed_out = True
+        reject_repeated_source_failure("first-source", current, history)
+
+    def test_failed_source_gate_reuse_requires_same_planned_scope(self):
+        profile = build_test_profile()
+        source, suite = profiled_project(), verification()
+        failed = check(passed=False).model_copy(
+            update={
+                "project_sha256": files_hash(source.files),
+                "verification_sha256": files_hash(suite.files),
+                "runtime_sha256": profile_hash(profile),
+                "executor_sha256": "fixture-executor",
+                "tests_run": 0,
+                "test_reports": {},
+                "executed_test_ids": [],
+                "log": 'AIAE_STEP_RESULT={"stage":"typecheck","exit_code":1}',
+            }
+        )
+        prior = SimpleNamespace(
+            status="checks_failed",
+            project=source,
+            checks=[failed],
+            task_execution=SimpleNamespace(active_test_ids=["TC-001"]),
+            diagnoses=[SimpleNamespace(category="application")],
+        )
+        with patch(
+            "core.v1.services.build.drafting.executor_identity",
+            return_value="fixture-executor",
+        ):
+            args = (prior, suite, profile, failed.image_id)
+            self.assertIs(_reusable_build_check(*args, {"TC-001"}), failed)
+            self.assertIsNone(_reusable_build_check(*args, {"TC-002"}))
+            failed.timed_out = True
+            self.assertIsNone(_reusable_build_check(*args, {"TC-001"}))
 
     def test_failed_build_review_retries_only_its_exact_checked_source(self):
         prior_check = check()

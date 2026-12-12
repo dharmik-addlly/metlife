@@ -27,6 +27,16 @@ manual controls replacing required workers, and broader access replacing require
 roles are material omissions. Preserve intentional differences only when evidenced
 by an exclusion or decision; passing a reduced test suite does not establish parity.
 
+Check decisions that read identifiers, filenames or free-text labels. When the
+approved rules treat an identifier as opaque, renaming that instance while
+preserving its business attributes must preserve its classification. Require the
+decision to use approved input fields or persisted state. Cite any conditional
+that derives business state from a fixture identifier and the rule it violates.
+Preserve named protocol codes and product-defined lookup keys where approved.
+Trace each deciding field from the public input schema to the decision and the
+stored result. Compare two supported inputs that should produce different outcomes.
+Flag ignored fields or defaults that collapse distinct approved routes.
+
 Evaluate every recorded review comment and reported reproduction against current source.
 When corrections are requested, the summary must cite actual source paths and brief
 source evidence for what is resolved. A new folder or typed class name does not prove

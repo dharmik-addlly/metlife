@@ -255,7 +255,7 @@ class AgentWorkflowService(
                 updates = await graph.prepare_data_design_decision_stream(
                     invocation.state, payload, runtime
                 )
-            elif isinstance(payload, StartDataDesignAction) and payload.conversation_id:
+            elif isinstance(payload, StartDataDesignAction):
                 updates = await graph.prepare_data_sources_stream(
                     invocation.state, payload, runtime
                 )

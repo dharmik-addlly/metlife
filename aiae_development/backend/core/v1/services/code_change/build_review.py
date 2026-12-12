@@ -103,7 +103,6 @@ class _BuildReview:
                 response_schema=CodeReviewAssessment,
                 model=gemini_config.GEMINI_REVIEW_MODEL or gemini_config.GEMINI_MODEL,
                 prompt_version="code-review-v3",
-                max_output_tokens=6000,
                 thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
             )
         )

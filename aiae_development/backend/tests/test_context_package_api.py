@@ -257,7 +257,6 @@ class ContextPackageTests(
             provider.requests[0].prompt_version,
             gemini_config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
         )
-        self.assertIsNone(provider.requests[0].max_output_tokens)
         self.assertIn(f"Conversation answer | {self.answer.id}", provider_text)
         self.assertIn("Question: Which journey is in scope?", provider_text)
         self.assertIn(f"Conversation note | {self.initial.id}", provider_text)

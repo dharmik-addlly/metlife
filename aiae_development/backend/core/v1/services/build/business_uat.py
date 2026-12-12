@@ -6,7 +6,6 @@ Technical acceptance evidence remains complete and business results remain unexe
 import hashlib
 import re
 from contextlib import aclosing, suppress
-from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
@@ -181,7 +180,6 @@ async def business_uat_scope(
         response_schema=UATScope,
         model=gemini_config.GEMINI_MODEL,
         prompt_version="business-uat-v3",
-        max_output_tokens=12_000,
         thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
     )
 
@@ -223,10 +221,7 @@ async def business_uat_scope(
 
         await review_artifact(
             provider,
-            replace(
-                request,
-                max_output_tokens=gemini_config.GEMINI_BUILD_MAX_OUTPUT_TOKENS,
-            ),
+            request,
             value,
             include_generation_contract=False,
             focus=(

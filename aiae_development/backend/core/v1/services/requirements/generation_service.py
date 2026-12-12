@@ -5,6 +5,7 @@ validates structured provider output. Rendering and persistence are delegated to
 collaborators before returning the new baseline.
 """
 
+import hashlib
 import logging
 import re
 from dataclasses import replace
@@ -16,7 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import load_agent_prompt, render_prompt
-from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AIResult,
+)
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
@@ -43,6 +49,7 @@ from core.v1.services.requirements.baseline_contract import (
     require_business_views,
     require_case_revision,
     require_revision_identity,
+    saved_case_retirements,
     saved_cases,
 )
 from core.v1.services.requirements.case_baseline import case_sections
@@ -227,10 +234,15 @@ class RequirementsGenerationService:
             if prior_case_revision:
                 retired.update(case_sections(previous_cases))
             prior_cases = saved_cases(previous_cases) if prior_case_revision else {}
+            prior_baseline = None
             if prior_cases:
                 try:
+                    baseline = TestCaseBaselineOutput(
+                        cases=list(prior_cases.values()),
+                        retirements=saved_case_retirements(previous_cases),
+                    )
                     round_trip = RequirementsRenderer.test_cases(
-                        TestCaseBaselineOutput(cases=list(prior_cases.values())),
+                        baseline,
                         requirement_ids or set(),
                         scenario_ids or set(),
                     )
@@ -238,6 +250,11 @@ class RequirementsGenerationService:
                         previous_cases
                     ):
                         prior_cases = {}
+                    elif (
+                        evidence.revalidate_prior
+                        and round_trip.markdown == previous_cases
+                    ):
+                        prior_baseline = baseline
                 except ProviderUnavailableError:
                     prior_cases = {}
             high_water = highest_case_number(retired)
@@ -288,7 +305,6 @@ class RequirementsGenerationService:
                 response_schema=TestCaseRevisionOutput if prior_cases else spec.schema,
                 model=gemini_config.GEMINI_MODEL,
                 prompt_version=spec.prompt_version,
-                max_output_tokens=None,
                 thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
             )
             report_progress(
@@ -307,7 +323,20 @@ class RequirementsGenerationService:
             result = None
             for attempt in range(_MAX_GENERATION_ATTEMPTS):
                 try:
-                    if scoped_feedback:
+                    checking_prior = attempt == 0 and prior_baseline is not None
+                    if checking_prior:
+                        result = AIResult(
+                            output=prior_baseline,
+                            provider="saved-artifact",
+                            model="prior-test-baseline",
+                            input_token_count=0,
+                            output_token_count=0,
+                            latency_ms=0,
+                            response_hash=hashlib.sha256(
+                                prior_baseline.model_dump_json().encode()
+                            ).hexdigest(),
+                        )
+                    elif scoped_feedback:
                         result = await repair_baseline(
                             provider, review_request, result, scoped_feedback
                         )
@@ -337,7 +366,7 @@ class RequirementsGenerationService:
                     )
                     candidate = (
                         merge_case_revision(prior_cases, result.output)
-                        if prior_cases
+                        if prior_cases and not checking_prior
                         else result.output
                     )
                     rendered = (
@@ -359,7 +388,7 @@ class RequirementsGenerationService:
                         error = ProviderUnavailableError("provider_invalid_response")
                         error.detail = "A first test baseline has no retirements."
                         raise error
-                    if prior_case_revision:
+                    if prior_case_revision and not checking_prior:
                         require_case_revision(
                             previous_cases,
                             rendered.markdown,

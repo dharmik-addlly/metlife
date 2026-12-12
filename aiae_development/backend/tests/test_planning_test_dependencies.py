@@ -159,7 +159,6 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
             model="fixture",
             prompt_version="fixture",
             thinking_level="low",
-            max_output_tokens=None,
         )
         storage = MemoryArtifactStorage()
         provider = AsyncMock()
@@ -262,7 +261,6 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
             model="fixture",
             prompt_version="fixture",
             thinking_level="low",
-            max_output_tokens=None,
         )
         cases = [
             self.cases[0].model_copy(
@@ -292,7 +290,6 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
             model="fixture",
             prompt_version="fixture",
             thinking_level="high",
-            max_output_tokens=None,
         )
         clear = ArtifactQualityReview(
             coverage=[

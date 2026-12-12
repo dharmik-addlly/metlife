@@ -77,7 +77,6 @@ class _BuildAssessment:
                 response_schema=CodeBuildAssessment,
                 model=gemini_config.GEMINI_MODEL,
                 prompt_version="code-build-v2",
-                max_output_tokens=1800,
                 thinking_level="low",
             )
         )

@@ -373,7 +373,6 @@ class DataDesignSourceInventory:
             response_schema=DataSourceInventoryDraft,
             model=gemini_config.GEMINI_MODEL,
             prompt_version="data-source-inventory-v1",
-            max_output_tokens=None,
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
         )
         for attempt in range(3):
