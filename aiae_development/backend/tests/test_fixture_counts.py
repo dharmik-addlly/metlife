@@ -2,15 +2,43 @@
 
 import unittest
 
-from core.v1.services.delivery_stages.schemas import FixtureCount, SyntheticDataset
+from core.v1.services.delivery_stages.fixture_repair import (
+    include_isolated_fixture_parents,
+)
+from core.v1.services.delivery_stages.schemas import (
+    FixtureCount,
+    FixtureRow,
+    SyntheticDataset,
+)
 from core.v1.services.delivery_stages.validation import (
     approved_fixture_totals,
+    validate_dataset,
     validate_fixture_coverage,
 )
+from tests.delivery_stage_results import dataset, er_model
 from utils.v1.errors import ProviderUnavailableError
 
 
 class FixtureCountTests(unittest.TestCase):
+    def test_isolated_seed_includes_only_the_referenced_existing_parent(self):
+        fixtures = dataset()
+        model = er_model()
+        case = fixtures.scenario_coverage[0]
+        case.seed_mode = "isolated"
+        case.rows = [FixtureRow(entity_id="ENT-002", row=1)]
+        original_tables = [table.model_copy(deep=True) for table in fixtures.tables]
+        self.assertFalse(validate_dataset(fixtures, model)["ok"])
+
+        include_isolated_fixture_parents(fixtures, model)
+        include_isolated_fixture_parents(fixtures, model)
+
+        self.assertEqual(
+            [(row.entity_id, row.row) for row in case.rows],
+            [("ENT-002", 1), ("ENT-001", 2)],
+        )
+        self.assertEqual(fixtures.tables, original_tables)
+        self.assertTrue(validate_dataset(fixtures, model)["ok"])
+
     def setUp(self):
         self.case = "Two tasks belong to Pat, including one overdue task."
         self.cases = {"TC-001": self.case, "TC-002": "A separate user's task."}

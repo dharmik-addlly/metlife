@@ -61,6 +61,13 @@ class ConversationBusyError(ConflictError):
     """The conversation's PostgreSQL lock still belongs to another execution."""
 
 
+class BuildChecksFailedError(DomainError):
+    """The source or its review failed and the exact evidence remains available."""
+
+    status_code = 422
+    error_code = "build_checks_failed"
+
+
 class BuildDecisionRequired(ConflictError):
     """A build can continue once owners answer these exact scoped decisions."""
 

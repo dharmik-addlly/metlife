@@ -10,6 +10,8 @@ import re
 from dataclasses import replace
 from uuid import NAMESPACE_URL, uuid5
 
+from pydantic import ValidationError
+
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
@@ -39,6 +41,7 @@ from core.v1.services.planning.test_dependencies import (
     TEST_PLACEMENT_FEEDBACK,
     audit_test_dependencies,
     case_sections,
+    connect_test_prerequisites,
     repair_test_placement,
     validate_test_placement,
 )
@@ -65,6 +68,21 @@ def _ledger_review_subjects(value: PlanningObligations) -> dict[str, tuple[str, 
         key: (f"planning_obligations[{key}]", "\n".join(outcomes))
         for key, outcomes in grouped.items()
     }
+
+
+def _recheck_plan_rejection(detail: str) -> bool:
+    if detail.endswith(TEST_PLACEMENT_FEEDBACK):
+        return True
+    try:
+        review = ArtifactQualityReview.model_validate_json(detail)
+    except ValidationError:
+        return False
+    locations = {finding.location or "" for finding in review.findings}
+    return bool(locations) and all(
+        location.endswith((".source_quote", ".test_ids"))
+        or location.startswith("test_dependencies[")
+        for location in locations
+    )
 
 
 async def draft_implementation_plan(
@@ -165,11 +183,12 @@ async def draft_implementation_plan(
         message="Deriving requirement-linked implementation tasks",
     )
     test_dependencies: list[TestPrerequisite] = []
+    placed_tests: dict[str, list[str]] = {}
     repaired_audit: TestPrerequisites | None = None
 
     async def validate_plan(value: TaskPlan) -> None:
         """Check executable prerequisites before accepting candidate test links."""
-        nonlocal test_dependencies, repaired_audit
+        nonlocal test_dependencies, placed_tests, repaired_audit
         # Placement is owned by the prerequisite audit, not the task writer.
         for task in value.tasks:
             task.test_ids = []
@@ -190,9 +209,10 @@ async def draft_implementation_plan(
             provider, request, value, usage, storage, review_with_plan=True
         )
         repaired_audit = None
+        connected = connect_test_prerequisites(value, audited.cases, set(holds))
         repaired = repair_test_placement(value, audited.cases, optional_holds=holds)
         validate_test_placement(value, audited.cases, allow_unmapped=True)
-        if repaired:
+        if connected or repaired:
             report_progress(
                 progress,
                 stage="planning",
@@ -201,6 +221,7 @@ async def draft_implementation_plan(
                 status="completed",
             )
         test_dependencies = audited.cases
+        placed_tests = {task.task_id: task.test_ids for task in value.tasks}
 
     def plan_review_subjects(value: TaskPlan) -> dict[str, tuple[str, str]]:
         """Map planned work and prerequisites to the subjects that must be reviewed."""
@@ -268,6 +289,16 @@ async def draft_implementation_plan(
     def prerequisite_source() -> tuple[AISource, ...]:
         """Provide the precise evidence needed to check implementation prerequisites."""
         content = json.dumps([case.model_dump() for case in test_dependencies])
+        checked = (
+            "Host validation checked each source_quote against its requirement section "
+            "after collapsing whitespace. A contiguous span may cross Markdown "
+            "line breaks. Read the current candidate when checking the meaning of each "
+            "clause and task outcome.\n"
+            "This mapping lists the test assignments after dependency validation. "
+            "The separate prerequisite audit lists the capabilities each case needs. "
+            "Check whether those capabilities are correct against the original case.\n"
+            + json.dumps(placed_tests)
+        )
         return (
             AISource(
                 uuid5(NAMESPACE_URL, content),
@@ -275,6 +306,13 @@ async def draft_implementation_plan(
                 "planning_test_prerequisites",
                 "application/json",
                 content,
+            ),
+            AISource(
+                uuid5(NAMESPACE_URL, checked),
+                "checked-plan-links.txt",
+                "planning_checked_links",
+                "text/plain",
+                checked,
             ),
         )
 
@@ -288,7 +326,7 @@ async def draft_implementation_plan(
         storage,
         stage="planning",
         max_attempts=5,
-        recheck_rejected=lambda detail: detail.endswith(TEST_PLACEMENT_FEEDBACK),
+        recheck_rejected=_recheck_plan_rejection,
         review_sources=prerequisite_source,
         coverage_subjects=plan_review_subjects,
         repair_review_evidence=repair_prerequisites,

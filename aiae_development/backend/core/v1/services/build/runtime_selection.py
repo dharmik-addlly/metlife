@@ -7,6 +7,7 @@ reuse their exact runtime and frozen tests; changed runtime policy starts fresh 
 import hashlib
 import json
 from dataclasses import replace
+from uuid import NAMESPACE_URL, uuid5
 
 from config.v1.build_config import BuildConfig
 from config.v1.metiq_config import gemini_config
@@ -15,7 +16,12 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
-from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AISource,
+)
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.environment_plan import apply_environment_plan
 from core.v1.services.build.native_contract import profile_hash
@@ -31,6 +37,18 @@ from utils.v1.errors import ConflictError
 
 def initial_request(evidence: ApprovedEvidence) -> AIRequest:
     """Use the configured provider with the complete approved project context."""
+    sources = tuple(row.source for row in (evidence, *evidence.additional))
+    if evidence.decision_messages:
+        decisions = "\n\n".join(message.text for message in evidence.decision_messages)
+        sources += (
+            AISource(
+                artifact_id=uuid5(NAMESPACE_URL, decisions),
+                display_name="recorded-project-decisions.txt",
+                category="recorded_project_decisions",
+                media_type="text/plain",
+                content=decisions,
+            ),
+        )
     return AIRequest(
         system_instruction=load_agent_prompt(AgentPromptName.BUILD_VERIFICATION),
         messages=(
@@ -42,7 +60,7 @@ def initial_request(evidence: ApprovedEvidence) -> AIRequest:
                 ),
             ),
         ),
-        sources=tuple(row.source for row in (evidence, *evidence.additional)),
+        sources=sources,
         response_schema=VerificationSuite,
         model=gemini_config.GEMINI_BUILD_MODEL or gemini_config.GEMINI_MODEL,
         prompt_version="build-v17-tools",

@@ -11,6 +11,7 @@ from core.v1.services.prototype.schemas import PrototypePlan
 from core.v1.services.prototype.validation import _VOID_ELEMENTS, invalid
 
 _TARGET = re.compile(r"^(SCR-\d{3,}) · ")
+_EXPLICIT_TARGET = re.compile(r"\bonly\b[^.!?\n]*?\b(?:in|on|for) (SCR-\d{3,})\b")
 
 
 def affected_screens(
@@ -24,6 +25,10 @@ def affected_screens(
     for message in messages:
         body = re.sub(r"^REVIEW COMMENT \[[^\n]+\]\n", "", message.text)
         match = _TARGET.match(body)
+        if not match:
+            match = _EXPLICIT_TARGET.search(body)
+            if match and set(re.findall(r"\bSCR-\d{3,}\b", body)) != {match[1]}:
+                return None
         if not match:
             return None
         if match[1] not in known:

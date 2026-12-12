@@ -21,7 +21,10 @@ from core.v1.services.prototype.application_revision import (
     PrototypeApplicationRevision,
     apply_revision,
 )
-from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.prototype.draft_cache import (
+    _current_review_feedback,
+    reviewed_draft,
+)
 from core.v1.services.prototype.drafting import draft_prototype
 from core.v1.services.prototype.schemas import PrototypeApplication
 from core.v1.services.prototype.validation import invalid, validate_document
@@ -29,10 +32,109 @@ from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.prototype_fixture import application_output, prototype_plan
 from utils.v1.enum import ArtifactClassification
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_browser_conflict_keeps_the_exact_draft_for_revalidation(self):
+        app = application_output()
+        request = AIRequest(
+            "Prototype", (), (), PrototypeApplication, "fixture", "v1", None, "low"
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(app, "application")
+        storage = MemoryArtifactStorage()
+        check = AsyncMock(
+            side_effect=[ConflictError("Browser unavailable"), None, None]
+        )
+
+        with self.assertRaises(ConflictError):
+            await reviewed_draft(provider, request, check, None, [], None, storage)
+        result = await reviewed_draft(provider, request, check, None, [], None, storage)
+
+        self.assertEqual(result, app)
+        self.assertEqual(provider.generate.await_count, 1)
+
+    async def test_scoped_prototype_review_starts_with_an_edit_of_the_prior_html(self):
+        app = application_output()
+        comment = AIMessage("user", "Make only the mobile layout change in SCR-001.")
+        request = AIRequest(
+            "Prototype",
+            (comment,),
+            (),
+            PrototypeApplication,
+            "fixture",
+            "v1",
+            None,
+            "low",
+        )
+        revision = PrototypeApplicationRevision(
+            html_sha256=hashlib.sha256(app.html.encode()).hexdigest(),
+            edits=[
+                HtmlEdit(old_text="</style>", new_text="form{flex-wrap:wrap}</style>")
+            ],
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(revision, "scope-edit")
+        storage = MemoryArtifactStorage()
+
+        def check(output):
+            validate_document(output.html, require_review_controls=False)
+
+        for _ in range(2):
+            result = await reviewed_draft(
+                provider,
+                request,
+                check,
+                None,
+                [],
+                None,
+                storage,
+                initial_candidate=app,
+                review_messages=(comment,),
+            )
+            self.assertEqual(result, apply_revision(app, revision))
+        self.assertIs(
+            provider.generate.call_args.args[0].response_schema,
+            PrototypeApplicationRevision,
+        )
+        self.assertEqual(provider.generate.await_count, 1)
+
+    def test_prototype_repair_uses_open_findings_and_the_latest_structural_failure(
+        self,
+    ):
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="Unrelated covered behavior",
+                    candidate_location="Saved views",
+                    status="covered",
+                    explanation="Previous checks passed.",
+                )
+            ],
+            decision_checks=[],
+            findings=[
+                dict(
+                    location="saveReminderPref",
+                    issue="The reminder choice is lost.",
+                    evidence="The save handler only renders a message.",
+                    correction="Save the preference on the active user record.",
+                    severity="material",
+                    confidence="high",
+                )
+            ],
+        ).model_dump_json()
+        prior = ["Resolved sign-in failure", review]
+        open_findings = (
+            "saveReminderPref: The reminder choice is lost.\n"
+            "Save the preference on the active user record."
+        )
+        self.assertEqual(_current_review_feedback(prior), [open_findings])
+        self.assertEqual(
+            _current_review_feedback([*prior, "HTML patch requires a unique anchor."]),
+            [open_findings, "HTML patch requires a unique anchor."],
+        )
+
     async def test_truncated_application_is_regenerated_not_patched(self):
         app = application_output()
         broken = app.model_copy(

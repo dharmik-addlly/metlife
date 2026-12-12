@@ -86,6 +86,35 @@ def _task_scopes(plan: TaskPlan) -> dict[str, set[str]]:
     return scopes
 
 
+def connect_test_prerequisites(
+    plan: TaskPlan, cases: list[TestPrerequisite], held_ids: set[str]
+) -> bool:
+    """Order independent branches only when an executable case needs both."""
+    changed = False
+    tasks = {task.task_id: task for task in plan.tasks}
+    scopes = _task_scopes(plan)
+    for case in cases:
+        if case.status != "mapped" or case.test_id in held_ids:
+            continue
+        required = set(case.required_task_ids)
+        if not required or any(required <= scopes[key] for key in required):
+            continue
+        relevant = set().union(*(scopes[key] for key in required))
+        if any(tasks[key].readiness == "blocked" for key in relevant):
+            continue
+        # The last capability owner in the existing topological order can
+        # acquire prerequisites without introducing a cycle or a new task.
+        destination = next(key for key in reversed(scopes) if key in required)
+        missing = required - scopes[destination]
+        redundant = set().union(*(scopes[key] - {key} for key in missing))
+        tasks[destination].depends_on.extend(
+            key for key in scopes if key in missing - redundant
+        )
+        scopes = _task_scopes(plan)
+        changed = True
+    return changed
+
+
 def repair_test_placement(
     plan: TaskPlan,
     cases: list[TestPrerequisite],
@@ -114,13 +143,11 @@ def repair_test_placement(
     }
     assigned = {test_id for test_ids in assignments.values() for test_id in test_ids}
     for test_id in sorted(prerequisites.keys() - assigned):
+        required = prerequisites[test_id]
+        eligible = [task_id for task_id, scope in scopes.items() if required <= scope]
         destination = next(
-            (
-                task_id
-                for task_id, scope in scopes.items()
-                if prerequisites[test_id] <= scope
-            ),
-            None,
+            (task_id for task_id in eligible if task_id in required),
+            eligible[0] if eligible else None,
         )
         if destination is None:
             return False
@@ -196,7 +223,18 @@ def validate_test_placement(
     unassigned = prerequisites.keys() - {
         key for task in plan.tasks for key in task.test_ids
     }
-    if unassigned:
+    stranded = {
+        test_id
+        for test_id, required in prerequisites.items()
+        if not any(required <= scope for scope in scopes.values())
+    }
+    if stranded:
+        issues.extend(
+            f"{test_id} requires {', '.join(sorted(prerequisites[test_id]))}, "
+            "but no task's dependency scope includes all prerequisites."
+            for test_id in sorted(stranded)
+        )
+    elif unassigned:
         issues.append(
             "Original tests have no implementing task: " + ", ".join(sorted(unassigned))
         )

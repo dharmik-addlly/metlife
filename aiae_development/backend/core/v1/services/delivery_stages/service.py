@@ -38,7 +38,10 @@ from core.v1.services.delivery_stages.architecture_profile import (
     profile_instructions,
     record_architecture_profile,
 )
-from core.v1.services.delivery_stages.fixture_repair import format_fixture_feedback
+from core.v1.services.delivery_stages.fixture_repair import (
+    format_fixture_feedback,
+    include_isolated_fixture_parents,
+)
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     CaseFixture,
@@ -256,6 +259,8 @@ class DeliveryStageService:
                 )
             else:
                 assert data_model is not None
+                if uploaded is None:
+                    include_isolated_fixture_parents(output, data_model)
                 report = validate_dataset(output, data_model)
                 if not report["ok"]:
                     invalid(str(report["errors"][:30]))

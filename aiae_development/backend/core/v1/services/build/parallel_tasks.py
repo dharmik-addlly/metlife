@@ -19,6 +19,7 @@ from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.schemas import BuildBundle, BuildProject
 from core.v1.services.build.task_scope import TaskBuildScope
+from core.v1.services.build.validation import files_hash
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import ImplementationTask
 from utils.v1.errors import ConflictError, ProviderUnavailableError
@@ -133,7 +134,24 @@ class IndependentTasks:
                 base.project, current.project, branch.project, scope.task.task_id
             )
         except ConflictError:
-            # The model revises only this task against the actual tested head.
+            # Keep independently repaired QA when only the application source conflicts.
+            if (
+                base.verification == current.verification
+                and branch.verification != current.verification
+                and branch.verification_revisions[: len(current.verification_revisions)]
+                == current.verification_revisions
+                and len(branch.verification_revisions)
+                > len(current.verification_revisions)
+                and branch.verification_revisions[
+                    len(current.verification_revisions)
+                ].previous_sha256
+                == files_hash(current.verification.files)
+                and branch.checks[-1].passed
+                and files_hash(branch.verification.files)
+                == branch.checks[-1].verification_sha256
+                == branch.verification_revisions[-1].revised_sha256
+            ):
+                scope = replace(scope, verification_seed=branch)
             return await self.builder(
                 provider, evidence, settings, progress, task_scope=scope
             )

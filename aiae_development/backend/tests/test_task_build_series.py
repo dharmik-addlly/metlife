@@ -8,12 +8,18 @@ from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
-from core.v1.services.build.schemas import BuildBundle, BuildCheck, BuildDiagnosis
+from core.v1.services.build.schemas import (
+    BuildBundle,
+    BuildCheck,
+    BuildDiagnosis,
+    TaskBuildExecution,
+)
 from core.v1.services.build.task_generation import (
     _can_retry_source_failure,
     draft_task_series,
 )
 from core.v1.services.build.validation import files_hash, input_manifest
+from core.v1.services.github.task_delivery import _require_merged_predecessor
 from core.v1.services.planning.schemas import PlanningBundle
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
@@ -23,6 +29,68 @@ from utils.v1.errors import ConflictError
 
 
 class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
+    async def test_delivery_follows_a_different_task_review_of_the_merged_source(self):
+        system_id, version_id, current_id, reviewed_id, merged_id = (
+            uuid4() for _ in range(5)
+        )
+        completed = ["TASK-001", "TASK-002"]
+        head = "a" * 40
+        source = project()
+        source_sha = files_hash(source.files)
+        task = TaskBuildExecution(
+            task_id="TASK-001",
+            title="Update signup",
+            requirement_ids=["REQ-001"],
+            mode="revision",
+            completed_task_ids=completed,
+            active_test_ids=["TC-001"],
+            pending_test_ids=[],
+            previous_artifact_id=str(reviewed_id),
+            base_sha=head,
+        )
+        merged = SimpleNamespace(task_execution=task, project=source)
+        receipt = SimpleNamespace(
+            source_sha256=source_sha, receipt={"status": "merged", "merge_sha": head}
+        )
+        reviewed = SimpleNamespace(
+            task_execution=task.model_copy(
+                update={"task_id": "TASK-002", "previous_artifact_id": str(merged_id)}
+            ),
+            project=source,
+            status="checks_passed",
+            checks=[check().model_copy(update={"project_sha256": source_sha})],
+        )
+
+        async def require():
+            session = SimpleNamespace(scalar=AsyncMock(side_effect=[None, receipt]))
+            with patch(
+                "core.v1.services.github.task_delivery.task_bundle_under_lock",
+                AsyncMock(side_effect=[reviewed, merged]),
+            ):
+                await _require_merged_predecessor(
+                    session,
+                    system_id,
+                    version_id,
+                    current_id,
+                    None,
+                    task,
+                    set(completed),
+                )
+
+        await require()
+
+        reviewed.project = source.model_copy(deep=True)
+        reviewed.project.files[0].content += "\n# Unmerged change\n"
+        reviewed.checks[-1].project_sha256 = files_hash(reviewed.project.files)
+        with self.assertRaisesRegex(ConflictError, "Preceding tasks must merge"):
+            await require()
+
+        reviewed.project = source
+        reviewed.checks[-1].project_sha256 = source_sha
+        reviewed.status = "checks_failed"
+        with self.assertRaisesRegex(ConflictError, "The preceding task has not merged"):
+            await require()
+
     def test_auto_retry_requires_changed_source_and_a_diagnosed_failed_check(self):
         old = check(passed=False)
         updated = old.model_copy(update={"project_sha256": "updated"})
@@ -110,7 +178,8 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                 if task_scope.previous
                 else project()
             )
-            source.files[2].content += "\n" + meta.task_id
+            if meta.mode != "revision" or meta.task_id == "TASK-001":
+                source.files[2].content += "\n" + meta.task_id
             source.tasks = [
                 source.tasks[0].model_copy(
                     update={"task_id": t.task_id, "requirement_ids": t.requirement_ids}
@@ -226,14 +295,23 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             with patch(
                 path + "revision_selection",
                 new_callable=AsyncMock,
-                return_value=SimpleNamespace(task_ids=["TASK-001"]),
+                return_value=SimpleNamespace(task_ids=["TASK-001", "TASK-002"]),
             ):
                 revised = await draft_task_series(*args[:-2], feedback, settings)
                 repeated = await draft_task_series(*args[:-2], feedback, settings)
-            self.assertEqual(generated.await_count, 3)
+            self.assertEqual(generated.await_count, 4)
             self.assertEqual(revised.output.project, repeated.output.project)
             self.assertEqual(len(revised.output.task_results), 3)
-            fixed = list(history.values())[-1]
+            self.assertEqual(len(receipts), 3)
+            self.assertEqual(
+                [item[:2] for item in order[len(original_order) :]],
+                [
+                    ("implement", "TASK-001"),
+                    ("deliver", "TASK-001"),
+                    ("implement", "TASK-002"),
+                ],
+            )
+            fixed = list(history.values())[-2]
             self.assertEqual(fixed.task_execution.mode, "revision")
             self.assertEqual(fixed.task_execution.commit_type, "fix")
             self.assertEqual(

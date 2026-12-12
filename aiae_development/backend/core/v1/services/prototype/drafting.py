@@ -270,7 +270,12 @@ async def draft_prototype(
                 protected = set(screens) - affected
                 if validate_markup_scope(prior_application.html, value.html, protected):
                     await verify_shared_revision(
-                        prior_application.html, value.html, screens, protected
+                        prior_application.html,
+                        value.html,
+                        screens,
+                        protected,
+                        sign_in=entry_transitions[0] if entry_transitions else None,
+                        journeys=journeys,
                     )
 
         application = await generate(

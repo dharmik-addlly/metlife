@@ -152,7 +152,11 @@ async def _assess_catalog(
     answers = {
         key: answer for key, answer in evidence.build_decision_answers if key in catalog
     }
-    prior_replies = {str(reply.id): reply for reply in evidence.prior_owner_replies}
+    prior_replies = (
+        {}
+        if answers.keys() == catalog.keys()
+        else {str(reply.id): reply for reply in evidence.prior_owner_replies}
+    )
     references = {
         "EVI-"
         + hashlib.sha256((str(source.artifact_id) + line).encode()).hexdigest()[:16]: {
@@ -201,6 +205,7 @@ async def _assess_catalog(
                 "test_case_baseline",
                 "repository_baseline",
                 "build_task_scope",
+                "recorded_project_decisions",
             }
         ),
     )

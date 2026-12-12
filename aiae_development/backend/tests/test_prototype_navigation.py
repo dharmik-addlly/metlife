@@ -4,7 +4,10 @@ import os
 import shutil
 from unittest import IsolatedAsyncioTestCase, skipUnless
 
-from core.v1.services.prototype.browser_review import verify_rendered_navigation
+from core.v1.services.prototype.browser_review import (
+    verify_rendered_navigation,
+    verify_shared_revision,
+)
 from utils.v1.errors import ProviderUnavailableError
 
 _HTML = """<!doctype html><html><head><title>Work items</title></head><body>
@@ -56,18 +59,118 @@ _JOURNEYS = [
     ("Project Manager", ["SCR-001", "SCR-002", "SCR-003", "SCR-004"]),
 ]
 
+_PASSWORD_HTML = (
+    _HTML.replace(
+        '<button data-screen-target="SCR-002" id="sign-in">Sign in</button>',
+        '<input type="password" id="password"><p role="alert" id="sign-in-error"></p>'
+        '<button data-screen-target="SCR-002" id="sign-in">Sign in</button>',
+    )
+    .replace(
+        "account = button.textContent;",
+        "account = button.textContent; "
+        "document.querySelector('#password').value = 'demo';",
+    )
+    .replace(
+        "if (account) { role = account; navigate('SCR-002'); }",
+        "if (account && document.querySelector('#password').value === 'demo') { "
+        "role = account; navigate('SCR-002'); } else { "
+        "document.querySelector('#sign-in-error').textContent = 'Invalid password'; }",
+    )
+)
+
 
 @skipUnless(
     os.environ.get("AIAE_RUN_CONTAINER_TESTS") == "1" and shutil.which("docker"),
     "Set AIAE_RUN_CONTAINER_TESTS=1 to run offline Chromium.",
 )
 class PrototypeNavigationTests(IsolatedAsyncioTestCase):
+    async def test_shared_revision_replays_sign_in_before_comparing_protected_screens(
+        self,
+    ):
+        previous = _HTML.replace(
+            "function navigate(id) {",
+            "function navigate(id) { if (id !== 'SCR-001' && !role) id = 'SCR-001';",
+        )
+        revised = previous.replace(
+            "<title>Work items</title>", "<title>Task workspace</title>"
+        )
+        await verify_shared_revision(
+            previous,
+            revised,
+            ["SCR-001", "SCR-002", "SCR-003", "SCR-004"],
+            {"SCR-003"},
+            sign_in=("SCR-001", "SCR-002"),
+            journeys=_JOURNEYS,
+        )
+
+    async def test_preview_sign_in_checks_both_sample_selection_and_password(self):
+        entry = [("SCR-001", "SCR-002"), ("SCR-002", "SCR-003")]
+        await verify_rendered_navigation(
+            _PASSWORD_HTML, [], entry_transitions=entry, journeys=_JOURNEYS
+        )
+        for html, message in (
+            (
+                _PASSWORD_HTML.replace(
+                    "account = button.textContent;", "navigate('SCR-002');"
+                ),
+                "sample account button left SCR-001 before Sign In",
+            ),
+            (
+                _PASSWORD_HTML.replace(
+                    "account && document.querySelector('#password').value === 'demo'",
+                    "account",
+                ),
+                "accepted an incorrect demo password",
+            ),
+        ):
+            with self.subTest(message=message):
+                with self.assertRaises(ProviderUnavailableError) as caught:
+                    await verify_rendered_navigation(
+                        html, [], entry_transitions=entry, journeys=_JOURNEYS
+                    )
+                self.assertIn(message, caught.exception.detail)
+
     async def test_logged_in_rows_and_record_actions_work_from_real_journey(self):
         await verify_rendered_navigation(
             _HTML,
             [("SCR-002", "SCR-003"), ("SCR-003", "SCR-003"), ("SCR-003", "SCR-004")],
             entry_transitions=[("SCR-001", "SCR-002"), ("SCR-002", "SCR-003")],
             journeys=_JOURNEYS,
+        )
+
+    async def test_transition_setup_signs_in_at_the_planned_roles_landing(self):
+        html = (
+            _HTML.replace(
+                '<button data-screen-target="SCR-002" id="sign-in">Sign in</button>',
+                '<button data-screen-target="SCR-002" id="sign-in">Sign in</button>'
+                '<button data-screen-target="SCR-005" id="manager-sign-in">'
+                "Manager sign in</button>",
+            )
+            .replace(
+                '<section data-screen-id="SCR-004" hidden>Archive</section>',
+                '<section data-screen-id="SCR-004" hidden>Archive</section>'
+                '<section data-screen-id="SCR-005" hidden>'
+                '<button data-screen-target="SCR-004" id="manager-archive">'
+                "Archive</button></section>",
+            )
+            .replace(
+                "if (account) { role = account; navigate('SCR-002'); }",
+                "if (account === 'Employee') { role = account; navigate('SCR-002'); }",
+            )
+            .replace(
+                "document.querySelector('#save').onclick",
+                "document.querySelector('#manager-sign-in').onclick = () => { "
+                "if (account === 'Manager') { role = account; navigate('SCR-005'); } };"
+                "document.querySelector('#manager-archive').onclick = () => { if (role "
+                "=== 'Manager') navigate('SCR-004'); };"
+                "document.querySelector('#save').onclick",
+            )
+        )
+        await verify_rendered_navigation(
+            html,
+            [("SCR-005", "SCR-004")],
+            entry_transitions=[("SCR-001", "SCR-002"), ("SCR-002", "SCR-003")],
+            journeys=[_JOURNEYS[0], ("Manager", ["SCR-001", "SCR-005", "SCR-004"])],
         )
 
     async def test_a_no_op_same_screen_action_still_fails(self):

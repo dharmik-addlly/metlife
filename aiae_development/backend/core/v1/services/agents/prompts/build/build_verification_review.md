@@ -34,6 +34,13 @@ required viewports and real response/event barriers; persistence after restart a
 retrieval; permissions as actual permission state; cryptography through independently
 checked results; concurrency through overlapping operations. A waiting control already
 present is not asynchronous state-transition proof.
+When a baseline step opens a browser route and expects visible access-denied
+feedback, verify the test signs in as the specified actor, opens that actual route
+in the same browser session and asserts the visible error. A protected API
+response alone leaves the approved browser result unverified.
+For a named row or card with a required visual badge, prove that exact record
+displays the required badge or state in the requested view. Aggregate counts
+belong to the cases that explicitly check aggregate metrics.
 For an approved responsive case, inspect assertions about actual rendered geometry,
 accessibility or operability at the specified widths. Setting a viewport or saving a
 screenshot alone leaves the responsive outcome unverified.
@@ -48,6 +55,10 @@ set the named user's preference and confirm the exact event is absent before
 the boundary and present after crossing it on the same task and recipient.
 Reject changing the deadline in place of crossing the configured threshold,
 or treating assignment, generic notification text or status change as proof.
+When the original scenario requires a scheduled or time-triggered event, establish
+that the effect exists after the boundary before opening another view or invoking a
+separate operation that could create it. Use the approved storage or observation
+boundary when available.
 Test exact policy values only when approved. A legacy application may carry a
 provisional configurable value for an open decision. Its presence in the contract
 alone does not invalidate a test that injects its own value and checks the approved

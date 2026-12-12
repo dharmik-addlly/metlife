@@ -1,5 +1,6 @@
 """Task boundaries cannot invent ownership, skip dependencies or edit frozen locks."""
 
+import json
 import unittest
 from types import SimpleNamespace
 from uuid import uuid4
@@ -7,7 +8,11 @@ from uuid import uuid4
 from core.v1.services.build.editing import ProjectRepair, apply_repair
 from core.v1.services.build.runtime_seeds import attach_runtime_seeds, prompt_project
 from core.v1.services.build.schemas import ProjectFile
-from core.v1.services.build.task_scope import TaskBuildScope, coding_verification
+from core.v1.services.build.task_scope import (
+    TaskBuildScope,
+    coding_contract,
+    coding_verification,
+)
 from core.v1.services.build.validation import source_contract
 from core.v1.services.github.delivery_naming import commit_message, delivery_names
 from tests.build_fixture import build_evidence
@@ -25,6 +30,30 @@ class TaskScopeTests(unittest.TestCase):
         self.assertEqual([case.test_id for case in current.cases], ["TC-001"])
         self.assertEqual(suite.model_dump_json(), original)
         self.assertIs(coding_verification(suite, None), suite)
+
+    def test_coding_contract_names_approved_active_routes_without_test_source(self):
+        from tests.native_build_fixture import native_verification
+
+        suite = native_verification("python")
+        suite.contract = (
+            "GET /api/v1/tasks/{task_id} reads one task. "
+            "POST /api/v1/archive archives a task."
+        )
+        suite.files[0].content = (
+            "def test_newer():\n"
+            '    response = client.get(f"{base}/api/v1/tasks/{task_id}")\n'
+            "    assert response.status_code == 200\n"
+            '    client.get(f"{base}/api/v1/fixture-only")\n'
+            "def test_invalid_version():\n"
+            '    client.post(base + "/api/v1/archive")\n'
+        )
+        contract = json.loads(coding_contract(suite, {"TC-001"}))
+        self.assertEqual(
+            contract["active_case_api_operations"],
+            {"GET /api/v1/tasks/{parameter}": ["TC-001"]},
+        )
+        self.assertNotIn("files", contract)
+        self.assertNotIn("fixture-only", str(contract))
 
     def setUp(self):
         self.plan, _ = source_contract(build_evidence())

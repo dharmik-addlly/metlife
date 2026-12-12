@@ -135,6 +135,12 @@ def _candidate_pointer(location: str) -> str:
     return "/" + "/".join(field or index for field, index in parts)
 
 
+_CASE_SELECTOR = re.compile(
+    r"""\$\.cases\[\?\(@\.case_id\s*==\s*(?P<quote>['"])(?P<case_id>TC-[0-9]+)(?P=quote)\)\]"""
+    r"(?P<tail>(?:\.[A-Za-z_][A-Za-z0-9_]*|\[(?:0|[1-9][0-9]*)\])*)"
+)
+
+
 def _quote_location(
     location: str,
     quote: str,
@@ -145,6 +151,16 @@ def _quote_location(
     needle = " ".join(quote.split())
     if not needle:
         return None
+    if selector := _CASE_SELECTOR.fullmatch(location):
+        cases = locations.get("/cases")
+        indices = [
+            index
+            for index, case in enumerate(cases if isinstance(cases, list) else [])
+            if isinstance(case, dict) and case.get("case_id") == selector["case_id"]
+        ]
+        if len(indices) != 1:
+            return None
+        location = _candidate_pointer(f"$.cases[{indices[0]}]{selector['tail']}")
     requirement, _, field = location.partition("/")
     if field and re.fullmatch(r"REQ-[0-9]+", requirement):
         item = locations.get(requirement)

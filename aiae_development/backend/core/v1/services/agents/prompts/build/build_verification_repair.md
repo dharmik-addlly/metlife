@@ -19,6 +19,9 @@ assignee may see a task created by someone else while still being forbidden to d
 it. Assert the denial and unchanged record. For an aggregate metric, compare outcomes
 with a measured initial baseline or isolate fixture records explicitly. Establish
 and observe the expected change while still asserting the status of the tested record.
+For clock-relative scenarios compute due dates from a captured UTC reference.
+Keep the relative direction, test thresholds and ordering. Reference the same
+computed dates in setup requests, filter bounds and expected results.
 Do not block the test framework's event loop inside a network-interception callback.
 Capture the pending route, return control so browser actions and assertions can run,
 assert the locked state and duplicate-request count, and only then release or fail

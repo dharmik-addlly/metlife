@@ -7,6 +7,7 @@ limits request scope; the combined suite still must cover the exact original bas
 import asyncio
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from inspect import getsource
@@ -55,9 +56,26 @@ from core.v1.services.build.validation import (
 from core.v1.services.build.verification_integrity import (
     baseline_case_links,
     reject_duplicate_keys,
+    reject_fixed_due_date_fixtures,
 )
+from core.v1.services.requirements.case_baseline import case_sections
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.atomic_files import write_text_atomic
+
+
+class VerificationTimingControl(BuildModel):
+    """Make timing-dependent acceptance use a reachable, observable boundary."""
+
+    test_id: str = Field(pattern=r"^TC-\d{3,}$")
+    setup: str = Field(
+        min_length=1, description="Exact setting, value, units and public setup."
+    )
+    clock_and_observations: str = Field(
+        min_length=1,
+        description=(
+            "Exact clock, threshold and observations before and after crossing."
+        ),
+    )
 
 
 class VerificationContract(BuildModel):
@@ -95,6 +113,7 @@ class VerificationContract(BuildModel):
         ),
     )
     platform_cases: list[PlatformVerificationCase] = Field(default_factory=list)
+    timing_controls: list[VerificationTimingControl] = Field(default_factory=list)
 
 
 _QA_POLICY_FUNCTIONS = (
@@ -208,6 +227,8 @@ async def _draft_verification(
         def check_candidate(suite: VerificationSuite) -> None:
             """Verify the candidate fixtures and their coverage before review."""
             reject_duplicate_keys(suite.files)
+            if profile and profile.id == "react-fastapi":
+                reject_fixed_due_date_fixtures(suite.files, request.sources)
             validate_suite(suite, cases, requirements, profile)
 
         return await generate_checked(
@@ -233,6 +254,19 @@ async def _draft_verification(
             platform_cases=(list[known_case], Field(default_factory=list)),
         )
 
+    timing_cases = {
+        key
+        for source in request.sources
+        if source.category == "test_case_baseline"
+        for key, section in case_sections(str(source.content)).items()
+        if key in cases
+        and re.search(
+            r"\badvance\s+(?:(?:the|business|system|test)\s+)*(?:clock|time)\b",
+            section,
+            re.I,
+        )
+    }
+
     async def check_contract(value: VerificationContract) -> None:
         """Reject unsupported deferrals; app behavior stays in native acceptance."""
         ids = [row.test_id for row in value.platform_cases]
@@ -242,6 +276,27 @@ async def _draft_verification(
                 "Use original TC IDs exactly once, retaining native cases. "
                 "Allowed IDs: " + ", ".join(sorted(cases))
             )
+        controls = [control.test_id for control in value.timing_controls]
+        if len(controls) != len(set(controls)) or not set(controls) <= (
+            cases - set(ids)
+        ):
+            raise ValueError("Use one timing control per original executable case.")
+        if missing := timing_cases - set(controls):
+            raise ValueError(
+                "Define the exact setup and clock boundary in timing_controls for "
+                + ", ".join(sorted(missing))
+            )
+        for control in value.timing_controls:
+            paths = set(
+                re.findall(
+                    r"/api/[\w/{}-]+",
+                    f"{control.setup}\n{control.clock_and_observations}",
+                )
+            )
+            if any(path not in value.interfaces for path in paths):
+                raise ValueError(
+                    f"{control.test_id}: define each setup operation in interfaces."
+                )
         for row in value.platform_cases:
             if row.capability not in capabilities or set(
                 row.requirement_ids
@@ -304,6 +359,10 @@ async def _draft_verification(
             "Configuration:\n" + contract.configuration,
             "Storage:\n" + contract.storage,
             "Test lifecycle:\n" + contract.test_lifecycle,
+            *(
+                "Timing control " + control.model_dump_json()
+                for control in contract.timing_controls
+            ),
         ]
     )
     native = cases - {row.test_id for row in contract.platform_cases}
@@ -359,6 +418,8 @@ async def _draft_verification(
             async def check_part(value: VerificationSuite) -> None:
                 """Limit partition files before structural and semantic review."""
                 reject_duplicate_keys(value.files)
+                if profile and profile.id == "react-fastapi":
+                    reject_fixed_due_date_fixtures(value.files, current.sources)
                 if len(value.files) > 2:
                     raise ValueError(
                         "A partition contains at most two self-contained test files. "

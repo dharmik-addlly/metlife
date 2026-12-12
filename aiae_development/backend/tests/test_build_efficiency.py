@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
+from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.build.checkpoint import BuildCheckpoint, save_snapshot
@@ -29,17 +30,24 @@ from core.v1.services.build.diagnosis import (
 )
 from core.v1.services.build.drafting import (
     _prepare_verification,
+    _reusable_build_check,
+    _review_retry_feedback,
     _run_build_checks,
     draft_build,
 )
 from core.v1.services.build.editing import ProjectRepair
 from core.v1.services.build.model_generation import review_feedback
+from core.v1.services.build.native_contract import profile_hash
 from core.v1.services.build.prompt_context import (
     runtime_instruction,
     verification_context,
 )
 from core.v1.services.build.runtime_selection import initial_request
-from core.v1.services.build.schemas import BuildBundle, VerificationRevision
+from core.v1.services.build.schemas import (
+    BuildBundle,
+    BuildReview,
+    VerificationRevision,
+)
 from core.v1.services.build.validation import files_hash, input_manifest
 from core.v1.services.build.verification_generation import (
     coding_context,
@@ -667,6 +675,117 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             [call.args[0].files[0] for call in runner.await_args_list],
             [before.files[0], after.files[0]],
         )
+
+    def test_passing_revision_reuse_requires_exact_checked_scope_and_bytes(self):
+        profile = build_test_profile()
+        source, suite = profiled_project(), verification()
+        previous_check = check().model_copy(
+            update={
+                "project_sha256": files_hash(source.files),
+                "verification_sha256": files_hash(suite.files),
+                "runtime_sha256": profile_hash(profile),
+                "executor_sha256": "fixture-executor",
+                "executed_test_ids": ["TC-001"],
+            }
+        )
+        previous = SimpleNamespace(
+            status="checks_passed", project=source, checks=[previous_check]
+        )
+        path = "core.v1.services.build.drafting.executor_identity"
+        with patch(path, return_value="fixture-executor"):
+            args = (previous, suite, profile, previous_check.image_id)
+            self.assertIs(
+                _reusable_build_check(*args, {"TC-001"}, passing_revision=True),
+                previous_check,
+            )
+            self.assertIsNone(
+                _reusable_build_check(
+                    *args, {"TC-001", "TC-002"}, passing_revision=True
+                )
+            )
+            suite.files[0].content += "\n# Changed verification"
+            self.assertIsNone(
+                _reusable_build_check(*args, {"TC-001"}, passing_revision=True)
+            )
+
+    def test_failed_build_review_retries_only_its_exact_checked_source(self):
+        prior_check = check()
+        assessment = CodeReviewAssessment(
+            summary="Restrict the isolated endpoint to test runs.",
+            verdict="needs_attention",
+        )
+        review = BuildReview(
+            attempt=prior_check.attempt,
+            project_sha256=prior_check.project_sha256,
+            assessment=assessment,
+        )
+        previous = SimpleNamespace(status="checks_failed", reviews=[review])
+        feedback = _review_retry_feedback(previous, prior_check)
+        self.assertIn(assessment.summary, feedback)
+        self.assertEqual(_review_retry_feedback(previous, None), "")
+        self.assertEqual(
+            _review_retry_feedback(
+                previous, prior_check.model_copy(update={"attempt": review.attempt + 1})
+            ),
+            "",
+        )
+        review.project_sha256 = "different-source"
+        self.assertEqual(_review_retry_feedback(previous, prior_check), "")
+
+    async def test_unchanged_stalled_revision_repairs_source_before_rechecking(self):
+        evidence = replace(
+            build_evidence(),
+            review_messages=(
+                AIMessage(role="user", text="Correct the route response."),
+            ),
+        )
+        profile = build_test_profile()
+        before, after = profiled_project(500), profiled_project()
+        previous = BuildBundle(
+            prompt_version="unit",
+            inputs=input_manifest(evidence),
+            status="checks_passed",
+            project=before,
+            verification=verification(),
+            checks=[check()],
+            model_calls=0,
+            latency_ms=0,
+            workspace_key=uuid4().hex,
+            runtime=profile,
+        )
+        drafting = "core.v1.services.build.drafting."
+        with (
+            TemporaryDirectory() as directory,
+            patch(drafting + "previous_build", return_value=previous),
+            patch(drafting + "image_identity", AsyncMock(return_value="sha256:test")),
+            patch(
+                drafting + "_prepare_verification",
+                AsyncMock(return_value=(previous.verification, [])),
+            ),
+            patch(
+                drafting + "code_with_tools",
+                AsyncMock(side_effect=CodingStalled("Repeated inspection")),
+            ),
+            patch(drafting + "repair_project", AsyncMock(return_value=after)) as repair,
+            patch(
+                drafting + "DockerBuildRunner.check", AsyncMock(return_value=check())
+            ) as runner,
+            patch(drafting + "_review_build_attempt", AsyncMock(return_value=True)),
+        ):
+            await draft_build(
+                ProfiledBuildProvider([]),
+                evidence,
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[profile],
+                    AIAE_BUILD_AGENT_ENABLED=True,
+                    AIAE_BUILD_ROOT=Path(directory),
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+            )
+        repair.assert_awaited_once()
+        runner.assert_awaited_once()
+        self.assertEqual(runner.await_args.args[0].files[0], after.files[0])
 
     async def test_stalled_edit_recovery_repairs_incomplete_source_then_tests_it(self):
         before, after = profiled_project(500), profiled_project()

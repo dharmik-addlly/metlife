@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections import defaultdict
 from dataclasses import replace
 
 from pydantic import Field, ValidationError
@@ -10,13 +11,69 @@ from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.agents.runtime.schemas import StructuredOutput
+from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
     CaseFixture,
+    FixtureRow,
     FixtureValue,
     SyntheticDataset,
     SyntheticTable,
 )
 from utils.v1.errors import ProviderUnavailableError
+
+
+def include_isolated_fixture_parents(
+    dataset: SyntheticDataset, model: EntityRelationshipDesign
+) -> None:
+    """Include existing referenced rows without changing their values or case scope."""
+    tables = {table.entity_id: table for table in dataset.tables}
+    references: dict[tuple[str, int], set[tuple[str, int]]] = defaultdict(set)
+    for relation in model.relationships:
+        if relation.status == "proposed" or relation.cardinality not in {
+            "one_to_one",
+            "one_to_many",
+        }:
+            continue
+        parent = tables.get(relation.from_entity_id)
+        child = tables.get(relation.to_entity_id)
+        if (
+            parent is None
+            or child is None
+            or relation.from_field not in parent.columns
+            or relation.to_field not in child.columns
+        ):
+            continue
+        source_column = parent.columns.index(relation.from_field)
+        target_column = child.columns.index(relation.to_field)
+        parent_rows: dict[str, list[int]] = defaultdict(list)
+        for index, row in enumerate(parent.rows, 1):
+            if source_column < len(row) and row[source_column] is not None:
+                parent_rows[json.dumps(row[source_column], sort_keys=True)].append(
+                    index
+                )
+        for index, row in enumerate(child.rows, 1):
+            if target_column >= len(row) or row[target_column] is None:
+                continue
+            matches = parent_rows.get(
+                json.dumps(row[target_column], sort_keys=True), []
+            )
+            if len(matches) == 1:
+                references[child.entity_id, index].add((parent.entity_id, matches[0]))
+
+    for case in dataset.scenario_coverage:
+        if not isinstance(case, CaseFixture) or case.seed_mode != "isolated":
+            continue
+        selected = {(row.entity_id, row.row) for row in case.rows}
+        known = set(selected)
+        pending = list(known)
+        while pending:
+            parents = references.get(pending.pop(), set()) - known
+            known.update(parents)
+            pending.extend(parents)
+        case.rows.extend(
+            FixtureRow(entity_id=entity_id, row=index)
+            for entity_id, index in sorted(known - selected)
+        )
 
 
 class FixtureRowEdit(StructuredOutput):

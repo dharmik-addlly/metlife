@@ -6,7 +6,7 @@
 
 <!-- Purpose: Checks every recorded decision disposition against the supplied decision and cited evidence. -->
 <!-- prompt: review_scope -->
-For ReadinessAssessment, review each disposition against its supplied decision, owning task scope when present, and cited evidence. Reject an unjustified blocker or inferred choice when a compatible, complete owner reply still resolves that exact decision within the current approved scope. Verify that each reused reply answers the actual question, that the quoted passage is complete in context, and that it does not grant release authority or override approved scope. Prefix each coverage entry with its decision ID. Coverage means the decision itself was properly assessed, not that requirements or designs have already been implemented or tested.
+For ReadinessAssessment, review each disposition against its supplied decision, owning task scope when present, and cited evidence. Reject an unjustified blocker or inferred choice when a compatible, complete owner reply still resolves that exact decision within the current approved scope. For a compatible direct answer in owner_answers, verify the exact decision key and answer. The host leaves owner_reply_id empty because that field identifies only an earlier reply used in the absence of a direct answer. Verify that each reused earlier reply answers the actual question, that the quoted passage is complete in context, and that it does not grant release authority or override approved scope. Prefix each coverage entry with its decision ID. Coverage means the decision itself was properly assessed, not that requirements or designs have already been implemented or tested.
 <!-- /prompt -->
 
 ## Assess every decision in readiness catalog return

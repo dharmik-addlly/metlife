@@ -1,15 +1,45 @@
 """Reject placeholder verification without prescribing application behavior."""
 
 import unittest
+from uuid import UUID
 
+from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.build.schemas import ProjectFile
 from core.v1.services.build.verification_integrity import (
     reject_duplicate_keys,
+    reject_fixed_due_date_fixtures,
     reject_placeholder_assertions,
 )
 
 
 class VerificationIntegrityTests(unittest.TestCase):
+    def test_due_date_fixture_remains_relative_unless_case_pins_date(self):
+        file = ProjectFile(
+            path="test_tasks.py",
+            content=(
+                'first = {"due_date": "2027-03-25T12:00:00Z"}\n'
+                'second = {"due_date": "2027-03-26"}\n'
+            ),
+        )
+        source = AISource(
+            artifact_id=UUID(int=1),
+            display_name="Approved cases",
+            category="test_case_baseline",
+            media_type="text/markdown",
+            content="TC-001: Verify specifically the calendar date 2027-03-26.",
+        )
+        with self.assertRaises(ValueError) as error:
+            reject_fixed_due_date_fixtures([file], (source,))
+        self.assertIn("test_tasks.py: line 1 (2027-03-25", str(error.exception))
+        self.assertNotIn("2027-03-26", str(error.exception))
+
+        file.content = (
+            "next_day = datetime.now(UTC) + timedelta(days=1)\n"
+            'first = {"due_date": next_day.isoformat()}\n'
+            'second = {"due_date": "2027-03-26"}\n'
+        )
+        reject_fixed_due_date_fixtures([file], (source,))
+
     def test_duplicate_columns_are_rejected_in_checks_and_shared_fixtures(self):
         for filename in ("test_storage.py", "conftest.py"):
             with self.subTest(filename=filename):
@@ -23,6 +53,37 @@ class VerificationIntegrityTests(unittest.TestCase):
                     reject_duplicate_keys([file])
                 file.content = "params = [('column', 'id'), ('column', 'status')]"
                 reject_duplicate_keys([file])
+
+    def test_resolves_literal_alias_for_relative_date_case(self):
+        file = ProjectFile(
+            path="test_due_dates.py",
+            content=(
+                "def test_future_due_date():\n"
+                '    future_due_date = "2026-04-05T17:00:00Z"\n'
+                '    initial_due_date = "2026-04-10T17:00:00Z"\n'
+                '    client.post("/tasks", json={"due_date": initial_due_date})\n'
+                '    client.put("/tasks/1", json={"due_date": future_due_date})\n'
+                "def test_exact_calendar_date():\n"
+                '    future_due_date = "2026-02-28"\n'
+                '    client.post("/tasks", json={"due_date": future_due_date})\n'
+            ),
+        )
+        source = AISource(
+            artifact_id=UUID(int=1),
+            display_name="Approved cases",
+            category="test_case_baseline",
+            media_type="text/markdown",
+            content=(
+                "TC-012: Set a due date later than the creation date.\n"
+                "The example sets a date of 2026-04-05.\n"
+                "TC-065: Verify specifically the calendar date 2026-02-28."
+            ),
+        )
+        with self.assertRaises(ValueError) as error:
+            reject_fixed_due_date_fixtures([file], (source,))
+        self.assertIn("line 2 (2026-04-05T17:00:00Z)", str(error.exception))
+        self.assertIn("line 3 (2026-04-10T17:00:00Z)", str(error.exception))
+        self.assertNotIn("2026-02-28", str(error.exception))
 
     def test_literal_payload_encoding_cannot_fail_before_the_request(self):
         for policy in ("strict", "surrogateescape"):

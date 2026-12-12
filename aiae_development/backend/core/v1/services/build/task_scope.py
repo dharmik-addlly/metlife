@@ -3,7 +3,11 @@
 Preserve frozen acceptance identities and separate pending work.
 """
 
+import ast
+import json
+import re
 from dataclasses import dataclass
+from textwrap import dedent
 
 from core.v1.services.build.schemas import (
     BuildBundle,
@@ -11,8 +15,13 @@ from core.v1.services.build.schemas import (
     TaskBuildExecution,
     VerificationSuite,
 )
+from core.v1.services.build.verification_integrity import verification_case_citations
 from core.v1.services.planning.schemas import ImplementationTask, PlanningBundle
 from utils.v1.errors import ConflictError
+
+_API_PATH = re.compile(r"/api/[A-Za-z0-9_.{}\-/]+")
+_PATH_PARAMETER = re.compile(r"\{[^}]+\}")
+_HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options"}
 
 
 def coding_verification(
@@ -38,6 +47,59 @@ def coding_verification(
     )
 
 
+def _operation_path(value: ast.expr) -> str:
+    """Read literal route segments without exposing fixture values or expressions."""
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        return value.value
+    if isinstance(value, ast.JoinedStr):
+        return "".join(
+            part.value if isinstance(part, ast.Constant) else "{parameter}"
+            for part in value.values
+        )
+    if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Add):
+        return _operation_path(value.left) + _operation_path(value.right)
+    return ""
+
+
+def coding_api_operations(
+    suite: VerificationSuite, active: set[str] | None
+) -> dict[str, list[str]]:
+    """Surface the exact API operations used by active Python acceptance cases."""
+    selected = {case.test_id for case in suite.cases} if active is None else active
+    approved = {
+        _PATH_PARAMETER.sub("{parameter}", path)
+        for path in _API_PATH.findall(suite.contract)
+    }
+    if not approved:
+        return {}
+    operations: dict[str, list[str]] = {}
+    for test_id, (path, body) in verification_case_citations(suite, selected).items():
+        if not path.endswith(".py"):
+            continue
+        for node in ast.walk(ast.parse(dedent(body))):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in _HTTP_METHODS
+                and node.args
+                and (match := _API_PATH.search(_operation_path(node.args[0])))
+                and match[0] in approved
+            ):
+                operation = f"{node.func.attr.upper()} {match[0]}"
+                linked = operations.setdefault(operation, [])
+                if test_id not in linked:
+                    linked.append(test_id)
+    return {key: sorted(value) for key, value in sorted(operations.items())}
+
+
+def coding_contract(suite: VerificationSuite, active: set[str] | None) -> str:
+    """Expose required interfaces without sharing the frozen acceptance source."""
+    context = coding_verification(suite, active).model_dump(exclude={"files"})
+    if operations := coding_api_operations(suite, active):
+        context["active_case_api_operations"] = operations
+    return json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+
+
 @dataclass(frozen=True)
 class TaskBuildScope:
     """Keep task selection and earlier source outside model control."""
@@ -49,6 +111,7 @@ class TaskBuildScope:
     base_sha: str | None = None
     revision_fingerprint: str | None = None
     baseline_files: tuple[ProjectFile, ...] = ()
+    verification_seed: BuildBundle | None = None
 
     def constrain(
         self, plan: PlanningBundle, case_ids: set[str]

@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.build.reader import BuildReader
-from core.v1.services.build.schemas import BuildBundle
+from core.v1.services.build.schemas import BuildBundle, TaskBuildExecution
 from core.v1.services.build.validation import deferred_acceptance_cases, files_hash
 from core.v1.services.github.access import access
 from core.v1.services.lifecycle.evidence_queries import (
@@ -69,6 +69,67 @@ async def task_bundle_under_lock(
     return TaskBuildReader.schema.model_validate_json(
         await ArtifactEvidenceService.read_verified(storage, obj)
     )
+
+
+async def _require_merged_predecessor(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    artifact_id: UUID,
+    storage: ArtifactStorage,
+    task: TaskBuildExecution,
+    completed: set[str],
+) -> None:
+    """Bind the delivery base to a merged receipt through the saved task history."""
+    task_parent = task.previous_artifact_id
+    if not task_parent:
+        raise ConflictError("Task delivery predecessor is missing.")
+    visited = {str(artifact_id)}
+    unchanged_sources: set[str] = set()
+    while task_parent and task_parent not in visited:
+        visited.add(task_parent)
+        parent_id = UUID(task_parent)
+        previous = await task_bundle_under_lock(
+            session, system_id, version_id, parent_id, storage
+        )
+        preceding_task = previous.task_execution
+        if preceding_task is None:
+            raise ConflictError("The preceding task has not merged.")
+        receipt = await session.scalar(
+            select(GitHubDelivery).where(
+                GitHubDelivery.system_id == system_id,
+                GitHubDelivery.artifact_id == parent_id,
+            )
+        )
+        if receipt is not None and receipt.receipt.get("status") == "merged":
+            if (
+                receipt.receipt.get("merge_sha") != task.base_sha
+                or set(preceding_task.completed_task_ids) | {preceding_task.task_id}
+                != completed
+                or receipt.source_sha256 != files_hash(previous.project.files)
+                or unchanged_sources - {receipt.source_sha256}
+            ):
+                raise ConflictError(
+                    "Preceding tasks must merge before the next task is delivered."
+                )
+            return
+        if preceding_task.task_id != task.task_id:
+            source = files_hash(previous.project.files)
+            if (
+                task.mode != "revision"
+                or preceding_task.mode != "revision"
+                or preceding_task.base_sha != task.base_sha
+                or set(preceding_task.completed_task_ids) != completed
+                or previous.status != "checks_passed"
+                or not previous.checks
+                or not previous.checks[-1].passed
+                or previous.checks[-1].project_sha256 != source
+            ):
+                raise ConflictError("The preceding task has not merged.")
+            # A revision can be verified on the merged head without a new PR.
+            unchanged_sources.add(source)
+        task_parent = preceding_task.previous_artifact_id
+    raise ConflictError("Task predecessor chain is incomplete.")
 
 
 async def qualified_task_build(
@@ -179,49 +240,9 @@ async def qualified_task_build(
     ):
         raise ConflictError("Task execution differs from the approved task graph.")
     if completed:
-        if not task.previous_artifact_id:
-            raise ConflictError("Task delivery predecessor is missing.")
-        task_parent = task.previous_artifact_id
-        previous = await task_bundle_under_lock(
-            session, system_id, version_id, UUID(task_parent), storage
+        await _require_merged_predecessor(
+            session, system_id, version_id, artifact_id, storage, task, completed
         )
-        visited = {str(artifact_id), task_parent}
-        # Stop at the actual merged predecessor, including a same-task fix.
-        while True:
-            receipt = await session.scalar(
-                select(GitHubDelivery).where(
-                    GitHubDelivery.system_id == system_id,
-                    GitHubDelivery.artifact_id == UUID(task_parent),
-                )
-            )
-            if receipt is not None and receipt.receipt.get("status") == "merged":
-                break
-            if (
-                previous.task_execution is None
-                or previous.task_execution.task_id != task.task_id
-            ):
-                raise ConflictError("The preceding task has not merged.")
-            parent = previous.task_execution.previous_artifact_id
-            if not parent or parent in visited:
-                raise ConflictError("Task predecessor chain is incomplete.")
-            visited.add(parent)
-            previous = await task_bundle_under_lock(
-                session, system_id, version_id, UUID(parent), storage
-            )
-            task_parent = parent
-        if (
-            receipt is None
-            or receipt.receipt.get("status") != "merged"
-            or receipt.receipt.get("merge_sha") != task.base_sha
-            or previous.task_execution is None
-            or set(previous.task_execution.completed_task_ids)
-            | {previous.task_execution.task_id}
-            != completed
-            or receipt.source_sha256 != files_hash(previous.project.files)
-        ):
-            raise ConflictError(
-                "Preceding tasks must merge before the next task is delivered."
-            )
     return bundle
 
 

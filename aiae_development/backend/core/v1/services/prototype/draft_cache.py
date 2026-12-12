@@ -50,7 +50,25 @@ from core.v1.services.prototype.application_revision import (
 from core.v1.services.prototype.schemas import PrototypeApplication
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
+
+
+def _current_review_feedback(history: list[str]) -> list[str]:
+    """Retain current review findings and subsequent structural failures."""
+    for index in range(len(history) - 1, -1, -1):
+        try:
+            review = ArtifactQualityReview.model_validate_json(history[index])
+        except ValidationError:
+            continue
+        fixes = "\n".join(
+            dict.fromkeys(
+                f"{finding.location}: {finding.issue}\n{finding.correction}"
+                for finding in review.findings
+                if finding.severity in {"blocker", "material"}
+            )
+        )
+        return [fixes, *history[index + 1 :]] if fixes else history[index:]
+    return history
 
 
 def _repair_request(
@@ -154,16 +172,22 @@ async def reviewed_draft(
         resumed: bool = False,
         replace_document: bool = False,
     ) -> AIRequest:
+        if isinstance(candidate, SyntheticDataset):
+            feedback = feedback[-3:]
         notes = (
             [format_repair_feedback(item) for item in feedback]
             if format_repair_feedback
             else feedback
         )
+        if stage == "planning" and review_sources is not None:
+            notes = _current_review_feedback(notes)
         if isinstance(candidate, SyntheticDataset):
-            # Validation and review both reassess the assembled dataset. Earlier
-            # findings can describe columns or rows that have already changed.
-            return fixture_revision_request(request, candidate, notes[-1:])
+            # Recent findings can constrain separate cases sharing the same row.
+            return fixture_revision_request(request, candidate, notes)
         if isinstance(candidate, PrototypeApplication):
+            # The next draft receives full validation and independent review.
+            # Old coverage transcripts repeat already-correct behavior.
+            notes = _current_review_feedback(notes)
             if not has_document_end(candidate.html):
                 # A truncated draft has no dependable application to preserve.
                 # Scoped revisions can still refer to the complete prior version.
@@ -191,6 +215,11 @@ async def reviewed_draft(
         if review_messages is not None
         else None
     )
+    revision_base = (
+        initial_candidate
+        if isinstance(initial_candidate, PrototypeApplication) and review_messages
+        else None
+    )
     identity = json.dumps(
         {
             "contract": "prototype-draft-v4",
@@ -198,6 +227,15 @@ async def reviewed_draft(
             "version": request.prompt_version,
             "model": request.model,
             "focus": focus,
+            **(
+                {
+                    "prototype_revision_base": hashlib.sha256(
+                        revision_base.html.encode()
+                    ).hexdigest()
+                }
+                if revision_base is not None
+                else {}
+            ),
             **({"subject_review": "bound-claims-v2"} if coverage_subjects else {}),
             **(
                 {
@@ -265,6 +303,14 @@ async def reviewed_draft(
     feedback_history = [] if refresh_feedback is None else [refresh_feedback]
     repair_candidate = cached_candidate or initial_candidate
     recheck_candidate = repair_candidate is not None
+    if (
+        revision_base is not None
+        and cached_candidate is None
+        and refresh_feedback is None
+    ):
+        feedback_history = ["Apply the recorded screen-specific review comment."]
+        current = repair(revision_base, feedback_history)
+        recheck_candidate = False
     repair_key = key + ".repair.json"
     saved_review = None
     if storage is not None and refresh_feedback is None:
@@ -285,7 +331,12 @@ async def reviewed_draft(
                 ):
                     raise ValueError
                 rejected = int(saved.get("rejected_candidates", 0))
-                if isinstance(candidate, PrototypeApplication):
+                fixture_key_failure = (
+                    isinstance(candidate, SyntheticDataset)
+                    and detail.startswith("[{'table':")
+                    and "Foreign key has no referenced parent value:" in detail
+                )
+                if isinstance(candidate, PrototypeApplication) or fixture_key_failure:
                     try:
                         checked = check(candidate)
                         if isawaitable(checked):
@@ -296,6 +347,8 @@ async def reviewed_draft(
                         detail = getattr(error, "detail", error.message)
                         if not feedback_history or detail != feedback_history[-1]:
                             feedback_history.append(detail)
+                    else:
+                        pending_review = pending_review or fixture_key_failure
                 recheck_candidate = pending_review or (
                     recheck_rejected is not None and recheck_rejected(detail)
                 )
@@ -323,6 +376,22 @@ async def reviewed_draft(
     review_repair_reserved = reserve_review_repair
     attempt_limit = max_attempts
     attempt = 0
+
+    async def save_pending(candidate: BaseModel) -> None:
+        """Keep an exact draft if validation or review needs a later retry."""
+        if storage is not None:
+            await save_json(
+                storage,
+                repair_key,
+                {
+                    "candidate": candidate.model_dump(mode="json"),
+                    "feedback": feedback_history[-1] if feedback_history else "",
+                    "feedback_history": feedback_history,
+                    "rejected_candidates": rejected,
+                    "pending_review": True,
+                },
+            )
+
     while attempt < attempt_limit:
         attempt += 1
         reviewing = False
@@ -359,9 +428,14 @@ async def reviewed_draft(
                 "validating",
                 "Checking architecture references and requirements coverage",
             )
-            checked = check(output)
-            if isawaitable(checked):
-                await checked
+            try:
+                checked = check(output)
+                if isawaitable(checked):
+                    await checked
+            except ConflictError:
+                if isinstance(output, PrototypeApplication):
+                    await save_pending(output)
+                raise
             drafting_progress(
                 "validating",
                 "Architecture references and coverage checked",
@@ -379,10 +453,15 @@ async def reviewed_draft(
             if focus is not None:
                 review_context = independent_review or request
                 if independent_review is None and feedback_history:
+                    notes = (
+                        _current_review_feedback(feedback_history)
+                        if stage == "planning" and supplemental
+                        else feedback_history
+                    )
                     checklist = render_prompt(
                         "shared/quality_review_messages",
                         "previous_findings",
-                        findings="\n".join(dict.fromkeys(feedback_history)),
+                        findings="\n".join(dict.fromkeys(notes)),
                     )
                     review_context = replace(
                         review_context,
@@ -396,20 +475,7 @@ async def reviewed_draft(
                         review_context,
                         sources=(*review_context.sources, *supplemental),
                     )
-                if storage is not None:
-                    await save_json(
-                        storage,
-                        repair_key,
-                        {
-                            "candidate": output.model_dump(mode="json"),
-                            "feedback": feedback_history[-1]
-                            if feedback_history
-                            else "",
-                            "feedback_history": feedback_history,
-                            "rejected_candidates": rejected,
-                            "pending_review": True,
-                        },
-                    )
+                await save_pending(output)
                 reviewing = True
                 usage.append(
                     await review_artifact(

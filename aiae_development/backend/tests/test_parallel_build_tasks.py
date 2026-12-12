@@ -138,6 +138,64 @@ class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
             result.output.task_execution.completed_task_ids, ["TASK-000", "TASK-001"]
         )
 
+    async def test_source_conflict_reuses_only_qa_from_the_current_suite_lineage(self):
+        from core.v1.services.build.schemas import BuildBundle, VerificationRevision
+        from core.v1.services.build.validation import files_hash
+        from tests.agent_stream_results import _agent_result
+        from tests.test_build_resilience import check
+
+        evidence = build_evidence()
+        plan = PlanningBundle.model_validate_json(
+            evidence.additional[-1].source.content
+        )
+        suite = verification()
+        start = BuildBundle(
+            prompt_version="unit",
+            inputs=[],
+            status="checks_passed",
+            project=project(),
+            verification=suite,
+            checks=[check()],
+            model_calls=0,
+            latency_ms=0,
+            workspace_key="a" * 32,
+        )
+        branch = start.model_copy(deep=True)
+        branch.project.files[0].content += "\n# Branch edit"
+        branch.verification.files[0].content += "\n# Verified relative date fixture"
+        branch.checks[0].verification_sha256 = files_hash(branch.verification.files)
+        branch.verification_revisions.append(
+            VerificationRevision(
+                previous_sha256=files_hash(suite.files),
+                revised_sha256=branch.checks[0].verification_sha256,
+                changed_paths=[suite.files[0].path],
+                explanation="Use a fixture date relative to the test clock",
+                task_id=plan.plan.tasks[0].task_id,
+            )
+        )
+        current = start.model_copy(deep=True)
+        current.project.files[0].content += "\n# New head edit"
+        seen = []
+
+        async def qualify(*args, task_scope):
+            seen.append(task_scope)
+            return _agent_result(task_scope.previous, "q")
+
+        for changed_baseline in (False, True):
+            with self.subTest(changed_baseline=changed_baseline):
+                if changed_baseline:
+                    current.verification.files[0].content += "\n# Head QA changed"
+                scope = TaskBuildScope(plan.plan.tasks[0], (), current)
+                future = asyncio.get_running_loop().create_future()
+                future.set_result(_agent_result(branch, "b"))
+                async with IndependentTasks(2, builder=qualify) as pool:
+                    pool.pending[scope.task.task_id] = (future, start)
+                    await pool.consume(scope, None, None, None, None)
+                self.assertIs(seen[-1].previous, current)
+                self.assertIs(
+                    seen[-1].verification_seed, None if changed_baseline else branch
+                )
+
     def test_disjoint_source_changes_merge_and_overlap_never_silently_overwrites(self):
         base = project()
         current, branch = base.model_copy(deep=True), base.model_copy(deep=True)

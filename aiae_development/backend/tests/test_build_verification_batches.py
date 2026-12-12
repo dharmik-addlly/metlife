@@ -19,6 +19,7 @@ from core.v1.services.build.schemas import BuildProject, VerificationSuite
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.verification_generation import (
     VerificationContract,
+    VerificationTimingControl,
     draft_verification,
     verification_context,
 )
@@ -52,6 +53,65 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         )
         self.contract_review = reviewer.start()
         self.addCleanup(reviewer.stop)
+
+    async def test_clock_case_requires_setup_and_declared_interface(self):
+        cases = {
+            "TC-001": "REQ-001: Advance system time past the configured boundary.",
+            "TC-002": "REQ-001: Confirm the normal service stays available.",
+        }
+        arguments = dict(contract="Public API", **CONTRACT_DETAILS)
+        clock = VerificationTimingControl(
+            test_id="TC-001",
+            setup="Set the preference with PUT /api/v1/preferences.",
+            clock_and_observations="Reach the boundary and observe one reminder.",
+        )
+        missing = VerificationContract(**arguments)
+        undeclared = missing.model_copy(update={"timing_controls": [clock]})
+        valid = undeclared.model_copy(update={"interfaces": "PUT /api/v1/preferences"})
+        drafts = iter((missing, undeclared, valid))
+
+        async def generate(request):
+            if issubclass(request.response_schema, VerificationContract):
+                return _agent_result(next(drafts), "contract")
+            self.assertIn("Timing control", request.messages[-1].text)
+            key = re.search(r"TC-\d{3}", request.messages[-1].text)[0]
+            return _agent_result(
+                VerificationSuite(
+                    contract="Public API",
+                    files=[
+                        dict(
+                            path="test_api.py",
+                            content="def test_api():\n    assert status == 200\n",
+                        )
+                    ],
+                    cases=[
+                        dict(
+                            test_id=key,
+                            requirement_ids=["REQ-001"],
+                            test_name="test_api",
+                        )
+                    ],
+                ),
+                key,
+            )
+
+        profile = native_profile("python")
+        profile.verification_batch_size = 1
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+        with patch(
+            "core.v1.services.build.verification_generation.check_verification",
+            new_callable=AsyncMock,
+        ):
+            suite = await draft_verification(
+                provider,
+                initial_request(build_evidence(cases=cases)),
+                set(cases),
+                {"REQ-001"},
+                profile,
+            )
+        self.contract_review.assert_awaited_once()
+        self.assertIn("PUT /api/v1/preferences", suite.contract)
+        self.assertEqual(provider.generate.await_count, 5)
 
     async def test_task_starts_coding_before_remaining_suite_is_ready(self):
         cases = {

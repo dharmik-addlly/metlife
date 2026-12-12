@@ -19,6 +19,7 @@ from utils.v1.connections import DatabaseManager
 from utils.v1.enum import ApprovalStatus, ContextDecision, LifecycleStage, ReviewGate
 from utils.v1.errors import (
     AuthorizationError,
+    BuildChecksFailedError,
     BuildDecisionRequired,
     ConversationBusyError,
     DomainError,
@@ -139,7 +140,7 @@ class AgentRunWorkerState:
         """Resume recoverable runs or record their terminal outcome."""
         error_code = (
             error.error_code
-            if isinstance(error, ProviderUnavailableError)
+            if isinstance(error, (BuildChecksFailedError, ProviderUnavailableError))
             else "section_read_only"
             if isinstance(error, AuthorizationError)
             else "workflow_failed"

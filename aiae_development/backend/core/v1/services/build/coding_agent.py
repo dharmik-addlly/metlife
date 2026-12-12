@@ -283,6 +283,14 @@ async def code_with_tools(
                     "Coding agent repeated rejected edits to the same file on "
                     "unchanged source. Recover using the saved snapshot."
                 )
+            if stalled >= 2 and all(
+                json.loads(row.observations_json).get("inspection_rejected")
+                for row in session.observations[-2:]
+            ):
+                raise CodingStalled(
+                    "Coding agent repeated rejected inspections on unchanged source. "
+                    "Resume from the saved source and check results."
+                )
             if stalled >= settings.AIAE_BUILD_AGENT_STALL_TURNS:
                 raise CodingStalled(
                     f"Coding agent stalled for {stalled} turns without progress: "
@@ -399,6 +407,11 @@ async def code_with_tools(
                     if recover_edits and (
                         patch.edits or patch.delete_files or patch.rename_files
                     ):
+                        observed["rejected_edit_paths"] = sorted(
+                            {edit.path for edit in patch.edits}
+                            | set(patch.delete_files)
+                            | patch.rename_files.keys()
+                        )
                         raise ValueError(
                             "Recovery requires snapshot-bound line_edits for "
                             "existing files. Read current lines and their SHA-256."

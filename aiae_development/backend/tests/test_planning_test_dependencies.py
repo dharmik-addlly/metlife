@@ -12,6 +12,7 @@ from core.v1.services.planning.schemas import TestPrerequisite, TestPrerequisite
 from core.v1.services.planning.test_dependencies import (
     TEST_PLACEMENT_FEEDBACK,
     audit_test_dependencies,
+    connect_test_prerequisites,
     repair_test_placement,
     validate_prerequisites,
     validate_test_placement,
@@ -87,8 +88,35 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(repair_test_placement(self.plan, self.cases))
         self.assertEqual(self.plan.model_dump(), original)
-        with self.assertRaises(ProviderUnavailableError):
+        with self.assertRaises(ProviderUnavailableError) as error:
             validate_test_placement(self.plan, self.cases)
+        self.assertIn("TC-001 requires TASK-001, TASK-002", error.exception.detail)
+
+    def test_executable_integration_case_connects_only_its_independent_prerequisite(
+        self,
+    ):
+        self.plan.tasks[0].depends_on = []
+        self.plan.tasks[0].test_ids = []
+        self.plan.tasks[1].test_ids = []
+        self.cases[0].required_task_ids = ["TASK-001", "TASK-002"]
+        before = [
+            task.model_dump(exclude={"depends_on", "test_ids"})
+            for task in self.plan.tasks
+        ]
+
+        self.assertFalse(connect_test_prerequisites(self.plan, self.cases, {"TC-001"}))
+        self.assertTrue(connect_test_prerequisites(self.plan, self.cases, set()))
+        self.assertFalse(connect_test_prerequisites(self.plan, self.cases, set()))
+        self.assertEqual(
+            [
+                task.model_dump(exclude={"depends_on", "test_ids"})
+                for task in self.plan.tasks
+            ],
+            before,
+        )
+        self.assertEqual(sum(len(task.depends_on) for task in self.plan.tasks), 1)
+        self.assertTrue(repair_test_placement(self.plan, self.cases))
+        validate_test_placement(self.plan, self.cases)
 
     def test_repair_preserves_an_executable_test_for_each_delivery_task(self):
         self.plan.tasks[0].test_ids = ["TC-001", "TC-002"]
@@ -97,6 +125,30 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(repair_test_placement(self.plan, self.cases))
         self.assertEqual(self.plan.tasks[0].test_ids, ["TC-001", "TC-002"])
         self.assertEqual(self.plan.tasks[1].test_ids, ["TC-002"])
+
+    def test_integration_case_stays_with_its_capability_owners(self):
+        first, second = self.plan.tasks
+        first.depends_on = []
+        first.test_ids = []
+        second.test_ids = []
+        downstream = first.model_copy(
+            update={
+                "task_id": "TASK-003",
+                "depends_on": [first.task_id, second.task_id],
+                "test_ids": [],
+            }
+        )
+        self.plan.tasks.append(downstream)
+        self.cases[0].required_task_ids = [first.task_id, second.task_id]
+
+        self.assertTrue(connect_test_prerequisites(self.plan, self.cases, set()))
+        repair_test_placement(self.plan, self.cases)
+
+        owner = next(task for task in (first, second) if task.depends_on)
+        self.assertIn("TC-001", owner.test_ids)
+        self.assertEqual(downstream.depends_on, [first.task_id, second.task_id])
+        self.assertNotIn("TC-001", downstream.test_ids)
+        validate_test_placement(self.plan, self.cases)
 
     async def test_saved_placement_rejection_is_repaired_without_redrafting(self):
         request = AIRequest(

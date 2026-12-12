@@ -94,23 +94,7 @@ def verify_transition(
     """Exercise a user control after establishing its sign-in and record context."""
     try:
         frame = preview_frame(page, html)
-        path = path or [origin]
-        if sign_in and origin != sign_in[0]:
-            entry, landing = sign_in
-            demo_account(frame, entry, actor)
-            click_transition(frame, entry, landing)
-            if path[:2] == sign_in:
-                path = path[1:]
-        frame.evaluate("(id) => window.prototypePreview.navigate(id)", origin)
-        screen = frame.locator(f'[data-screen-id="{origin}"]')
-        # A record view can redirect until the user selects a row. Replay its
-        # planned entry path so the click runs with the same state a user has.
-        if not screen.is_visible() and len(path) > 1:
-            frame.evaluate("(id) => window.prototypePreview.navigate(id)", path[0])
-            for source, destination in pairwise(path):
-                click_transition(frame, source, destination)
-        if not screen.is_visible():
-            raise Error("The record or screen was not available after setup.")
+        open_journey_screen(frame, origin, sign_in, actor, path or [origin])
     except Error as error:
         raise TransitionSetupError(
             "Could not reach the originating screen with the planned demo role "
@@ -119,17 +103,50 @@ def verify_transition(
     click_transition(frame, origin, target)
 
 
+def open_journey_screen(
+    frame: Frame, screen_id: str, sign_in: list[str] | None, actor: str, path: list[str]
+) -> Locator:
+    """Establish the planned role and record context before opening a screen."""
+    if sign_in and screen_id != sign_in[0]:
+        entry, landing = sign_in
+        if len(path) > 1 and path[0] == entry:
+            landing = path[1]
+        demo_account(frame, entry, actor)
+        click_transition(frame, entry, landing, sign_in=True)
+        if path[:2] == [entry, landing]:
+            path = path[1:]
+    frame.evaluate("(id) => window.prototypePreview.navigate(id)", screen_id)
+    screen = frame.locator(f'[data-screen-id="{screen_id}"]')
+    if not screen.is_visible() and len(path) > 1:
+        frame.evaluate("(id) => window.prototypePreview.navigate(id)", path[0])
+        for source, destination in pairwise(path):
+            click_transition(frame, source, destination)
+    screen.wait_for(state="visible")
+    return screen
+
+
 def click_transition(
-    frame: Frame, origin: str, target: str, *, allow_form_submit: bool = True
+    frame: Frame,
+    origin: str,
+    target: str,
+    *,
+    allow_form_submit: bool = True,
+    sign_in: bool = False,
 ) -> None:
     """Use a visible control and confirm both sides of the navigation."""
     screen = frame.locator(f'[data-screen-id="{origin}"]')
     if not screen.is_visible():
         raise Error("The originating screen could not open with the available setup.")
     controls = screen.locator(
-        f'button[data-screen-target="{target}"],'
+        f'button[data-screen-target="{target}"]:not([data-demo-account]),'
         f'a[href="#"][data-screen-target="{target}"]'
     )
+    if sign_in:
+        form_submit = screen.locator(
+            'form:has(input[type="password"]) button[type="submit"]'
+        )
+        if form_submit.count():
+            controls = form_submit
     try:
         controls.first.wait_for(state="attached", timeout=1500)
     except Error:
@@ -185,31 +202,108 @@ def verify_entry(
 ) -> None:
     """Use the sample account and follow its actual first clicks in order."""
     frame = preview_frame(page, html)
-    origin = frame.locator(f'[data-screen-id="{transitions[0][0]}"]')
+    entry, landing = transitions[0]
+    origin = frame.locator(f'[data-screen-id="{entry}"]')
     origin.wait_for(state="visible")
-    demo_account(frame, transitions[0][0], actor)
+    demo_account(frame, entry, actor)
+    if not origin.is_visible():
+        raise TransitionSetupError(
+            f"The sample account button left {entry} before Sign In. The sample "
+            "button must fill the email and password fields and keep the form "
+            "visible. Use type=button and handle authentication on form submit."
+        )
+    check_password_feedback(frame, origin, entry, landing)
     for index, (origin_id, target_id) in enumerate(transitions):
-        click_transition(frame, origin_id, target_id, allow_form_submit=index == 0)
+        try:
+            click_transition(
+                frame,
+                origin_id,
+                target_id,
+                allow_form_submit=index == 0,
+                sign_in=index == 0,
+            )
+        except Error as error:
+            detail = str(error).partition("\n")[0]
+            raise TransitionSetupError(
+                f"Sign-in journey action {origin_id} to {target_id} failed: {detail}"
+            ) from error
+
+
+def check_password_feedback(
+    frame: Frame, screen: Locator, entry: str, landing: str
+) -> None:
+    """Check the real password field before submitting the sample account."""
+    password = screen.locator('input[type="password"]:visible').first
+    if not password.count():
+        return
+    sample = password.input_value()
+    if not sample:
+        raise TransitionSetupError(
+            "The sample account did not fill the password field."
+        )
+    submit = screen.locator(
+        f'button[data-screen-target="{landing}"]:not([data-demo-account]):visible:enabled'
+    ).first
+    if not submit.count():
+        raise TransitionSetupError(
+            f"Sign In has no usable control for {entry} to {landing}."
+        )
+    incorrect = "invalid-preview-password"
+    password.fill(incorrect + "!" if sample == incorrect else incorrect)
+    before = screen.inner_text()
+    submit.click(timeout=1500)
+    if not screen.is_visible():
+        raise TransitionSetupError(
+            "The manual sign-in form accepted an incorrect demo password. Compare "
+            "both the email and password before opening a signed-in screen."
+        )
+    try:
+        frame.wait_for_function(
+            """([id, before]) => [...document.querySelectorAll('[data-screen-id]')]
+              .find(el => el.dataset.screenId === id)?.innerText !== before""",
+            arg=[entry, before],
+            timeout=1500,
+        )
+    except Error as error:
+        raise TransitionSetupError(
+            "An incorrect demo password must show feedback on the sign-in form."
+        ) from error
+    password.fill(sample)
 
 
 def inspect(
-    page: Page, html: str, screens: list[str], protected: list[str]
+    page: Page,
+    html: str,
+    screens: list[str],
+    protected: list[str],
+    sign_in: list[str] | None,
+    journeys: list,
 ) -> dict[
     str, tuple[list[tuple[bool, bool]], list[tuple[bool, list[bool] | None] | None]]
 ]:
     """Check controls, navigation and draft retention in the sandboxed preview."""
-    frame = preview_frame(page, html)
     snapshots = {}
 
-    def enter(screen_id: str) -> Locator:
-        """Navigate to an exact screen and wait for it to become visible."""
-        frame.evaluate("(id) => window.prototypePreview.navigate(id)", screen_id)
-        screen = frame.locator(f'[data-screen-id="{screen_id}"]')
-        screen.wait_for(state="visible")
-        return screen
+    def enter(screen_id: str) -> tuple[Frame, Locator]:
+        """Replay a fresh user journey so prior actions cannot alter the next check."""
+        for actor, path in route_options(journeys, screen_id, ""):
+            frame = preview_frame(page, html)
+            try:
+                return frame, open_journey_screen(
+                    frame, screen_id, sign_in, actor, path
+                )
+            except Error:
+                continue
+        raise Error(
+            f"Could not open protected screen {screen_id} in its planned journey."
+        )
 
     def probe_draft(
-        screen: Locator, transition: Locator, screen_id: str, target: str | None
+        frame: Frame,
+        screen: Locator,
+        transition: Locator,
+        screen_id: str,
+        target: str | None,
     ) -> tuple[bool, list[bool] | None]:
         """Report whether draft input survives a round trip between screens."""
         fields = screen.locator("input:not([type]),input[type=text],textarea").all()
@@ -243,26 +337,23 @@ def inspect(
                 field.fill("", timeout=500)
         return True, preserved
 
-    for screen_id in screens:
-        screen = enter(screen_id)
+    for screen_id in (item for item in screens if item in protected):
+        _, screen = enter(screen_id)
         # Capture user-operable controls. Geometry is allowed to change with layout.
         controls = screen.locator(CONTROLS)
         states = [
             (control.is_visible(), control.is_enabled()) for control in controls.all()
         ]
         transitions = []
-        for button in screen.locator("[data-screen-target]").all():
-            enter(screen_id)
+        for index in range(screen.locator("[data-screen-target]").count()):
+            frame, screen = enter(screen_id)
+            button = screen.locator("[data-screen-target]").nth(index)
             if not button.is_visible() or not button.is_enabled():
                 transitions.append(None)
                 continue
             target = button.get_attribute("data-screen-target")
-            if screen_id in protected:
-                transitions.append(probe_draft(screen, button, screen_id, target))
-            else:
-                button.click(timeout=1500)
-        if screen_id in protected:
-            snapshots[screen_id] = (states, transitions)
+            transitions.append(probe_draft(frame, screen, button, screen_id, target))
+        snapshots[screen_id] = (states, transitions)
     return snapshots
 
 
@@ -293,6 +384,9 @@ def main() -> int:
                         )
                         if errors:
                             raise Error("Preview raised a script error.")
+                    except TransitionSetupError as error:
+                        print(script_failure(errors) if errors else str(error))
+                        return 2
                     except Error:
                         print(
                             "The sample sign-in journey did not reach its next "
@@ -361,12 +455,15 @@ def main() -> int:
                                 payload[key],
                                 payload["screens"],
                                 payload["protected"],
+                                payload.get("sign_in"),
+                                payload.get("journeys", []),
                             )
                         )
                         if errors:
                             raise Error("Prototype navigation raised a script error.")
-                    except Error:
-                        print(f"Navigation failed in the {key} preview at {width}px.")
+                    except Error as error:
+                        detail = str(error).partition("\n")[0][:200]
+                        print(f"{key.title()} preview failed at {width}px. {detail}")
                         return 3 if key == "previous" else 2
             for screen_id, expected in snapshots[0].items():
                 if snapshots[1][screen_id] != expected:

@@ -73,6 +73,9 @@ accepting alternative statuses or outputs when the requirement is explicit.
 Apply only categories relevant to the approved project:
 - UI: exercise approved journeys in a real browser and assert the required navigation,
   visible states, accessibility and viewport behavior. API checks cannot replace UI assertions.
+  For responsive scope, exercise populated screens at the approved widths. Measure
+  document overflow and verify key actions remain reachable. A table can scroll
+  locally while the page fits. Check the populated screen as well as its controls.
 - CLI/library: actual invocation, arguments, inputs, outputs, errors and exit/exception
   behavior. Do not replace the implementation with a test double.
 - State/pipelines: actual persisted outputs, atomicity and rollback where required.
@@ -89,6 +92,14 @@ Apply only categories relevant to the approved project:
 - Independent clocks: prove advancing business time leaves a real active session
   valid when required. Keep unrelated claims and stored session prerequisites valid
   when isolating an authentication-expiry case.
+- For scheduled events, verify persistence before any user action that could trigger
+  delivery. When uniqueness is required, rerun the same event boundary and prove
+  the stored event is unchanged. If the approved identity includes a deadline or
+  occurrence, cross a second boundary for the same entity and recipient and verify
+  a distinct stored event.
+- Due-date fixtures: compute ordinary future and backdated request values from the
+  same runtime clock used by the application. Reuse each computed value in its
+  assertions. Use a calendar literal only when the approved case pins that date.
 - Infrastructure/integrations: the provisioned validation tools and actual boundary
   behavior. Missing external services remain explicit blockers; stubs are not proof
   of real integration behavior.

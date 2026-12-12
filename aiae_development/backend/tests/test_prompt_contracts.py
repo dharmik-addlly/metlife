@@ -270,6 +270,19 @@ class PromptContractTests(unittest.TestCase):
         )
         scope = affected_screens(comments, plan)
         self.assertEqual(scope, {"SCR-001", "SCR-002"})
+        self.assertEqual(
+            affected_screens(
+                (AIMessage("user", "Make only the mobile CSS change in SCR-001."),),
+                plan,
+            ),
+            scope,
+        )
+        self.assertIsNone(
+            affected_screens(
+                (AIMessage("user", "Change only labels in SCR-001 and SCR-003."),),
+                plan,
+            )
+        )
         self.assertIsNone(
             affected_screens((*comments, AIMessage("user", "Update all screens")), plan)
         )

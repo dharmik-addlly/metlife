@@ -692,7 +692,7 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         workspace.execute.side_effect = self.result
         with TemporaryDirectory() as directory:
             journal = Path(directory) / "journal.json"
-            with self.assertRaisesRegex(ConflictError, "stalled for 12 turns"):
+            with self.assertRaisesRegex(ConflictError, "repeated rejected inspections"):
                 await code_with_tools(
                     provider,
                     self.request,
@@ -712,13 +712,27 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             "inspection_guidance",
             json.loads(provider.requests[6].messages[-1].text),
         )
-        self.assertEqual(len(observations), 12)
-        self.assertEqual(len(provider.requests), 12)
+        self.assertEqual(len(observations), 8)
+        self.assertEqual(len(provider.requests), 8)
         self.assertEqual(workspace.execute.await_count, 0)
         self.assertIn("reads", json.loads(observations[5]["observations_json"]))
         rejected = json.loads(observations[6]["observations_json"])
         self.assertTrue(rejected["inspection_rejected"])
         self.assertNotIn("reads", rejected)
+
+    async def test_recovery_stops_after_two_rejected_edit_modes_on_the_same_file(self):
+        file = self.source.files[0]
+        patch = ProjectRepair(
+            edits=[FileEdit(path=file.path, old_text=file.content, new_text="x = 2\n")]
+        )
+        with self.assertRaisesRegex(ConflictError, "repeated rejected edits"):
+            await self.run_agent([self.turn(patch=patch)] * 2, recover_edits=True)
+        self.assertEqual(len(self.commits), 2)
+        self.assertTrue(all(project == self.source for project, _ in self.commits))
+        for _, observation in self.commits:
+            result = json.loads(observation["observations_json"])
+            self.assertEqual(result["rejected_edit_paths"], [file.path])
+            self.assertIn("snapshot-bound line_edits", result["tool_error"])
 
     async def test_repeated_failed_checks_stop_despite_changing_log_timestamps(self):
         count = 0

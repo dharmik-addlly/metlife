@@ -70,6 +70,7 @@ class AcceptanceControlTests(unittest.TestCase):
                 "import os\n"
                 "from pathlib import Path\n"
                 "Path('pid').write_text(str(os.getpid()))\n"
+                "Path('clock').write_text(os.environ['AIAE_ACCEPTANCE_CLOCK_FILE'])\n"
                 f"server = HTTPServer(('127.0.0.1', {app_port}), "
                 "BaseHTTPRequestHandler)\n"
                 "server.serve_forever()\n"
@@ -101,6 +102,22 @@ class AcceptanceControlTests(unittest.TestCase):
                         time.sleep(0.05)
                 self.assertEqual(snapshot, {"rows": [{"email": "akira@example.com"}]})
                 original_pid = (root / "pid").read_text()
+                clock = Path((root / "clock").read_text())
+                self.assertEqual(clock.read_text(), "0")
+                self.assertEqual(
+                    request("/clock/advance?seconds=5400", "POST"),
+                    {"offset_seconds": 5400},
+                )
+                self.assertEqual(clock.read_text(), "5400")
+                for invalid in ("-1", "0", "99999999", "1&seconds=2", "week"):
+                    with (
+                        self.subTest(invalid=invalid),
+                        self.assertRaises(HTTPError) as rejected,
+                    ):
+                        request(f"/clock/advance?seconds={invalid}", "POST")
+                    self.assertEqual(rejected.exception.code, 400)
+                    rejected.exception.close()
+                self.assertEqual(clock.read_text(), "5400")
                 for invalid in (
                     "/storage?file=leads.db",
                     inspection.replace("email", "missing"),
@@ -119,6 +136,7 @@ class AcceptanceControlTests(unittest.TestCase):
                 )
                 self.assertNotEqual(original_pid, (root / "pid").read_text())
                 self.assertEqual(request(inspection), snapshot)
+                self.assertEqual(clock.read_text(), "5400")
                 request("/storage/lock?file=leads.db", "POST")
                 try:
                     with (
@@ -139,6 +157,7 @@ class AcceptanceControlTests(unittest.TestCase):
                 self.assertTrue(reset["ready"])
                 self.assertEqual(reset["generation"], 3)
                 self.assertFalse(database.exists())
+                self.assertEqual(clock.read_text(), "0")
             finally:
                 # The fixture owns its child, including on test failure.
                 if (root / "pid").exists():

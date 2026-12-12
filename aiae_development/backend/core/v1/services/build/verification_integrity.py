@@ -6,6 +6,8 @@ review remain necessary. Rejecting a constant truth does not establish accuracy.
 
 import ast
 import re
+from collections import Counter
+from collections.abc import Iterator
 from pathlib import PurePosixPath
 
 from core.v1.services.agents.runtime.contracts import AISource
@@ -17,6 +19,14 @@ _CALL_TOKENS = re.compile(
     r"|`(?:\\.|[^`\\])*`|[()]",
     re.S,
 )
+_DATE_LITERAL = re.compile(r"\d{4}-\d{2}-\d{2}(?:T[^\s\"']+)?\Z")
+_CALENDAR_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+_RELATIVE_DATE_RULE = re.compile(
+    r"\b(?:before|after|earlier than|later than|prior to|equal to|match(?:es|ing)?)"
+    r"\s+(?:(?:the|task|its)\s+)*(?:creation(?: date| timestamp)?|current time)\b",
+    re.I,
+)
+_FIXTURE_SCOPE = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 
 
 def _native_test_call_end(source: str, start: int, stop: int) -> int | None:
@@ -203,6 +213,105 @@ def reject_duplicate_keys(files: list[ProjectFile]) -> None:
                         "pass key/value pairs to urlencode."
                     )
                 seen.add(key.value)
+
+
+def fixed_due_date_fixtures(
+    files: list[ProjectFile], sources: tuple[AISource, ...]
+) -> dict[str, list[str]]:
+    """Keep ordinary native task due dates valid as the execution day changes."""
+    pinned = {
+        date
+        for source in sources
+        if source.category == "test_case_baseline"
+        for section in case_sections(str(source.content)).values()
+        if not _RELATIVE_DATE_RULE.search(section)
+        for date in _CALENDAR_DATE.findall(section)
+    }
+    issues: dict[str, list[str]] = {}
+    for file in files:
+        if not file.path.endswith(".py"):
+            continue
+        tree = ast.parse(file.content, filename=file.path)
+        by_location = {
+            (value.lineno, value.value)
+            for value in _due_date_literals(tree)
+            if value.value[:10] not in pinned
+        }
+        if by_location:
+            issues[file.path] = [
+                f"line {line} ({value})" for line, value in sorted(by_location)
+            ]
+    return issues
+
+
+def _fixture_scope_nodes(root: ast.AST) -> Iterator[ast.AST]:
+    for node in ast.iter_child_nodes(root):
+        if not isinstance(node, _FIXTURE_SCOPE):
+            yield node
+            yield from _fixture_scope_nodes(node)
+
+
+def _due_date_literals(tree: ast.Module) -> Iterator[ast.Constant]:
+    """Resolve direct payload values and local names with one literal assignment."""
+    scopes = [
+        tree,
+        *(node for node in ast.walk(tree) if isinstance(node, _FIXTURE_SCOPE)),
+    ]
+    for root in scopes:
+        scope = list(_fixture_scope_nodes(root))
+        writes = Counter(
+            node.id
+            for node in scope
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+        )
+        constants = {
+            target.id: node.value
+            for node in scope
+            if isinstance(node, ast.Assign)
+            for target in node.targets
+            if isinstance(target, ast.Name)
+            and writes[target.id] == 1
+            and isinstance(node.value, ast.Constant)
+        }
+        for payload in (node for node in scope if isinstance(node, ast.Dict)):
+            for key, value in zip(payload.keys, payload.values, strict=True):
+                if not isinstance(key, ast.Constant) or key.value != "due_date":
+                    continue
+                if (
+                    isinstance(value, ast.Name)
+                    and (constant := constants.get(value.id))
+                    and constant.lineno < value.lineno
+                ):
+                    value = constant
+                if (
+                    isinstance(value, ast.Constant)
+                    and isinstance(value.value, str)
+                    and _DATE_LITERAL.fullmatch(value.value)
+                ):
+                    yield value
+
+
+RELATIVE_DUE_DATE_CORRECTION = (
+    "Compute due-date examples and unpinned literals relative to the test clock. "
+    "Preserve date direction and existing date relationships. Reuse computed "
+    "values in assertions and filter inputs. Changing the calendar literal "
+    "has the same defect."
+)
+
+
+def reject_fixed_due_date_fixtures(
+    files: list[ProjectFile], sources: tuple[AISource, ...]
+) -> None:
+    """Send all exact locations to the bounded repair loop."""
+    issues = fixed_due_date_fixtures(files, sources)
+    if issues:
+        raise ValueError(
+            RELATIVE_DUE_DATE_CORRECTION
+            + "\n"
+            + "\n".join(
+                f"{path}: {', '.join(entries)}" for path, entries in issues.items()
+            )
+        )
 
 
 def reject_placeholder_assertions(files: list[ProjectFile]) -> None:

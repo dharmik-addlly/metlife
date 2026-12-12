@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.build.readiness import assess_readiness
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import ReadinessAssessment
@@ -61,11 +62,18 @@ class BuildReadinessTests(unittest.IsolatedAsyncioTestCase):
 
         async def generate(_provider, request, check, *, review):
             catalog = json.loads(request.sources[-1].content)
-            self.assertEqual(
-                catalog["prior_owner_replies"][str(reply.id)]["answer"], reply.answer
+            self.assertNotIn(
+                "recorded_project_decisions",
+                {source.category for source in request.sources},
             )
             value = real.model_copy(deep=True)
-            if not catalog["owner_answers"]:
+            if catalog["owner_answers"]:
+                self.assertEqual(catalog["prior_owner_replies"], {})
+            else:
+                self.assertEqual(
+                    catalog["prior_owner_replies"][str(reply.id)]["answer"],
+                    reply.answer,
+                )
                 with self.assertRaisesRegex(ValueError, "verbatim"):
                     check(invented)
             check(value)
@@ -84,7 +92,9 @@ class BuildReadinessTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.decisions[0].implementation_choice, reply.answer)
             self.assertEqual(result.decisions[0].owner_reply_id, str(reply.id))
             direct = replace(
-                evidence, build_decision_answers=((decision_id, "Use a test account."),)
+                evidence,
+                build_decision_answers=((decision_id, "Use a test account."),),
+                decision_messages=(AIMessage(role="user", text=reply.answer),),
             )
             result = await assess_readiness(
                 None, initial_request(direct), direct, Path(tmp)

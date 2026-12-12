@@ -405,6 +405,86 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             provider.generate.call_args_list[0].args[0].system_instruction,
         )
 
+    async def test_case_selector_citations_stay_with_the_named_case_and_field(self):
+        class Baseline(BaseModel):
+            cases: list[dict]
+
+        first = {
+            "case_id": "TC-001",
+            "expected_result": "Only the creator sees the task",
+        }
+        second = {"case_id": "TC-002", "expected_result": "The task remains archived"}
+        for cases, location, quote, pointer in (
+            (
+                [first, second],
+                "$.cases[?(@.case_id=='TC-002')]",
+                second["expected_result"],
+                "/cases/1",
+            ),
+            (
+                [first, second],
+                '$.cases[?(@.case_id == "TC-001")].expected_result',
+                first["expected_result"],
+                "/cases/0/expected_result",
+            ),
+            (
+                [first, second],
+                "$.cases[?(@.case_id=='TC-001')].expected_result",
+                second["expected_result"],
+                None,
+            ),
+            (
+                [first, second],
+                "$.cases[?(@.case_id=='TC-003')]",
+                second["expected_result"],
+                None,
+            ),
+            (
+                [first, first],
+                "$.cases[?(@.case_id=='TC-001')]",
+                first["expected_result"],
+                None,
+            ),
+        ):
+            with self.subTest(location=location, quote=quote, case_count=len(cases)):
+                candidate = Baseline(cases=cases)
+                request = AIRequest(
+                    "Review", (), (), Baseline, "test", "v1", None, "low"
+                )
+                review = ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="Task case",
+                            candidate_location=location,
+                            candidate_quote=quote,
+                            status="covered",
+                            explanation="The tested outcome is present.",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                )
+                provider = AsyncMock()
+                provider.generate.side_effect = [
+                    AIResult(
+                        review.model_copy(deep=True), "fake", "test", 1, 1, 1, "a" * 64
+                    )
+                    for _ in range(3)
+                ]
+                if pointer is None:
+                    with self.assertRaises(InvalidReviewResponseError):
+                        await review_artifact(
+                            provider, request, candidate, require_candidate_quotes=True
+                        )
+                else:
+                    result = await review_artifact(
+                        provider, request, candidate, require_candidate_quotes=True
+                    )
+                    self.assertEqual(
+                        result.output.coverage[0].candidate_location, pointer
+                    )
+                    self.assertEqual(provider.generate.await_count, 1)
+
     async def test_covered_quote_must_come_from_the_named_candidate_field(self):
         candidate = GroundedChatOutput(answer="Saved draft", evidence_basis="documents")
         provider = AsyncMock()

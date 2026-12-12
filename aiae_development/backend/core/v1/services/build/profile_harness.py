@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 ACCEPTANCE_CONTROL_PORT = 8001
 APP_STARTUP_SECONDS = 20
+MAX_BUSINESS_CLOCK_OFFSET_SECONDS = 31 * 24 * 60 * 60
 ACCEPTANCE_ADMIN_KEYS = (
     "AIAE_ACCEPTANCE_ADMIN_EMAIL",
     "AIAE_ACCEPTANCE_ADMIN_PASSWORD",
@@ -88,6 +89,14 @@ def _inspect_rows(path: Path, table: str, columns: list[str]) -> list[dict]:
         ]
 
 
+def _write_clock_offset(path: Path, seconds: int) -> None:
+    """Publish the offset atomically while the application scheduler is running."""
+    with TemporaryDirectory(dir=path.parent) as directory:
+        temporary_path = Path(directory) / "offset"
+        temporary_path.write_text(str(seconds))
+        temporary_path.replace(path)
+
+
 def serve_controlled_application(
     command: list[str],
     project: Path,
@@ -97,8 +106,11 @@ def serve_controlled_application(
     app_port: int = 8000,
     control_port: int = ACCEPTANCE_CONTROL_PORT,
 ) -> None:
-    """Expose real restart/storage fixtures only inside disposable acceptance QA."""
+    """Expose process, storage and clock fixtures only in disposable acceptance QA."""
     data_directory = data_directory.resolve()
+    clock_path = data_directory / ".business-clock-offset"
+    environment = {**environment, "AIAE_ACCEPTANCE_CLOCK_FILE": str(clock_path)}
+    clock_offset = 0
     server_process = None
     storage_lock = None
     generation = 0
@@ -121,7 +133,7 @@ def serve_controlled_application(
                 server_process.wait()
 
     class Control(BaseHTTPRequestHandler):
-        """Handle restart and storage controls inside the disposable test runner."""
+        """Handle process, storage and business clock controls in the test runner."""
 
         def log_message(self, format: str, *args: object) -> None:
             """Keep control requests out of the application test logs."""
@@ -137,7 +149,7 @@ def serve_controlled_application(
 
         def respond(self) -> None:
             """Run the requested fixture action and return its JSON result or error."""
-            nonlocal storage_lock
+            nonlocal clock_offset, storage_lock
             try:
                 url = urlsplit(self.path)
                 if self.command == "POST" and url.path in {"/restart", "/reset"}:
@@ -147,8 +159,21 @@ def serve_controlled_application(
                     if url.path == "/reset":
                         shutil.rmtree(data_directory)
                         data_directory.mkdir()
+                        _write_clock_offset(clock_path, 0)
+                        clock_offset = 0
                     start()
                     result = {"generation": generation, "ready": True}
+                elif self.command == "POST" and url.path == "/clock/advance":
+                    requested = parse_qs(url.query).get("seconds", [])
+                    if len(requested) != 1:
+                        raise ValueError("Supply one integer seconds value.")
+                    seconds = int(requested[0])
+                    next_offset = clock_offset + seconds
+                    if seconds <= 0 or next_offset > MAX_BUSINESS_CLOCK_OFFSET_SECONDS:
+                        raise ValueError("Total clock advance must be within 31 days.")
+                    _write_clock_offset(clock_path, next_offset)
+                    clock_offset = next_offset
+                    result = {"offset_seconds": clock_offset}
                 elif self.command == "POST" and url.path == "/storage/unlock":
                     if storage_lock is not None:
                         storage_lock.rollback()
@@ -215,6 +240,7 @@ def serve_controlled_application(
     # One request at a time: a storage lock spans requests, never threads.
     control = HTTPServer(("127.0.0.1", control_port), Control)
     try:
+        _write_clock_offset(clock_path, clock_offset)
         start()
         control.serve_forever()
     finally:
@@ -392,6 +418,7 @@ def main() -> None:
         }
     )
     environment.pop("AIAE_ISOLATED_ACCEPTANCE", None)
+    environment.pop("AIAE_ACCEPTANCE_CLOCK_FILE", None)
     for key in ACCEPTANCE_ADMIN_KEYS:
         environment.pop(key, None)
     if phase == "visual":

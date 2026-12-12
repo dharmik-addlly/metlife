@@ -85,7 +85,7 @@ from core.v1.services.build.schemas import (
     VerificationRevision,
     VerificationSuite,
 )
-from core.v1.services.build.task_scope import TaskBuildScope, coding_verification
+from core.v1.services.build.task_scope import TaskBuildScope, coding_contract
 from core.v1.services.build.validation import (
     deferred_acceptance_cases,
     executor_identity,
@@ -106,6 +106,7 @@ from core.v1.services.build.verification_generation import (
 )
 from core.v1.services.build.verification_integrity import validate_case_links
 from core.v1.services.build.verification_revision import (
+    check_inherited_fixtures,
     inherited_test_diagnosis,
     revise_verification,
 )
@@ -177,11 +178,16 @@ def _reusable_build_check(
     profile: BuildRuntimeProfile | None,
     image_id: str,
     active_case_ids: set[str] | None,
+    *,
+    passing_revision: bool = False,
 ) -> BuildCheck | None:
     """Reuse evidence only for the exact source, QA scope, runtime, and executor."""
-    if previous is None or previous.status != "checks_failed":
+    expected_status = "checks_passed" if passing_revision else "checks_failed"
+    if previous is None or previous.status != expected_status:
         return None
     check = previous.checks[-1]
+    if passing_revision and not check.passed:
+        return None
     if (
         check.project_sha256 == files_hash(previous.project.files)
         and check.verification_sha256 == files_hash(verification.files)
@@ -195,6 +201,31 @@ def _reusable_build_check(
     ):
         return check
     return None
+
+
+def _review_retry_feedback(
+    previous: BuildBundle | None, check: BuildCheck | None
+) -> str:
+    """Resume an exact checked candidate with its unresolved source review."""
+    if (
+        previous is None
+        or previous.status != "checks_failed"
+        or check is None
+        or not check.passed
+        or not previous.reviews
+    ):
+        return ""
+    review = previous.reviews[-1]
+    if (
+        review.attempt != check.attempt
+        or review.project_sha256 != check.project_sha256
+        or review.assessment.verdict == "ready"
+    ):
+        return ""
+    return (
+        "The saved candidate passed native checks. Address the independent review.\n"
+        + review.assessment.model_dump_json()
+    )
 
 
 async def _run_build_checks(
@@ -311,6 +342,8 @@ async def _prepare_verification(
                 )
             )
             try:
+                if profile and profile.id == "react-fastapi":
+                    check_inherited_fixtures(verification, request)
                 await check_verification(
                     provider,
                     request,
@@ -340,6 +373,7 @@ async def _prepare_verification(
                             requirements,
                             profile,
                             settings.AIAE_BUILD_ROOT / "verification-revisions",
+                            require_all_paths=True,
                         )
                     except ProviderUnavailableError as repair_error:
                         if repair_error.error_code != "provider_invalid_response":
@@ -758,11 +792,12 @@ async def _draft_build(
             verification = first.result()
         verification_revisions = []
     else:
+        qa_seed = task_scope.verification_seed if task_scope else None
         verification, verification_revisions = await _prepare_verification(
             provider,
             request,
             profile,
-            previous,
+            qa_seed or previous,
             settings,
             image_id,
             case_ids,
@@ -820,9 +855,7 @@ async def _draft_build(
                     "build/drafting_messages",
                     "follow_this_independent_verification_contract",
                     task_instruction=task_instruction,
-                    exclude_files=coding_verification(
-                        verification, active_case_ids
-                    ).model_dump_json(exclude={"files"}),
+                    exclude_files=coding_contract(verification, active_case_ids),
                 ),
             ),
             *(
@@ -855,7 +888,7 @@ async def _draft_build(
                 if previous
                 else ()
             ),
-            *evidence.generation_messages,
+            *evidence.review_messages,
         ),
     )
     source_reference = source_reference_path(
@@ -882,6 +915,7 @@ async def _draft_build(
     reusable_check = _reusable_build_check(
         previous, verification, profile, image_id, active_case_ids
     )
+    review_retry = _review_retry_feedback(previous, reusable_check)
     resumed = recovered_state is not None
     revision_feedback = (
         task_instruction
@@ -917,18 +951,20 @@ async def _draft_build(
             workspace_key=uuid4().hex,
             project=previous.project if previous else baseline_project,
             phase="coding"
-            if revision_feedback
+            if review_retry or revision_feedback
             else "assessment"
             if reusable_check
             else "checks"
             if previous
             else "coding",
             checks=[reusable_check] if reusable_check else [],
-            feedback=revision_feedback,
+            feedback=review_retry or revision_feedback,
         )
     )
     if resumed:
         report("recovery", f"Resuming the saved build at {state.phase}")
+    elif review_retry:
+        report("recovery", "Repairing the saved code review findings")
     elif reusable_check and state.phase == "assessment":
         report("recovery", "Reusing the saved checks for the same code and test scope")
     if not resumed and previous and state.project and state.phase == "checks":
@@ -980,9 +1016,7 @@ async def _draft_build(
                     "build/drafting_messages",
                     "current_independently_reviewed_verification",
                     task_instruction=task_instruction,
-                    exclude_files=coding_verification(
-                        verification, active_case_ids
-                    ).model_dump_json(exclude={"files"}),
+                    exclude_files=coding_contract(verification, active_case_ids),
                 ),
             ),
             *request.messages[1:],
@@ -1179,10 +1213,22 @@ async def _draft_build(
                                 # The tool loop saves each accepted edit. An unfinished
                                 # but valid candidate can still run independent checks.
                                 error = recovery_error
-                        elif isinstance(error, CodingStalled) and state.checks:
+                        unchanged_revision = (
+                            previous is not None
+                            and previous.status == "checks_passed"
+                            and bool(evidence.review_messages)
+                            and state.project.files == previous.project.files
+                        )
+                        if isinstance(error, CodingStalled) and (
+                            state.checks or unchanged_revision
+                        ):
                             report(
                                 "repair",
-                                "Applying a targeted repair from failed checks",
+                                (
+                                    "Applying the scoped reviewer correction"
+                                    if unchanged_revision
+                                    else "Applying a targeted repair from failed checks"
+                                ),
                             )
                             state.project = await repair_saved_source(
                                 state.project,
@@ -1255,7 +1301,7 @@ async def _draft_build(
             assert state.project is not None
             validate_project(state.project, plan, profile)
             if state.phase == "checks":
-                if profile.id == "react-fastapi":
+                if profile and profile.id == "react-fastapi":
                     normalized = normalize_python_layout(state.project, protected_paths)
                     if normalized is not state.project:
                         report("checks", "Formatting Python source before testing")
@@ -1275,14 +1321,35 @@ async def _draft_build(
                     verification_job = None
                     base_messages = coding_messages()
                     save()
-                await _run_build_checks(
-                    state,
-                    runner,
-                    verification,
-                    workspace,
-                    active_case_ids,
-                    report,
-                )
+                passing_check = None
+                if (
+                    not state.checks
+                    and previous is not None
+                    and evidence.review_messages
+                    and state.project.files == previous.project.files
+                ):
+                    passing_check = _reusable_build_check(
+                        previous,
+                        verification,
+                        profile,
+                        image_id,
+                        active_case_ids,
+                        passing_revision=True,
+                    )
+                if passing_check is not None:
+                    report(
+                        "checks", "Reusing passing checks for the same source and tests"
+                    )
+                    state.checks.append(passing_check)
+                else:
+                    await _run_build_checks(
+                        state,
+                        runner,
+                        verification,
+                        workspace,
+                        active_case_ids,
+                        report,
+                    )
                 state.phase = "assessment"
                 save()
             result = state.checks[-1]

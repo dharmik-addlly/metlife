@@ -17,7 +17,11 @@ from core.v1.services.workspace.workspace_service import WorkspaceService
 from model.api.v1.build import ReviseBuildAction, StartBuildAction
 from model.database.v1 import AgentRun, AgentRunEvent, Message
 from tests.build_lifecycle_fixture import BuildLifecycleCase
-from utils.v1.errors import BuildDecisionRequired, ProviderUnavailableError
+from utils.v1.errors import (
+    BuildChecksFailedError,
+    BuildDecisionRequired,
+    ProviderUnavailableError,
+)
 
 
 class BuildJobRecoveryTests(BuildLifecycleCase):
@@ -224,6 +228,18 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         self.assertEqual(result["first_worker_attempt_pass_rate"], 0.0)
         self.assertEqual(result["automatic_recovery_rate"], 1.0)
         self.assertEqual(result["engineering_intervention_rate"], 0.5)
+
+    async def test_exhausted_task_checks_have_a_distinct_failure_code(self):
+        run = await self.submit()
+        self.draft.side_effect = BuildChecksFailedError(
+            "TASK-001 did not pass its checks or review."
+        )
+
+        await self.worker.run_once()
+        await self.session.refresh(run)
+
+        self.assertEqual(run.status, "failed")
+        self.assertEqual(run.error_code, "build_checks_failed")
 
     async def test_answer_arriving_before_worker_records_block_is_used(self):
         snapshot = (await self.client.get(self.decisions_url)).json()

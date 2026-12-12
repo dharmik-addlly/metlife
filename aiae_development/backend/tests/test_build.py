@@ -169,6 +169,37 @@ class BuildContractTests(unittest.TestCase):
                 replace(evidence, additional=changed), set(task.open_decisions)
             )
 
+    def test_source_signing_defaults_are_rejected_without_echoing_values(self):
+        plan, _ = source_contract(build_evidence())
+        candidate = project()
+        settings = ProjectFile(path="settings.py", content="import os\n")
+        candidate.files.append(settings)
+        for expression in (
+            'os.environ.get("OPERATOR_JWT_SECRET") or os.getenv("JWT_SECRET") '
+            'or "fixture-value"',
+            'os.getenv("JWT_SECRET", "fixture-value")',
+            'os.environ.get("SESSION_SECRET", default="fixture-value")',
+        ):
+            with self.subTest(expression=expression):
+                settings.content = f"import os\nsigning_key = {expression}\n"
+                with self.assertRaisesRegex(
+                    ValueError, "settings.py:2.*fallback"
+                ) as exc:
+                    validate_project(candidate, plan)
+                self.assertNotIn("fixture-value", str(exc.exception))
+
+        settings.content = (
+            'import os\nsigning_key = os.environ["JWT_SECRET"]\n'
+            'host = os.getenv("APP_HOST", "localhost")\n'
+        )
+        candidate.files.append(
+            ProjectFile(
+                path="tests/fixtures.py",
+                content='import os\nsigning_key = os.getenv("JWT_SECRET", "test")\n',
+            )
+        )
+        validate_project(candidate, plan)
+
     def test_missing_task_and_assertion_free_verification_fail(self):
         plan, _ = source_contract(build_evidence())
         wrong = project()

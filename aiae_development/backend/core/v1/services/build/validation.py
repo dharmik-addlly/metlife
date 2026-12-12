@@ -7,7 +7,7 @@ application, implement business rules or treat the model's own assertions as evi
 import ast
 import hashlib
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from core.v1.services.build.native_contract import (
     validate_native_project,
@@ -263,6 +263,76 @@ def validate_files(files: list[ProjectFile]) -> None:
         raise ValueError("A file cannot also be a parent directory.")
 
 
+def _signing_environment_key(node: ast.AST) -> str | None:
+    if not isinstance(node, ast.Call) or not node.args:
+        return None
+    if ast.unparse(node.func) not in {"os.getenv", "os.environ.get"}:
+        return None
+    key = node.args[0]
+    if (
+        isinstance(key, ast.Constant)
+        and isinstance(key.value, str)
+        and key.value.endswith(
+            (
+                "JWT_SECRET",
+                "JWT_SECRET_KEY",
+                "SESSION_SECRET",
+                "SIGNING_KEY",
+                "SIGNING_SECRET",
+            )
+        )
+    ):
+        return key.value
+    return None
+
+
+def _signing_fallbacks(files: list[ProjectFile]) -> list[str]:
+    """Identify literal signing-key defaults in executable Python settings."""
+    issues = []
+    for file in files:
+        path = PurePosixPath(file.path)
+        if (
+            path.suffix != ".py"
+            or "tests" in path.parts
+            or path.name.startswith("test_")
+        ):
+            continue
+        try:
+            tree = ast.parse(file.content)
+        except SyntaxError:
+            continue  # The runtime reports syntax errors with its own diagnostics.
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and (key := _signing_environment_key(node)):
+                defaults = [
+                    *node.args[1:],
+                    *(kw.value for kw in node.keywords if kw.arg == "default"),
+                ]
+            elif isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+                key = next(
+                    (
+                        key_value
+                        for term in node.values[:-1]
+                        if (key_value := _signing_environment_key(term))
+                    ),
+                    None,
+                )
+                defaults = node.values[-1:]
+            else:
+                continue
+            if key and any(
+                isinstance(value, ast.Constant)
+                and isinstance(value.value, (str, bytes))
+                and value.value
+                for value in defaults
+            ):
+                issues.append(
+                    f"{file.path}:{node.lineno}: {key} uses a source-defined signing "
+                    "key fallback. Require operator configuration at startup and give "
+                    "developer tests explicit isolated values."
+                )
+    return issues
+
+
 def validate_project(
     project: BuildProject,
     plan: PlanningBundle,
@@ -271,7 +341,7 @@ def validate_project(
     """Require real files for every approved task without accepting new task IDs."""
     validate_files(project.files)
     paths = {f.path for f in project.files}
-    issues = []
+    issues = _signing_fallbacks(project.files)
     if profile:
         try:
             validate_native_project(project, profile)

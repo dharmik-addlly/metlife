@@ -6,7 +6,11 @@ Return only VerificationContract. This phase defines interfaces; it creates no f
 application implementation, test bodies, dependency manifests or developer tests.
 Use the supplied approved requirements, data design and runtime to settle ordinary
 engineering interface choices. Preserve any explicit public names. Never invent a
-business rule or resolve a missing business authority.
+business rule or resolve a missing business authority. Apply recorded answers to
+the exact questions they resolve. When a saved answer distinguishes a public login
+identifier from a stable relational ID, keep the approved public interface
+compatible and include the resolved ID and references in the storage contract.
+Earlier example storage from before the decision may still describe fixture inputs.
 
 Before listing interfaces, trace any privileged setup from an empty store to
 a valid administrative session using the runtime's provisioned credentials.
@@ -17,6 +21,9 @@ crossing. Specify the public operation to write any required user preference,
 the precision and units of the clock or test deadline, and the expected
 event identity. Editing a deadline into a window cannot substitute for the
 passage of time at a case's preconfigured threshold.
+For each case that advances time or the clock, include its exact ID in
+timing_controls, with its setup and before-and-after observations. Declare every
+public operation needed by those controls in interfaces.
 
 Complete every structured section so independent test batches make identical
 assumptions. interfaces specifies exact operations, request/response field names and

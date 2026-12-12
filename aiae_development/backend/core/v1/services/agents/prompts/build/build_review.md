@@ -39,6 +39,14 @@ errors, required startup configuration accepted until a later request, and viola
 of the specified protocol contract are correctness findings, not style suggestions.
 Distinguish a claim with no supporting evidence from an actual reproducible failure.
 
+When approved requirements call for time-triggered notification processing,
+verify the deadline evaluation can create the durable event without a caller
+opening the notification view, and that retries preserve one event per task and
+threshold. Follow the migration as well as the fresh schema when reviewing a
+new database constraint. A model declaration alone cannot enforce uniqueness
+on an already existing table. If an approved UI journey requires a notification
+center or reminder settings, follow its live navigation and handlers.
+
 Use the selected runtime and repository conventions. No application language, framework,
 architecture or domain is implicit. Judge the deliverable actually requested: UI,
 service, CLI, library, worker, data pipeline, infrastructure or mixed project. Do not
@@ -96,7 +104,13 @@ Apply relevant quality checks without inventing requirements:
 - State/pipelines: consistency, transactions, rollback, restart/recovery, duplicate
   handling and concurrent access when required.
 - Security: approved permissions, safe query/output APIs, secret handling and strict
-  protocol/encoding boundaries. When authentication is required, review account
+  protocol/encoding boundaries. Where the approved model distinguishes immutable
+  and login identifiers, verify the actual database primary key, uniqueness,
+  relationship writes, and identity resolved by the authorization checks.
+  Keep approved public identifiers compatible and preserve required durable audit
+  records across deletion. Verify compiled browser files are served through a
+  bounded asset handler and the direct protected route reaches its role guard.
+  When authentication is required, review account
   enumeration, credential storage, signature/claim validation and expiry boundaries.
   Trace every initial account creation path from startup on empty storage. Treat
   fixed default privileged credentials, unconditional demo seeds, and account

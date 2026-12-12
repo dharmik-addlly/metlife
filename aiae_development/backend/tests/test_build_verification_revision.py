@@ -6,13 +6,18 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import (
     BuildDiagnosis,
     ProjectFile,
     VerificationFileRepair,
 )
-from core.v1.services.build.verification_revision import revise_verification
+from core.v1.services.build.verification_revision import (
+    check_inherited_fixtures,
+    inherited_test_diagnosis,
+    revise_verification,
+)
 from tests.build_fixture import build_evidence
 from tests.build_runtime_fixture import build_test_profile
 from tests.test_build import verification
@@ -55,6 +60,24 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
         )
         return previous, provider
 
+    def test_inherited_date_failure_targets_only_the_affected_file(self):
+        previous, _ = self.fixture()
+        suite = previous.verification
+        broken = ProjectFile(
+            path="part-001/test_clock.py",
+            content='fixture = {"due_date": "2026-03-29T17:00:00Z"}',
+        )
+        suite = suite.model_copy(update={"files": [*suite.files, broken]})
+        request = initial_request(build_evidence())
+        with self.assertRaises(QualityReviewError) as failure:
+            check_inherited_fixtures(suite, request)
+        diagnosis = inherited_test_diagnosis(suite, failure.exception)
+        self.assertIsNotNone(diagnosis)
+        self.assertEqual(
+            diagnosis.affected_paths, ["verification/part-001/test_clock.py"]
+        )
+        self.assertIn("2026-03-29", diagnosis.evidence)
+
     async def test_reviewed_revision_preserves_contract_identity_and_original_bytes(
         self,
     ):
@@ -94,6 +117,30 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(suite.cases, previous.verification.cases)
         self.assertNotEqual(revision.previous_sha256, revision.revised_sha256)
         self.assertEqual(previous.verification.model_dump_json(), old)
+
+    async def test_inherited_revision_cannot_omit_a_rejected_file(self):
+        previous, provider = self.fixture()
+        second = ProjectFile(path="test_extra.py", content="def test_extra(): pass")
+        previous.verification.files.append(second)
+        previous.diagnoses[0].affected_paths.append("verification/test_extra.py")
+        with patch(
+            "core.v1.services.build.verification_revision.check_verification",
+            new_callable=AsyncMock,
+        ) as review:
+            with self.assertRaises(ProviderUnavailableError):
+                await revise_verification(
+                    provider,
+                    initial_request(build_evidence()),
+                    previous,
+                    {"TC-001"},
+                    {"REQ-001"},
+                    None,
+                    require_all_paths=True,
+                )
+            review.assert_not_awaited()
+        self.assertIn(
+            "test_extra.py", provider.generate.call_args.args[0].messages[-1].text
+        )
 
     async def test_application_or_unrelated_paths_cannot_enter_qa_revision(self):
         previous, provider = self.fixture()

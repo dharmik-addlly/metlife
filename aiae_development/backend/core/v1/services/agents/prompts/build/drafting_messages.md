@@ -84,6 +84,7 @@ Controller-authorized delivery scope. Use this block to determine which approved
 {task_instruction}
 Use this frozen independent verification contract to understand public behavior. Do not edit or output its protected files:
 {exclude_files}
+When active_case_api_operations is present, implement or preserve every listed operation in this increment using the full contract for authorization, inputs and responses.
 <!-- /prompt -->
 
 ## Reviewed readiness assessment
@@ -109,6 +110,7 @@ Prior candidate identity, for provenance only. Use the separately supplied curre
 {task_instruction}
 Current independently reviewed verification, read-only. Review does not show it passed against this candidate:
 {exclude_files}
+When active_case_api_operations is present, implement or preserve every listed operation in this increment using the full contract for authorization, inputs and responses.
 <!-- /prompt -->
 
 ## Repair source using this evidence keep verification

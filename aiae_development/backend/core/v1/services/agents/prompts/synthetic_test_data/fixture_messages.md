@@ -29,6 +29,10 @@ scenario_coverage entry using existing valid rows. Use row_edits to replace an
 existing one-based row or append consecutive new rows after the last existing row.
 Supply values in the existing column order. Keep row positions stable. Recheck
 every case that uses a changed row, including shared seed counts and actor access.
+When cases using the same row require different starting values, append a separate
+row with its own unique identity and use it only in the case that needs that state.
+When one case's ownership edit affects an isolated count elsewhere, repair the
+counting case's selected rows while preserving its required total and related rows.
 Use tables only when a table's columns or full population must change. Supply
 each changed table in full and update any affected case references. Use either
 row_edits or tables for each entity. Leave unchanged lists empty and limitations

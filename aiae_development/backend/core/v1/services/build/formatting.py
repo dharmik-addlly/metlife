@@ -17,6 +17,7 @@ from core.v1.services.build.runtime_seeds import RuntimeSeeds
 from core.v1.services.build.schemas import BuildProject
 from core.v1.services.build.validation import files_hash
 from model.api.v1.build_runtime import BuildRuntimeProfile
+from utils.v1.errors import ProviderUnavailableError
 
 
 async def format_project(
@@ -61,7 +62,7 @@ async def format_project(
             "--network=none",
             "--read-only",
             "--user=65534:65534",
-            "--memory=512m",
+            f"--memory={profile.memory_mb}m",
             "--pids-limit=64",
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
@@ -79,6 +80,14 @@ async def format_project(
                 process.communicate(json.dumps(payload).encode()), timeout=60
             )
             if process.returncode or len(output) > 3_000_000:
+                if b"heap out of memory" in error.lower():
+                    raise ProviderUnavailableError(
+                        "build_formatter_capacity",
+                        message=(
+                            "The worker ran out of formatter memory at the selected "
+                            f"runtime limit of {profile.memory_mb} MiB."
+                        ),
+                    )
                 raise ValueError(
                     "Provisioned formatter rejected source: "
                     + error.decode(errors="replace")[-1800:]

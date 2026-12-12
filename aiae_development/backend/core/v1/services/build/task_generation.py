@@ -61,7 +61,7 @@ from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
 from model.database.v1 import GitHubConnection
 from utils.v1.enum import ArtifactClassification
-from utils.v1.errors import ConflictError
+from utils.v1.errors import BuildChecksFailedError, ConflictError
 
 
 async def task_prior(
@@ -426,11 +426,33 @@ async def draft_task_series(
                         task_id=ready.task_id,
                     )
                     continue
-                raise ConflictError(
+                raise BuildChecksFailedError(
                     ready.task_id
-                    + " failed; later tasks remain pending. Inspect /build-tasks/"
+                    + " did not pass its checks or review. Inspect /build-tasks/"
                     + str(artifact_id)
                 )
+            last_delivery = summaries[-1] if revision and summaries else None
+            if (
+                use_git
+                and bound is not None
+                and last_delivery is not None
+                and last_delivery.status == "merged"
+                and last_delivery.merge_sha == bound.base_sha
+                and last_delivery.source_sha256 == files_hash(bundle.project.files)
+            ):
+                # The checked source already has a delivery receipt on this head.
+                delivered.append(ready.task_id)
+                bundles.append(bundle)
+                previous, previous_id = bundle, str(artifact_id)
+                report_progress(
+                    progress,
+                    stage="build",
+                    step="task_completed",
+                    message=ready.task_id + ": verified on the already merged source",
+                    status="completed",
+                    task_id=ready.task_id,
+                )
+                continue
             receipt = {"status": "not_requested"}
             delivery: Literal["merged", "not_requested"] = "not_requested"
             if use_git:

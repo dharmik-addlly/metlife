@@ -13,7 +13,10 @@ disposable workspace under the profile's network policy.
 Implement evidenced operations through their real callers. Preserve required
 automation, roles, durable state, recovery and configurable integrations. Missing
 external prerequisites require an honest unavailable state or capability gap. Use
-only evidenced fallbacks. Reuse existing patterns and maintained libraries. Keep
+only evidenced fallbacks. For approved time-triggered notifications, separate
+the evaluation and durable, idempotent event writes from the read-only listing.
+Provide the approved user-facing notification and preference controls.
+Reuse existing patterns and maintained libraries. Keep
 shared code small and avoid scaffolding unrelated to delivery.
 
 Maintain the root README alongside the code that changes its instructions. Start
@@ -28,7 +31,9 @@ Validate real receiving boundaries with the same units across languages, includi
 Unicode when length matters. Use safe queries, transactions, narrow exception
 handling and appropriate output escaping. Avoid handwritten auth or cryptography
 where provisioned libraries cover the requirement. Keep secrets and personal data
-out of errors, logs and source. When revocable sessions are required, validate the
+out of errors, logs and source. For required signing keys, use validated operator
+configuration and fail startup when it is absent. Developer tests supply their own
+isolated values. When revocable sessions are required, validate the
 corresponding active session. A protected decision requires a verified identity
 and an allowed role. Validate the requested action against the current gate and
 item state before recording a decision. Show only applicable actions in the UI.
@@ -52,7 +57,15 @@ record tables where real callers repeat them. Keep workflow decisions in service
 and transport handlers thin. For durable relational profiles, deliver versioned
 schema migrations and enforce evidenced references and business uniqueness in the
 database. Exercise migration on an existing database and replay a duplicate write
-through the normal API. Report any gap when the runtime cannot verify it.
+through the normal API. When adding a unique column, verify the constraint on
+both upgraded and fresh stores. Serialize schema checks and changes in the same
+transaction when the database supports transactional DDL. Report any verification gap.
+When the approved entity model separates an immutable record ID from a mutable or
+login identifier, implement the approved ID as the primary key and store it in
+relationships. Normalize and enforce uniqueness for the public login identifier
+at its actual receiving boundary. Translate public email fields at the API edge
+when required by the frozen contract. Where deletion must preserve audit evidence,
+retain the approved stable identifiers and event metadata independently.
 When local verification uses SQLite and the deployment design specifies PostgreSQL,
 identify the database used for each reported check. Supply the configured connection
 path and migration entry point for the target, and record PostgreSQL parity as

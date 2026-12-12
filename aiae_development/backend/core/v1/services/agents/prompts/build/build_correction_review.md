@@ -28,6 +28,12 @@ check, requesting that the same check be added again, or expressing general unce
 does not establish a defect. Keep the catalog obligation's scope; do not silently
 replace a repaired reproduction with an unrelated broader allegation.
 
+For persistent uniqueness, trace the fields that identify an occurrence through
+event creation and storage. When the obligation includes a deadline or recurrence,
+check both repeated processing of the same occurrence and processing a new one for
+the same entity and recipient. Verify any claimed storage enforcement at the actual
+write boundary, including an existing database when a schema change is required.
+
 For each citation, give an exact existing path and the printed line_start and
 line_end of a relevant range of at most 12 lines. Leave quote empty for numbered
 ranges. Alternatively copy a short source quotation verbatim.

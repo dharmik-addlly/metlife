@@ -20,7 +20,10 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
-from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    CoverageCheck,
+)
 from core.v1.services.build.model_generation import (
     check_feedback,
     check_verification,
@@ -39,10 +42,37 @@ from core.v1.services.build.verification_generation import (
     verification_context,
 )
 from core.v1.services.build.verification_integrity import (
+    fixed_due_date_fixtures,
     reject_duplicate_keys,
+    reject_fixed_due_date_fixtures,
     validate_case_links,
 )
 from model.api.v1.build_runtime import BuildRuntimeProfile
+
+
+def check_inherited_fixtures(suite: VerificationSuite, request: AIRequest) -> None:
+    """Detect clock-dependent saved fixtures before an independent provider review."""
+    issues = fixed_due_date_fixtures(suite.files, request.sources)
+    if issues:
+        raise QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    CoverageCheck(
+                        evidence=(
+                            "Fixed due-date values lack a calendar requirement."
+                        ),
+                        candidate_location=path,
+                        status="conflict",
+                        explanation=(
+                            "Use clock-relative dates at " + ", ".join(locations)
+                        ),
+                    )
+                    for path, locations in issues.items()
+                ],
+                decision_checks=[],
+                findings=[],
+            )
+        )
 
 
 def inherited_test_diagnosis(
@@ -94,6 +124,8 @@ async def revise_verification(
     requirements: set[str],
     profile: BuildRuntimeProfile | None,
     cache_root: Path | None = None,
+    *,
+    require_all_paths: bool = False,
 ) -> tuple[VerificationSuite, VerificationRevision]:
     """Authorize exact diagnosed files; only independent review can accept new bytes."""
     suite = previous.verification
@@ -121,6 +153,7 @@ async def revise_verification(
         {
             "diagnosis": diagnosis.model_dump(mode="json"),
             "original_files": [original[path].model_dump() for path in sorted(allowed)],
+            **({"required_paths": sorted(allowed)} if require_all_paths else {}),
             "original_cases": [
                 case.model_dump()
                 for case in suite.cases
@@ -162,6 +195,11 @@ async def revise_verification(
         changed = {file.path: file for file in value.files}
         if len(changed) != len(value.files) or not changed.keys() <= allowed:
             raise ValueError("Correct only exact diagnosed test files; no new paths.")
+        if require_all_paths and changed.keys() != allowed:
+            missing = ", ".join(sorted(allowed - changed.keys()))
+            raise ValueError(
+                f"Correct every independently rejected file. Missing: {missing}"
+            )
         if any(original[path] == file for path, file in changed.items()):
             raise ValueError("QA corrections must change the diagnosed file bytes.")
         return suite.model_copy(
@@ -192,9 +230,12 @@ async def revise_verification(
             if shared_fixture
             else set().union(*cases_by_file.values())
         )
+        scoped_request = verification_context(current, affected)
+        if profile and profile.id == "react-fastapi":
+            reject_fixed_due_date_fixtures(value.files, scoped_request.sources)
         await check_verification(
             provider,
-            verification_context(current, affected),
+            scoped_request,
             revised.model_copy(
                 update={
                     "files": [

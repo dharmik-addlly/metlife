@@ -1,12 +1,14 @@
 """A tool/review upgrade must not silently trust inherited weaker native QA."""
 
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
+from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildBundle
@@ -23,6 +25,28 @@ from utils.v1.errors import ConflictError
 
 
 class VerificationPolicyTests(unittest.IsolatedAsyncioTestCase):
+    def test_saved_decisions_are_shared_with_qa_and_bind_the_cache(self):
+        evidence = build_evidence()
+        decision = AIMessage(role="user", text="Use an immutable account identifier.")
+        previous = initial_request(evidence)
+        decided = initial_request(replace(evidence, decision_messages=(decision,)))
+        source = next(
+            source
+            for source in decided.sources
+            if source.category == "recorded_project_decisions"
+        )
+        self.assertEqual(source.content, decision.text)
+        suite = verification()
+        self.assertNotEqual(
+            verification_policy(previous, suite, None),
+            verification_policy(decided, suite, None),
+        )
+        root = Path("fixtures")
+        self.assertNotEqual(
+            verification_checkpoint(previous, None, root, "image"),
+            verification_checkpoint(decided, None, root, "image"),
+        )
+
     def test_policy_changes_when_controller_rules_change(self):
         request = initial_request(build_evidence())
         suite = verification()
@@ -58,10 +82,6 @@ class VerificationPolicyTests(unittest.IsolatedAsyncioTestCase):
             )
 
     def test_policy_binds_test_bytes_and_ignores_coding_only_messages(self):
-        from dataclasses import replace
-
-        from core.v1.services.agents.runtime.contracts import AIMessage
-
         request = initial_request(build_evidence())
         suite = verification()
         old = verification_policy(request, suite, None)
