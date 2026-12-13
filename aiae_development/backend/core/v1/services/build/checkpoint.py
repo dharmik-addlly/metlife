@@ -8,9 +8,12 @@ import hashlib
 import json
 import re
 import shutil
+from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from time import time
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
@@ -23,9 +26,11 @@ from core.v1.services.build.schemas import (
     BuildReview,
     GenerationFeedback,
     ModelCall,
+    ReadinessAssessment,
     VerificationRevision,
     VerificationSuite,
 )
+from core.v1.services.build.validation import files_hash
 from utils.v1.atomic_files import write_text_atomic
 
 
@@ -138,6 +143,13 @@ def save_snapshot(path: Path, value: BaseModel) -> None:
     write_text_atomic(path, value.model_dump_json())
 
 
+class NativeReceiptOrigin(BaseModel):
+    """Name the immutable checkpoint selected by the approved source scope."""
+
+    checkpoint_name: str = Field(pattern=r"^[0-9a-f]{64}\.json$")
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class BuildCheckpoint(BaseModel):
     """Retain an interrupted attempt without treating it as an approved deliverable."""
 
@@ -152,6 +164,9 @@ class BuildCheckpoint(BaseModel):
     verification_policy_sha256: str | None = None
     verification_revisions: list[VerificationRevision] = Field(default_factory=list)
     feedback: str = ""
+    requires_fresh_check: bool = False
+    pending_review_sha256: str | None = None
+    native_receipt_origin: NativeReceiptOrigin | None = None
     transient_retries: int = 0
     model_requests: list[ModelCall] = Field(default_factory=list)
     generation_feedback: list[GenerationFeedback] = Field(default_factory=list)
@@ -173,6 +188,30 @@ def source_reference_path(root: Path, identity: dict[str, object]) -> Path:
     return root / "source-resume" / (digest + ".json")
 
 
+def build_source_references(
+    root: Path, identity: dict[str, object], readiness: ReadinessAssessment | None
+) -> tuple[Path, Path]:
+    """Select the source pointer to publish and the compatible pointer to read."""
+    if readiness is None:
+        reference = source_reference_path(root, identity)
+        return reference, reference
+    decisions = [
+        item.model_dump(mode="json", exclude={"rationale"})
+        for item in sorted(readiness.decisions, key=lambda item: item.decision_id)
+    ]
+    reference = source_reference_path(
+        root, {**identity, "readiness": {"decisions": decisions}}
+    )
+    if reference.is_file():
+        return reference, reference
+    # Older pointers included the reviewer's wording. An exact historical
+    # digest still proves lineage until the next checkpoint publishes the new key.
+    legacy = source_reference_path(
+        root, {**identity, "readiness": readiness.model_dump(mode="json")}
+    )
+    return reference, legacy
+
+
 def save_source_reference(reference: Path, checkpoint: Path) -> None:
     """Publish a pointer only after its complete checkpoint has been saved."""
     save_snapshot(
@@ -184,10 +223,46 @@ def save_source_reference(reference: Path, checkpoint: Path) -> None:
     )
 
 
+def extends_reviewed_qa(
+    state: BuildCheckpoint | BuildBundle,
+    baseline: VerificationSuite,
+    history: list[VerificationRevision],
+) -> bool:
+    """Require an unbroken, scoped revision chain from the selected frozen suite."""
+    saved = state.verification
+    if saved is None or saved.model_dump(exclude={"files"}) != baseline.model_dump(
+        exclude={"files"}
+    ):
+        return False
+    revisions = state.verification_revisions
+    if revisions[: len(history)] != history or len(revisions) <= len(history):
+        return False
+    original = {f.path: f for f in baseline.files}
+    candidate = {f.path: f for f in saved.files}
+    if original.keys() != candidate.keys():
+        return False
+    changed = {path for path in original if original[path] != candidate[path]}
+    authorized = set()
+    digest = files_hash(baseline.files)
+    for revision in revisions[len(history) :]:
+        if revision.previous_sha256 != digest or revision.revised_sha256 == digest:
+            return False
+        authorized.update(revision.changed_paths)
+        digest = revision.revised_sha256
+    return (
+        bool(changed)
+        and changed <= authorized <= original.keys()
+        and digest == files_hash(saved.files)
+    )
+
+
 def recover_checkpoint(
     current: Path,
     previous_executor: Path | None,
     source_reference: Path | None = None,
+    *,
+    reviewed_qa: tuple[VerificationSuite, list[VerificationRevision]] | None = None,
+    pending_review_matches: Callable[[BuildCheckpoint], bool] | None = None,
 ) -> BuildCheckpoint | None:
     """Keep exact-input source across executor upgrades; require new execution."""
     if current.is_file():
@@ -212,12 +287,51 @@ def recover_checkpoint(
             return None
     if previous_executor is None or not previous_executor.is_file():
         return None
-    state = BuildCheckpoint.model_validate_json(previous_executor.read_text())
+    previous_bytes = previous_executor.read_bytes()
+    state = BuildCheckpoint.model_validate_json(previous_bytes)
     if source_fallback:
-        # Keep current selected QA; an older draft must not restore superseded tests.
-        state.verification = None
-        state.verification_policy_sha256 = None
-        state.verification_revisions = []
+        if pending_review_matches is not None and pending_review_matches(state):
+            # Move the resumable identity without discarding the workspace's
+            # source-bound browser evidence. Retire the old key only after both
+            # the complete replacement and the scope pointer are durable.
+            assert source_reference is not None
+            with suppress(OSError):
+                save_snapshot(current, state)
+                save_source_reference(source_reference, current)
+                previous_executor.unlink(missing_ok=True)
+            return state
+        # Only the source lineage matched. Earlier diagnoses, rejected patches
+        # and on-disk tool journals belong to the original review instructions.
+        # Leave that checkpoint intact for audit and exact-command recovery.
+        # An independently revised fixture may survive as a candidate for fresh
+        # review. The new workspace receives no prior QA policy or passing checks.
+        retain_qa = reviewed_qa is not None and extends_reviewed_qa(state, *reviewed_qa)
+        state = BuildCheckpoint(
+            workspace_key=uuid4().hex,
+            project=state.project,
+            native_receipt_origin=(
+                NativeReceiptOrigin(
+                    checkpoint_name=previous_executor.name,
+                    sha256=hashlib.sha256(previous_bytes).hexdigest(),
+                )
+                if reviewed_qa is not None
+                and (
+                    retain_qa
+                    or (state.verification, state.verification_revisions) == reviewed_qa
+                )
+                and state.checks
+                and state.checks[-1].passed
+                and not state.requires_fresh_check
+                and state.reviews
+                and state.reviews[-1].assessment.verdict == "needs_attention"
+                else None
+            ),
+            verification=state.verification if retain_qa else None,
+            verification_revisions=state.verification_revisions if retain_qa else [],
+            model_requests=state.model_requests,
+            elapsed_ms=state.elapsed_ms,
+            stage_timings_ms=state.stage_timings_ms,
+        )
     state.phase = "coding"
     state.feedback += render_prompt(
         "build/checkpoint_messages", "rerun_checks_after_instruction_change"

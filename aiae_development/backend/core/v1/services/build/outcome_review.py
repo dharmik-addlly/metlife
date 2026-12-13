@@ -3,10 +3,15 @@
 be traced back to an observable criterion and the evidence checked.
 """
 
+import json
+from collections.abc import Callable
+from dataclasses import replace
 from typing import TypedDict
 
-from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.agents.prompts import render_prompt
+from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.build.schemas import BuildProject, TaskBuildExecution
+from core.v1.services.build.structured_generation import generate_checked
 from core.v1.services.planning.schemas import PlanningBundle
 from model.api.v1.code_change import CodeReviewAssessment, CodeReviewFinding
 
@@ -18,10 +23,10 @@ class Outcome(TypedDict):
     paths: list[str]
 
 
-def build_review_outcomes(
+def build_review_scope(
     request: AIRequest, project: BuildProject, scope: TaskBuildExecution | None
-) -> dict[str, Outcome]:
-    """Include only delivered and currently authorized task outcomes."""
+) -> tuple[dict[str, Outcome], set[str]]:
+    """Return cumulative outcomes and the current task's own acceptance cases."""
     baseline = next(
         (s.content for s in request.sources if s.category == "implementation_plan"),
         None,
@@ -47,7 +52,25 @@ def build_review_outcomes(
         raise ValueError(
             "Build review requires approved outcomes for the active tasks."
         )
-    return outcomes
+    current_cases = {
+        case_id
+        for task in plan.tasks
+        if scope and task.task_id == scope.task_id
+        for case_id in task.test_ids
+        if case_id in scope.active_test_ids
+    }
+    return outcomes, current_cases
+
+
+class InvalidOutcomeCitations(ValueError):
+    """Carry the precise outcomes that need a fresh source citation."""
+
+    def __init__(self, issues: dict[str, str]) -> None:
+        """Keep the per-outcome diagnostics alongside the readable failure."""
+        self.issues = issues
+        super().__init__(
+            "Correct every invalid citation:\n" + "\n".join(issues.values())
+        )
 
 
 def validate_outcome_review(
@@ -72,13 +95,13 @@ def validate_outcome_review(
             f"unknown: {unknown}; no duplicate IDs."
         )
     sources = {file.path: file.content for file in project.files}
-    invalid: list[str] = []
+    invalid: dict[str, str] = {}
     for key, item in checks.items():
         paths = outcomes[key]["paths"]
         source = sources.get(item.path, "")
         if item.status == "supported":
             if item.path not in paths or not source:
-                invalid.append(
+                invalid[key] = (
                     f"{key}: cite verbatim current source or its numbered line range "
                     "using a nonempty file from this outcome's allowed paths."
                 )
@@ -92,25 +115,25 @@ def validate_outcome_review(
                     or not 1 <= first <= last <= len(lines)
                     or last - first >= 12
                 ):
-                    invalid.append(
+                    invalid[key] = (
                         f"{key}: {item.path} has {len(lines)} lines. "
                         "Use a valid inclusive range of 1–12 lines."
                     )
                     continue
                 quote = "".join(lines[first - 1 : last]).strip()
                 if not quote or len(quote) > 1200:
-                    invalid.append(
+                    invalid[key] = (
                         f"{key}: cite 1–1200 characters of code from {item.path}."
                     )
                     continue
                 item.quote = quote
             elif not item.quote or not item.quote.strip() or item.quote not in source:
-                invalid.append(
+                invalid[key] = (
                     f"{key}: quote not found in {item.path}. Use its printed line "
                     "numbers or copy an exact contiguous excerpt without ellipses."
                 )
     if invalid:
-        raise ValueError("Correct every invalid citation:\n" + "\n".join(invalid))
+        raise InvalidOutcomeCitations(invalid)
     for key, item in checks.items():
         if item.status != "supported" and len(assessment.findings) < 12:
             paths = outcomes[key]["paths"]
@@ -130,3 +153,83 @@ def validate_outcome_review(
                     )[:1200],
                 )
             )
+
+
+async def review_build_outcomes(
+    provider: AIProvider,
+    request: AIRequest,
+    outcomes: dict[str, Outcome],
+    project: BuildProject,
+    check_paths: Callable[[CodeReviewAssessment], None],
+) -> CodeReviewAssessment:
+    """Re-evaluate invalid citations within this review’s original retry budget."""
+    assessed: CodeReviewAssessment | None = None
+    pending: dict[str, str] = {}
+
+    def prompt(catalog: dict[str, Outcome], detail: str = "") -> AIRequest:
+        """Include the current source, governance evidence and requested criteria."""
+        message = render_prompt(
+            "build/model_generation_messages",
+            "review_build_outcomes",
+            outcome_catalog=json.dumps(catalog, ensure_ascii=False),
+        )
+        return replace(
+            request,
+            messages=(*request.messages, AIMessage(role="user", text=message + detail)),
+        )
+
+    def retry(error: Exception) -> AIRequest | None:
+        """Limit the next response to the remaining citation IDs on this candidate."""
+        if not pending:
+            return None
+        instruction = render_prompt(
+            "build/model_generation_messages",
+            "repair_outcome_citations",
+            issues="\n".join(pending.values()),
+            validation_error=(
+                "" if isinstance(error, InvalidOutcomeCitations) else str(error)
+            ),
+        )
+        return prompt({key: outcomes[key] for key in pending}, "\n" + instruction)
+
+    def validate(response: CodeReviewAssessment) -> None:
+        """Keep prior findings and validate every row against the same candidate."""
+        nonlocal assessed, pending
+        check_paths(response)
+        candidate = response
+        if pending:
+            assert assessed is not None
+            replacements = {row.outcome_id: row for row in response.outcome_checks}
+            if replacements.keys() != pending.keys() or len(replacements) != len(
+                response.outcome_checks
+            ):
+                raise ValueError(
+                    "Return exactly one replacement for each requested outcome ID."
+                )
+            combined = assessed.model_dump()
+            combined.update(
+                outcome_checks=[
+                    replacements.get(row.outcome_id, row)
+                    for row in assessed.outcome_checks
+                ],
+                findings=[
+                    *assessed.findings,
+                    *(f for f in response.findings if f not in assessed.findings),
+                ],
+                limitations=list(
+                    dict.fromkeys([*assessed.limitations, *response.limitations])
+                ),
+            )
+            if response.verdict == "needs_attention":
+                combined.update(verdict=response.verdict, summary=response.summary)
+            candidate = CodeReviewAssessment.model_validate(combined)
+        try:
+            validate_outcome_review(candidate, outcomes, project)
+        except InvalidOutcomeCitations as error:
+            assessed, pending = candidate, error.issues
+            raise
+        assessed = candidate
+
+    await generate_checked(provider, prompt(outcomes), validate, retry_request=retry)
+    assert assessed is not None
+    return assessed

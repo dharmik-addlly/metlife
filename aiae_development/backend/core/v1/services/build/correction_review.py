@@ -6,20 +6,102 @@ preserves every catalog identity and validates exact source citations before acc
 
 import hashlib
 import json
+import re
+from collections import Counter
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field, create_model
 
 from config.v1.build_config import BuildConfig
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.schemas import BuildModel, BuildProject
 from core.v1.services.build.structured_generation import generate_checked
 from model.api.v1.code_change import CodeReviewAssessment, CodeReviewFinding
+from utils.v1.errors import ProviderUnavailableError
+
+_CASE_SPAN = r"\bTC-(\d{3,})\b(?:\s*(?:[-–—]|through)\s*(?:TC-)?(\d{3,})\b)?"
+_NAMED_CASE = re.compile(_CASE_SPAN)
+_CASE_LIST = _CASE_SPAN + r"(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)" + _CASE_SPAN + r")*"
+_FIXTURE_VERB = r"(?:update|fix|correct|repair|revise|modify)\s+(?:the\s+)?"
+_FIXTURE_TARGETS = re.compile(
+    r"^\s*(?:(?:\d+[.)]|[-*•])\s+)?"
+    + _FIXTURE_VERB
+    + r"(?:(?:(?:independent|native|frozen|acceptance|test)\s+)*fixtures?"
+    + r"|(?:independent|native|frozen)(?:\s+acceptance)?\s+tests?)\s+"
+    + r"(?:for\s+)?(?P<targets>"
+    + _CASE_LIST
+    + r")",
+    re.IGNORECASE | re.MULTILINE,
+)
+_COUNT_WORDS = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+]
+_COUNTED_FIXTURES = re.compile(
+    _FIXTURE_VERB
+    + r"(\d+|"
+    + "|".join(_COUNT_WORDS)
+    + r")\s+(?:(?:malformed|independent|native|frozen|test)\s+)*fixtures\b",
+    re.IGNORECASE,
+)
+
+
+def _named_native_cases(text: str, allowed: set[str]) -> set[str]:
+    """Resolve literal case IDs and compact ranges only within the frozen inventory."""
+    found = set()
+    for first, last in _NAMED_CASE.findall(text):
+        if last:
+            found.update(
+                case
+                for case in allowed
+                if re.fullmatch(r"TC-\d{3,}", case)
+                and int(first) <= int(case[3:]) <= int(last)
+            )
+        elif f"TC-{first}" in allowed:
+            found.add(f"TC-{first}")
+    return found
+
+
+def _counted_fixture_group(quote: str, text: str, targets: set[str]) -> bool:
+    """Bind an explicit fixture count to a single corresponding original range/list."""
+    count = _COUNTED_FIXTURES.match(quote.strip())
+    if not count:
+        return False
+    word = count[1].lower()
+    size = int(word) if word.isdigit() else _COUNT_WORDS.index(word)
+    if size != len(targets):
+        return False
+    groups = [
+        match[0]
+        for match in re.finditer(_CASE_LIST, text)
+        if sum(
+            int(last or first) - int(first) + 1
+            for first, last in _NAMED_CASE.findall(match[0])
+        )
+        == size
+    ]
+    return bool(groups) and all(
+        _named_native_cases(g, targets) == targets for g in groups
+    )
 
 
 class CorrectionCriterion(BuildModel):
@@ -28,12 +110,212 @@ class CorrectionCriterion(BuildModel):
     criterion_id: str = Field(pattern=r"^COR-\d{3,}$")
     feedback_quote: str = Field(min_length=1, max_length=3000)
     obligation: str = Field(min_length=1, max_length=1500)
+    verification_case_id: str | None = Field(
+        default=None,
+        pattern=r"^TC-\d{3,}$",
+        description="Named native case to change. Null for an application correction.",
+    )
 
 
 class CorrectionCriteria(BuildModel):
     """Keep applicable corrections distinct from pending task scope."""
 
-    criteria: list[CorrectionCriterion] = Field(max_length=40)
+    criteria: list[CorrectionCriterion]
+
+
+class _MissingFixtureCases(ValueError):
+    """A directly requested native fixture has no independent review assignment."""
+
+
+def _complete_fixture_assignments(
+    catalog: CorrectionCriteria, feedback: tuple[AIMessage, ...], allowed: set[str]
+) -> bool:
+    """Bind a grouped fixture request to each named case without adding product work."""
+    if not allowed:
+        return False
+    sources = []
+    for message in feedback:
+        # Examples in fenced or block-quoted code do not assign fixture work.
+        prose = []
+        fence = ""
+        for line in message.text.splitlines():
+            stripped = line.lstrip()
+            marker = re.match(r"(`{3,}|~{3,})(.*)$", stripped)
+            if marker:
+                token, tail = marker.groups()
+                if not fence:
+                    fence = token
+                elif token.startswith(fence) and not tail.strip():
+                    fence = ""
+            elif (
+                not fence
+                and not stripped.startswith(">")
+                and not line.startswith(("    ", "\t"))
+            ):
+                prose.append(line)
+        directives = [
+            (_named_native_cases(match["targets"], allowed), " ".join(line.split()))
+            for line in prose
+            if (match := _FIXTURE_TARGETS.match(line))
+        ]
+        sources.append(("\n".join(prose), " ".join(message.text.split()), directives))
+    existing = {
+        (item.feedback_quote, item.obligation, item.verification_case_id)
+        for item in catalog.criteria
+    }
+    next_id = max((int(c.criterion_id[4:]) for c in catalog.criteria), default=0)
+    extra = []
+    for item in catalog.criteria:
+        match = _FIXTURE_TARGETS.match(item.obligation)
+        if not item.verification_case_id or not match:
+            continue
+        named = _named_native_cases(match["targets"], allowed)
+        if len(named) < 2:
+            continue
+        quote = " ".join(item.feedback_quote.split())
+        if item.verification_case_id not in named or not any(
+            quote in original
+            and (
+                any(
+                    named == ids and (quote in line or line in quote)
+                    for ids, line in directives
+                )
+                or _counted_fixture_group(quote, text, named)
+            )
+            for text, original, directives in sources
+        ):
+            raise _MissingFixtureCases(
+                "Bind each fixture to the cases requested by the original reviewer."
+            )
+        for case in sorted(named):
+            identity = (item.feedback_quote, item.obligation, case)
+            if identity not in existing:
+                next_id += 1
+                extra.append(
+                    item.model_copy(
+                        update={
+                            "criterion_id": f"COR-{next_id:03d}",
+                            "verification_case_id": case,
+                        }
+                    )
+                )
+                existing.add(identity)
+    for _, original, directives in sources:
+        scoped = [
+            (case, " ".join(quote.split()))
+            for quote, _, case in existing
+            if " ".join(quote.split()) in original
+        ]
+        for requested, line in directives:
+            assigned = {
+                case for case, quote in scoped if quote in line or line in quote
+            }
+            if len(requested) > 1 and (missing := requested - assigned):
+                raise _MissingFixtureCases(
+                    "Return a separate fixture correction for each requested case. "
+                    "Missing: " + ", ".join(sorted(missing))
+                )
+    catalog.criteria.extend(extra)
+    return bool(extra)
+
+
+class CorrectionSourceChoice(BuildModel):
+    """Select original source text or report that an obligation lacks support."""
+
+    criterion_id: str
+    source_number: int | None = Field(strict=True)
+
+
+class CorrectionSourceChoices(BuildModel):
+    """Return bindings only for the unresolved catalog rows."""
+
+    choices: list[CorrectionSourceChoice]
+
+
+async def _bind_unsupported_quotes(
+    provider: AIProvider,
+    request: AIRequest,
+    feedback: tuple[AIMessage, ...],
+    missing: list[CorrectionCriterion],
+) -> list[str]:
+    """Bind uncertain quotes to original feedback without changing valid rows."""
+    # A selection never spans messages. Even a long single-line machine diagnostic
+    # remains addressable within the catalog's existing 3000-character quote size.
+    segments = []
+    for message_number, message in enumerate(feedback, 1):
+        for line_number, line in enumerate(message.text.splitlines(), 1):
+            for start in range(0, len(line), 3000):
+                text = line[start : start + 3000]
+                if text.strip():
+                    segments.append(
+                        {
+                            "source_number": len(segments) + 1,
+                            "message": message_number,
+                            "line": line_number,
+                            "start": start,
+                            "text": text,
+                        }
+                    )
+    ids = {item.criterion_id for item in missing}
+
+    def validate(value: CorrectionSourceChoices) -> None:
+        """Require exactly one in-range or explicitly unsupported selection per row."""
+        if Counter(row.criterion_id for row in value.choices) != Counter(ids):
+            raise ValueError(
+                "Return one source choice for each of: " + ", ".join(sorted(ids))
+            )
+        if any(
+            row.source_number is not None
+            and not 1 <= row.source_number <= len(segments)
+            for row in value.choices
+        ):
+            raise ValueError(
+                f"Use an original feedback source from 1 to {len(segments)}, or null."
+            )
+
+    result = await generate_checked(
+        provider,
+        replace(
+            request,
+            system_instruction=render_prompt(
+                "build/model_generation_messages", "select_correction_sources"
+            ),
+            messages=(
+                AIMessage(
+                    role="user",
+                    text=json.dumps(
+                        {
+                            "unresolved_obligations": [
+                                {
+                                    "criterion_id": item.criterion_id,
+                                    "obligation": item.obligation,
+                                }
+                                for item in missing
+                            ],
+                            "original_feedback": segments,
+                        },
+                        ensure_ascii=False,
+                    ),
+                ),
+            ),
+            sources=tuple(
+                s for s in request.sources if s.category == "build_task_scope"
+            ),
+            response_schema=CorrectionSourceChoices,
+            prompt_version="build-correction-source-selection-v1",
+            thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
+        ),
+        validate,
+        max_attempts=1,
+    )
+    choices = {row.criterion_id: row.source_number for row in result.choices}
+    if unsupported := [key for key, number in choices.items() if number is None]:
+        return unsupported
+    for item in missing:
+        number = choices[item.criterion_id]
+        assert number is not None
+        item.feedback_quote = segments[number - 1]["text"]
+    return []
 
 
 class CorrectionEvidence(BuildModel):
@@ -57,7 +339,28 @@ class CorrectionCheck(BuildModel):
 class CorrectiveReview(CodeReviewAssessment):
     """Require source evidence beyond a general ready summary."""
 
-    correction_checks: list[CorrectionCheck] = Field(max_length=40)
+    correction_checks: list[CorrectionCheck]
+
+
+def corrective_review_schema(criteria: CorrectionCriteria) -> type[CorrectiveReview]:
+    """Show the provider the exact inventory while retaining host-side diagnostics."""
+    ids = [item.criterion_id for item in criteria.criteria]
+    if not ids:
+        return CorrectiveReview
+    check_type = create_model(
+        "CatalogCorrectionCheck",
+        __base__=CorrectionCheck,
+        __config__=ConfigDict(from_attributes=True),
+        criterion_id=(str, Field(json_schema_extra={"enum": ids})),
+    )
+    # Vertex can reject a large nested array with a catalog-sized minItems.
+    # reconcile_corrections checks the exact inventory after generation.
+    return create_model(
+        "CorrectiveReview",
+        __base__=CorrectiveReview,
+        __config__=ConfigDict(from_attributes=True),
+        correction_checks=(list[check_type], ...),
+    )
 
 
 async def correction_criteria(
@@ -66,6 +369,7 @@ async def correction_criteria(
     feedback: tuple[AIMessage, ...],
     *,
     root: Path | None = None,
+    native_case_ids: set[str] | None = None,
 ) -> CorrectionCriteria:
     """Extract once per exact feedback, task scope, instruction and model."""
     prompt = load_agent_prompt(AgentPromptName.BUILD_CORRECTION_CRITERIA)
@@ -78,6 +382,9 @@ async def correction_criteria(
             "thinking": gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
             "feedback": comments,
             "scope": [str(s.content) for s in scope],
+            "native_cases": sorted(native_case_ids)
+            if native_case_ids is not None
+            else None,
         },
         sort_keys=True,
     )
@@ -85,8 +392,8 @@ async def correction_criteria(
         hashlib.sha256(identity.encode()).hexdigest() + ".json"
     )
 
-    def validate(value: CorrectionCriteria) -> None:
-        """Reject duplicated identities and unsupported correction quotations."""
+    def unsupported_quotes(value: CorrectionCriteria) -> list[CorrectionCriterion]:
+        """Preserve literal source matches and identify unsupported quotations."""
         ids = [item.criterion_id for item in value.criteria]
         unsupported = []
         normalized = " ".join(comments.split())
@@ -108,35 +415,108 @@ async def correction_criteria(
                 None,
             )
             if literal is None:
-                unsupported.append(item.criterion_id)
+                unsupported.append(item)
             else:
                 item.feedback_quote = literal
-        if len(ids) != len(set(ids)) or unsupported:
-            raise ValueError(
-                "Use unique correction IDs and short literal feedback quotations. "
-                "Recopy exact capitalization and JSON escape characters; do not "
-                "decode or paraphrase. Unsupported quotation IDs: "
-                + ", ".join(unsupported)
-            )
+        for item in value.criteria:
+            if (
+                native_case_ids is not None
+                and item.verification_case_id
+                and item.verification_case_id not in native_case_ids
+            ):
+                raise ValueError(
+                    f"{item.verification_case_id} is outside this native case scope. "
+                    "Use an original applicable native ID for a fixture correction."
+                )
+            if (
+                item.verification_case_id
+                and not any(
+                    " ".join(item.feedback_quote.split())
+                    in " ".join(message.text.split())
+                    and item.verification_case_id
+                    in _named_native_cases(message.text, {item.verification_case_id})
+                    for message in feedback
+                )
+                and item not in unsupported
+            ):
+                raise ValueError(
+                    "Bind the fixture target to its case in the same feedback message."
+                )
+        if len(ids) != len(set(ids)):
+            raise ValueError("Use a unique ID for each distinct correction.")
+        return unsupported
 
     if path.is_file():
         value = CorrectionCriteria.model_validate_json(path.read_text())
-        validate(value)
-        return value
-    value = await generate_checked(
-        provider,
-        replace(
-            request,
-            system_instruction=prompt,
-            sources=scope,
-            messages=feedback,
-            response_schema=CorrectionCriteria,
-            prompt_version="build-corrections-v2",
-            thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
-        ),
-        validate,
+        if unsupported_quotes(value):
+            raise ValueError(
+                "Cached correction quotation has no support in the exact feedback."
+            )
+        try:
+            expanded = _complete_fixture_assignments(
+                value, feedback, native_case_ids or set()
+            )
+        except _MissingFixtureCases:
+            # Keep the previous file until a validated replacement can be saved.
+            pass
+        else:
+            if expanded:
+                save_snapshot(path, value)
+            return value
+    pending = path.with_suffix(".unbound")
+
+    async def bind(value: CorrectionCriteria) -> None:
+        """Keep the complete unapproved proposal across a targeted source selection."""
+        if missing := unsupported_quotes(value):
+            save_snapshot(pending, value)
+            if unsupported := await _bind_unsupported_quotes(
+                provider, request, feedback, missing
+            ):
+                # A proposal without source support must not pin all future runs
+                # to the same invented obligation. The next extraction starts clean.
+                with suppress(OSError):
+                    pending.unlink(missing_ok=True)
+                raise ProviderUnavailableError(
+                    "provider_invalid_response",
+                    message="A correction lacked supporting reviewer feedback: "
+                    + ", ".join(sorted(unsupported)),
+                )
+            unsupported_quotes(
+                value
+            )  # Recheck case ownership after binding source text.
+        if native_case_ids:
+            _complete_fixture_assignments(value, feedback, native_case_ids)
+
+    value = None
+    if pending.is_file():
+        value = CorrectionCriteria.model_validate_json(pending.read_bytes())
+        try:
+            await bind(value)
+        except _MissingFixtureCases:
+            value = None
+    if value is None:
+        value = await generate_checked(
+            provider,
+            replace(
+                request,
+                system_instruction=prompt,
+                sources=scope,
+                messages=feedback,
+                response_schema=CorrectionCriteria,
+                prompt_version="build-corrections-v2",
+                thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
+            ),
+            bind,
+        )
+    value = CorrectionCriteria(
+        criteria=[
+            item.model_copy(update={"criterion_id": f"COR-{index:03d}"})
+            for index, item in enumerate(value.criteria, 1)
+        ]
     )
     save_snapshot(path, value)
+    with suppress(OSError):
+        pending.unlink(missing_ok=True)
     return value
 
 
@@ -146,10 +526,21 @@ def reconcile_corrections(
     project: BuildProject,
 ) -> CodeReviewAssessment:
     """Require every catalog item and exact source evidence; open items block ready."""
-    expected = {item.criterion_id for item in criteria.criteria}
-    ids = [item.criterion_id for item in value.correction_checks]
-    if len(ids) != len(set(ids)) or set(ids) != expected:
-        raise ValueError("Assess every exact correction criterion once; omit none.")
+    expected = [item.criterion_id for item in criteria.criteria]
+    received = Counter(item.criterion_id for item in value.correction_checks)
+    missing = [key for key in expected if not received[key]]
+    unknown = [key for key in received if key not in expected]
+    duplicate = [key for key, count in received.items() if count > 1]
+    if missing or unknown or duplicate:
+        raise ValueError(
+            f"Assess every exact correction criterion once (expected {len(expected)}, "
+            f"received {received.total()}). "
+            f"missing: {', '.join(missing) or 'none'}; "
+            f"unknown: {', '.join(unknown) or 'none'}; "
+            f"duplicate: {', '.join(duplicate) or 'none'}. "
+            "Copy the catalog IDs exactly, including zeros, and retain source evidence "
+            "for every item."
+        )
     files = {file.path: file.content for file in project.files}
     invalid = []
     for check in value.correction_checks:

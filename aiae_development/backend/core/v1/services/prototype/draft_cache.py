@@ -47,7 +47,7 @@ from core.v1.services.prototype.application_revision import (
     has_document_end,
     revision_request,
 )
-from core.v1.services.prototype.schemas import PrototypeApplication
+from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import ConflictError, ProviderUnavailableError
@@ -69,6 +69,29 @@ def _current_review_feedback(history: list[str]) -> list[str]:
         )
         return [fixes, *history[index + 1 :]] if fixes else history[index:]
     return history
+
+
+def _actionable_stage_review(
+    stage: str, candidate: BaseModel | None, error: QualityReviewError
+) -> bool:
+    """Identify stage drafts that can resume a correction from saved review evidence."""
+    if not (
+        (
+            stage == "prototype"
+            and isinstance(candidate, (PrototypeApplication, PrototypePlan))
+        )
+        or (stage == "synthetic_data" and isinstance(candidate, SyntheticDataset))
+    ):
+        return False
+    review = ArtifactQualityReview.model_validate_json(error.detail)
+    return any(
+        finding.severity in {"blocker", "material"}
+        and finding.confidence in {"high", "medium"}
+        and finding.location.strip()
+        and finding.issue.strip()
+        and finding.correction.strip()
+        for finding in review.findings
+    )
 
 
 def _repair_request(
@@ -172,6 +195,7 @@ async def reviewed_draft(
         resumed: bool = False,
         replace_document: bool = False,
     ) -> AIRequest:
+        """Build a correction request from the saved draft and its review findings."""
         if isinstance(candidate, SyntheticDataset):
             feedback = feedback[-3:]
         notes = (
@@ -530,19 +554,17 @@ async def reviewed_draft(
                 rejected += 1
                 if not replace_document:
                     feedback_history.append(detail)
+            saved_repair = None
             if storage is not None and repair_candidate is not None:
-                await save_json(
-                    storage,
-                    repair_key,
-                    {
-                        "candidate": repair_candidate.model_dump(mode="json"),
-                        "feedback": detail,
-                        "feedback_history": feedback_history,
-                        "rejected_candidates": rejected,
-                        "pending_review": pending_review,
-                        "replace_document": replace_document,
-                    },
-                )
+                saved_repair = {
+                    "candidate": repair_candidate.model_dump(mode="json"),
+                    "feedback": detail,
+                    "feedback_history": feedback_history,
+                    "rejected_candidates": rejected,
+                    "pending_review": pending_review,
+                    "replace_document": replace_document,
+                }
+                await save_json(storage, repair_key, saved_repair)
             semantic_rejection = isinstance(exc, QualityReviewError)
             if pending_review:
                 raise
@@ -552,6 +574,19 @@ async def reviewed_draft(
                 if attempt > max_attempts or not (
                     replace_document or (review_repair_reserved and semantic_rejection)
                 ):
+                    if (
+                        reviewing
+                        and isinstance(exc, QualityReviewError)
+                        and storage is not None
+                        and saved_repair is not None
+                        and refresh_feedback is None
+                        and _actionable_stage_review(stage, repair_candidate, exc)
+                        and await read_json(storage, repair_key, 5_000_000)
+                        == saved_repair
+                    ):
+                        # The graph binds this draft to the failed command.
+                        # The worker permits one invalid-response recovery.
+                        exc.recoverable_response = True
                     raise
                 attempt_limit += 1
             if semantic_rejection:

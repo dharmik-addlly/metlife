@@ -34,9 +34,10 @@ from core.v1.services.build.drafting import (
     _reusable_build_check,
     _review_retry_feedback,
     _run_build_checks,
+    can_repair_verification,
     draft_build,
 )
-from core.v1.services.build.editing import ProjectRepair
+from core.v1.services.build.editing import DiagnosedSourceEdits, ProjectRepair
 from core.v1.services.build.model_generation import review_feedback
 from core.v1.services.build.native_contract import profile_hash
 from core.v1.services.build.prompt_context import (
@@ -46,14 +47,22 @@ from core.v1.services.build.prompt_context import (
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import (
     BuildBundle,
+    BuildDiagnosis,
     BuildReview,
     VerificationRevision,
 )
-from core.v1.services.build.validation import files_hash, input_manifest
+from core.v1.services.build.task_scope import RequestedSourceChange, TaskBuildScope
+from core.v1.services.build.validation import (
+    files_hash,
+    input_manifest,
+    reuse_approved_preview,
+    source_contract,
+)
 from core.v1.services.build.verification_generation import (
     coding_context,
     prototype_context,
     verification_checkpoint,
+    verification_policy,
 )
 from model.api.v1.code_change import CodeReviewAssessment
 from tests.agent_stream_results import _agent_result
@@ -66,7 +75,7 @@ from tests.build_runtime_fixture import (
 )
 from tests.test_build import project, reviewed_outcome, verification
 from tests.test_build_resilience import check
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import BuildChecksFailedError, ProviderUnavailableError
 
 
 def gate_failure():
@@ -101,6 +110,58 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             "</testsuite>"
         )
         self.assertIsNone(_browser_launch_failure(result))
+
+    def test_qa_repair_budget_counts_actual_changes_to_each_diagnosed_file(self):
+        settings = BuildConfig(
+            _env_file=None,
+            AIAE_BUILD_QA_REPAIR_ENABLED=True,
+            AIAE_BUILD_QA_REPAIR_LIMIT=3,
+        )
+        paths = [f"part-{n:03d}/test_fixture.py" for n in (5, 8, 13, 14, 15)]
+        first, repeated, disputed, fresh, other = paths
+
+        def revision(changed_paths, task_id="TASK-008"):
+            return VerificationRevision(
+                previous_sha256="before",
+                revised_sha256="after",
+                changed_paths=changed_paths,
+                explanation="Reviewed fixture correction",
+                task_id=task_id,
+            )
+
+        history = [
+            revision([first, repeated, disputed, other]),
+            revision([repeated]),
+            revision([repeated]),
+            revision([fresh], task_id="TASK-005"),
+        ]
+
+        def can_repair(affected, config=settings, task_id="TASK-008"):
+            return can_repair_verification(
+                history, task_id, config, ["verification/" + path for path in affected]
+            )
+
+        self.assertTrue(can_repair([disputed, fresh]))
+        self.assertFalse(can_repair([repeated]))
+        self.assertFalse(can_repair([repeated, fresh]))
+        self.assertFalse(can_repair([]))
+        self.assertFalse(
+            can_repair(
+                [fresh],
+                settings.model_copy(update={"AIAE_BUILD_QA_REPAIR_ENABLED": False}),
+            )
+        )
+        self.assertFalse(
+            can_repair(
+                [fresh], settings.model_copy(update={"AIAE_BUILD_QA_REPAIR_LIMIT": 0})
+            )
+        )
+        history.extend([revision(["verification/" + disputed]), revision([disputed])])
+        self.assertFalse(can_repair([disputed]))
+        history.extend(
+            [revision([fresh], task_id=None), revision([fresh], task_id=None)]
+        )
+        self.assertFalse(can_repair([fresh], task_id=None))
 
     async def test_verifier_import_preflight_sends_exact_test_file_to_repair(self):
         suite = verification()
@@ -240,6 +301,69 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(revisions, [])
         self.assertEqual(draft.await_args.args[2:4], ({"TC-001"}, {"REQ-001"}))
 
+    async def test_prior_failed_bundle_repairs_new_file_with_full_history(self):
+        suite = verification()
+        request = initial_request(build_evidence())
+        profile = build_test_profile()
+        target = suite.files[0].path
+        diagnosis = BuildDiagnosis(
+            category="verification",
+            explanation="Fixture failed",
+            evidence="The fixture used in this case cannot establish its premise.",
+            affected_paths=["verification/" + target],
+        )
+        historical = VerificationRevision(
+            task_id="active",
+            previous_sha256="before",
+            revised_sha256="after",
+            changed_paths=["different/test_http.py"],
+            explanation="Previous correction",
+        )
+        repaired = suite.model_copy(deep=True)
+        corrected = historical.model_copy(update={"changed_paths": [target]})
+        previous = SimpleNamespace(
+            status="checks_failed",
+            verification=suite,
+            verification_policy_sha256=verification_policy(request, suite, profile),
+            verification_revisions=[historical],
+            diagnoses=[diagnosis],
+        )
+        with (
+            TemporaryDirectory() as folder,
+            patch(
+                "core.v1.services.build.drafting.revise_verification",
+                AsyncMock(return_value=(repaired, corrected)),
+            ) as repair,
+        ):
+            settings = BuildConfig(
+                AIAE_BUILD_ROOT=Path(folder),
+                AIAE_BUILD_QA_REPAIR_ENABLED=True,
+                AIAE_BUILD_QA_REPAIR_LIMIT=1,
+            )
+            args = (
+                object(),
+                request,
+                profile,
+                previous,
+                settings,
+                "image",
+                {"TC-001"},
+                {"REQ-001"},
+                lambda *_: None,
+                "previous-id",
+            )
+            updated, history = await _prepare_verification(*args, task_id="active")
+            self.assertIs(updated, repaired)
+            self.assertEqual(history[:-1], [historical])
+            self.assertEqual(history[-1].previous_artifact_id, "previous-id")
+            previous.verification_revisions = history
+            retained, history_again = await _prepare_verification(
+                *args, task_id="active"
+            )
+            self.assertIs(retained, suite)
+            self.assertEqual(history_again, history)
+            repair.assert_awaited_once()
+
     async def test_inherited_review_repairs_the_reported_test_file(self):
         evidence = build_evidence()
         request = initial_request(evidence)
@@ -270,6 +394,12 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             revision.model_copy(update={"task_id": task_id})
             for task_id in (None, "TASK-001", "TASK-003")
         ]
+        earlier_repairs.extend(
+            revision.model_copy(
+                update={"task_id": "TASK-009", "changed_paths": ["other/test_api.py"]}
+            )
+            for _ in range(3)
+        )
         previous.verification_revisions = earlier_repairs
         rejection = QualityReviewError(
             ArtifactQualityReview(
@@ -520,6 +650,40 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         )
         provider.generate.assert_not_awaited()
 
+    async def test_diagnosis_sees_the_reviewed_reason_for_the_executed_fixture(self):
+        suite = verification()
+        result = check(passed=False, names=[suite.cases[0].test_name])
+        result.verification_sha256 = files_hash(suite.files)
+        change = VerificationRevision(
+            previous_sha256="previous",
+            revised_sha256=result.verification_sha256,
+            changed_paths=[suite.files[0].path],
+            explanation="Verify that the receipt belongs to the selected record.",
+        )
+        diagnosis = BuildDiagnosis(
+            category="application",
+            explanation="Wrong receipt",
+            evidence="The result belongs to another record.",
+            affected_paths=["app.py"],
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=SimpleNamespace(output=diagnosis))
+        )
+        for sha, expected in [(result.verification_sha256, True), ("obsolete", False)]:
+            change.revised_sha256 = sha
+            await diagnose_failure(
+                provider,
+                initial_request(build_evidence()),
+                project(),
+                result,
+                suite,
+                verification_revision=change,
+            )
+            sent = provider.generate.call_args.args[0]
+            self.assertEqual(
+                any(change.explanation in m.text for m in sent.messages), expected
+            )
+
     async def test_source_gate_diagnosis_repairs_once_then_reexecutes_real_gate(self):
         before, after = profiled_project(500), profiled_project()
         provider = ProfiledBuildProvider(
@@ -576,6 +740,61 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         schemas = [r.response_schema for r in provider.requests]
         self.assertIn(DiagnosedRepair, schemas)
         self.assertNotIn(ProjectRepair, schemas)
+
+    async def test_saved_source_invalid_under_current_rules_is_repaired_before_checks(
+        self,
+    ):
+        after = profiled_project()
+        before = after.model_copy(deep=True)
+        before.files[
+            0
+        ].content += '\nimport os\nmodel = os.getenv("VERTEX_MODEL", "retired")\n'
+        provider = ProfiledBuildProvider(
+            [
+                _agent_result(verification(), "qa"),
+                _agent_result(project_repair(before, after), "repair"),
+                _agent_result(
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "review",
+                ),
+            ]
+        )
+        drafting = "core.v1.services.build.drafting."
+        with (
+            TemporaryDirectory() as directory,
+            patch(drafting + "image_identity", AsyncMock(return_value="sha256:test")),
+            patch(
+                drafting + "_recover_build_attempt",
+                return_value=(
+                    Path(directory) / ("a" * 64 + ".json"),
+                    BuildCheckpoint(
+                        workspace_key=uuid4().hex, phase="checks", project=before
+                    ),
+                    "b" * 64,
+                ),
+            ),
+            patch(
+                drafting + "DockerBuildRunner.check", AsyncMock(return_value=check())
+            ) as runner,
+        ):
+            result = await draft_build(
+                provider,
+                build_evidence(),
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=False,
+                    AIAE_BUILD_ROOT=Path(directory),
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+            )
+        self.assertEqual(result.output.status, "checks_passed")
+        runner.assert_awaited_once()
+        self.assertEqual(runner.await_args.args[0].files[0], after.files[0])
 
     async def test_timed_out_coding_turn_checks_saved_candidate(self):
         await self._check_saved_candidate(TimeoutError("Coding timed out."))
@@ -637,7 +856,10 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_stalled_repair_checks_an_unexecuted_saved_edit_first(self):
         await self._check_stalled_repair(saved_edit=True)
 
-    async def _check_stalled_repair(self, *, saved_edit):
+    async def test_truncated_repair_rechecks_anchored_changes_to_diagnosed_files(self):
+        await self._check_stalled_repair(saved_edit=False, truncated=True)
+
+    async def _check_stalled_repair(self, *, saved_edit, truncated=False):
         before, after = profiled_project(500), profiled_project()
         results = iter([check(passed=False), check()])
 
@@ -657,13 +879,28 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 args[-1](after, None)
             raise CodingStalled("Inspections stalled.")
 
-        provider = ProfiledBuildProvider(
+        class RecordingProvider(ProfiledBuildProvider):
+            async def generate(self, request):
+                if truncated and request.response_schema is ProjectRepair:
+                    self.requests.append(request)
+                    raise ProviderUnavailableError("provider_output_truncated")
+                return await super().generate(request)
+
+        patch_value = project_repair(before, after)
+        provider = RecordingProvider(
             [
                 _agent_result(verification(), "qa"),
                 *(
                     []
                     if saved_edit
-                    else [_agent_result(project_repair(before, after), "repair")]
+                    else [
+                        _agent_result(
+                            DiagnosedSourceEdits(edits=patch_value.edits)
+                            if truncated
+                            else patch_value,
+                            "repair",
+                        )
+                    ]
                 ),
                 _agent_result(
                     CodeReviewAssessment(
@@ -700,6 +937,31 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
         self.assertEqual(result.output.status, "checks_passed")
+        if truncated:
+            repairs = [
+                r
+                for r in provider.requests
+                if r.response_schema in {ProjectRepair, DiagnosedSourceEdits}
+            ]
+            self.assertEqual(
+                [r.response_schema for r in repairs],
+                [ProjectRepair, DiagnosedSourceEdits],
+            )
+            for request in repairs:
+                scope = "Implement all approved tasks within the current"
+                self.assertIn(scope, request.system_instruction)
+                self.assertFalse(
+                    any(scope in message.text for message in request.messages)
+                )
+            file_payload = json.loads(
+                repairs[-1].messages[-1].text.split("diagnosis:\n", 1)[1]
+            )
+            self.assertEqual(file_payload, [before.files[0].model_dump()])
+            self.assertEqual(
+                runner.await_args.args[0].files[1:],
+                runner.await_args_list[0].args[0].files[1:],
+            )
+            self.assertEqual(result.output.verification.files, verification().files)
         self.assertEqual(
             [call.args[0].files[0] for call in runner.await_args_list],
             [before.files[0], after.files[0]],
@@ -813,6 +1075,151 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         )
         review.project_sha256 = "different-source"
         self.assertEqual(_review_retry_feedback(previous, prior_check), "")
+
+    async def test_recovered_fixture_must_pass_current_review_before_coding(self):
+        baseline = verification()
+        revised = baseline.model_copy(deep=True)
+        revised.files[0].content += "\n# Independently repaired setup"
+        recovered = BuildCheckpoint(
+            workspace_key=uuid4().hex, project=profiled_project(), verification=revised
+        )
+        prefix = "core.v1.services.build.drafting."
+        rejected = ValueError("Retain the required negative outcome")
+        with (
+            TemporaryDirectory() as directory,
+            patch(prefix + "image_identity", AsyncMock(return_value="sha256:fixed")),
+            patch(
+                prefix + "_prepare_verification", AsyncMock(return_value=(baseline, []))
+            ),
+            patch(
+                prefix + "_recover_build_attempt",
+                return_value=(Path(directory) / "state", recovered, "b" * 64),
+            ),
+            patch(
+                prefix + "check_verification", AsyncMock(side_effect=rejected)
+            ) as review,
+            patch(prefix + "code_with_tools", AsyncMock()) as coder,
+            patch(prefix + "DockerBuildRunner.check", AsyncMock()) as runner,
+        ):
+            with self.assertRaisesRegex(
+                ValueError, "Retain the required negative outcome"
+            ):
+                await draft_build(
+                    ProfiledBuildProvider([]),
+                    build_evidence(),
+                    BuildConfig(
+                        _env_file=None,
+                        AIAE_BUILD_ROOT=Path(directory),
+                        AIAE_BUILD_PROFILES=[build_test_profile()],
+                        AIAE_BUILD_AGENT_ENABLED=True,
+                    ),
+                )
+            self.assertIs(review.await_args.args[2], recovered.verification)
+            coder.assert_not_awaited()
+            runner.assert_not_awaited()
+            self.assertIsNone(recovered.verification_policy_sha256)
+
+    async def test_finished_source_revision_cannot_pass_on_original_frozen_product(
+        self,
+    ):
+        note = "Correct the route response."
+        evidence = replace(
+            build_evidence(), review_messages=(AIMessage(role="user", text=note),)
+        )
+        plan, _ = source_contract(evidence)
+        task = plan.plan.tasks[0]
+        profile = build_test_profile()
+        before = reuse_approved_preview(profiled_project(500), evidence)
+        after = reuse_approved_preview(profiled_project(), evidence)
+        previous = BuildBundle(
+            prompt_version="unit",
+            inputs=input_manifest(evidence),
+            status="checks_passed",
+            project=before,
+            verification=verification(),
+            checks=[check()],
+            model_calls=0,
+            latency_ms=0,
+            workspace_key=uuid4().hex,
+            runtime=profile,
+        )
+        guard = RequestedSourceChange(files_hash(before.files), note)
+        prefix = "core.v1.services.build.drafting."
+        for label, original, change, patch_result in [
+            ("unmodified product", before, guard, project_repair(before, after)),
+            ("fixture work only", before, None, None),
+            ("sibling already corrected product", after, guard, None),
+            (
+                "metadata-only product repair",
+                before,
+                guard,
+                ProjectRepair(limitations=["recorded note"]),
+            ),
+        ]:
+            with self.subTest(case=label), TemporaryDirectory() as temp:
+                old = previous.model_copy(update={"project": original})
+                scope = TaskBuildScope(
+                    task,
+                    tuple(t.task_id for t in plan.plan.tasks),
+                    previous=old,
+                    revision_fingerprint="review",
+                    requested_source_change=change,
+                )
+                provider = ProfiledBuildProvider(
+                    [_agent_result(patch_result, "p")] * 3 if patch_result else []
+                )
+                with (
+                    patch(
+                        prefix + "image_identity", AsyncMock(return_value="sha256:test")
+                    ),
+                    patch(
+                        prefix + "_prepare_verification",
+                        AsyncMock(return_value=(old.verification, [])),
+                    ),
+                    patch(prefix + "code_with_tools", AsyncMock(return_value=original)),
+                    patch(
+                        prefix + "DockerBuildRunner.check",
+                        AsyncMock(return_value=check()),
+                    ) as runner,
+                    patch(
+                        prefix + "_review_build_attempt", AsyncMock(return_value=True)
+                    ) as reviewer,
+                ):
+                    job = draft_build(
+                        provider,
+                        evidence,
+                        BuildConfig(
+                            _env_file=None,
+                            AIAE_BUILD_PROFILES=[profile],
+                            AIAE_BUILD_AGENT_ENABLED=True,
+                            AIAE_BUILD_ROOT=Path(temp),
+                            AIAE_BUILD_VERIFICATION_PROBES=0,
+                        ),
+                        task_scope=scope,
+                    )
+                    if label == "metadata-only product repair":
+                        with self.assertRaisesRegex(
+                            BuildChecksFailedError, "still open"
+                        ):
+                            await job
+                        runner.assert_not_awaited()
+                        reviewer.assert_not_awaited()
+                    else:
+                        result = await job
+                        self.assertEqual(result.output.status, "checks_passed")
+                        self.assertEqual(
+                            result.output.project.files,
+                            after.files if patch_result else original.files,
+                        )
+                        reviewer.assert_awaited_once()
+                    patches = [
+                        r
+                        for r in provider.requests
+                        if r.response_schema is ProjectRepair
+                    ]
+                    self.assertEqual(bool(patches), patch_result is not None)
+                    if patches:
+                        self.assertIn(note, patches[0].messages[-1].text)
 
     async def test_unchanged_stalled_revision_repairs_source_before_rechecking(self):
         evidence = replace(

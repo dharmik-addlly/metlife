@@ -9,7 +9,7 @@ import { useState } from "react";
 import StatusIndicator from "../../../util/StatusIndicator";
 import { LoaderStatus } from "../../../util/Loader";
 import { CheckLogOutput } from "./LiveBuildTasks";
-import { checkOutcome, latestBaseline } from "./buildPresentation";
+import { checkOutcome, latestBaseline, reviewForCheck } from "./buildPresentation";
 import "./LiveBuildTasks.css";
 
 function duration(milliseconds) {
@@ -55,7 +55,7 @@ export default function BuildChecksReview({ value, loading, error, historical = 
   const checks = value?.checks ?? [];
   const current = latestBaseline(checks);
   const outcome = current ? checkOutcome(current) : null;
-  const latestReview = (value?.reviews ?? []).findLast((review) => review.project_sha256 === current?.project_sha256)?.assessment;
+  const latestReview = reviewForCheck(value?.reviews, current)?.assessment;
   if (!checks.length) return <section className="flex min-h-60 flex-1 items-center justify-center py-6" aria-label="Build checks">
     <EmptyState icon={ClipboardDocumentCheckIcon} size="sm" className="w-full max-w-xl"
       title="No validation results yet"

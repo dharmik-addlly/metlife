@@ -381,6 +381,7 @@ class ContextPackageService:
                     System.workspace_id == principal.workspace_id,
                 )
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
             locked_conversation = await session.scalar(
                 select(Conversation)

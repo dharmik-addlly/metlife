@@ -185,7 +185,7 @@ def _quote_location(
 
 
 _NEED_ID = re.compile(r"\b[A-Z][A-Z0-9_]*-[0-9]+\b")
-_COVERAGE_ID = re.compile(r"^\s*(?:\*\*|`)?([\w-]+)(?=[\s:`*]|$)")
+COVERAGE_ID = re.compile(r"^\s*(?:\*\*|`)?([\w-]+)(?=[\s:`*]|$)")
 
 
 def source_need_inventory(sources: tuple[AISource, ...]) -> dict[str, str]:
@@ -287,6 +287,7 @@ async def review_artifact(
     enforce_source_inventory: bool = True,
     coverage_subjects: dict[str, tuple[str, str]] | None = None,
     coverage_citations: dict[str, tuple[str, str]] | None = None,
+    coverage_case_names: dict[str, str] | None = None,
     coverage_references: dict[str, dict[str, tuple[str, str]]] | None = None,
     retry_invalid_response: bool = True,
     storage: ArtifactStorage | None = None,
@@ -569,7 +570,7 @@ async def review_artifact(
         by_subject = {}
         for index, check in enumerate(review.coverage):
             check.candidate_location = _candidate_pointer(check.candidate_location)
-            if match := _COVERAGE_ID.match(check.evidence):
+            if match := COVERAGE_ID.match(check.evidence):
                 by_subject.setdefault(match[1], []).append(index)
         if coverage_subjects or coverage_citations:
             for key, (location, claim) in (coverage_subjects or {}).items():
@@ -630,9 +631,18 @@ async def review_artifact(
                         continue
                     entry.candidate_location, entry.candidate_quote = reference
                 quote = entry.candidate_quote or ""
+                quote_matches = entry.status == "covered" and _matches_scoped_quote(
+                    path, quote, source
+                )
+                case_name = (coverage_case_names or {}).get(key)
+                if (
+                    quote_matches
+                    and case_name
+                    and entry.candidate_location == f"{path}:{case_name}"
+                ):
+                    entry.candidate_location = path
                 if entry.status == "covered" and (
-                    entry.candidate_location != path
-                    or not _matches_scoped_quote(path, quote, source)
+                    entry.candidate_location != path or not quote_matches
                 ):
                     invalid.append(
                         f"{key}: cite executable evidence from its own case in {path}"
@@ -645,9 +655,14 @@ async def review_artifact(
                             "candidate_location": entry.candidate_location[:160],
                             "expected_location": path[:160],
                             "quote_present": bool(quote.strip()),
+                            "quote_matches_case": quote_matches,
                         }
                     )
-                    citation_repairs[key] = {"path": path, "case_body": source}
+                    citation_repairs[key] = {
+                        "path": path,
+                        "case_body": source,
+                        "references": (coverage_references or {}).get(key, {}),
+                    }
         for index, check in enumerate(review.coverage):
             if (
                 not require_candidate_quotes

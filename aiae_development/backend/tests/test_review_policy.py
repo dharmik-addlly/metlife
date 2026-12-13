@@ -1,5 +1,6 @@
 """Optional lifecycle reviews advance without recording a human signature."""
 
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -182,8 +183,9 @@ class PendingReviewPolicyTests(RequirementsLifecycleCase):
             }
         )
 
-    async def test_named_reviewer_can_resume_context_created_by_someone_else(self):
+    async def _assign_pending_context(self):
         reviewer = await self._add_project_reviewer()
+        package_id = await self.draft_context()
         await SystemService.update(
             self.session,
             self.principal,
@@ -193,36 +195,44 @@ class PendingReviewPolicyTests(RequirementsLifecycleCase):
             ),
             uuid4(),
         )
-        package_id = await self.approve_context(reviewer=reviewer)
-        self._event_data(self.requirements_started_response, "requirements_completed")
+        return reviewer, package_id
+
+    async def test_named_reviewer_can_resume_context_created_by_someone_else(self):
+        reviewer, package_id = await self._assign_pending_context()
+        self.provider = LifecycleProvider([requirements_result(package_id)])
+        with patch.object(self, "principal", reviewer):
+            response = await self._stream(
+                {
+                    "action": "decide_context_package",
+                    "package_artifact_id": str(package_id),
+                    "decision": "approve",
+                }
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        self._event_data(response, "requirements_completed")
         approval = await self.session.scalar(
             select(Approval).where(Approval.subject_id == package_id)
         )
         self.assertEqual(approval.approver_id, reviewer.user_id)
         self.assertEqual(approval.status, ApprovalStatus.APPROVED)
 
-    async def test_workspace_admin_can_approve_for_another_named_reviewer(self):
-        reviewer = await self._add_project_reviewer()
-        await SystemService.update(
-            self.session,
-            self.principal,
-            self.system.id,
-            SystemUpdateRequest(
-                review_gate_approvers={ReviewGate.CONTEXT: reviewer.user_id}
-            ),
-            uuid4(),
+    async def test_workspace_admin_cannot_approve_for_another_named_reviewer(self):
+        reviewer, package_id = await self._assign_pending_context()
+        response = await self._stream(
+            {
+                "action": "decide_context_package",
+                "package_artifact_id": str(package_id),
+                "decision": "approve",
+            }
         )
-        package_id = await self.approve_context()
+        self.assertEqual(response.status_code, 403, response.text)
         approval = await self.session.scalar(
             select(Approval).where(Approval.subject_id == package_id)
         )
-        self.assertEqual(approval.status, ApprovalStatus.APPROVED)
-        self.assertEqual(approval.approver_id, self.principal.user_id)
-        grant = await self.session.get(
-            AccessAssignment, approval.authority_assignment_id
-        )
-        self.assertEqual(grant.role_key, RoleKey.WORKSPACE_ADMIN)
-        self.assertEqual(grant.workspace_id, self.system.workspace_id)
+        self.assertEqual(approval.status, ApprovalStatus.PENDING)
+        self.assertEqual(approval.reviewer_ids, [str(reviewer.user_id)])
+        self.assertIsNone(approval.approver_id)
+        self.assertIsNone(approval.authority_assignment_id)
 
     async def test_legacy_reviewer_pool_is_frozen_and_only_one_can_approve(self):
         first = await self._add_project_reviewer()
@@ -251,15 +261,6 @@ class PendingReviewPolicyTests(RequirementsLifecycleCase):
             )
         )
 
-        await SystemService.update(
-            self.session,
-            self.principal,
-            self.system.id,
-            SystemUpdateRequest(
-                review_gate_approvers={ReviewGate.REQUIREMENTS: self.principal.user_id}
-            ),
-            uuid4(),
-        )
         system_id = self.system.id
         request = RequirementsDecisionRequest(
             artifact_id=artifact_id, decision=ContextDecision.APPROVE
@@ -299,6 +300,18 @@ class PendingReviewPolicyTests(RequirementsLifecycleCase):
             AccessAssignment, record.authority_assignment_id
         )
         self.assertEqual(authority.role_key, RoleKey.REVIEWER)
+        await SystemService.update(
+            self.session,
+            self.principal,
+            self.system.id,
+            SystemUpdateRequest(
+                review_gate_approvers={ReviewGate.REQUIREMENTS: self.principal.user_id}
+            ),
+            uuid4(),
+        )
+        await self.session.refresh(record)
+        self.assertEqual(record.reviewer_ids, [str(first.user_id), str(second.user_id)])
+        self.assertEqual(record.approver_id, second.user_id)
         with self.assertRaises(ConflictError):
             await decide(second)
 

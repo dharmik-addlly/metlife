@@ -78,6 +78,7 @@ class AgentWorkflowService(
         approved_plan_id: UUID | None = None,
         recovery_checkpoint_id: str | None = None,
         resume_interrupted_build: bool = False,
+        revision_approval_id: UUID | None = None,
     ) -> PreparedAgentStream:
         """Prepare stream for the next backend operation."""
         if isinstance(
@@ -264,6 +265,11 @@ class AgentWorkflowService(
                     invocation.state,
                     runtime,
                     recovery_checkpoint_id=recovery_checkpoint_id,
+                    **(
+                        {"revision_approval_id": revision_approval_id}
+                        if revision_approval_id
+                        else {}
+                    ),
                     **(
                         {"resume_interrupted_build": True}
                         if resume_interrupted_build

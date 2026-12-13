@@ -2,12 +2,20 @@
 
 import json
 import unittest
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from uuid import uuid4
 
+from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.build.editing import ProjectRepair, apply_repair
 from core.v1.services.build.runtime_seeds import attach_runtime_seeds, prompt_project
 from core.v1.services.build.schemas import ProjectFile
+from core.v1.services.build.task_revision import (
+    TaskRevisionSelection,
+    revision_selection,
+)
 from core.v1.services.build.task_scope import (
     TaskBuildScope,
     coding_contract,
@@ -15,9 +23,50 @@ from core.v1.services.build.task_scope import (
 )
 from core.v1.services.build.validation import source_contract
 from core.v1.services.github.delivery_naming import commit_message, delivery_names
+from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.build_fixture import build_evidence
 from tests.test_build import project
 from utils.v1.errors import ConflictError
+
+
+class TaskRevisionSelectionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_legacy_or_unquoted_assignments_are_reclassified(self):
+        feedback = "Correct the response and record its result."
+        evidence = replace(
+            build_evidence(), review_messages=(AIMessage(role="user", text=feedback),)
+        )
+        plan, _ = source_contract(evidence)
+        previous = SimpleNamespace(project=project())
+        selected = TaskRevisionSelection(
+            targets=[
+                dict(
+                    task_id="TASK-001",
+                    kind="application_source",
+                    feedback_quote="Correct the response",
+                )
+            ],
+            rationale="The product response must change.",
+        )
+        invalid = selected.model_copy(deep=True)
+        invalid.targets[0].feedback_quote = "invented instruction"
+        provider = LifecycleProvider(
+            [
+                _agent_result(value, "selection")
+                for value in (invalid, selected, selected)
+            ]
+        )
+        with TemporaryDirectory() as temp:
+            args = (provider, evidence, previous, plan, Path(temp))
+            self.assertEqual(await revision_selection(*args), selected)
+            self.assertEqual(len(provider.requests), 2)
+            self.assertEqual(await revision_selection(*args), selected)
+            self.assertEqual(len(provider.requests), 2)
+            cache = next((Path(temp) / "task-revisions").glob("*.json"))
+            cache.write_text(
+                json.dumps(dict(task_ids=["TASK-001"], rationale="Old text"))
+            )
+            self.assertEqual(await revision_selection(*args), selected)
+            self.assertEqual(len(provider.requests), 3)
 
 
 class TaskScopeTests(unittest.TestCase):

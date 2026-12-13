@@ -13,9 +13,12 @@ disposable workspace under the profile's network policy.
 Implement evidenced operations through their real callers. Preserve required
 automation, roles, durable state, recovery and configurable integrations. Missing
 external prerequisites require an honest unavailable state or capability gap. Use
-only evidenced fallbacks. For approved time-triggered notifications, separate
-the evaluation and durable, idempotent event writes from the read-only listing.
-Provide the approved user-facing notification and preference controls.
+only evidenced fallbacks. When the project requires scheduled work, run it
+independently of read requests and make its effects safe to replay. Connect
+approved user controls to the state and behavior they govern.
+For hosted model integrations, read the deployed model ID from configuration.
+Document the setting and exercise its absence and a provider outage. Return the
+approved unavailable or pending outcome when generation cannot run.
 Reuse existing patterns and maintained libraries. Keep
 shared code small and avoid scaffolding unrelated to delivery.
 

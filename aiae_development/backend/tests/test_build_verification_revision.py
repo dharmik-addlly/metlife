@@ -1,5 +1,6 @@
 """Separate diagnosed QA corrections from application edits and acceptance scope."""
 
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,32 +8,143 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import (
     BuildDiagnosis,
     ProjectFile,
     VerificationFileRepair,
 )
+from core.v1.services.build.validation import files_hash
 from core.v1.services.build.verification_revision import (
     check_inherited_fixtures,
     inherited_test_diagnosis,
+    reject_dropped_mapping_assertions,
     revise_verification,
 )
+from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
 from tests.build_runtime_fixture import build_test_profile
-from tests.test_build import verification
+from tests.test_build import project, verification
+from tests.test_build_resilience import check
 from utils.v1.errors import ProviderUnavailableError
 
 
 class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
+    table_case = (
+        "def test_home():\n"
+        "    samples = {'abc': 'ABC', 'def': 'DEF'}\n"
+        "    for key, result in samples.items():\n"
+        "        actual = key.upper()\n"
+        "        assert actual == result\n"
+    )
+
+    def test_repair_preserves_previously_compared_mapping_values(self):
+        previous = self.table_case
+        dropped = previous.replace("actual == result", "actual.isupper()")
+        with self.assertRaisesRegex(ValueError, "each mapped value 'result'"):
+            reject_dropped_mapping_assertions(
+                previous, dropped, "test.py", {"test_home"}
+            )
+        for comparison in ("result == actual.strip()", "actual == samples[key]"):
+            with self.subTest(comparison=comparison):
+                revised = previous.replace("actual == result", comparison)
+                reject_dropped_mapping_assertions(
+                    previous, revised, "test.py", {"test_home"}
+                )
+
+    def test_existing_unused_indices_and_other_test_functions_are_ignored(self):
+        previous = self.table_case
+        dropped = previous.replace("actual == result", "actual.isupper()")
+        reject_dropped_mapping_assertions(previous, dropped, "test.py", {"test_other"})
+        for original, revised in (
+            (dropped, dropped + "        assert key\n"),
+            (
+                previous.replace(
+                    "assert actual", "result = key.upper()\n        assert actual"
+                ),
+                dropped,
+            ),
+            (
+                "def test_home():\n    for i, x in enumerate(['a']):\n"
+                "        assert i == x.count('b')\n",
+                "def test_home():\n    for i, x in enumerate(['a']):\n"
+                "        assert x\n",
+            ),
+        ):
+            reject_dropped_mapping_assertions(
+                original, revised, "test.py", {"test_home"}
+            )
+
+    async def test_stale_cached_and_fresh_weak_repairs_are_corrected(self):
+        previous, provider = self.fixture()
+        file = previous.verification.files[0]
+        file.content = self.table_case
+        bad = VerificationFileRepair(
+            files=[
+                ProjectFile(
+                    path=file.path,
+                    content=file.content.replace(
+                        "actual == result", "actual.isupper()"
+                    ),
+                )
+            ],
+            explanation="Check an incidental property",
+        )
+        good = VerificationFileRepair(
+            files=[
+                ProjectFile(
+                    path=file.path,
+                    content=file.content.replace(
+                        "actual == result", "actual.strip() == result"
+                    ),
+                )
+            ],
+            explanation="Normalize whitespace while retaining each expected result",
+        )
+        provider.generate.side_effect = [
+            SimpleNamespace(output=bad),
+            SimpleNamespace(output=good),
+        ]
+        with TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "revision.json"
+            cache.write_text(bad.model_dump_json())
+            with (
+                patch(
+                    "core.v1.services.build.verification_revision.verification_checkpoint",
+                    return_value=cache,
+                ),
+                patch(
+                    "core.v1.services.build.verification_revision.check_verification",
+                    new_callable=AsyncMock,
+                ) as review,
+            ):
+                suite, _ = await revise_verification(
+                    provider,
+                    initial_request(build_evidence()),
+                    previous,
+                    {"TC-001"},
+                    {"REQ-001"},
+                    None,
+                    Path(tmp),
+                )
+            self.assertEqual(
+                VerificationFileRepair.model_validate_json(cache.read_bytes()), good
+            )
+        self.assertEqual(suite.files, good.files)
+        self.assertEqual(provider.generate.await_count, 2)
+        review.assert_awaited_once()
+
     def fixture(self, path=None):
         suite = verification()
         selected = path or suite.files[0].path
         previous = SimpleNamespace(
             verification=suite,
+            project=project(),
             checks=[
                 SimpleNamespace(
                     image_id="sha256:test",
+                    project_sha256="prior",
                     log="Actual native strict-mode error",
                     model_dump=lambda: {"log": "Actual native strict-mode error"},
                 )
@@ -59,6 +171,108 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
             generate=AsyncMock(return_value=SimpleNamespace(output=repair))
         )
         return previous, provider
+
+    async def test_repair_review_can_compare_source_bound_alternative_proof(self):
+        previous, provider = self.fixture()
+        test = ProjectFile(
+            path="tests/test_private.py",
+            content=(
+                "def test_tc_001_controlled_response():\n"
+                "    assert receipt.value == expected\n"
+            ),
+        )
+        unrelated = ProjectFile(
+            path="tests/test_other.py", content="def test_extra(): pass"
+        )
+        previous.project.files.extend([test, unrelated])
+        report = (
+            '<testsuite><testcase name="test_tc_001_controlled_response"/></testsuite>'
+        )
+        completed = check(passed=False).model_copy(
+            update={
+                "project_sha256": files_hash(previous.project.files),
+                "test_reports": {"developer/internal.xml": report},
+            }
+        )
+        previous.checks = [completed]
+        revised = provider.generate.return_value.output
+        verdict = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="TC-001 GET / succeeds",
+                    status="covered",
+                    explanation="The original response remains required.",
+                    candidate_location="test_http.py",
+                    candidate_quote="self.assertEqual(status[0],'200 OK')",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        profile = build_test_profile().model_copy(
+            update={
+                "acceptance_server": ["python", "app.py"],
+                "developer_reports": ["internal.xml"],
+                "developer_test_globs": ["tests/test_*.py"],
+            }
+        )
+        provider.generate.side_effect = [
+            _agent_result(revised, "repair"),
+            _agent_result(verdict, "review"),
+            _agent_result(revised, "repair"),
+            _agent_result(verdict, "review"),
+        ]
+        args = (
+            provider,
+            initial_request(build_evidence()),
+            previous,
+            {"TC-001"},
+            {"REQ-001"},
+            profile,
+        )
+        for same_source in (True, False):
+            if not same_source:
+                previous.project.files[
+                    0
+                ].content += "\n# candidate edited after execution\n"
+            await revise_verification(*args)
+            writer, reviewer = [
+                call.args[0] for call in provider.generate.await_args_list[-2:]
+            ]
+            for request in (writer, reviewer):
+                sources = {src.category: src.content for src in request.sources}
+                diagnosed = json.loads(sources["original_verification_and_diagnosis"])
+                with self.subTest(
+                    schema=request.response_schema.__name__, same_source=same_source
+                ):
+                    self.assertEqual(
+                        diagnosed["original_files"][0]["content"],
+                        previous.verification.files[0].content,
+                    )
+                    self.assertIn("TC-001", sources["test_case_baseline"])
+                    self.assertEqual(
+                        json.loads(diagnosed["actual_execution"])["test_reports"][
+                            "developer/internal.xml"
+                        ],
+                        report,
+                    )
+                    self.assertEqual(
+                        diagnosed["checked_developer_test_files"],
+                        [test.model_dump()] if same_source else [],
+                    )
+                    self.assertIn(
+                        "every passing branch",
+                        " ".join(m.text for m in request.messages),
+                    )
+            candidate = next(
+                src
+                for src in reviewer.sources
+                if src.category == "candidate_for_review"
+            )
+            self.assertEqual(
+                json.loads(candidate.content)["files"][0]["content"],
+                revised.files[0].content,
+            )
 
     def test_inherited_date_failure_targets_only_the_affected_file(self):
         previous, _ = self.fixture()
@@ -96,7 +310,12 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
                 previous,
                 {"TC-001"},
                 {"REQ-001"},
-                None,
+                build_test_profile().model_copy(
+                    update={
+                        "acceptance_server": ["python", "application.py"],
+                        "developer_reports": ["internal-checks.xml"],
+                    }
+                ),
                 Path(tmp),
             )
             suite, revision = await revise_verification(*args)
@@ -104,6 +323,12 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
             reviewed.assert_awaited_once()
             provider.generate.assert_awaited_once()
             request = provider.generate.call_args.args[0]
+            self.assertIn("controlled transport", request.system_instruction)
+            self.assertIn("outbound network access", request.system_instruction)
+            self.assertIn(
+                "live integration remains unverified", request.system_instruction
+            )
+            self.assertIn("internal-checks.xml", request.system_instruction)
             evidence = next(
                 source.content
                 for source in request.sources

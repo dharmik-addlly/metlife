@@ -827,6 +827,148 @@ class SystemServiceTests(
         )
         self.assertEqual(reactivated.status, SystemStatus.ACTIVE)
 
+    async def test_pending_reassignment_preserves_review_evidence_and_history(self):
+        from datetime import UTC, datetime
+
+        from core.v1.services.lifecycle.decision_records import actor_approval
+        from core.v1.services.system import SystemService
+        from model.database.v1 import ApprovalInput
+        from utils.v1.enum import ContextDecision
+
+        original = self.principal.user_id
+        next_reviewer = (await self._add_workspace_member(RoleKey.REVIEWER)).user_id
+        project = await SystemService.create(
+            self.session, self.principal, self._create_request(), uuid4()
+        )
+        gate = ReviewGate.REQUIREMENTS
+        revision_ids = []
+        for revision in (1, 2):
+            artifact = Artifact(
+                system_id=project.id,
+                introduced_in_version_id=project.working_version_id,
+                created_by_id=original,
+                kind="requirement_baseline",
+                ingestion_method="generated",
+                scan_status="not_scanned",
+                extraction_status="pending",
+                classification="internal",
+                artifact_revision=revision,
+            )
+            self.session.add(artifact)
+            await self.session.flush()
+            revision_ids.append(artifact.id)
+
+        other_version = SystemVersion(
+            system_id=project.id, version_no=2, status="draft", created_by_id=original
+        )
+        self.session.add(other_version)
+        await self.session.flush()
+        group = uuid4()
+
+        def review(**values):
+            row = Approval(
+                **{
+                    "system_id": project.id,
+                    "system_version_id": project.working_version_id,
+                    "gate_key": gate,
+                    "approval_group_id": group,
+                    "subject_id": revision_ids[-1],
+                    "subject_type": "requirement_baseline",
+                    "required_role_key": RoleKey.TECHNICAL_OWNER,
+                    "requested_by_id": original,
+                    "status": "pending",
+                    "assigned_user_id": original,
+                    **values,
+                }
+            )
+            self.session.add(row)
+            return row
+
+        now = datetime.now(UTC)
+        signed = review(
+            status="approved",
+            approver_id=original,
+            decided_at=now,
+            requested_at=now,
+            comment="Original recorded decision",
+            required_role_key=RoleKey.BUSINESS_OWNER,
+            assigned_user_id=None,
+        )
+        await self.session.flush()
+        pending = review(subject_hash="a" * 64)
+        stale = review(subject_id=revision_ids[0])
+        invalidated = review(invalidated_at=now)
+        superseded = review(superseded_by_id=signed.id)
+        historical = review(system_version_id=other_version.id)
+        await self.session.flush()
+        evidence = ApprovalInput(
+            system_id=project.id,
+            approval_id=pending.id,
+            artifact_id=revision_ids[0],
+            input_hash="a" * 64,
+            input_role="context_package",
+        )
+        self.session.add(evidence)
+        await self.session.commit()
+
+        request = SystemUpdateRequest(review_gate_approvers={gate: next_reviewer})
+        correlation = uuid4()
+        await SystemService.update(
+            self.session, self.principal, project.id, request, correlation
+        )
+        await SystemService.update(
+            self.session, self.principal, project.id, request, uuid4()
+        )
+        self.assertEqual(pending.reviewer_ids, [str(next_reviewer)])
+        self.assertIsNone(pending.assigned_user_id)
+        self.assertEqual(pending.status, "pending")
+        self.assertEqual(pending.subject_hash, "a" * 64)
+        self.assertEqual(evidence.approval_id, pending.id)
+        self.assertEqual(
+            (signed.approver_id, signed.comment, signed.decided_at),
+            (original, "Original recorded decision", now),
+        )
+        for row in (stale, invalidated, superseded, historical):
+            self.assertEqual(row.reviewer_ids, [str(original)])
+
+        transfers = list(
+            await self.session.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.system_id == project.id,
+                    AuditEvent.event_type == "approval.reviewer_reassigned",
+                )
+            )
+        )
+        self.assertEqual(len(transfers), 1)
+        event = transfers[0]
+        self.assertEqual(
+            (event.subject_id, event.user_id, event.correlation_id),
+            (pending.id, original, correlation),
+        )
+        self.assertEqual(
+            event.details,
+            {
+                "previous_reviewer_ids": [str(original)],
+                "reviewer_ids": [str(next_reviewer)],
+            },
+        )
+        with self.assertRaises(AuthorizationError):
+            await actor_approval(
+                self.session,
+                original,
+                project.id,
+                [signed, pending],
+                ContextDecision.APPROVE,
+            )
+        chosen, assignment = await actor_approval(
+            self.session,
+            next_reviewer,
+            project.id,
+            [signed, pending],
+            ContextDecision.APPROVE,
+        )
+        self.assertEqual((chosen.id, assignment.user_id), (pending.id, next_reviewer))
+
     async def test_named_review_setup_grants_the_role_without_management_access(self):
         from core.v1.services.system import SystemService
 

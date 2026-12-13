@@ -27,6 +27,7 @@ from model.database.v1 import (
     AuditEvent,
     Conversation,
     Message,
+    NotificationOutbox,
     System,
     SystemVersion,
     User,
@@ -816,6 +817,11 @@ class ConcurrentMessageTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         async with AsyncSession(self.engine) as session:
             await enable_database_maintenance(session)
+            await session.execute(
+                delete(NotificationOutbox).where(
+                    NotificationOutbox.workspace_id == self.workspace_id
+                )
+            )
             await session.execute(
                 delete(AuditEvent).where(AuditEvent.workspace_id == self.workspace_id)
             )

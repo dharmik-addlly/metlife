@@ -102,21 +102,26 @@ async def source_snapshot(
     if tree.get("truncated") or tree.get("sha") != tree_sha:
         raise ConflictError("Repository source tree is incomplete.")
     entries = [item for item in tree.get("tree", []) if item.get("type") != "tree"]
-    if len(entries) > 80 or sum(item.get("size", 0) for item in entries) > 1_500_000:
+    if sum(item.get("size", 0) for item in entries) > 1_500_000:
         raise ConflictError("Repository exceeds the bounded Build source budget.")
+    paths = []
     for item in entries:
         if item.get("type") != "blob" or item.get("mode") not in {"100644", "100755"}:
             raise ConflictError(
                 "Repository symlinks and submodules require explicit support."
             )
         try:
-            ProjectFile(path=item["path"], content="")
+            paths.append(ProjectFile(path=item["path"], content=""))
         except (ValueError, KeyError) as error:
             raise ConflictError(
                 "Repository contains an unsupported source path."
             ) from error
         if not re.fullmatch(r"[0-9a-f]{40}", item.get("sha", "")):
             raise ConflictError("Repository blob identity is invalid.")
+    try:
+        validate_files(paths)
+    except ValueError as error:
+        raise ConflictError("Repository contains conflicting source paths.") from error
     limit = asyncio.Semaphore(6)
 
     async def read(item: dict) -> ProjectFile:

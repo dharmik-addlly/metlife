@@ -7,13 +7,16 @@ import re
 import unittest
 from dataclasses import replace
 from io import BytesIO
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from docx import Document
 from pypdf import PdfReader, PdfWriter
 
 from config.v1.metiq_config import GeminiConfig
 from core.v1.services.agents.runtime.contracts import AIResult, AISource
+from core.v1.services.context.context_package_service import ContextPackageService
 from core.v1.services.context.large_source_evidence import (
     EvidenceFact,
     EvidenceFacts,
@@ -27,6 +30,7 @@ from core.v1.services.context.source_context_builder import (
     SourceUse,
 )
 from tests.agent_stream_fakes import MemoryArtifactStorage
+from tests.agent_stream_results import LifecycleProvider, _package_result
 from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ProviderUnavailableError
 
@@ -391,6 +395,70 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn("FINAL-MATERIAL-FACT", prepared.sources[0].content)
         self.assertEqual(provider.requests, [])
+
+    async def test_archive_size_does_not_remove_fitting_rules_from_context_review(self):
+        document = Document()
+        document.add_paragraph(
+            "Record the applicable policy and its effective date. " * 21
+        )
+        table = document.add_table(rows=0, cols=2)
+        rows = [("Condition", "Value"), ("Standard", "0.17"), ("Exception", "0.29")]
+        for key, value in rows:
+            cells = table.add_row().cells
+            cells[0].text, cells[1].text = key, value
+        buffer = BytesIO()
+        document.save(buffer)
+        blob = buffer.getvalue()
+        config = self.config.model_copy(
+            update={"GEMINI_MAX_PREPARED_SOURCE_BYTES": 2_000}
+        )
+        self.assertGreater(len(blob), config.GEMINI_MAX_PREPARED_SOURCE_BYTES)
+        key = "sources/rules.docx"
+        self.storage.values[key] = blob
+        source = replace(self.context.sources[0], content="", display_name="rules.docx")
+        context = replace(
+            self.context,
+            sources=(source,),
+            object_identities=(
+                replace(
+                    self.context.object_identities[0],
+                    object_key=key,
+                    size_bytes=len(blob),
+                    checksum_sha256=hashlib.sha256(blob).hexdigest(),
+                    extension=".docx",
+                ),
+            ),
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(
+                wraps=LifecycleProvider([_package_result("reviewed")]).generate
+            )
+        )
+        with patch.object(
+            LargeSourceEvidence,
+            "_cached_digest",
+            side_effect=AssertionError(
+                "A fitting selection must retain its source bytes."
+            ),
+        ) as digest:
+            prepared = await LargeSourceEvidence.prepare(
+                context, provider, self.storage, config
+            )
+        extracted_bytes = len(prepared.sources[0].content.encode())
+        self.assertGreater(extracted_bytes, config.GEMINI_EVIDENCE_SOURCE_BYTES)
+        self.assertLessEqual(extracted_bytes, config.GEMINI_MAX_PREPARED_SOURCE_BYTES)
+        digest.assert_not_called()
+        provider.generate.assert_not_awaited()
+        await ContextPackageService._generate_markdown(
+            provider, prepared, context, (), None
+        )
+        self.assertEqual(provider.generate.await_count, 2)
+        for call in provider.generate.await_args_list:
+            evidence = next(
+                s for s in call.args[0].sources if s.artifact_id == source.artifact_id
+            )
+            self.assertEqual(evidence, prepared.sources[0])
+            self.assertIn("\n".join(f"{k}\t{v}" for k, v in rows), evidence.content)
 
     def test_data_design_preserves_long_spreadsheet_field_row(self) -> None:
         line = (

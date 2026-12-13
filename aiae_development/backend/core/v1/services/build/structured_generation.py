@@ -29,6 +29,8 @@ from core.v1.services.requirements.case_baseline import case_sections
 from utils.v1.atomic_files import write_text_atomic
 from utils.v1.errors import ProviderUnavailableError, SavedBuildRepairError
 
+DEFAULT_TOTAL_ATTEMPTS = 6
+
 
 async def generate_checked(
     provider: AIProvider,
@@ -36,9 +38,10 @@ async def generate_checked(
     check: Callable[[BaseModel], Awaitable[None] | None],
     *,
     repair_checkpoint: Path | None = None,
+    retry_request: Callable[[Exception], AIRequest | None] | None = None,
     review: Callable[[BaseModel, AIRequest], Awaitable[None] | None] | None = None,
     max_attempts: int = 3,
-    max_total_attempts: int = 6,
+    max_total_attempts: int = DEFAULT_TOTAL_ATTEMPTS,
     resume_source_repair: bool = False,
 ) -> BaseModel:
     """Keep model output, validation and usage accounting consistent across roles."""
@@ -76,10 +79,19 @@ async def generate_checked(
                 ),
             ),
         )
+    provider_failures = saved.get("provider_failures", 0) if saved else 0
+    if saved and saved.get("provider_feedback"):
+        current = replace(
+            current,
+            messages=(
+                *current.messages,
+                AIMessage(role="user", text=saved["provider_feedback"]),
+            ),
+        )
     if max_attempts < 1 or max_total_attempts < max_attempts:
         raise ValueError("Generation attempt limits must be positive and bounded.")
     attempt_limit = (
-        min(max_attempts, max_total_attempts - len(corrections))
+        min(max_attempts, max_total_attempts - len(corrections) - provider_failures)
         if repair_checkpoint
         else max_attempts
     )
@@ -91,24 +103,37 @@ async def generate_checked(
         except ProviderUnavailableError as error:
             if isinstance(provider, BuildProvider):
                 provider.record_feedback(request, attempt, None, error)
-            if (
-                error.error_code != "provider_invalid_response"
-                or attempt == attempt_limit - 1
-            ):
+            if error.error_code != "provider_invalid_response":
+                raise
+            feedback = render_prompt(
+                "build/structured_generation_messages",
+                "the_provider_response_did_not_match_the",
+                error_message=getattr(error, "detail", error.message),
+            )
+            if resume_source_repair and repair_checkpoint is not None:
+                provider_failures += 1
+                if saved and corrections:
+                    saved.update(
+                        provider_failures=provider_failures, provider_feedback=feedback
+                    )
+                    write_text_atomic(repair_checkpoint, json.dumps(saved))
+                    if (
+                        attempt == attempt_limit - 1
+                        and len(corrections) + provider_failures < max_total_attempts
+                    ):
+                        # A malformed reply supplies no replacement for the previous
+                        # source proposal. Only a typed, saved candidate can resume.
+                        with suppress(ValueError):
+                            request.response_schema.model_validate(saved["candidate"])
+                            raise SavedBuildRepairError(
+                                "provider_invalid_response",
+                                message="The source repair and feedback are saved.",
+                            ) from error
+            if attempt == attempt_limit - 1:
                 raise
             current = replace(
                 current,
-                messages=(
-                    *current.messages,
-                    AIMessage(
-                        role="user",
-                        text=render_prompt(
-                            "build/structured_generation_messages",
-                            "the_provider_response_did_not_match_the",
-                            error_message=getattr(error, "detail", error.message),
-                        ),
-                    ),
-                ),
+                messages=(*current.messages, AIMessage(role="user", text=feedback)),
             )
             continue
         output = None
@@ -138,29 +163,37 @@ async def generate_checked(
             rejected.add(identity)
             corrections.append(detail)
             if repair_checkpoint:
-                write_text_atomic(
-                    repair_checkpoint,
-                    json.dumps(
-                        {
-                            "candidate": result.output.model_dump(mode="json"),
-                            "corrections": corrections,
-                        }
+                saved = {
+                    "candidate": result.output.model_dump(mode="json"),
+                    "corrections": corrections,
+                    **(
+                        {"provider_failures": provider_failures}
+                        if provider_failures
+                        else {}
                     ),
-                )
+                }
+                write_text_atomic(repair_checkpoint, json.dumps(saved))
             if unchanged_rejection or attempt == attempt_limit - 1:
                 if isinstance(error, QualityReviewError):
                     raise
                 if (
                     resume_source_repair
                     and repair_checkpoint is not None
+                    and output is not None
                     and not unchanged_rejection
-                    and len(corrections) < max_total_attempts
+                    and len(corrections) + provider_failures < max_total_attempts
                 ):
                     raise SavedBuildRepairError(
                         "provider_invalid_response",
                         message="The source repair and feedback are saved.",
                     ) from error
                 raise ProviderUnavailableError("provider_invalid_response") from error
+            if (
+                retry_request is not None
+                and (scoped := retry_request(error)) is not None
+            ):
+                current = scoped
+                continue
             current = replace(
                 current,
                 system_instruction=render_prompt(

@@ -32,6 +32,7 @@ from core.v1.services.agents.runtime.quality_review import (
 )
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.model_generation import check_verification
+from core.v1.services.build.profile_harness import assert_passed_developer_result
 from core.v1.services.build.prompt_context import (
     coding_context as coding_context,
 )
@@ -124,6 +125,7 @@ _QA_POLICY_FUNCTIONS = (
     check_verification,
     verification_context,
     prototype_context,
+    assert_passed_developer_result,
 )
 
 
@@ -138,7 +140,9 @@ def verification_policy_identity() -> str:
         "native_contract.py",
         "../agents/runtime/quality_review.py",
         "../agents/runtime/quality_review_models.py",
+        "../agents/prompts/build/prompt_context_messages.md",
         "../agents/prompts/build/verification_generation_messages.md",
+        "../agents/prompts/build/verification_review_messages.md",
         "../agents/prompts/shared/quality_review_messages.md",
     ):
         digest.update(name.encode() + b"\0" + (root / name).read_bytes())
@@ -146,11 +150,6 @@ def verification_policy_identity() -> str:
         digest.update(getsource(function).encode())
     for schema in (VerificationContract, VerificationSuite):
         digest.update(json.dumps(schema.model_json_schema(), sort_keys=True).encode())
-    digest.update(
-        render_prompt(
-            "build/model_generation_messages", "quote_each_native_case", case_paths="{}"
-        ).encode()
-    )
     return digest.hexdigest()
 
 

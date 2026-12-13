@@ -8,7 +8,16 @@ import re
 import sys
 from itertools import pairwise
 
-from playwright.sync_api import Error, Frame, Locator, Page, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    BrowserType,
+    Error,
+    Frame,
+    Locator,
+    Page,
+    sync_playwright,
+)
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 CONTROLS = "button,input:not([type=hidden]),select,textarea,a[href],[role=button]"
 
@@ -59,6 +68,7 @@ def demo_account(frame: Frame, entry: str, actor: str) -> None:
         return
 
     def words(value: str) -> set[str]:
+        """Normalize visible role labels for matching a sample account."""
         return set(
             re.findall(r"[a-z]+", value.lower().replace("administrator", "admin"))
         )
@@ -366,10 +376,22 @@ def inspect(
     return snapshots
 
 
+def launch_browser(chromium: BrowserType) -> Browser:
+    """Retry a signaled Chromium startup crash once before creating a page."""
+    try:
+        return chromium.launch()
+    except Error as error:
+        if isinstance(error, PlaywrightTimeout) or (
+            "<process did exit: exitCode=null, signal=SIGSEGV>" not in str(error)
+        ):
+            raise
+    return chromium.launch()
+
+
 def main() -> int:
     """Compare control behavior across both revisions at phone and desktop widths."""
     payload = json.load(sys.stdin)
-    with sync_playwright() as driver, driver.chromium.launch() as browser:
+    with sync_playwright() as driver, launch_browser(driver.chromium) as browser:
         if "transitions" in payload:
             with browser.new_context(
                 viewport={"width": 1440, "height": 850},

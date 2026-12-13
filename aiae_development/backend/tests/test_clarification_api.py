@@ -47,6 +47,7 @@ from model.database.v1 import (
     Execution,
     ExecutionOperation,
     Message,
+    NotificationOutbox,
     SourceCategory,
     System,
     SystemVersion,
@@ -427,9 +428,9 @@ class ClarificationServiceTests(
 
         texts = [message.text for message in provider.requests[0].messages]
         self.assertEqual(len(texts), 41)
+        self.assertTrue(texts[0].startswith("Current Understanding"))
         self.assertIn(
-            "Current Understanding\nEmail is approved and consent is mandatory.",
-            texts,
+            "Email is approved and consent is mandatory.", texts[0].splitlines()
         )
         self.assertIn("Refinement turn 47", texts)
         self.assertNotIn("Refinement turn 3", texts)
@@ -1376,7 +1377,9 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                     system_key=f"clarification-lock-{suffix[:8]}",
                     market_code="IN",
                     lifecycle_template_key="aiae-standard",
-                    owners=[],
+                    owners=[
+                        {"user_id": self.principal.user_id, "role_key": "data_owner"}
+                    ],
                 ),
                 uuid4(),
             )
@@ -1402,6 +1405,11 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         async with AsyncSession(self.engine) as session:
             await enable_database_maintenance(session)
+            await session.execute(
+                delete(NotificationOutbox).where(
+                    NotificationOutbox.workspace_id == self.workspace_id
+                )
+            )
             await session.execute(
                 delete(AuditEvent).where(AuditEvent.workspace_id == self.workspace_id)
             )

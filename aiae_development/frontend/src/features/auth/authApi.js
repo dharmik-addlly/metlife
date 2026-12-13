@@ -16,6 +16,9 @@ export const authApi = baseApi.injectEndpoints({
     getBuildAlerts: builder.query({
       query: () => ({ url: "/workspace/build-alerts", method: "GET" }),
     }),
+    getWorkflowAlerts: builder.query({
+      query: () => ({ url: "/workspace/workflow-alerts", method: "GET" }),
+    }),
     getWorkspace: builder.query({
       query: () => ({ url: "/workspace", method: "GET" }),
       providesTags: ["Workspace"],
@@ -29,4 +32,5 @@ export const {
   useLogoutMutation,
   useGetWorkspaceQuery,
   useGetBuildAlertsQuery,
+  useGetWorkflowAlertsQuery,
 } = authApi;

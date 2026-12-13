@@ -27,6 +27,7 @@ from core.v1.services.build.schemas import (
     BuildCheck,
     BuildDiagnosis,
     BuildProject,
+    VerificationRevision,
     VerificationSuite,
 )
 from core.v1.services.build.verification_generation import verification_context
@@ -269,6 +270,7 @@ async def diagnose_failure(
     verification: VerificationSuite,
     *,
     check_repair: Callable[[ProjectRepair], Awaitable[None] | None] | None = None,
+    verification_revision: VerificationRevision | None = None,
 ) -> BuildDiagnosis:
     """Validate source citations; keep retry/stop/edit policy outside model control."""
     if missing := _missing_verifier_imports(result, verification):
@@ -328,6 +330,24 @@ async def diagnose_failure(
                 await checked
 
     combined = check_repair is not None
+    revision_messages = ()
+    if (
+        verification_revision
+        and result.verification_sha256 == verification_revision.revised_sha256
+        and result.failed_test_names
+    ):
+        revision_messages = (
+            AIMessage(
+                role="user",
+                text=render_prompt(
+                    "build/diagnosis_messages",
+                    "tested_fixture_revision",
+                    revision=verification_revision.model_dump_json(
+                        include={"changed_paths", "explanation", "revised_sha256"}
+                    ),
+                ),
+            ),
+        )
     return await generate_checked(
         provider,
         replace(
@@ -346,6 +366,7 @@ async def diagnose_failure(
             ),
             messages=(
                 *request.messages[1:],
+                *revision_messages,
                 AIMessage(
                     role="user",
                     text=render_prompt(

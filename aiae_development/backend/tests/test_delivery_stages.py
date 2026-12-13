@@ -83,14 +83,19 @@ class DeliveryStageTests(unittest.TestCase):
     def test_stack_requires_unique_technologies_and_known_components(self):
         design = architecture()
         api = ArchitectureStackItem(
-            layer="backend", name="FastAPI", purpose="Serve requests", component_ids=["api"]
+            layer="backend",
+            name="FastAPI",
+            purpose="Serve requests",
+            component_ids=["api"],
         )
         design.technology_stack = [api]
         validate_architecture(design, {"REQ-001"})
         design.technology_stack.append(api.model_copy(update={"name": "FASTAPI"}))
         with self.assertRaises(ProviderUnavailableError):
             validate_architecture(design, {"REQ-001"})
-        design.technology_stack = [api.model_copy(update={"component_ids": ["missing"]})]
+        design.technology_stack = [
+            api.model_copy(update={"component_ids": ["missing"]})
+        ]
         with self.assertRaises(ProviderUnavailableError):
             validate_architecture(design, {"REQ-001"})
 

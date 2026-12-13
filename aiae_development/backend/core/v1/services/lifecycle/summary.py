@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.jobs.build_runs import is_build_execution
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from model.database.v1 import (
     AgentRun,
@@ -236,6 +237,7 @@ async def _recent_runs(
         {
             "id": run.id,
             "action": run.action,
+            "is_build_execution": is_build_execution(run),
             "conversation_id": run.conversation_id,
             "status": run.status,
             "current_stage": run.current_stage,

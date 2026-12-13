@@ -1,8 +1,15 @@
 """Lifecycle interaction is granted by section assignment, not administration."""
 
-from sqlalchemy import select
+from __future__ import annotations
 
-from model.database.v1 import AgentRun, Artifact
+from collections.abc import Iterable
+from typing import TYPE_CHECKING
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from model.database.v1 import AgentRun, Artifact, System
 from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
 from utils.v1.enum import ReviewGate
 from utils.v1.errors import AuthorizationError
@@ -11,6 +18,11 @@ from utils.v1.review_gates import (
     REVIEW_GATE_KINDS,
     REVIEW_GATE_ROLES,
 )
+
+if TYPE_CHECKING:
+    from core.v1.services.conversation.scope_service import ConversationScope
+    from model.api.v1.auth import CurrentPrincipal
+    from model.api.v1.context import AgentStreamRequest
 
 KIND_GATES = {kind: gate for gate, kind in REVIEW_GATE_KINDS.items()}
 KIND_GATES.update(
@@ -42,6 +54,7 @@ STAGE_GATES = {
 
 
 def project_conversation_section(view_key: str | None) -> str | None:
+    """Return the artifact kind bound to a section conversation."""
     prefix = f"{PROJECT_CONVERSATION_VIEW_KEY}:"
     if not view_key or not view_key.startswith(prefix):
         return None
@@ -50,12 +63,16 @@ def project_conversation_section(view_key: str | None) -> str | None:
 
 
 def is_project_conversation(view_key: str | None) -> bool:
+    """Recognize both project-wide and section-specific conversation keys."""
     return view_key == PROJECT_CONVERSATION_VIEW_KEY or (
         project_conversation_section(view_key) is not None
     )
 
 
-def can_edit_section(system, user_id, roles, kind_or_gate):
+def can_edit_section(
+    system: System, user_id: UUID, roles: Iterable[str], kind_or_gate: str
+) -> bool:
+    """Check the project's current reviewer assignment and eligible roles."""
     if getattr(system, "status", "active") in {"archived", "deleted"}:
         return False
     gate = KIND_GATES.get(kind_or_gate, kind_or_gate)
@@ -74,7 +91,10 @@ def can_edit_section(system, user_id, roles, kind_or_gate):
     )
 
 
-def require_section_editor(scope, principal, kind_or_gate):
+def require_section_editor(
+    scope: ConversationScope, principal: CurrentPrincipal, kind_or_gate: str
+) -> None:
+    """Require authority over this section before accepting a mutation."""
     if not can_edit_section(
         scope.system, principal.user_id, scope.system_roles, kind_or_gate
     ):
@@ -83,7 +103,24 @@ def require_section_editor(scope, principal, kind_or_gate):
         )
 
 
-async def require_command_editor(session, principal, system_id, payload):
+async def artifact_section_kind(
+    session: AsyncSession, system_id: UUID, artifact_id: UUID
+) -> str | None:
+    """Resolve section ownership from artifact metadata within the requested project."""
+    return await session.scalar(
+        select(Artifact.kind).where(
+            Artifact.id == artifact_id, Artifact.system_id == system_id
+        )
+    )
+
+
+async def require_command_editor(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    payload: AgentStreamRequest,
+) -> None:
+    """Resolve the affected section from the command and check its editor."""
     from core.v1.services.conversation.scope_service import ConversationScopeService
 
     scope = await ConversationScopeService.load_visible(
@@ -95,9 +132,13 @@ async def require_command_editor(session, principal, system_id, payload):
     data = payload.model_dump()
     action = data["action"]
     artifact_id = data.get("artifact_id") or data.get("package_artifact_id")
-    artifact = await session.get(Artifact, artifact_id) if artifact_id else None
-    if artifact and artifact.system_id == system_id:
-        gate = KIND_GATES.get(artifact.kind)
+    kind = (
+        await artifact_section_kind(session, system_id, artifact_id)
+        if artifact_id
+        else None
+    )
+    if kind is not None:
+        gate = KIND_GATES.get(kind)
     elif action in {
         "start_context",
         "submit_answers",

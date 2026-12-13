@@ -26,6 +26,13 @@ integration paths must have working callers. Agent labels, hardcoded summaries,
 manual controls replacing required workers, and broader access replacing required
 roles are material omissions. Preserve intentional differences only when evidenced
 by an exclusion or decision; passing a reduced test suite does not establish parity.
+When the approved design assigns durable execution to a workflow engine, trace
+its storage binding, per-instance identity, saved continuation and resume caller.
+Verify that a restarted process can restore execution for that instance. An
+application status row alone cannot establish that the engine saved its position.
+For a scoped provider integration, inspect both the real SDK success path and an
+ordinary SDK failure. The caller must distinguish generated results from pending
+or fallback work according to the approved policy.
 
 Check decisions that read identifiers, filenames or free-text labels. When the
 approved rules treat an identifier as opaque, renaming that instance while
@@ -49,13 +56,11 @@ errors, required startup configuration accepted until a later request, and viola
 of the specified protocol contract are correctness findings, not style suggestions.
 Distinguish a claim with no supporting evidence from an actual reproducible failure.
 
-When approved requirements call for time-triggered notification processing,
-verify the deadline evaluation can create the durable event without a caller
-opening the notification view, and that retries preserve one event per task and
-threshold. Follow the migration as well as the fresh schema when reviewing a
-new database constraint. A model declaration alone cannot enforce uniqueness
-on an already existing table. If an approved UI journey requires a notification
-center or reminder settings, follow its live navigation and handlers.
+For scheduled work, trace the trigger independently of any screen that displays
+its result. Verify the required effect occurs once per business event across a
+retry. For persistent applications, exercise schema changes against existing
+records as well as a fresh store. Trace user-configurable behavior from its
+control to the process that reads and applies it.
 
 Use the selected runtime and repository conventions. No application language, framework,
 architecture or domain is implicit. Judge the deliverable actually requested: UI,

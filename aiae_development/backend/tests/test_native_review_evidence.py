@@ -8,17 +8,63 @@ from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.agents.runtime.quality_review import _matches_scoped_quote
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.build.model_generation import check_verification
+from core.v1.services.build.prompt_context import runtime_instruction
 from core.v1.services.build.runtime_selection import initial_request
-from core.v1.services.build.schemas import PlatformVerificationCase
-from core.v1.services.build.verification_integrity import verification_case_citations
+from core.v1.services.build.schemas import PlatformVerificationCase, VerificationSuite
+from core.v1.services.build.verification_generation import draft_verification
+from core.v1.services.build.verification_integrity import (
+    discarded_setup_calls,
+    verification_case_citations,
+)
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
-from tests.native_build_fixture import native_verification
+from tests.native_build_fixture import native_profile, native_verification
 from tests.test_build import verification
 from utils.v1.errors import ProviderUnavailableError
 
 
 class NativeReviewEvidenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_offline_evidence_reaches_writer_and_independent_reviewer(self):
+        profile = native_profile("python").model_copy(
+            update={
+                "acceptance_server": ["python", "app.py"],
+                "developer_reports": ["internal-checks.xml"],
+            }
+        )
+        request = replace(
+            initial_request(build_evidence()),
+            system_instruction=runtime_instruction(profile),
+            response_schema=VerificationSuite,
+        )
+        verdict = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="TC-001 GET / succeeds",
+                    status="covered",
+                    explanation="Checks the application's response.",
+                    candidate_location="test_http.py",
+                    candidate_quote="self.assertEqual(status[0],'200 OK')",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(verification(), "suite"),
+            _agent_result(verdict, "review"),
+        ]
+        await draft_verification(provider, request, {"TC-001"}, {"REQ-001"}, profile)
+        writer, reviewer = (call.args[0] for call in provider.generate.await_args_list)
+        for compiled in (writer, reviewer):
+            with self.subTest(schema=compiled.response_schema.__name__):
+                prompt = compiled.system_instruction
+                self.assertIn("outbound network access", prompt)
+                self.assertIn("controlled transport", prompt)
+                self.assertIn("live integration remains unverified", prompt)
+                self.assertIn("internal-checks.xml", prompt)
+                self.assertIn("results.json", prompt)
+
     async def test_a_reference_to_another_case_is_rejected_even_with_a_valid_quote(
         self,
     ):
@@ -123,7 +169,7 @@ class NativeReviewEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 coverage=[
                     dict(
                         evidence="TC-001 GET / succeeds",
-                        candidate_location=suite.files[0].path,
+                        candidate_location="test_http.py:test_home",
                         status="covered",
                         explanation="The test checks the HTTP response.",
                         candidate_quote='self.assertEqual(status[0], "200 OK")',
@@ -138,6 +184,44 @@ class NativeReviewEvidenceTests(unittest.IsolatedAsyncioTestCase):
             provider, initial_request(build_evidence()), suite, {"TC-001"}, {"REQ-001"}
         )
         self.assertEqual(provider.generate.await_count, 1)
+
+    async def test_qualified_citation_requires_the_same_file_test_and_quote(self):
+        suite = verification()
+        suite.files[0].content += " def test_other(self):\n  self.assertEqual(42, 42)\n"
+        for location, quote in [
+            ("other.py:test_home", "self.assertEqual(status[0],'200 OK')"),
+            ("test_http.py:test_other", "self.assertEqual(status[0],'200 OK')"),
+            ("test_http.py:test_home", "self.assertEqual(42, 42)"),
+        ]:
+            with self.subTest(location=location, quote=quote):
+                provider = AsyncMock()
+                provider.generate.return_value = _agent_result(
+                    ArtifactQualityReview(
+                        coverage=[
+                            dict(
+                                evidence="TC-001 GET / succeeds",
+                                candidate_location=location,
+                                candidate_quote=quote,
+                                status="covered",
+                                explanation="The test checks the HTTP response.",
+                            )
+                        ],
+                        decision_checks=[],
+                        findings=[],
+                    ),
+                    "wrong citation",
+                )
+                with self.assertRaises(ProviderUnavailableError) as failure:
+                    await check_verification(
+                        provider,
+                        initial_request(build_evidence()),
+                        suite,
+                        {"TC-001"},
+                        {"REQ-001"},
+                    )
+                issue = failure.exception.diagnostics["attempts"][-1]["issues"][0]
+                self.assertEqual(issue["code"], "scoped_citation_mismatch")
+                self.assertEqual(issue["quote_matches_case"], "42" not in quote)
 
     async def test_quote_correction_supplies_only_the_failed_case_body(self):
         suite = verification()
@@ -168,6 +252,61 @@ class NativeReviewEvidenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("test_http.py", correction)
         self.assertIn("self.assertEqual(status[0],'200 OK')", correction)
         self.assertEqual(provider.generate.await_count, 2)
+
+    async def test_discarded_loop_results_are_advisory_for_the_selected_case(
+        self,
+    ):
+        source = (
+            "def send():\n"
+            "    try: return perform()\n"
+            "    except ValueError: return False\n"
+            "def raises():\n"
+            "    try: return perform()\n"
+            "    except ValueError: raise\n"
+            "def prepare(client):\n"
+            "    for item in inputs:\n"
+            "        client.post(item)\n"
+            "        send()\n"
+            "        raises()\n"
+            "        client.put(item).raise_for_status()\n"
+            "        assert client.patch(item).status_code == 201\n"
+            "def test_home():\n"
+            "    prepare(client)\n"
+            "    assert count_effects() == len(inputs)\n"
+            "def test_other():\n"
+            "    for item in inputs:\n"
+            "        client.delete(item)\n"
+            "    assert retained() == expected\n"
+        )
+        suite = verification(source)
+        self.assertEqual(
+            discarded_setup_calls(suite, {"TC-001"}),
+            {"TC-001": {"test_http.py:15 → prepare": [9, 10]}},
+        )
+        self.assertEqual(discarded_setup_calls(suite, set()), {})
+        # An independently verified count can establish the intended effect.
+        verdict = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="TC-001 observes distinct effects",
+                    candidate_location="test_http.py",
+                    status="covered",
+                    explanation="The independent observation proves each effect.",
+                    candidate_quote="assert count_effects() == len(inputs)",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(verdict, "review")
+        await check_verification(
+            provider, initial_request(build_evidence()), suite, {"TC-001"}, {"REQ-001"}
+        )
+        reviewer = provider.generate.await_args.args[0]
+        self.assertIn("test_http.py:15 → prepare", reviewer.system_instruction)
+        self.assertIn("scenario expects that rejection", reviewer.system_instruction)
+        provider.generate.assert_awaited_once()
 
     def test_named_node_case_cannot_cite_trailing_helper_or_sibling(self):
         suite = native_verification("node")

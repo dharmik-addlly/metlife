@@ -11,6 +11,7 @@ from textwrap import dedent
 
 from core.v1.services.build.schemas import (
     BuildBundle,
+    BuildProject,
     ProjectFile,
     TaskBuildExecution,
     VerificationSuite,
@@ -101,6 +102,20 @@ def coding_contract(suite: VerificationSuite, active: set[str] | None) -> str:
 
 
 @dataclass(frozen=True)
+class RequestedSourceChange:
+    """Bind a reviewer's source correction to the complete rejected application."""
+
+    rejected_sha256: str
+    feedback_quote: str
+
+    def outstanding(self, project: BuildProject) -> bool:
+        """An unchanged application cannot implement an assigned source correction."""
+        from core.v1.services.build.validation import files_hash
+
+        return files_hash(project.files) == self.rejected_sha256
+
+
+@dataclass(frozen=True)
 class TaskBuildScope:
     """Keep task selection and earlier source outside model control."""
 
@@ -112,6 +127,9 @@ class TaskBuildScope:
     revision_fingerprint: str | None = None
     baseline_files: tuple[ProjectFile, ...] = ()
     verification_seed: BuildBundle | None = None
+    delivered_artifact_id: str | None = None
+    revision_rationale: str | None = None
+    requested_source_change: RequestedSourceChange | None = None
 
     def constrain(
         self, plan: PlanningBundle, case_ids: set[str]

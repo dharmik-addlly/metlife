@@ -24,13 +24,9 @@ from utils.v1.enum import (
 
 
 class RequirementsLifecycleCase(AgentLifecycleCase):
-    async def approve_context(
-        self,
-        next_results: Callable[[UUID], Sequence[AIResult]] | None = None,
-        *,
-        reviewer: CurrentPrincipal | None = None,
-    ) -> UUID:
+    async def draft_context(self) -> UUID:
         started = await self._stream({"action": "start_context"})
+        self.assertEqual(started.status_code, 200, started.text)
         batch_id = self._event_data(started, "clarification_completed")[
             "question_batch_id"
         ]
@@ -50,13 +46,22 @@ class RequirementsLifecycleCase(AgentLifecycleCase):
                 ],
             }
         )
-        package_id = UUID(
+        self.assertEqual(answered.status_code, 200, answered.text)
+        return UUID(
             str(
                 self._event_data(answered, "context_package_completed")[
                     "context_package_artifact_id"
                 ]
             )
         )
+
+    async def approve_context(
+        self,
+        next_results: Callable[[UUID], Sequence[AIResult]] | None = None,
+        *,
+        reviewer: CurrentPrincipal | None = None,
+    ) -> UUID:
+        package_id = await self.draft_context()
         self.provider = LifecycleProvider(
             list(
                 next_results(package_id)

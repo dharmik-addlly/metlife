@@ -1,4 +1,8 @@
-"""Present the direct dependencies provisioned by the trusted Build profile."""
+"""Read the direct dependencies available to a project in its Build environment.
+
+Built-in profiles use their pinned installation commands or image manifests.
+Custom images can declare the feature packages they provision.
+"""
 
 import json
 import re

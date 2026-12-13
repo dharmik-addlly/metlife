@@ -389,8 +389,9 @@ export function ArchitectureDiagram({ value }) {
     setDrawer(null);
     if (!trigger) return;
     const nodeId = trigger.dataset.architectureNode;
-    const deadline = performance.now() + 300;
-    const restore = () => {
+    let startedAt;
+    const restore = (frameTime) => {
+      startedAt ??= frameTime;
       const button = nodeId ? canvasContainer.current?.querySelector(`[data-architecture-node="${CSS.escape(nodeId)}"]`) : trigger;
       const active = document.activeElement;
       if (drawerTrigger.current || (active !== document.body && active !== button && active !== trigger)) return;
@@ -398,7 +399,7 @@ export function ArchitectureDiagram({ value }) {
         button.focus({ preventScroll: true });
       }
       // React Flow can temporarily hide a node while measuring the restored canvas.
-      if (canvasContainer.current && performance.now() < deadline) requestAnimationFrame(restore);
+      if (canvasContainer.current && frameTime - startedAt < 300) requestAnimationFrame(restore);
     };
     requestAnimationFrame(restore);
   };

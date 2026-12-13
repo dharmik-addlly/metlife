@@ -37,6 +37,12 @@ test("notification inbox updates live and opens a current review directly", asyn
     page.on("pageerror", (error) => errors.push(error.message));
     let responseGate;
     let failList = false;
+    let admin = true;
+    let buildAlerts = [
+      { system_id: project, project: "Lead management", run_id: "build-1", section: "Code build", path: "build/tasks?buildTab=activity" },
+      { system_id: "synthetic-project", project: "Customer outreach", run_id: "data-1", section: "Synthetic test data", path: "synthetic-data/data" },
+    ];
+    let buildAlertsCalls = 0;
     const deferList = () => {
       let release;
       responseGate = new Promise((done) => { release = done; });
@@ -53,6 +59,7 @@ test("notification inbox updates live and opens a current review directly", asyn
     let markPayload;
     const resolved = notice("review-v2", 2, "resolved");
     const archived = notice("review-v1", 1, "superseded", true);
+    const earlierIssue = { ...archived, id: "old-build", kind: "workflow_attention", title: "Earlier issue in Code build", section: "Code build", section_revision: null };
     const pending = [current, resolved];
     await page.route("**/*", async (route) => {
       const request = route.request();
@@ -67,8 +74,12 @@ test("notification inbox updates live and opens a current review directly", asyn
       const api = url.pathname.slice("/api/v1".length);
       const json = (value, status = 200) => route.fulfill({ json: value, status });
       if (api === "/auth/me") return json({
-        principal: { id: "reviewer", user_id: "reviewer", name: "Project Owner", is_workspace_admin: true },
+        principal: { id: "reviewer", user_id: "reviewer", name: "Project Owner", is_workspace_admin: admin },
       });
+      if (api === "/workspace/workflow-alerts") {
+        buildAlertsCalls += 1;
+        return json({ success: true, data: buildAlerts });
+      }
       if (api === base) return json({
         id: project, display_name: "Lead management", status: "active", current_stage: "requirements",
         current_user_roles: ["business_owner"], working_version_id: "working",
@@ -85,7 +96,7 @@ test("notification inbox updates live and opens a current review directly", asyn
         requests.push(url.searchParams);
         if (responseGate) await responseGate;
         if (failList) return json({ message: "Temporary error" }, 503);
-        const items = url.searchParams.get("view") === "history" ? [archived]
+        const items = url.searchParams.get("view") === "history" ? [archived, earlierIssue]
           : url.searchParams.get("unread_only") === "true" ? pending.filter((item) => !item.read_at) : pending;
         return json({ items, total: items.length, limit: 20, offset: 0 });
       }
@@ -172,6 +183,8 @@ test("notification inbox updates live and opens a current review directly", asyn
     assert.ok(requests.some((request) => request.get("system_id") === project));
     await inbox.getByRole("button", { name: "History", exact: true }).click();
     await inbox.getByText(/Version 1/).waitFor();
+    await inbox.getByText("Earlier issue in Code build").waitFor();
+    assert.equal(await inbox.getByRole("button", { name: "Mark as unread: Earlier issue in Code build" }).count(), 0);
     assert.equal(await inbox.getByText(/Version 3/).count(), 0);
 
     await page.setViewportSize({ width: 390, height: 700 });
@@ -211,6 +224,27 @@ test("notification inbox updates live and opens a current review directly", asyn
     await bell.click();
     await inbox.getByRole("button", { name: "Mark all as read" }).click();
     await bell.and(page.getByRole("button", { name: "Notifications", exact: true })).waitFor();
+    await page.goto(origin + "/settings");
+    const activeBuilds = page.getByRole("region", { name: "Workflows requiring engineering review" });
+    const projectLink = activeBuilds.getByRole("link", { name: "Lead management · Code build" });
+    await projectLink.waitFor();
+    assert.equal(await projectLink.getAttribute("href"), `${base}/build/tasks?buildTab=activity`);
+    assert.equal(await activeBuilds.getByRole("link", { name: "Customer outreach · Synthetic test data" }).getAttribute("href"), "/systems/synthetic-project/synthetic-data/data");
+    await projectLink.click();
+    await page.waitForURL((url) => url.pathname === `${base}/build/tasks`);
+    buildAlerts = [];
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/workspace/workflow-alerts")),
+      page.goto(origin + "/settings"),
+    ]);
+    await activeBuilds.waitFor({ state: "hidden" });
+    admin = false;
+    buildAlerts = [{ system_id: project, project: "Restricted project", run_id: "build-2" }];
+    const callsBeforeBusinessVisit = buildAlertsCalls;
+    await page.reload();
+    await page.getByRole("tab", { name: "People & access" }).waitFor();
+    assert.equal(await activeBuilds.count(), 0);
+    assert.equal(buildAlertsCalls, callsBeforeBusinessVisit);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

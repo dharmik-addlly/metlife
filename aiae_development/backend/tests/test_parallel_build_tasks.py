@@ -151,6 +151,89 @@ class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
             result.output.task_execution.completed_task_ids, ["TASK-000", "TASK-001"]
         )
 
+    async def test_only_a_known_failed_sibling_can_relink_a_same_command_result(self):
+        from unittest.mock import AsyncMock
+
+        from core.v1.services.build.schemas import BuildBundle, TaskBuildExecution
+        from tests.agent_stream_results import _agent_result
+        from tests.test_build_resilience import check
+
+        plan = PlanningBundle.model_validate_json(
+            build_evidence().additional[-1].source.content
+        )
+        task = plan.plan.tasks[0]
+        common = BuildBundle(
+            prompt_version="unit",
+            inputs=[],
+            status="checks_passed",
+            project=project(),
+            verification=verification(),
+            checks=[check()],
+            model_calls=1,
+            latency_ms=1,
+            workspace_key="a" * 32,
+        )
+        scope = TaskBuildScope(
+            task, (), common, previous_artifact_id="new-receipt", base_sha="head"
+        )
+        branch = common.model_copy(
+            update={
+                "task_execution": TaskBuildExecution(
+                    task_id=task.task_id,
+                    title=task.title,
+                    requirement_ids=task.requirement_ids,
+                    completed_task_ids=[],
+                    active_test_ids=task.test_ids,
+                    pending_test_ids=[],
+                    previous_artifact_id="previous-receipt",
+                    base_sha="head",
+                )
+            }
+        )
+        result = _agent_result(branch, "r")
+        for known_failure, same_authority in (
+            (True, True),
+            (False, True),
+            (True, False),
+        ):
+            with self.subTest(
+                known_failure=known_failure, same_authority=same_authority
+            ):
+                base = (
+                    common
+                    if same_authority
+                    else common.model_copy(update={"prompt_version": "older-policy"})
+                )
+                builder = AsyncMock(return_value=result)
+                future = asyncio.get_running_loop().create_future()
+                future.set_result(result)
+                async with IndependentTasks(None, builder=builder) as pool:
+                    pool.pending[task.task_id] = (future, base)
+                    actual = await pool.consume(
+                        scope,
+                        None,
+                        None,
+                        None,
+                        None,
+                        prior_is_failed_sibling=known_failure,
+                    )
+                if known_failure and same_authority:
+                    builder.assert_not_awaited()
+                    self.assertEqual(
+                        actual.output.task_execution.previous_artifact_id, "new-receipt"
+                    )
+                    self.assertEqual(actual.output.model_calls, branch.model_calls)
+                    self.assertEqual(actual.output.checks, branch.checks)
+                    self.assertEqual(
+                        branch.task_execution.previous_artifact_id, "previous-receipt"
+                    )
+                else:
+                    builder.assert_awaited_once()
+                    self.assertEqual(
+                        builder.await_args.kwargs["task_scope"].previous.status,
+                        "checks_failed",
+                    )
+
     async def test_source_conflict_reuses_only_qa_from_the_current_suite_lineage(self):
         from core.v1.services.build.schemas import BuildBundle, VerificationRevision
         from core.v1.services.build.validation import files_hash
@@ -194,8 +277,16 @@ class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
             seen.append(task_scope)
             return _agent_result(task_scope.previous, "q")
 
-        for changed_baseline in (False, True):
-            with self.subTest(changed_baseline=changed_baseline):
+        for changed_baseline, passed in ((False, True), (False, False), (True, False)):
+            with self.subTest(changed_baseline=changed_baseline, passed=passed):
+                branch.verification_policy_sha256 = "original-policy"
+                branch.checks = [
+                    check(passed=passed).model_copy(
+                        update={
+                            "verification_sha256": files_hash(branch.verification.files)
+                        }
+                    )
+                ]
                 if changed_baseline:
                     current.verification.files[0].content += "\n# Head QA changed"
                 scope = TaskBuildScope(plan.plan.tasks[0], (), current)
@@ -205,9 +296,21 @@ class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
                     pool.pending[scope.task.task_id] = (future, start)
                     await pool.consume(scope, None, None, None, None)
                 self.assertIs(seen[-1].previous, current)
-                self.assertIs(
-                    seen[-1].verification_seed, None if changed_baseline else branch
-                )
+                seed = seen[-1].verification_seed
+                if changed_baseline:
+                    self.assertIsNone(seed)
+                elif passed:
+                    self.assertIs(seed, branch)
+                else:
+                    self.assertEqual(seed.verification, branch.verification)
+                    self.assertEqual(
+                        seed.verification_revisions, branch.verification_revisions
+                    )
+                    self.assertIsNone(seed.verification_policy_sha256)
+                    self.assertFalse(seed.checks[-1].passed)
+                    self.assertEqual(
+                        branch.verification_policy_sha256, "original-policy"
+                    )
 
     def test_disjoint_source_changes_merge_and_overlap_never_silently_overwrites(self):
         base = project()

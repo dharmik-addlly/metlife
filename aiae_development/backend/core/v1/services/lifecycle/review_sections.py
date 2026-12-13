@@ -1,4 +1,8 @@
-"""Shared labels and workspace routes for lifecycle approval artifacts."""
+"""Map lifecycle approval artifacts to their workspace sections.
+
+The approval inbox and notifications share these titles and relative routes
+so both take the reviewer to the same artifact section.
+"""
 
 REVIEW_SECTIONS = {
     "context_package": ("Context review", "context/package"),

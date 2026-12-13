@@ -5,7 +5,7 @@ import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircleIcon, ClockIcon, CodeBracketIcon, ExclamationCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
-import { buildActivity, buildRunStatus, buildTaskPercent, logSeverity, taskPresentation } from "./buildPresentation";
+import { buildActivity, buildRunStatus, buildTaskPercent, checkOutcome, latestBaseline, logSeverity, reviewForCheck, taskPresentation } from "./buildPresentation";
 import "./LiveBuildTasks.css";
 import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../../../features/context/contextApi";
 import Drawer from "../../../util/Drawer";
@@ -16,6 +16,7 @@ import { isActiveRun } from "../Lifecycle/stages";
 
 const statuses = {
   not_started: { label: "Not started" },
+  pending: { label: "Pending" },
   in_progress: { label: "In progress", tone: "info" },
   completed: { label: "Complete", tone: "success" },
   awaiting_repair: { label: "Awaiting repair", tone: "warning" },
@@ -37,11 +38,12 @@ function LogLabel({ severity }) {
 
 function ActivityLog({ logs, empty }) {
   return logs.length ? <ol className="divide-y divide-line">
-    {logs.map(({ at, message, sequence }) => {
-      const severity = logSeverity(message);
-      return <li key={`${at}:${sequence}`} className="flex items-baseline gap-3 py-2 text-sm">
+    {logs.map(({ at, message, sequence, run_id: runId, earlier_attempt: earlierAttempt }) => {
+      const severity = logSeverity(message, { earlierAttempt });
+      return <li key={`${runId ?? at}:${sequence}`} className="flex items-baseline gap-3 py-2 text-sm">
         <time className="shrink-0 text-xs tabular-nums text-ink-3" dateTime={at}>{timeFormat.format(new Date(at))}</time>
         <div className="min-w-0 break-words build-log-message" data-severity={severity}>
+          {earlierAttempt && <span className="text-xs text-ink-3">Earlier build attempt</span>}
           <LogLabel severity={severity} />
           <p>{message}</p>
         </div>
@@ -66,29 +68,40 @@ function BuildTaskDetail({ systemId, task, onClose }) {
     skip: !task.artifact_id,
   });
   const checks = evidence.currentData?.checks ?? [];
+  const review = reviewForCheck(evidence.currentData?.reviews, latestBaseline(checks));
+  const openCorrections = review?.correction_checks?.filter((item) => item.status === "open") ?? [];
   const state = statuses[task.status];
   return <Drawer title={task.title} description={`${task.task_id} · ${state.label}`} onClose={onClose}>
     <p className="type-paragraph whitespace-pre-wrap">{task.description}</p>
+    {review && <details className="mt-4 rounded-ctl border border-line p-3 text-sm">
+      <summary className="cursor-pointer font-semibold">
+        Latest saved code review · {review.assessment.verdict === "ready" ? "Passed" :
+          openCorrections.length ? `${openCorrections.length} open ${openCorrections.length === 1 ? "correction" : "corrections"}` : "Changes required"}
+      </summary>
+      {openCorrections.length ? <ul className="mt-2 list-disc space-y-1 pl-5">
+        {openCorrections.map((item) => <li key={item.criterion_id}>{item.rationale}</li>)}
+      </ul> : <p className="mt-2">{review.assessment.summary}</p>}
+    </details>}
     <h3 className="mt-5 text-sm font-semibold">Task activity</h3>
     <div className="mt-2">
       <ActivityLog logs={task.logs} empty="Activity will appear when this task starts." />
     </div>
-    <h3 className="mt-5 text-sm font-semibold">Check logs</h3>
+    <h3 className="mt-5 text-sm font-semibold">Automated test runs</h3>
     {!task.artifact_id && <p className="hint mt-2">Logs appear after the task saves its first check result.</p>}
     {evidence.isFetching && !evidence.currentData && <div className="mt-3"><LoaderStatus title="Loading check logs…" /></div>}
     {evidence.isError && <p className="hint mt-2 text-danger-700" role="alert">
       Could not load check logs. <button type="button" className="link" onClick={evidence.refetch}>Retry</button>
     </p>}
     {checks.map((check, index) => {
-      const passed = check.purpose === "baseline" && check.exit_code === 0 &&
-        !check.timed_out && check.tests_run > 0 && !check.failures && !check.errors && !check.skipped &&
-        (!["python-browser", "react-fastapi"].includes(check.runtime_id) || check.acceptance_boundary === "isolated_http");
-      return <details key={check.attempt} className="mt-2 rounded-ctl border border-line p-3" open={index === checks.length - 1}>
-        <summary className="build-check-summary cursor-pointer text-sm font-semibold" data-severity={check.purpose === "negative_control" ? "neutral" : passed ? "success" : "error"}>
+      const outcome = checkOutcome(check);
+      const severity = { danger: "error", success: "success", warning: "warning" }[outcome.tone] ?? "neutral";
+      const Icon = severityIcons[severity];
+      return <details key={`${index}:${check.project_sha256}:${check.attempt}`} className="mt-2 rounded-ctl border border-line p-3">
+        <summary className="build-check-summary cursor-pointer text-sm font-semibold" data-severity={severity}>
           <span className="build-check-summary__status">
-            {check.purpose === "negative_control" ? <ClockIcon aria-hidden="true" /> : passed ? <CheckCircleIcon aria-hidden="true" /> : <XCircleIcon aria-hidden="true" />}
-            {check.purpose === "negative_control" ? "Negative control" : passed ? "Passed" : "Failed"}
+            <Icon aria-hidden="true" />{outcome.label}
           </span> · Attempt {check.attempt + 1} · {check.tests_run} {check.tests_run === 1 ? "test" : "tests"}
+          {check.project_sha256 && <span className="ml-2 font-mono text-xs text-ink-3" title={check.project_sha256}>Source {check.project_sha256.slice(0, 8)}</span>}
         </summary>
         <CheckLogOutput check={check} />
       </details>;
@@ -147,13 +160,13 @@ function BuildActivityTimeline({ events, onViewTasks }) {
       onScroll={(event) => setViewingOlder(event.currentTarget.scrollTop > 24)}>
       <ol>
         {events.toReversed().map((event) => {
-          const severity = logSeverity(event.message);
+          const severity = logSeverity(event.message, { earlierAttempt: event.earlier_attempt });
           const Icon = severityIcons[severity];
-          return <li className="build-timeline__event" key={`${event.at}:${event.sequence}:${event.message}`}>
+          return <li className="build-timeline__event" key={`${event.run_id ?? event.at}:${event.sequence}:${event.message}`}>
             <time className="build-timeline__time" dateTime={event.at}><span>{activityDateFormat.format(new Date(event.at))}</span><span>{timeFormat.format(new Date(event.at))}</span></time>
             <Icon className="build-timeline__marker" data-severity={severity} aria-hidden="true" />
             <div>
-              <span className="build-timeline__context">{event.taskId ?? "Build"}</span>
+              <span className="build-timeline__context">{event.taskId ?? "Build"}{event.earlier_attempt && " · Earlier attempt"}</span>
               <LogLabel severity={severity} />
               <p className="build-timeline__message build-log-message" data-severity={severity}>{event.message}</p>
             </div>

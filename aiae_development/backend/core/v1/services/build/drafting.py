@@ -7,9 +7,12 @@ before execution, with the first task's reviewed cases available before coding.
 import asyncio
 import hashlib
 import json
-from collections.abc import Callable
+import re
+from collections import Counter
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from time import perf_counter
 from uuid import NAMESPACE_URL, uuid4, uuid5
@@ -33,10 +36,10 @@ from core.v1.services.agents.runtime.progress import ProgressReporter, report_pr
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.build.checkpoint import (
     BuildCheckpoint,
+    build_source_references,
     recover_checkpoint,
     save_snapshot,
     save_source_reference,
-    source_reference_path,
 )
 from core.v1.services.build.coding_agent import (
     CodingStalled,
@@ -52,16 +55,25 @@ from core.v1.services.build.diagnosis import (
     reject_repeated_source_failure,
     source_gate_failure,
 )
-from core.v1.services.build.editing import ProjectRepair, apply_repair, repair_project
+from core.v1.services.build.editing import (
+    ProjectRepair,
+    apply_repair,
+    repair_diagnosed_source,
+    repair_project,
+)
 from core.v1.services.build.formatting import format_project
 from core.v1.services.build.model_generation import (
     BuildProvider,
-    check_feedback,
     check_verification,
     generate_checked,
     review_candidate,
+    review_feedback,
+    visual_review_sources,
 )
-from core.v1.services.build.native_contract import profile_hash
+from core.v1.services.build.native_contract import (
+    executed_acceptance_names,
+    profile_hash,
+)
 from core.v1.services.build.prompt_context import prototype_context
 from core.v1.services.build.python_layout import normalize_python_layout
 from core.v1.services.build.readiness import assess_readiness
@@ -81,16 +93,19 @@ from core.v1.services.build.schemas import (
     BuildBundle,
     BuildCheck,
     BuildProject,
+    BuildReview,
     TaskBuildExecution,
     TaskImplementation,
     VerificationRevision,
     VerificationSuite,
 )
+from core.v1.services.build.task_handoff import TaskSourceHandoff
 from core.v1.services.build.task_scope import TaskBuildScope, coding_contract
 from core.v1.services.build.validation import (
     deferred_acceptance_cases,
     executor_identity,
     files_hash,
+    generation_policy_identity,
     input_manifest,
     open_build_decisions,
     previous_build,
@@ -107,6 +122,7 @@ from core.v1.services.build.verification_generation import (
 )
 from core.v1.services.build.verification_integrity import validate_case_links
 from core.v1.services.build.verification_revision import (
+    FixtureCorrectionRequired,
     check_inherited_fixtures,
     inherited_test_diagnosis,
     revise_verification,
@@ -115,7 +131,16 @@ from core.v1.services.build.verification_strength import assess_verification
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.requirements.case_baseline import case_sections
 from model.api.v1.build_runtime import BuildRuntimeProfile
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.atomic_files import write_bytes_atomic
+from utils.v1.errors import (
+    BuildChecksFailedError,
+    ProviderUnavailableError,
+    SavedBuildRepairError,
+)
+
+
+class _UnchangedRevisionSource(ValueError):
+    """Identify a repair that still contains exactly the rejected product files."""
 
 
 def _recover_build_attempt(
@@ -125,7 +150,9 @@ def _recover_build_attempt(
     image_id: str,
     previous: BuildBundle | None,
     source_reference: Path,
-) -> tuple[Path, BuildCheckpoint | None]:
+    reviewed_qa: tuple[VerificationSuite, list[VerificationRevision]] | None,
+    active_case_ids: set[str] | None,
+) -> tuple[Path, BuildCheckpoint | None, str]:
     """Find the exact checkpoint before trying compatible historical identities."""
     executor_sha = executor_identity()
     settings_instruction = (
@@ -139,23 +166,69 @@ def _recover_build_attempt(
     )
     resume_root = settings.AIAE_BUILD_ROOT / "resume"
 
-    def checkpoint_path(suffix: str) -> Path:
+    def checkpoint_path(suffix: str, *, build_recovery: bool = True) -> Path:
         """Recreate a checkpoint identity using the original instruction bytes."""
         return verification_checkpoint(
             replace(request, system_instruction=settings_instruction + suffix),
             profile,
             resume_root,
             image_id,
-            for_build_recovery=True,
+            for_build_recovery=build_recovery,
+        )
+
+    # Bind all request, frozen QA and executor inputs. A change confined to
+    # the downstream correction reviewer cannot invalidate prior native work.
+    pending_review_sha = checkpoint_path(
+        executor_sha + generation_policy_identity(before_correction_review=True),
+        build_recovery=False,
+    ).stem
+
+    def pending_review_matches(state: BuildCheckpoint) -> bool:
+        """Keep raw execution only when the current assessment has yet to run."""
+        if (
+            state.pending_review_sha256 != pending_review_sha
+            or state.phase != "assessment"
+            or state.requires_fresh_check
+            or state.project is None
+            or state.verification is None
+            or not state.checks
+            or reviewed_qa is None
+            or state.verification != reviewed_qa[0]
+            or state.verification_revisions != reviewed_qa[1]
+        ):
+            return False
+        check = state.checks[-1]
+        cases = (
+            {case.test_id for case in state.verification.cases}
+            if active_case_ids is None
+            else active_case_ids
+        )
+        return (
+            check.passed
+            and check.project_sha256 == files_hash(state.project.files)
+            and check.verification_sha256 == files_hash(state.verification.files)
+            and check.executor_sha256 == executor_sha
+            and check.image_id == image_id
+            and check.runtime_sha256 == (profile_hash(profile) if profile else None)
+            and check.executed_test_ids == sorted(cases)
+            and state.verification_policy_sha256
+            == verification_policy(request, state.verification, profile)
+            and not any(review.attempt == check.attempt for review in state.reviews)
         )
 
     resume_path = checkpoint_path(executor_sha)
     previous_executor_path = None
     if previous and previous.checks[-1].executor_sha256:
         previous_executor_path = checkpoint_path(previous.checks[-1].executor_sha256)
-    state = recover_checkpoint(resume_path, previous_executor_path, source_reference)
+    state = recover_checkpoint(
+        resume_path,
+        previous_executor_path,
+        source_reference,
+        reviewed_qa=reviewed_qa,
+        pending_review_matches=pending_review_matches,
+    )
     if state is not None:
-        return resume_path, state
+        return resume_path, state, pending_review_sha
 
     # Before budgets were removed from the identity, the configured limits or the
     # previous defaults were included immediately before the executor hash.
@@ -169,8 +242,8 @@ def _recover_build_attempt(
             if state is not None:
                 save_snapshot(resume_path, state)
                 legacy_path.unlink()
-                return resume_path, state
-    return resume_path, None
+                return resume_path, state, pending_review_sha
+    return resume_path, None, pending_review_sha
 
 
 def _reusable_build_check(
@@ -247,6 +320,27 @@ async def _run_build_checks(
 ) -> None:
     """Run the required regression once on each candidate, including repairs."""
     assert state.project is not None
+    if _can_reuse_reviewed_execution(
+        state, runner, verification, workspace, active_case_ids
+    ):
+        report(
+            "checks", "Reusing the passing native run and reassessing its open review"
+        )
+        return
+    if state.native_receipt_origin:
+        inherited = _prior_native_check(
+            state, runner, verification, workspace, active_case_ids
+        )
+        state.native_receipt_origin = None
+        if inherited is not None:
+            report(
+                "checks",
+                "Reusing the measured test results for this source and test suite",
+            )
+            check, prior_review = inherited
+            state.checks.append(check)
+            state.reviews.append(prior_review)
+            return
     # An interrupted Docker attempt may already own its directory.
     indices = [
         int(p.name.removeprefix("attempt-"))
@@ -265,6 +359,129 @@ async def _run_build_checks(
     )
     state.checks.append(result)
     save_snapshot(workspace / f"check-{run_index}.json", result)
+
+
+def _needs_native_captures(runner: DockerBuildRunner, project: BuildProject) -> bool:
+    """Require the original capture pair on each viewport used for visual review."""
+    return (
+        runner.visual_review
+        and runner.profile is not None
+        and runner.profile.id in {"react-fastapi", "python-browser"}
+        and any(file.path == "prototype.html" for file in project.files)
+    )
+
+
+def _can_reuse_reviewed_execution(
+    state: BuildCheckpoint,
+    runner: DockerBuildRunner,
+    suite: VerificationSuite,
+    workspace: Path,
+    active_case_ids: set[str] | None,
+) -> bool:
+    """Bind an unchanged review retry to its latest actual local native receipt."""
+    if state.requires_fresh_check or not state.checks or not state.reviews:
+        return False
+    check, review = state.checks[-1], state.reviews[-1]
+    if (
+        not check.passed
+        or state.project is None
+        or review.attempt != check.attempt
+        or review.project_sha256 != check.project_sha256
+        or review.assessment.verdict != "needs_attention"
+        or state.verification != suite
+        or check.project_sha256 != files_hash(state.project.files)
+        or check.verification_sha256 != files_hash(suite.files)
+        or check.image_id != runner.image_id
+        or check.executor_sha256 != executor_identity()
+        or runner.profile is None
+        or check.runtime_id != runner.profile.id
+        or check.runtime_sha256 != profile_hash(runner.profile)
+    ):
+        return False
+    selected = {
+        case.test_id: case.test_name
+        for case in suite.cases
+        if active_case_ids is None or case.test_id in active_case_ids
+    }
+    if (
+        not selected
+        or active_case_ids is not None
+        and selected.keys() != active_case_ids
+        or check.executed_test_ids != sorted(selected)
+        or set(selected.values()) != executed_acceptance_names(check.test_reports)
+    ):
+        return False
+    try:
+        saved = BuildCheck.model_validate_json(
+            (workspace / f"check-{check.attempt}.json").read_bytes()
+        )
+    except OSError, ValueError:
+        return False
+    if saved != check:
+        return False
+    if _needs_native_captures(runner, state.project):
+        return bool(
+            visual_review_sources(
+                workspace / f"attempt-{check.attempt}" / "visual-review.json",
+                check.project_sha256,
+            )
+        )
+    return True
+
+
+def _prior_native_check(
+    state: BuildCheckpoint,
+    runner: DockerBuildRunner,
+    suite: VerificationSuite,
+    workspace: Path,
+    active_case_ids: set[str] | None,
+) -> tuple[BuildCheck, BuildReview] | None:
+    """Stage the scope-selected test receipt and outstanding review findings."""
+    origin = state.native_receipt_origin
+    if (
+        origin is None
+        or state.requires_fresh_check
+        or state.checks
+        or state.reviews
+        or not state.project
+        or state.verification != suite
+    ):
+        return None
+    root = workspace.parent
+    path = root / "resume" / origin.checkpoint_name
+    try:
+        if path.is_symlink():
+            return None
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != origin.sha256:
+            return None
+        old = BuildCheckpoint.model_validate_json(raw)
+        old_workspace = root / old.workspace_key
+        if (
+            old_workspace.is_symlink()
+            or not old.checks
+            or files_hash(state.project.files) != old.checks[-1].project_sha256
+            or not state.verification_policy_sha256
+            or state.verification_policy_sha256 != old.verification_policy_sha256
+            or state.verification_revisions != old.verification_revisions
+            or not _can_reuse_reviewed_execution(
+                old, runner, suite, old_workspace, active_case_ids
+            )
+        ):
+            return None
+        check = old.checks[-1]
+        capture = Path(f"attempt-{check.attempt}") / "visual-review.json"
+        if _needs_native_captures(runner, state.project):
+            captured = (old_workspace / capture).read_bytes()
+            write_bytes_atomic(workspace / capture, captured)
+            if not visual_review_sources(workspace / capture, check.project_sha256):
+                return None
+        save_snapshot(workspace / f"check-{check.attempt}.json", check)
+        prior_review = old.reviews[-1]
+        save_snapshot(workspace / f"review-{check.attempt}.json", prior_review)
+        return check, prior_review
+    except OSError, ValueError:
+        return None
 
 
 def _task_instruction(
@@ -288,16 +505,24 @@ def _task_instruction(
     )
 
 
-def _can_repair_verification(
+def can_repair_verification(
     revisions: list[VerificationRevision],
     task_id: str | None,
     settings: BuildConfig,
+    affected_paths: list[str],
 ) -> bool:
-    """Keep the repair history while counting only the current task's repairs."""
-    used = sum(task_id is None or row.task_id == task_id for row in revisions)
-    return (
-        settings.AIAE_BUILD_QA_REPAIR_ENABLED
-        and used < settings.AIAE_BUILD_QA_REPAIR_LIMIT
+    """Allow an atomic correction only while each diagnosed file has budget."""
+    if not settings.AIAE_BUILD_QA_REPAIR_ENABLED or not affected_paths:
+        return False
+    uses = Counter(
+        path
+        for row in revisions
+        if task_id is None or row.task_id == task_id
+        for path in {name.removeprefix("verification/") for name in row.changed_paths}
+    )
+    return all(
+        uses[path.removeprefix("verification/")] < settings.AIAE_BUILD_QA_REPAIR_LIMIT
+        for path in affected_paths
     )
 
 
@@ -342,9 +567,19 @@ async def _prepare_verification(
                 "verification_review",
                 "Rechecking inherited QA against current review policy",
             )
+            feedback = next(
+                (s for s in request.sources if s.category == "build_review_feedback"),
+                None,
+            )
+            cited_cases = (
+                set(re.findall(r"\bTC-\d+\b", feedback.content.upper())) & case_ids
+                if feedback
+                else set()
+            )
             reviewed_partitions = (
                 bool(task_test_ids and previous.verification_policy_sha256)
                 and all(file.path.startswith("part-") for file in verification.files)
+                and (feedback is None or bool(cited_cases))
                 and not any(
                     source.category == "build_decision_answers"
                     for source in request.sources
@@ -361,15 +596,22 @@ async def _prepare_verification(
                     requirements,
                     profile,
                     partitions_reviewed=reviewed_partitions,
-                    review_case_ids=task_test_ids if reviewed_partitions else None,
+                    review_case_ids=task_test_ids | cited_cases
+                    if reviewed_partitions and task_test_ids
+                    else None,
                 )
             except QualityReviewError as error:
                 if isinstance(provider, BuildProvider):
                     provider.record_feedback(request, 0, verification, error)
                 diagnosis = inherited_test_diagnosis(verification, error)
-                if diagnosis and _can_repair_verification(
-                    verification_revisions, task_id, settings
-                ):
+                if diagnosis:
+                    if not can_repair_verification(
+                        verification_revisions,
+                        task_id,
+                        settings,
+                        diagnosis.affected_paths,
+                    ):
+                        raise
                     report(
                         "verification_revision", "Correcting affected acceptance tests"
                     )
@@ -418,13 +660,17 @@ async def _prepare_verification(
             ),
         )
         validate_suite(verification, case_ids, requirements, profile)
-        verification_revisions = []
     if (
         previous
         and previous.status == "checks_failed"
         and previous.diagnoses
         and previous.diagnoses[-1].category == "verification"
-        and _can_repair_verification(verification_revisions, task_id, settings)
+        and can_repair_verification(
+            verification_revisions,
+            task_id,
+            settings,
+            previous.diagnoses[-1].affected_paths,
+        )
     ):
         report(
             "verification_revision", "Independently correcting a diagnosed QA defect"
@@ -459,22 +705,22 @@ async def _review_build_attempt(
     """Review the exact latest checked source, reusing only an equivalent pass."""
     result = state.checks[-1]
     assert state.project is not None
-    cached = next(
-        (
-            r
-            for r in reversed(state.reviews)
-            if r.attempt == result.attempt
-            and r.project_sha256
-            == result.project_sha256
-            == files_hash(state.project.files)
-            and r.assessment.verdict == "ready"
-            and r.assessment.outcome_checks
-            and not any(f.severity in {"high", "medium"} for f in r.assessment.findings)
-        ),
-        None,
-    )
-    if cached:
-        review, ready = cached, True
+    previous = state.reviews[-1] if state.reviews else None
+    if previous and (
+        previous.attempt != result.attempt
+        or previous.project_sha256 != result.project_sha256
+        or result.project_sha256 != files_hash(state.project.files)
+    ):
+        previous = None
+    if (
+        previous
+        and previous.assessment.verdict == "ready"
+        and previous.assessment.outcome_checks
+        and not any(
+            f.severity in {"high", "medium"} for f in previous.assessment.findings
+        )
+    ):
+        review, ready = previous, True
     else:
         review, ready = await review_candidate(
             provider,
@@ -487,9 +733,13 @@ async def _review_build_attempt(
             visual_evidence=(
                 workspace / f"attempt-{result.attempt}" / "visual-review.json"
             ),
+            cache_root=workspace.parent,
+            prior_assessment=previous,
         )
+        prior_count = sum(r.attempt == result.attempt for r in state.reviews)
         state.reviews.append(review)
-        save_snapshot(workspace / f"review-{result.attempt}.json", review)
+        suffix = f"-assessment-{prior_count + 1}" if prior_count else ""
+        save_snapshot(workspace / f"review-{result.attempt}{suffix}.json", review)
         save()
     if not ready:
         state.feedback += (
@@ -832,6 +1082,19 @@ async def _draft_build(
     if task_scope and not active_case_ids:
         raise ValueError("Task has no executable native acceptance cases.")
     task_instruction = _task_instruction(task_scope, task_metadata)
+    source_change = task_scope.requested_source_change if task_scope else None
+    source_guidance = (
+        render_prompt(
+            "build/drafting_messages",
+            "requested_source_change",
+            feedback=source_change.feedback_quote,
+            rejected_sha=source_change.rejected_sha256,
+        )
+        if source_change
+        else ""
+    )
+    if source_guidance:
+        task_instruction += "\n\n" + source_guidance
     if task_metadata:
         # The coder sees only cumulative obligations, so future tests cannot
         # expand this task.
@@ -903,30 +1166,63 @@ async def _draft_build(
                 if previous
                 else ()
             ),
-            *evidence.review_messages,
         ),
     )
-    source_reference = source_reference_path(
-        settings.AIAE_BUILD_ROOT,
-        {
-            "version": "approved-source-scope-v1",
-            "inputs": [
-                item.model_dump(mode="json") for item in input_manifest(evidence)
-            ],
-            "task": task_metadata.model_dump(mode="json") if task_metadata else None,
-            **({"readiness": readiness.model_dump(mode="json")} if readiness else {}),
-            "repository_baseline": repository_baseline,
-            "previous_source": files_hash(previous.project.files) if previous else None,
-            "runtime": profile_hash(profile),
-            "image_id": image_id,
-            "model": request.model,
-            "thinking": request.thinking_level,
-            "public_contract": verification.contract,
-        },
+    source_scope = {
+        "version": "approved-source-scope-v1",
+        "inputs": [item.model_dump(mode="json") for item in input_manifest(evidence)],
+        "task": task_metadata.model_dump(mode="json") if task_metadata else None,
+        "repository_baseline": repository_baseline,
+        "previous_source": files_hash(previous.project.files) if previous else None,
+        "runtime": profile_hash(profile),
+        "image_id": image_id,
+        "model": request.model,
+        "thinking": request.thinking_level,
+        "public_contract": verification.contract,
+    }
+    source_reference, recovery_reference = build_source_references(
+        settings.AIAE_BUILD_ROOT, source_scope, readiness
     )
-    resume_path, recovered_state = _recover_build_attempt(
-        request, profile, settings, image_id, previous, source_reference
+    resume_path, recovered_state, pending_review_sha = _recover_build_attempt(
+        request,
+        profile,
+        settings,
+        image_id,
+        previous,
+        recovery_reference,
+        (verification, verification_revisions) if verification_job is None else None,
+        active_case_ids,
     )
+    handoff = None
+    if (
+        task_scope
+        and task_scope.delivered_artifact_id
+        and task_metadata
+        and previous
+        and previous.status == "checks_passed"
+        and not task_scope.verification_seed
+        and verification_job is None
+    ):
+        handoff = TaskSourceHandoff.open(
+            settings.AIAE_BUILD_ROOT,
+            source_scope=source_scope,
+            task=task_metadata,
+            ancestor_receipt=task_scope.delivered_artifact_id,
+            evidence_fingerprint=evidence.fingerprint,
+            verification_policy=verification_policy(request, verification, profile),
+            executor=executor_identity(),
+            revisions=verification_revisions,
+            readiness=readiness,
+        )
+        if handoff is not None:
+            if recovered_state is None:
+                recovered_state = handoff.recover(verification, verification_revisions)
+                if handoff.observed and recovered_state is None:
+                    handoff = None
+            elif handoff.observed:
+                # The in-flight checkpoint wins. Its ancestry from a different
+                # completed workspace has not been established.
+                handoff = None
     reusable_check = _reusable_build_check(
         previous, verification, profile, image_id, active_case_ids
     )
@@ -943,7 +1239,6 @@ async def _draft_build(
         else render_prompt(
             "build/drafting_messages",
             "passing_candidate_corrections",
-            comments="\n".join(message.text for message in evidence.review_messages),
         )
         if previous and previous.status == "checks_passed" and evidence.review_messages
         else ""
@@ -1024,18 +1319,30 @@ async def _draft_build(
 
     def coding_messages() -> tuple[AIMessage, ...]:
         """Attach the current frozen verification contract to coding requests."""
-        return (
+        messages = (
             AIMessage(
                 role="user",
                 text=render_prompt(
                     "build/drafting_messages",
                     "current_independently_reviewed_verification",
-                    task_instruction=task_instruction,
                     exclude_files=coding_contract(verification, active_case_ids),
                 ),
             ),
             *request.messages[1:],
         )
+        if task_scope and task_scope.revision_rationale:
+            messages += (
+                AIMessage(
+                    role="user",
+                    text=render_prompt(
+                        "build/drafting_messages",
+                        "revision_assignment",
+                        task_id=task_scope.task.task_id,
+                        rationale=task_scope.revision_rationale,
+                    ),
+                ),
+            )
+        return messages
 
     base_messages = coding_messages()
     ready = False
@@ -1044,6 +1351,7 @@ async def _draft_build(
 
     def save() -> None:
         """Retain source and outcomes before the next fallible external operation."""
+        state.pending_review_sha256 = pending_review_sha
         if verification_job is None:
             if (
                 state.verification is not verification
@@ -1064,6 +1372,17 @@ async def _draft_build(
     protected_paths = frozenset(file.path for file in seeds)
 
     try:
+        if state.project is not None and state.phase in {"checks", "assessment"}:
+            # A checkpoint can predate the current source validation rules.
+            try:
+                validate_project(state.project, plan, profile)
+                if source_change and source_change.outstanding(state.project):
+                    raise ValueError(source_guidance)
+            except ValueError as error:
+                state.phase = "coding"
+                state.feedback = "\n".join(filter(None, (state.feedback, str(error))))
+                report("recovery", "Updating the saved application before testing")
+                save()
         while state.attempt <= settings.AIAE_BUILD_REPAIRS:
             if state.phase == "coding":
                 report(
@@ -1089,7 +1408,9 @@ async def _draft_build(
                                 ),
                             ),
                         )
-                        if state.project and state.feedback
+                        if state.project
+                        and state.feedback
+                        and (coding_workspace is None or profile is None)
                         else ()
                     ),
                 )
@@ -1102,13 +1423,20 @@ async def _draft_build(
                     )
                     return reuse_approved_preview(value, evidence)
 
-                async def validate(value: BaseModel) -> None:
-                    """Check the assembled source with its preserved preview asset."""
-                    validate_project(
-                        await canonicalize(BuildProject.model_validate(value)),
-                        plan,
-                        profile,
-                    )
+                async def validate(
+                    value: BaseModel, *, for_repair: bool = False
+                ) -> None:
+                    """Verify structured repairs against the formatted product."""
+                    product = await canonicalize(BuildProject.model_validate(value))
+                    validate_project(product, plan, profile)
+                    if (
+                        for_repair
+                        and source_change
+                        and source_change.outstanding(product)
+                    ):
+                        raise _UnchangedRevisionSource(source_guidance)
+
+                validate_repair = partial(validate, for_repair=True)
 
                 def retain_tool_source(
                     value: BuildProject, observation: dict | None
@@ -1136,28 +1464,68 @@ async def _draft_build(
                         project: BuildProject,
                         instruction: str,
                         checkpoint: str,
+                        validate_repair: Callable[
+                            [BaseModel], Awaitable[None]
+                        ] = validate_repair,
                         current: AIRequest = current,
                         base_messages: tuple[AIMessage, ...] = base_messages,
                     ) -> BuildProject:
                         """Patch the saved candidate without changing verification."""
-                        return await repair_project(
-                            provider,
-                            replace(
-                                current,
-                                messages=(
-                                    *base_messages,
-                                    AIMessage(
-                                        role="assistant", text=prompt_project(project)
+                        protected = protected_paths | {"prototype.html"}
+                        feedback = AIMessage(role="user", text=instruction)
+                        try:
+                            return await repair_project(
+                                provider,
+                                replace(
+                                    current,
+                                    messages=(
+                                        *base_messages,
+                                        AIMessage(
+                                            role="assistant",
+                                            text=prompt_project(project),
+                                        ),
+                                        feedback,
                                     ),
-                                    AIMessage(role="user", text=instruction),
                                 ),
-                            ),
+                                project,
+                                validate_repair,
+                                allowed_tasks=allowed_tasks,
+                                protected_paths=protected,
+                                repair_checkpoint=workspace
+                                / f"{checkpoint}-{state.attempt}.json",
+                            )
+                        except ProviderUnavailableError as repair_error:
+                            diagnosis = state.diagnoses[-1] if state.diagnoses else None
+                            if (
+                                repair_error.error_code != "provider_output_truncated"
+                                or not state.checks
+                                or state.checks[-1].passed
+                                or state.checks[-1].project_sha256
+                                != files_hash(project.files)
+                                or diagnosis is None
+                                or diagnosis.category != "application"
+                                or diagnosis.model_dump_json() not in state.feedback
+                            ):
+                                raise
+                            paths = set(diagnosis.affected_paths)
+                            if (
+                                not paths
+                                or not paths
+                                <= {f.path for f in project.files} - protected
+                            ):
+                                raise
+                        report(
+                            "repair",
+                            "Applying anchored edits to the diagnosed source files",
+                        )
+                        return await repair_diagnosed_source(
+                            provider,
+                            replace(current, messages=(*base_messages, feedback)),
                             project,
-                            validate,
+                            paths,
+                            validate_repair,
                             allowed_tasks=allowed_tasks,
-                            protected_paths=protected_paths | {"prototype.html"},
-                            repair_checkpoint=workspace
-                            / f"{checkpoint}-{state.attempt}.json",
+                            protected_paths=protected,
                         )
 
                     async def run_coder(
@@ -1263,7 +1631,7 @@ async def _draft_build(
                                 "repair",
                                 (
                                     "Applying the scoped reviewer correction"
-                                    if unchanged_revision
+                                    if unchanged_revision or state.checks[-1].passed
                                     else "Applying a targeted repair from failed checks"
                                 ),
                             )
@@ -1307,6 +1675,14 @@ async def _draft_build(
                             )
                             save()
                         report("checks", "Checking the saved code before continuing")
+                    if source_change and source_change.outstanding(state.project):
+                        report(
+                            "repair",
+                            "Applying the requested application source correction",
+                        )
+                        state.project = await repair_saved_source(
+                            state.project, source_guidance, "source-draft"
+                        )
                 else:
                     state.project = (
                         BuildProject.model_validate(
@@ -1315,7 +1691,7 @@ async def _draft_build(
                                 prototype_context(
                                     current, include_visual_reference=True
                                 ),
-                                validate,
+                                validate_repair,
                                 repair_checkpoint=workspace
                                 / f"source-draft-{state.attempt}.json",
                             )
@@ -1325,7 +1701,7 @@ async def _draft_build(
                             provider,
                             current,
                             state.project,
-                            validate,
+                            validate_repair,
                             allowed_tasks=allowed_tasks if task_scope else None,
                             protected_paths=protected_paths,
                             repair_checkpoint=workspace
@@ -1333,10 +1709,10 @@ async def _draft_build(
                         )
                     )
                 state.project = await canonicalize(state.project)
+                validate_project(state.project, plan, profile)
                 state.phase = "checks"
                 save()
             assert state.project is not None
-            validate_project(state.project, plan, profile)
             if state.phase == "checks":
                 if profile and profile.id == "react-fastapi":
                     normalized = normalize_python_layout(state.project, protected_paths)
@@ -1361,6 +1737,7 @@ async def _draft_build(
                 passing_check = None
                 if (
                     not state.checks
+                    and not state.requires_fresh_check
                     and previous is not None
                     and evidence.review_messages
                     and state.project.files == previous.project.files
@@ -1387,32 +1764,42 @@ async def _draft_build(
                         active_case_ids,
                         report,
                     )
+                state.requires_fresh_check = False
                 state.phase = "assessment"
                 save()
             result = state.checks[-1]
-            state.feedback = check_feedback(result)
+            state.feedback = review_feedback(result)
+            fixture_diagnosis = None
             if result.passed:
                 report("review", "Reviewing application behaviour and code")
-                ready = await _review_build_attempt(
-                    provider,
-                    request,
-                    state,
-                    verification,
-                    profile,
-                    evidence.review_messages,
-                    workspace,
-                    save,
-                )
+                try:
+                    ready = await _review_build_attempt(
+                        provider,
+                        request,
+                        state,
+                        verification,
+                        profile,
+                        evidence.review_messages,
+                        workspace,
+                        save,
+                    )
+                except FixtureCorrectionRequired as error:
+                    fixture_diagnosis = error.diagnosis
                 if ready:
                     break
-                if state.attempt < settings.AIAE_BUILD_REPAIRS:
+                if (
+                    fixture_diagnosis is None
+                    and state.attempt < settings.AIAE_BUILD_REPAIRS
+                ):
                     report(
                         "recovery",
                         "Updating the application to address code review findings",
                     )
-            else:
-                if locator_gaps := browser_locator_gaps(
-                    result, verification, state.project
+            if not result.passed or fixture_diagnosis is not None:
+                if not result.passed and (
+                    locator_gaps := browser_locator_gaps(
+                        result, verification, state.project
+                    )
                 ):
                     state.feedback += "\n" + locator_gaps
                 report(
@@ -1444,12 +1831,15 @@ async def _draft_build(
                     )
                     prepared = candidate
 
-                diagnosis = await diagnose_failure(
+                diagnosis = fixture_diagnosis or await diagnose_failure(
                     provider,
                     request,
                     state.project,
                     result,
                     verification,
+                    verification_revision=verification_revisions[-1]
+                    if verification_revisions
+                    else None,
                     **(
                         {"check_repair": validate_diagnosed_repair}
                         if source_gate_failure(result)
@@ -1458,9 +1848,10 @@ async def _draft_build(
                     ),
                 )
                 state.diagnoses.append(diagnosis)
-                state.feedback += (
-                    "\nEvidence-based diagnosis:\n" + diagnosis.model_dump_json()
-                )
+                if fixture_diagnosis is None:
+                    state.feedback += (
+                        "\nEvidence-based diagnosis:\n" + diagnosis.model_dump_json()
+                    )
                 save()
                 check_label = f"Check run {result.attempt + 1}"
                 if diagnosis.category == "transient" and state.transient_retries == 0:
@@ -1473,8 +1864,8 @@ async def _draft_build(
                     state.phase = "checks"
                     save()
                     continue
-                if diagnosis.category == "verification" and _can_repair_verification(
-                    verification_revisions, task_id, settings
+                if diagnosis.category == "verification" and can_repair_verification(
+                    verification_revisions, task_id, settings, diagnosis.affected_paths
                 ):
                     report(
                         "verification_revision",
@@ -1502,11 +1893,13 @@ async def _draft_build(
                         requirements,
                         profile,
                         settings.AIAE_BUILD_ROOT / "verification-revisions",
+                        **({"require_all_paths": True} if fixture_diagnosis else {}),
                     )
                     verification_revisions.append(
                         revision.model_copy(update={"task_id": task_id})
                     )
                     base_messages = coding_messages()
+                    state.requires_fresh_check = True
                     state.phase = "checks"
                     save()
                     continue
@@ -1564,7 +1957,7 @@ async def _draft_build(
                     "Verification sensitivity was not demonstrated; review the "
                     "saved negative control before changing application code."
                 )
-    except BaseException:
+    except BaseException as error:
         timings[active_step] = timings.get(active_step, 0) + int(
             (perf_counter() - step_started) * 1000
         )
@@ -1574,6 +1967,15 @@ async def _draft_build(
         state.model_requests.extend(provider.calls)
         state.generation_feedback.extend(provider.feedback)
         save()
+        if (
+            isinstance(error, ProviderUnavailableError)
+            and not isinstance(error, SavedBuildRepairError)
+            and isinstance(error.__cause__, _UnchangedRevisionSource)
+        ):
+            raise BuildChecksFailedError(
+                "The requested application change is still open. "
+                "Source repair returned the same reviewed files."
+            ) from error
         raise
     finally:
         if coding_workspace is not None:
@@ -1622,7 +2024,10 @@ async def _draft_build(
         coding_observations=state.coding_observations,
         repository_baseline=repository_baseline,
     )
-    save_snapshot(workspace / "build.json", bundle)
+    if handoff is not None:
+        handoff.publish(settings.AIAE_BUILD_ROOT, bundle)
+    else:
+        save_snapshot(workspace / "build.json", bundle)
     resume_path.unlink(missing_ok=True)
     return AIResult(
         output=bundle,

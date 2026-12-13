@@ -13,10 +13,13 @@ first match. A broad text locator matching labels or navigation is not an error-
 assertion: observe the specific public status/error element and its required content.
 Fixtures configure and initialize the public application before starting each isolated
 test process; do not assume cached imports reinitialize state or configuration.
-For a permission-denial case, configure only the read access the actor legitimately
-has and execute the forbidden operation through its actual boundary. For example, an
-assignee may see a task created by someone else while still being forbidden to delete
-it. Assert the denial and unchanged record. For an aggregate metric, compare outcomes
+For a permission-denial case, establish the actor's authorized starting state,
+exercise the denied operation and verify the rejection and unchanged record.
+For a transition that requires a history of successful actions, check each action
+against the public contract, including its result, identity and timing. Use a
+distinct operation key for distinct effects and reuse a key when testing replay.
+Advance the supported business clock between actions when the policy requires it.
+For an aggregate metric, compare outcomes
 with a measured initial baseline or isolate fixture records explicitly. Establish
 and observe the expected change while still asserting the status of the tested record.
 For clock-relative scenarios compute due dates from a captured UTC reference.
@@ -36,9 +39,9 @@ no direct candidate filesystem or AIAE_PROJECT_DIR. Use test controls explicitly
 provided by the selected runtime for the behaviors they support. Where the original
 case requires a developer storage or internal integration check not available through
 those controls, retain the real HTTP assertions
-and read results.json in AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR. It contains the
-controller's projection of native JUnit results as an array of records with report,
-name and passed. Require exactly one passing developer test with the original
+and call the isolated pytest fixture assert_developer_result(report, name) with
+the agreed JUnit report and exact developer test name. The fixture requires one
+passing entry in the controller's results.json. Select the original
 acceptance function name or test_tc_<digits>_<outcome> with the original TC digits.
 Use the actual JUnit evidence to identify an existing matching test. A missing
 report or mapped test fails the case. That test must exercise the real operation and

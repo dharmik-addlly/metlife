@@ -19,6 +19,25 @@ from core.v1.services.requirements.case_baseline import case_sections
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
 
+def native_acceptance_instruction(profile: BuildRuntimeProfile) -> str:
+    """Describe the runner's evidence channels without exposing settings."""
+    if profile.acceptance_server:
+        boundary = render_prompt(
+            "build/prompt_context_messages",
+            "isolated_http_acceptance",
+            developer_reports=json.dumps(profile.developer_reports),
+        )
+    else:
+        boundary = render_prompt(
+            "build/prompt_context_messages", "in_process_acceptance"
+        )
+    return (
+        boundary
+        + "\n\n"
+        + render_prompt("build/prompt_context_messages", "external_service_evidence")
+    )
+
+
 def runtime_instruction(profile: BuildRuntimeProfile | None) -> str:
     """Provide the actual stack contract to the coder, verifier and reviewer."""
     if profile is None:
@@ -39,11 +58,7 @@ def runtime_instruction(profile: BuildRuntimeProfile | None) -> str:
         model_dump_json_indent=public_profile.model_dump_json(indent=2),
         profile_id=profile.id,
     )
-    acceptance = (
-        render_prompt("build/prompt_context_messages", "isolated_http_acceptance")
-        if profile.acceptance_server
-        else render_prompt("build/prompt_context_messages", "in_process_acceptance")
-    )
+    acceptance = native_acceptance_instruction(profile)
     if profile.acceptance_server and profile.id == "react-fastapi":
         acceptance += "\n\n" + render_prompt(
             "build/prompt_context_messages", "isolated_privileged_account"

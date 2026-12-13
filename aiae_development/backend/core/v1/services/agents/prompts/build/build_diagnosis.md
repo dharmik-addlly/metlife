@@ -18,13 +18,14 @@ If native output reports passing tests but host evidence is missing or malformed
 classify that report/harness problem as environment; do not invent an application or
 test assertion defect. Verification affected_paths must start with verification/.
 
-When a test requires an already classified or enrolled record, trace the
-specific operation or fixture fields that actually establish the classification.
-A scenario name embedded in an opaque record ID or memo supplies no such state.
-If the setup omits a required input and consequently activates a different
-approved rule, diagnose that setup and retain the original outcome assertions.
-Developer fixtures and independently frozen acceptance fixtures follow their
-respective repair paths.
+For a state-transition failure, find the first setup operation that diverged
+from the approved contract. Compare its request, response and timing with the
+documented preconditions. A rejected setup request cannot establish the state
+that a later assertion reads. If the test omitted a required field, correct
+the fixture. If the application rejected a contract-valid request, correct
+the application. If the contract is silent, name the missing evidence.
+Preserve replay guarantees when a caller must identify a logical operation;
+generating a fresh key for each retry changes its meaning.
 
 Compare dated fixture setup with the runner's recorded execution time. If an
 ordinary task creation or edit uses a calendar literal that has already passed,
@@ -72,8 +73,9 @@ that the application must reinitialize on every request. Diagnose a broken fixtu
 when a test silently changes configuration beneath a running cached application.
 
 Application permits a bounded source repair. Transient permits one same-source retry.
-Verification, environment and unknown stop with visible evidence; they never authorize
-weakening tests, installing tools on the host, changing runtime privileges, increasing
-budgets or rewriting otherwise correct application behavior. If earlier repairs failed,
+Verification routes the affected frozen files to independent correction and a
+fresh run. Environment and unknown require supporting evidence before another
+change. Preserve expected outcomes, runtime privileges and the approved contract.
+If earlier repairs failed,
 explain why their changes did not address the actual cause. Do not confuse an intended
 assertion failure in a mutation experiment with a baseline application failure.

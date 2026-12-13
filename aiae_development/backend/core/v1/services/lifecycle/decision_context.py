@@ -1,4 +1,8 @@
-"""Carry saved human answers forward without reopening prior approvals."""
+"""Supply generation stages with decisions already recorded for a project version.
+
+Review answers, clarification replies and Build decisions retain their question
+context when they are assembled into messages for the provider.
+"""
 
 import json
 from uuid import UUID

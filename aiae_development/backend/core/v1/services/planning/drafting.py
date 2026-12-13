@@ -71,6 +71,7 @@ def _ledger_review_subjects(value: PlanningObligations) -> dict[str, tuple[str, 
 
 
 def _recheck_plan_rejection(detail: str) -> bool:
+    """Identify rejections confined to test placement or evidence citations."""
     if detail.endswith(TEST_PLACEMENT_FEEDBACK):
         return True
     try:

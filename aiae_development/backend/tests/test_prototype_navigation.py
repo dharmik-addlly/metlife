@@ -1,8 +1,12 @@
 """Exercise role and record prerequisites in the same offline browser as UAT."""
 
 import os
+import runpy
 import shutil
-from unittest import IsolatedAsyncioTestCase, skipUnless
+import sys
+from io import StringIO
+from unittest import IsolatedAsyncioTestCase, TestCase, skipUnless
+from unittest.mock import MagicMock, patch
 
 from core.v1.services.prototype.browser_review import (
     verify_rendered_navigation,
@@ -77,6 +81,49 @@ _PASSWORD_HTML = (
         "document.querySelector('#sign-in-error').textContent = 'Invalid password'; }",
     )
 )
+
+
+class BrowserProbeStartupTests(TestCase):
+    def test_only_a_pre_page_chromium_segfault_gets_one_retry(self):
+        # Playwright is installed in the preview image. Simulate its launch
+        # boundary here so this failure path also runs in the default suite.
+        class LaunchTimeout(RuntimeError):
+            pass
+
+        api = MagicMock(Error=RuntimeError, TimeoutError=LaunchTimeout)
+        with patch.dict(sys.modules, {"playwright.sync_api": api}):
+            probe = runpy.run_module("core.v1.services.prototype.browser_probe")
+        launch = api.sync_playwright.return_value.__enter__.return_value.chromium.launch
+        crash = RuntimeError("<process did exit: exitCode=null, signal=SIGSEGV>")
+        browser = MagicMock()
+        for outcomes, expected_error, count in [
+            ([crash, browser], None, 2),
+            ([crash, crash], RuntimeError, 2),
+            ([RuntimeError("Missing executable")], RuntimeError, 1),
+            ([LaunchTimeout(str(crash))], LaunchTimeout, 1),
+        ]:
+            with (
+                self.subTest(outcomes=outcomes),
+                patch("sys.stdin", StringIO('{"transitions":[]}')),
+            ):
+                launch.reset_mock()
+                launch.side_effect = outcomes
+                if expected_error:
+                    with self.assertRaises(expected_error):
+                        probe["main"]()
+                else:
+                    self.assertEqual(probe["main"](), 0)
+                self.assertEqual(launch.call_count, count)
+
+        launch.reset_mock()
+        launch.side_effect = [browser]
+        browser.__enter__.return_value.new_context.side_effect = crash
+        with (
+            patch("sys.stdin", StringIO('{"transitions":[]}')),
+            self.assertRaises(RuntimeError),
+        ):
+            probe["main"]()
+        launch.assert_called_once_with()
 
 
 @skipUnless(

@@ -11,6 +11,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from core.v1.services.agents.jobs.build_runs import is_build_execution
 from core.v1.services.agents.jobs.store import AgentRunStore
 from model.database.v1 import AgentRun, System
 
@@ -112,9 +113,9 @@ class AgentRunQueue:
         recovered = run.status == "running"
         recovering_build = (
             recovered
-            and run.current_stage == "build"
             and run.conversation_id is not None
-            and run.action in {"start_build", "revise_build", "retry_current_step"}
+            and is_build_execution(run)
+            and (run.current_stage == "build" or run.action == "decide_build")
         )
         run.status = "running"
         run.attempt_count += 1

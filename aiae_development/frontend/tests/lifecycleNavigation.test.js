@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { lifecycleSections } from "../src/util/Common.js";
 import { buildPageHref } from "../src/Components/System/Build/buildPresentation.js";
-import { lifecycleNavigation, lifecycleViews, nextConversationStep, prerequisiteStep, savedRevisionLink } from "../src/Components/System/Lifecycle/stages.js";
+import { isBuildExecution, lifecycleNavigation, lifecycleViews, nextConversationStep, prerequisiteStep, savedRevisionLink } from "../src/Components/System/Lifecycle/stages.js";
 
 const project = (overrides = {}) => lifecycleNavigation({
   state: { current_stage: "intake", artifacts: {}, runs: [] },
@@ -96,4 +96,13 @@ test("pending field mapping links to revised business requirements while they ar
   });
   assert.equal(prerequisiteStep(state, "requirements"), null);
   assert.equal(prerequisiteStep(state, "context"), null);
+});
+
+test("the live Build selector follows authorized revisions and excludes ordinary gate decisions", () => {
+  const correction = { action: "decide_build", current_stage: null, status: "queued", is_build_execution: true };
+  const review = { action: "decide_build", current_stage: "build", status: "completed", is_build_execution: false };
+  const earlier = { action: "retry_current_step", current_stage: "build", status: "completed" };
+  assert.equal([review, correction, earlier].find(isBuildExecution), correction);
+  assert.equal(isBuildExecution({ action: "decide_build", current_stage: "build" }), false);
+  assert.equal(isBuildExecution(earlier), true);
 });

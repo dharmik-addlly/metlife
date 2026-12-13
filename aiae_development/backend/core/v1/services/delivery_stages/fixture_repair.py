@@ -1,4 +1,8 @@
-"""Send only actionable findings from a fixture review to the repair model."""
+"""Apply targeted corrections to reviewed synthetic test fixtures.
+
+Revision requests identify the affected rows and cases. Isolated cases include
+referenced parent rows from the approved dataset to preserve their relationships.
+"""
 
 import hashlib
 import json
@@ -128,6 +132,7 @@ def apply_fixture_revision(
     """Apply edits atomically. The caller validates and reviews the assembled data."""
 
     def invalid(detail: str) -> None:
+        """Reject the patch with a correction the provider can act on."""
         error = ProviderUnavailableError("provider_invalid_response")
         error.detail = detail
         raise error

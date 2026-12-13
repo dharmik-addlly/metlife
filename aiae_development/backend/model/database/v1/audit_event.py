@@ -6,7 +6,7 @@ AIAE deployment.
 
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, String
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Index, String
 
 from model.database.v1.base import GUID, Base, _utcnow
 
@@ -22,6 +22,7 @@ class AuditEvent(Base):
         event_type: Stable type of the emitted event.
         subject_type: Type of record governed by the decision.
         subject_id: Identifier of the record governed by the decision.
+        details: Optional structured evidence of the change.
         correlation_id: Identifier joining records from one request or workflow.
         occurred_at: Timestamp when the audited action occurred.
     """
@@ -48,6 +49,7 @@ class AuditEvent(Base):
     subject_type = Column(String(40), nullable=False)
     subject_id = Column(GUID(), nullable=False)
     correlation_id = Column(GUID(), nullable=False)
+    details = Column(JSON(none_as_null=True), nullable=True)
     occurred_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     __table_args__ = (

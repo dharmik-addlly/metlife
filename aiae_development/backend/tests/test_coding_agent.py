@@ -751,6 +751,30 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             await self.run_agent([self.turn(commands=[self.index]) for _ in range(5)])
         self.assertEqual(count, 3)
 
+    async def test_edit_recovery_reuses_the_last_passing_batch_after_inspection(self):
+        turns = [
+            self.turn(commands=self.indices),
+            self.turn(reads=[SourceRead(path=self.source.files[0].path)]),
+            self.turn(commands=self.indices),
+            self.turn().model_copy(update={"decision": "finish"}),
+        ]
+        _, _, workspace = await self.run_agent(turns, recover_edits=True)
+        self.assertEqual(workspace.execute.await_count, 1)
+        observations = self.saved["observations"]
+        reused = json.loads(observations[2]["observations_json"])
+        self.assertEqual(reused["previous_passing_check"], 0)
+        self.assertNotIn("execution", reused)
+
+    async def test_edit_recovery_runs_changed_batches_and_explicit_finish_checks(self):
+        turns = [
+            self.turn(commands=self.indices),
+            self.turn(commands=[self.index]),
+            self.turn(commands=self.indices),
+            self.turn(commands=self.indices).model_copy(update={"decision": "finish"}),
+        ]
+        _, _, workspace = await self.run_agent(turns, recover_edits=True)
+        self.assertEqual(workspace.execute.await_count, len(turns))
+
     async def test_existing_project_cannot_be_replaced_with_a_draft(self):
         with self.assertRaisesRegex(ConflictError, "blocked"):
             await self.run_agent(

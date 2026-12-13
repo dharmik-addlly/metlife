@@ -6,21 +6,38 @@ workers or a bell refresh; stable business keys preserve personal read state.
 
 import json
 from collections import defaultdict
+from collections.abc import Collection, Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from typing import Literal, Required, TypedDict, Unpack
 from uuid import UUID
 
-from sqlalchemy import String, and_, case, cast, exists, func, or_, select, update
+from pydantic import JsonValue
+from sqlalchemy import (
+    ColumnElement,
+    Row,
+    Select,
+    String,
+    and_,
+    case,
+    cast,
+    exists,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from core.v1.services.agents.jobs.build_runs import is_build_execution
 from core.v1.services.lifecycle.review_sections import REVIEW_SECTIONS as SECTIONS
 from core.v1.services.notifications.live import signal_recipient
+from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import (
     AccessAssignment,
     AgentRun,
-    AgentRunEvent,
     Approval,
     Artifact,
     ArtifactChangeRequest,
@@ -33,9 +50,45 @@ from model.database.v1 import (
     System,
     User,
 )
-from utils.v1.errors import QUALITY_REVIEW_PAUSE, NotFoundError
+from utils.v1.errors import (
+    ENGINEERING_PROVIDER_ERRORS,
+    PROVIDER_REQUEST_REJECTED,
+    QUALITY_REVIEW_PAUSE,
+    NotFoundError,
+)
 from utils.v1.project_access import project_open_condition
 from utils.v1.section_access import can_edit_section
+
+type NotificationRow = Row[
+    tuple[Notification, str | None, str | None, str | None, bool, str]
+]
+type NotificationPayload = dict[str, JsonValue | UUID | datetime | list[UUID]]
+
+
+class NotificationPagePayload(TypedDict):
+    """A page of grouped notifications and the size of the visible result set."""
+
+    items: list[NotificationPayload]
+    total: int
+    limit: int
+    offset: int
+
+
+class NotificationFields(TypedDict, total=False):
+    """Stored event fields shared by the projector and the recipient upsert."""
+
+    key: Required[str]
+    kind: Required[str]
+    title: Required[str]
+    section: str | None
+    subject_id: UUID | None
+    revision: int | None
+    href: str | None
+    actor_id: UUID | None
+    occurred_at: datetime | None
+    actionable: bool
+    details: dict[str, JsonValue] | None
+
 
 GATES = dict(
     zip(
@@ -71,7 +124,7 @@ FAILURE_REASONS = {
         "The model reached its output limit before the response "
         "finished. Review the affected section before retrying."
     ),
-    "provider_invalid_request": "The provider rejected the generation request format.",
+    "provider_invalid_request": PROVIDER_REQUEST_REJECTED,
     "provider_safety": (
         "The provider declined this generation. Review the inputs before resubmitting."
     ),
@@ -152,17 +205,22 @@ async def failure_reason(session: AsyncSession, run: AgentRun) -> str:
     }.get(run.current_stage, generic)
 
 
-def identity(value):
+def identity(value: str) -> str:
+    """Derive the stored hash from a stable workflow event key."""
     return sha256(str(value).encode()).hexdigest()
 
 
-def ids(value):
+def ids(value: UUID | str | list[UUID | str] | None) -> set[UUID]:
+    """Normalize both legacy single reviewers and saved reviewer lists."""
     if not value:
         return set()
     return {UUID(str(item)) for item in (value if isinstance(value, list) else [value])}
 
 
-async def membership(session, project):
+async def membership(
+    session: AsyncSession, project: System
+) -> tuple[dict[UUID, set[str]], set[UUID], set[UUID]]:
+    """Load active project roles, workspace administrators and workspace members."""
     rows = (
         (
             await session.execute(
@@ -198,23 +256,24 @@ async def membership(session, project):
 
 
 async def put(
-    session,
-    workspace_id,
-    system_id,
-    recipients,
+    session: AsyncSession,
+    workspace_id: UUID,
+    system_id: UUID | None,
+    recipients: Iterable[UUID],
     *,
-    key,
-    kind,
-    title,
-    section=None,
-    subject_id=None,
-    revision=None,
-    href=None,
-    actor_id=None,
-    occurred_at=None,
-    actionable=True,
-    details=None,
-):
+    key: str,
+    kind: str,
+    title: str,
+    section: str | None = None,
+    subject_id: UUID | None = None,
+    revision: int | None = None,
+    href: str | None = None,
+    actor_id: UUID | None = None,
+    occurred_at: datetime | None = None,
+    actionable: bool = True,
+    details: dict[str, JsonValue] | None = None,
+) -> None:
+    """Upsert each recipient's event and signal changes while preserving read state."""
     for user_id in sorted(set(recipients), key=str):
         statement = insert(Notification).values(
             workspace_id=workspace_id,
@@ -261,7 +320,8 @@ async def put(
             await signal_recipient(session, workspace_id, user_id)
 
 
-async def project_notifications(session, system_id):
+async def project_notifications(session: AsyncSession, system_id: UUID) -> None:
+    """Reconcile the project's personal notifications with current workflow records."""
     project = await session.get(System, system_id, populate_existing=True)
     if project is None:
         return
@@ -270,9 +330,10 @@ async def project_notifications(session, system_id):
     owners = {user for user, values in roles.items() if "project_owner" in values}
     technical = {user for user, values in roles.items() if "technical_owner" in values}
     base = f"/systems/{project.id}/"
-    candidates = []
+    candidates: list[tuple[UUID, NotificationFields]] = []
 
-    def add(users, **values):
+    def add(users: Iterable[UUID], **values: Unpack[NotificationFields]) -> None:
+        """Collect an event for each distinct potential recipient."""
         for user in set(users):
             candidates.append((user, values))
 
@@ -493,20 +554,11 @@ async def project_notifications(session, system_id):
                 href=f"{base}build/tasks?conversation=build",
                 occurred_at=run.updated_at,
             )
-        failure = run.status == "failed" and run.error_code != "build_decision_required"
-        check_failure = (
-            project.current_stage == "build"
-            and run.status in {"completed", "waiting_human"}
-            and await session.scalar(
-                select(AgentRunEvent.id)
-                .where(
-                    AgentRunEvent.run_id == run.id,
-                    AgentRunEvent.event_type == "build_checks_failed",
-                )
-                .limit(1)
-            )
-        )
-        if failure or check_failure:
+        if (
+            run.status == "failed"
+            and run.error_code != "build_decision_required"
+            and run.error_code not in ENGINEERING_PROVIDER_ERRORS
+        ):
             stage_kinds = {
                 "context": "context_package",
                 "context_package": "context_package",
@@ -523,44 +575,43 @@ async def project_notifications(session, system_id):
                 "build": "build_candidate",
                 "test": "final_test_report",
             }
+            stage = "build" if is_build_execution(run) else run.current_stage
             kind = stage_kinds.get(
-                run.current_stage,
+                stage,
                 stage_kinds.get(project.current_stage, "context_package"),
             )
             section, path = SECTIONS[kind]
-            add(
-                technical
-                | owners
-                | ({run.created_by_id} if project.current_stage != "build" else set())
-                or admins,
-                key=f"incident:{run.id}",
-                kind="workflow_attention",
-                title=f"Workflow requires attention: {section}",
-                section=section,
-                subject_id=run.id,
-                href=f"{base}{path}"
-                + (
-                    "?buildTab=checks"
-                    if check_failure
-                    else "?buildTab=activity"
-                    if kind == "build_candidate"
-                    else ""
-                ),
-                occurred_at=run.completed_at or run.updated_at,
-                details={
-                    "message": f"The {section} workflow could not complete. "
-                    "Previously saved work and recorded approvals have been retained.",
-                    "guidance": "Review the section status and available results. "
-                    "If a retry is available, address the reported issue before "
-                    "retrying. "
-                    "Contact your project owner or workspace administrator if "
-                    "assistance is required.",
-                    "reference": str(run.id),
-                    "reason": "One or more required application checks did not pass."
-                    if check_failure
-                    else await failure_reason(session, run),
-                },
-            )
+            # Automated Build failures have an engineering alert and project activity.
+            if kind != "build_candidate":
+                add(
+                    technical
+                    | owners
+                    | (
+                        {run.created_by_id}
+                        if project.current_stage != "build"
+                        else set()
+                    )
+                    or admins,
+                    key=f"incident:{run.id}",
+                    kind="workflow_attention",
+                    title=f"Workflow requires attention: {section}",
+                    section=section,
+                    subject_id=run.id,
+                    href=f"{base}{path}",
+                    occurred_at=run.completed_at or run.updated_at,
+                    details={
+                        "message": f"The {section} workflow could not complete. "
+                        "Previously saved work and recorded approvals have been "
+                        "retained.",
+                        "guidance": "Review the section status and available results. "
+                        "If a retry is available, address the reported issue before "
+                        "retrying. "
+                        "Contact your project owner or workspace administrator if "
+                        "assistance is required.",
+                        "reference": str(run.id),
+                        "reason": await failure_reason(session, run),
+                    },
+                )
     if active and artifacts_by_id:
         for delivery in await session.scalars(
             select(GitHubDelivery).where(
@@ -570,7 +621,7 @@ async def project_notifications(session, system_id):
         ):
             if delivery.receipt.get("status") in {"failed", "blocked"}:
                 add(
-                    technical | owners or admins,
+                    technical or admins,
                     key=f"delivery:{delivery.id}",
                     kind="workflow_attention",
                     title="Repository delivery requires attention",
@@ -582,10 +633,8 @@ async def project_notifications(session, system_id):
                         "message": "The validated application could not be delivered "
                         "to the connected repository. Recorded validation results "
                         "have been retained.",
-                        "guidance": "Ask the project owner or Technical Owner to "
-                        "review "
-                        "the repository connection and delivery status before "
-                        "retrying.",
+                        "guidance": "Review the repository connection and delivery "
+                        "status before retrying.",
                         "reference": str(delivery.id),
                         "reason": "Repository delivery could not be confirmed.",
                     },
@@ -619,7 +668,11 @@ async def project_notifications(session, system_id):
                 or (
                     row.kind == "workflow_attention"
                     and run is not None
-                    and row.subject_id != run.id
+                    and (
+                        row.subject_id != run.id
+                        or row.section == SECTIONS["build_candidate"][0]
+                        or run.error_code in ENGINEERING_PROVIDER_ERRORS
+                    )
                     and row.event_key == identity(f"incident:{row.subject_id}")
                 )
                 or row.section_revision
@@ -640,7 +693,8 @@ async def project_notifications(session, system_id):
             await put(session, project.workspace_id, project.id, {user}, **values)
 
 
-async def person_names(session, user_ids):
+async def person_names(session: AsyncSession, user_ids: Collection[UUID]) -> str:
+    """Format reviewer names for display, summarizing long recipient lists."""
     users = (
         list(
             await session.scalars(
@@ -671,7 +725,8 @@ async def person_names(session, user_ids):
     )
 
 
-async def section_reviewers(session, project, kind):
+async def section_reviewers(session: AsyncSession, project: System, kind: str) -> str:
+    """Describe the project members currently eligible to edit this section."""
     roles, _, _ = await membership(session, project)
     eligible = {
         user
@@ -681,7 +736,8 @@ async def section_reviewers(session, project, kind):
     return await person_names(session, eligible)
 
 
-async def next_review_handoff(session, project, kind):
+async def next_review_handoff(session: AsyncSession, project: System, kind: str) -> str:
+    """Describe the next outstanding section review or completed handover."""
     following = list(SECTIONS)[list(SECTIONS).index(kind) + 1 :]
     artifacts = (
         list(
@@ -741,7 +797,10 @@ async def next_review_handoff(session, project, kind):
     )
 
 
-async def review_context(session, project, notice):
+async def review_context(
+    session: AsyncSession, project: System, notice: Notification
+) -> dict[str, str]:
+    """Describe the current outcome and next action for a saved approval notice."""
     approval = await session.get(Approval, notice.subject_id)
     artifact = await session.get(Artifact, approval.subject_id) if approval else None
     if (
@@ -825,7 +884,10 @@ async def review_context(session, project, notice):
     }
 
 
-async def assignment_notifications(session, event):
+async def assignment_notifications(
+    session: AsyncSession, event: NotificationOutbox
+) -> None:
+    """Project workspace access and gate reviewer changes to eligible recipients."""
     payload = event.payload
     actor = UUID(payload["actor_id"]) if payload.get("actor_id") else None
     if event.system_id:
@@ -975,7 +1037,8 @@ async def assignment_notifications(session, event):
             )
 
 
-async def drain(session, workspace_id=None):
+async def drain(session: AsyncSession, workspace_id: UUID | None = None) -> int:
+    """Project a locked batch of pending outbox events and return its size."""
     query = (
         select(NotificationOutbox)
         .where(NotificationOutbox.processed_at.is_(None))
@@ -1010,7 +1073,10 @@ async def drain(session, workspace_id=None):
     return len(events)
 
 
-def visible(principal, system_id=None):
+def visible(
+    principal: CurrentPrincipal, system_id: UUID | None = None
+) -> Select[tuple[Notification]]:
+    """Select recipient-owned notifications within the user's visible projects."""
     assigned = exists(
         select(AccessAssignment.id).where(
             AccessAssignment.user_id == principal.user_id,
@@ -1040,14 +1106,14 @@ def visible(principal, system_id=None):
     return statement
 
 
-async def refresh(session, principal):
+async def refresh(session: AsyncSession, principal: CurrentPrincipal) -> None:
+    """Commit available outbox work for the requesting user's workspace."""
     await drain(session, principal.workspace_id)
     await session.commit()
 
 
-def group_key():
-    # Group all roles for the same saved artifact, regardless of their status.
-    # Revision numbers may repeat across project versions.
+def group_key() -> ColumnElement[str]:
+    """Group role notices by artifact and simultaneous assignments by project."""
     artifact_id = (
         select(Approval.subject_id)
         .where(Approval.id == Notification.subject_id)
@@ -1079,14 +1145,48 @@ def group_key():
     )
 
 
-def feed_groups(statement, key, *, view="inbox", unread_only=False):
-    unread = func.bool_or(Notification.read_at.is_(None))
-    action = func.bool_or(
-        and_(Notification.state == "active", Notification.requires_action.is_(True))
+def historical_incident() -> ColumnElement[bool]:
+    """Keep closed incidents and legacy engineering notices in history."""
+    engineering_run = exists(
+        select(AgentRun.id).where(
+            AgentRun.id == Notification.subject_id,
+            AgentRun.system_id == Notification.system_id,
+            or_(
+                Notification.section == SECTIONS["build_candidate"][0],
+                AgentRun.error_code.in_(ENGINEERING_PROVIDER_ERRORS),
+                AgentRun.status != "failed",
+            ),
+        )
     )
-    archived = and_(
-        ~unread,
-        func.max(Notification.read_at) <= datetime.now(UTC) - timedelta(days=1),
+    return (Notification.kind == "workflow_attention") & (
+        (Notification.state != "active") | engineering_run
+    )
+
+
+def feed_groups(
+    statement: Select[tuple[Notification]],
+    key: ColumnElement[str],
+    *,
+    view: Literal["inbox", "history"] = "inbox",
+    unread_only: bool = False,
+) -> Select[tuple[str, datetime, bool, bool]]:
+    """Aggregate visible groups for the requested inbox or read-history view."""
+    unread = func.bool_or(Notification.read_at.is_(None))
+    historical = historical_incident()
+    action = func.bool_or(
+        and_(
+            Notification.state == "active",
+            Notification.requires_action.is_(True),
+            ~historical,
+        )
+    )
+    archived = or_(
+        func.bool_and(historical),
+        and_(
+            ~action,
+            ~unread,
+            func.max(Notification.read_at) <= datetime.now(UTC) - timedelta(days=1),
+        ),
     )
     groups = (
         statement.with_only_columns(
@@ -1101,7 +1201,8 @@ def feed_groups(statement, key, *, view="inbox", unread_only=False):
     return groups.having(unread) if unread_only else groups
 
 
-def representative(rows):
+def representative(rows: Sequence[NotificationRow]) -> NotificationRow:
+    """Choose an actionable approval over a resolved role in the same group."""
     if rows[0][0].kind != "approval_required":
         return rows[0]
     # A completed role must not hide an actionable role on the same review.
@@ -1114,9 +1215,10 @@ def representative(rows):
     )
 
 
-def item_payload(rows):
+def item_payload(rows: Sequence[NotificationRow]) -> NotificationPayload:
+    """Combine one group's display, recipient read state and available action."""
     newest = rows[0][0]
-    row, name, project_key, actor = representative(rows)[:4]
+    row, name, project_key, actor, historical, _ = representative(rows)
     notifications = [item[0] for item in rows]
     combined = len(notifications) > 1
     return {
@@ -1126,15 +1228,17 @@ def item_payload(rows):
                 "kind",
                 "section",
                 "section_revision",
-                "state",
-                "requires_action",
             )
         },
+        "state": "superseded" if historical and row.state == "active" else row.state,
+        "requires_action": bool(row.requires_action and not historical),
         "id": newest.id,
         "occurred_at": newest.occurred_at,
         "title": (
             f"Reviewer assignments updated for {len(rows)} sections"
             if combined and row.kind == "assignment_changed"
+            else f"Earlier issue in {row.section or 'the workflow'}"
+            if historical
             else row.title
         ),
         "read_at": None
@@ -1160,11 +1264,18 @@ def item_payload(rows):
     }
 
 
-async def notification_rows(session, statement):
+async def notification_rows(
+    session: AsyncSession, statement: Select[tuple[Notification]]
+) -> Sequence[NotificationRow]:
+    """Load selected notices with display names and group keys, newest first."""
     return (
         await session.execute(
             statement.add_columns(
-                System.display_name, System.system_key, User.email, group_key()
+                System.display_name,
+                System.system_key,
+                User.email,
+                historical_incident(),
+                group_key(),
             )
             .outerjoin(User, User.id == Notification.actor_id)
             .order_by(Notification.occurred_at.desc(), Notification.id.desc())
@@ -1173,15 +1284,16 @@ async def notification_rows(session, statement):
 
 
 async def list_notifications(
-    session,
-    principal,
+    session: AsyncSession,
+    principal: CurrentPrincipal,
     *,
-    system_id=None,
-    unread_only=False,
-    limit=20,
-    offset=0,
-    view="inbox",
-):
+    system_id: UUID | None = None,
+    unread_only: bool = False,
+    limit: int = 20,
+    offset: int = 0,
+    view: Literal["inbox", "history"] = "inbox",
+) -> NotificationPagePayload:
+    """Page recipient-visible groups before loading their individual notices."""
     await refresh(session, principal)
     statement = visible(principal, system_id)
     key = group_key()
@@ -1211,7 +1323,10 @@ async def list_notifications(
     }
 
 
-async def counts(session, principal, system_id=None):
+async def counts(
+    session: AsyncSession, principal: CurrentPrincipal, system_id: UUID | None = None
+) -> dict[str, int]:
+    """Count unread and actionable groups using the same inbox filter as the feed."""
     await refresh(session, principal)
     groups = feed_groups(visible(principal, system_id), group_key()).subquery()
     unread, needs_action = (
@@ -1225,7 +1340,13 @@ async def counts(session, principal, system_id=None):
     return {"unread": unread, "needs_action": needs_action}
 
 
-async def available_href(session, principal, row, project):
+async def available_href(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    row: Notification,
+    project: System | None,
+) -> str | None:
+    """Resolve a destination after checking current project and section authority."""
     if not project or project.status == "archived" or row.state != "active":
         return None
     if row.kind == "assignment_changed":
@@ -1289,7 +1410,10 @@ async def available_href(session, principal, row, project):
     return None
 
 
-async def notification_detail(session, principal, notification_id):
+async def notification_detail(
+    session: AsyncSession, principal: CurrentPrincipal, notification_id: UUID
+) -> NotificationPayload:
+    """Read an authorized notification group with current guidance and actions."""
     await refresh(session, principal)
     row = await session.scalar(
         visible(principal).where(Notification.id == notification_id)
@@ -1402,12 +1526,16 @@ async def notification_detail(session, principal, notification_id):
         run = await session.get(AgentRun, row.subject_id)
         if run and run.system_id == row.system_id:
             reason = await failure_reason(session, run)
+    message = details.get("message") or messages[row.kind]
+    if row.kind == "workflow_attention" and item["state"] != "active":
+        message = "This entry records an earlier workflow interruption."
+        guidance = ""
     destination = sections[0].get("href") if len(sections) == 1 else None
     return {
         **item,
         "href": destination,
         "opens_details": destination is None,
-        "message": details.get("message") or messages[row.kind],
+        "message": message,
         "guidance": guidance,
         "reference": details.get("reference"),
         "reason": reason,
@@ -1421,8 +1549,13 @@ async def notification_detail(session, principal, notification_id):
 
 
 async def mark_read(
-    session, principal, notification_id, is_read, notification_ids=None
-):
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    notification_id: UUID,
+    is_read: bool,
+    notification_ids: Collection[UUID] | None = None,
+) -> None:
+    """Verify every notice is visible before updating the group's read status."""
     requested = set(notification_ids or [notification_id]) | {notification_id}
     rows = list(
         await session.scalars(visible(principal).where(Notification.id.in_(requested)))
@@ -1439,8 +1572,15 @@ async def mark_read(
     await session.commit()
 
 
-async def read_all(session, principal, system_id=None):
-    ids_query = visible(principal, system_id).with_only_columns(Notification.id)
+async def read_all(
+    session: AsyncSession, principal: CurrentPrincipal, system_id: UUID | None = None
+) -> None:
+    """Mark unread inbox notices in the requested project or workspace as read."""
+    ids_query = (
+        visible(principal, system_id)
+        .where(~historical_incident())
+        .with_only_columns(Notification.id)
+    )
     changed = await session.execute(
         update(Notification)
         .where(Notification.id.in_(ids_query), Notification.read_at.is_(None))

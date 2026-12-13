@@ -200,6 +200,27 @@ class BuildContractTests(unittest.TestCase):
         )
         validate_project(candidate, plan)
 
+    def test_provider_model_configuration_requires_an_explicit_deployment_value(self):
+        plan, _ = source_contract(build_evidence())
+        candidate = project()
+        adapter = ProjectFile(path="vertex_ai_adapter.py", content="import os")
+        candidate.files.append(adapter)
+        for expression in (
+            'os.environ.get("VERTEX_MODEL", "gemini-1.5-flash")',
+            'os.getenv("GEMINI_MODEL") or "gemini-1.5-flash"',
+        ):
+            with self.subTest(expression=expression):
+                adapter.content = f"import os\nmodel = {expression}"
+                with self.assertRaisesRegex(
+                    ValueError, "vertex_ai_adapter.py:2.*model"
+                ):
+                    validate_project(candidate, plan)
+        adapter.content = (
+            'import os\nmodel = os.environ["VERTEX_MODEL"]\n'
+            'car = os.getenv("CAR_MODEL", "sedan")'
+        )
+        validate_project(candidate, plan)
+
     def test_missing_task_and_assertion_free_verification_fail(self):
         plan, _ = source_contract(build_evidence())
         wrong = project()
@@ -212,6 +233,18 @@ class BuildContractTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             validate_suite(no_assert, {"TC-001"}, {"REQ-001"})
+
+    def test_missing_task_feedback_names_only_the_mapping_to_add(self):
+        plan, _ = source_contract(build_evidence())
+        new_task = plan.plan.tasks[0].model_copy(
+            update={"task_id": "TASK-002", "requirement_ids": ["REQ-002"]}
+        )
+        plan.plan.tasks.append(new_task)
+        with self.assertRaises(ValueError) as error:
+            validate_project(project(), plan)
+        self.assertIn("TASK-002", str(error.exception))
+        self.assertIn("REQ-002", str(error.exception))
+        self.assertNotIn("TASK-001", str(error.exception))
 
     def test_answering_unmapped_test_note_cannot_unlock_build(self):
         evidence = build_evidence(

@@ -235,7 +235,7 @@ export default function NotificationBell({ systemId, userKey }) {
     <div className="min-h-0 overflow-y-auto overscroll-contain">
       {initialLoading && <NotificationSkeleton />}
       {data?.items.length === 0 && !query.isError && <div className="p-4"><EmptyState icon={BellIcon} size="sm" title={history ? "No notification history" : unreadOnly ? "No unread notifications" : "No notifications to display"}
-        description={history ? "Read notifications move here after 24 hours." : undefined} className="border-0 bg-transparent" /></div>}
+        description={history ? "Earlier workflow issues appear here alongside older read notifications." : undefined} className="border-0 bg-transparent" /></div>}
       <ul className="divide-y divide-line">
         {data?.items.map((item) => {
           const title = itemTitle(item);
@@ -264,7 +264,7 @@ export default function NotificationBell({ systemId, userKey }) {
                 {!item.read_at && <span className="sr-only">Unread</span>}
               </span>
             </button>
-            {item.read_at && <button type="button" className="icon-btn shrink-0" disabled={busy || Boolean(openingId)} title="Mark as unread" aria-label={`Mark as unread: ${title}`} onClick={() => read(item, false)}><EnvelopeIcon className="size-4" {...icon} /></button>}
+            {item.read_at && !(item.kind === "workflow_attention" && item.state !== "active") && <button type="button" className="icon-btn shrink-0" disabled={busy || Boolean(openingId)} title="Mark as unread" aria-label={`Mark as unread: ${title}`} onClick={() => read(item, false)}><EnvelopeIcon className="size-4" {...icon} /></button>}
           </li>;
         })}
       </ul>

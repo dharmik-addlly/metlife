@@ -9,6 +9,7 @@ PUBLIC_SERVICE_PACKAGES = {
     "build",
     "github",
     "lifecycle",
+    "notifications",
     "auth",
     "code_change",
     "conversation",

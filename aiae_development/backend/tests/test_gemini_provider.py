@@ -612,8 +612,14 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertNotIn("shape", str(raised.exception))
 
-    async def test_provider_maps_authentication_and_quota_errors_safely(self) -> None:
-        cases = ((401, "provider_authentication"), (429, "provider_quota"))
+    async def test_provider_maps_request_authentication_and_quota_errors_safely(
+        self,
+    ) -> None:
+        cases = (
+            (400, "provider_invalid_request"),
+            (401, "provider_authentication"),
+            (429, "provider_quota"),
+        )
 
         for status_code, expected_code in cases:
             with self.subTest(status_code=status_code):
@@ -633,6 +639,9 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                     await provider.generate(self.request())
                 self.assertEqual(raised.exception.error_code, expected_code)
                 self.assertNotIn("sensitive upstream detail", str(raised.exception))
+                if status_code == 400:
+                    self.assertIn("rejected the request", raised.exception.message)
+                    self.assertFalse(raised.exception.recoverable)
 
     async def test_provider_maps_safety_block_without_exposing_feedback(self) -> None:
         response = FakeResponse(

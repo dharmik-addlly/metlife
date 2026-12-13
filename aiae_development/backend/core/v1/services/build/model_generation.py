@@ -6,6 +6,7 @@ Ground review requests in real check results, approved scope, and current source
 import base64
 import hashlib
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
@@ -27,14 +28,16 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.build.outcome_review import (
-    build_review_outcomes,
-    validate_outcome_review,
+    build_review_scope,
+    review_build_outcomes,
 )
 from core.v1.services.build.prompt_context import (
+    native_acceptance_instruction,
     runtime_instruction,
     verification_context,
 )
 from core.v1.services.build.runtime_seeds import prompt_project
+from core.v1.services.build.runtime_selection import build_review_feedback
 from core.v1.services.build.schemas import (
     BuildCheck,
     BuildProject,
@@ -48,6 +51,8 @@ from core.v1.services.build.structured_generation import (
 )
 from core.v1.services.build.task_scope import coding_verification
 from core.v1.services.build.verification_integrity import (
+    developer_report_sites,
+    discarded_setup_calls,
     validate_case_links,
     verification_case_citations,
     verification_case_references,
@@ -178,6 +183,8 @@ async def review_candidate(
     review_messages: tuple[AIMessage, ...] = (),
     *,
     visual_evidence: Path | None = None,
+    cache_root: Path | None = None,
+    prior_assessment: BuildReview | None = None,
 ) -> tuple[BuildReview, bool]:
     """Review the exact checked project and reject unsupported finding paths."""
     task_scope = next(
@@ -189,11 +196,53 @@ async def review_candidate(
         None,
     )
     scope = TaskBuildExecution.model_validate_json(task_scope) if task_scope else None
-    outcomes = build_review_outcomes(request, project, scope)
+    outcomes, task_cases = build_review_scope(request, project, scope)
     active_cases = set(scope.active_test_ids) if scope else None
-    audit_corrections = bool(review_messages) and (
-        scope is None or scope.mode == "revision"
-    )
+    retry_context = ()
+    if prior_assessment and prior_assessment.assessment.verdict == "needs_attention":
+        assessment = prior_assessment.assessment
+        retry_context = (
+            AIMessage(
+                role="user",
+                text=render_prompt(
+                    "build/model_generation_messages",
+                    "unchanged_candidate_review",
+                    open_review=json.dumps(
+                        {
+                            "summary": assessment.summary,
+                            "findings": [
+                                item.model_dump() for item in assessment.findings
+                            ],
+                            "unsupported_outcomes": [
+                                item.model_dump()
+                                for item in assessment.outcome_checks
+                                if item.status != "supported"
+                            ],
+                            "open_corrections": [
+                                item["criterion_id"]
+                                for item in prior_assessment.correction_checks
+                                if item.get("status") == "open"
+                                and item.get("criterion_id")
+                            ],
+                        },
+                        ensure_ascii=False,
+                    ),
+                ),
+            ),
+        )
+    correction_messages = review_messages
+    if scope and scope.mode == "implementation" and review_messages:
+        # Case IDs accumulate across the build. Route a case-only note to its
+        # owner; an explicit task assignment takes precedence over case mentions.
+        targeted = []
+        for message in review_messages:
+            references = set(
+                re.findall(r"\b(?:TASK|TC)-\d{3,}\b", message.text.upper())
+            )
+            tasks = {ref for ref in references if ref.startswith("TASK-")}
+            if scope.task_id in tasks or (not tasks and task_cases & references):
+                targeted.append(message)
+        correction_messages = tuple(targeted)
     context = verification_context(request, active_cases, include_visual_reference=True)
     images = (
         visual_review_sources(visual_evidence, result.project_sha256)
@@ -236,7 +285,13 @@ async def review_candidate(
                     ).model_dump_json(exclude={"files"}),
                 ),
             ),
-            *review_messages,
+            *retry_context,
+            *(
+                ()
+                if review_messages
+                and build_review_feedback(review_messages) in context.sources
+                else review_messages
+            ),
             *(
                 (
                     AIMessage(
@@ -249,7 +304,7 @@ async def review_candidate(
                         ),
                     ),
                 )
-                if audit_corrections
+                if correction_messages
                 else ()
             ),
         ),
@@ -262,17 +317,63 @@ async def review_candidate(
             raise ValueError("Review findings must reference an existing project path.")
 
     correction_checks = []
-    if audit_corrections:
+    criteria = None
+    if correction_messages:
         from core.v1.services.build.correction_review import (
             CorrectiveReview,
             correction_criteria,
+            corrective_review_schema,
             reconcile_corrections,
         )
 
-        criteria = await correction_criteria(provider, review_request, review_messages)
+        criteria = await correction_criteria(
+            provider,
+            review_request,
+            correction_messages,
+            root=cache_root / "correction-criteria" if cache_root else None,
+            native_case_ids={
+                case.test_id
+                for case in verification.cases
+                if active_cases is None or case.test_id in active_cases
+            },
+        )
+    if criteria and (
+        fixture_items := [
+            item for item in criteria.criteria if item.verification_case_id
+        ]
+    ):
+        from core.v1.services.build.validation import files_hash
+        from core.v1.services.build.verification_revision import (
+            review_fixture_corrections,
+        )
+
+        if result.verification_sha256 != files_hash(verification.files):
+            raise ValueError(
+                "Fixture corrections require the exact executed native suite."
+            )
+        correction_checks = await review_fixture_corrections(
+            provider,
+            request,
+            verification,
+            fixture_items,
+            correction_messages,
+            profile,
+            root=cache_root,
+        )
+        criteria = criteria.model_copy(
+            update={
+                "criteria": [
+                    item for item in criteria.criteria if not item.verification_case_id
+                ]
+            }
+        )
+    if criteria is not None and (
+        criteria.criteria
+        or (not correction_checks and (not scope or scope.mode == "revision"))
+    ):
         correction_request = replace(
             review_request,
-            response_schema=CorrectiveReview,
+            response_schema=corrective_review_schema(criteria),
             prompt_version=request.prompt_version + "-corrections-v4",
             system_instruction=load_agent_prompt(
                 AgentPromptName.BUILD_CORRECTION_REVIEW
@@ -302,7 +403,8 @@ async def review_candidate(
                         ),
                     ),
                 ),
-                *review_messages,
+                *correction_messages,
+                *retry_context,
                 AIMessage(
                     role="user",
                     text=render_prompt(
@@ -324,7 +426,9 @@ async def review_candidate(
         correction = await generate_checked(
             provider, correction_request, check_corrections
         )
-        correction_checks = [item.model_dump() for item in correction.correction_checks]
+        correction_checks.extend(
+            item.model_dump() for item in correction.correction_checks
+        )
         if correction.verdict != "ready":
             return BuildReview(
                 attempt=result.attempt,
@@ -335,28 +439,8 @@ async def review_candidate(
                 correction_checks=correction_checks,
             ), False
 
-    def check_outcomes(assessment: CodeReviewAssessment) -> None:
-        """Verify the evidence for each required task outcome."""
-        check_paths(assessment)
-        validate_outcome_review(assessment, outcomes, project)
-
-    assessment = await generate_checked(
-        provider,
-        replace(
-            review_request,
-            messages=(
-                *review_request.messages,
-                AIMessage(
-                    role="user",
-                    text=render_prompt(
-                        "build/model_generation_messages",
-                        "review_build_outcomes",
-                        outcome_catalog=json.dumps(outcomes, ensure_ascii=False),
-                    ),
-                ),
-            ),
-        ),
-        check_outcomes,
+    assessment = await review_build_outcomes(
+        provider, review_request, outcomes, project, check_paths
     )
     ready = (
         result.passed
@@ -390,11 +474,47 @@ async def check_verification(
 
     validate_suite(suite, cases, requirements, profile)
     validate_case_links(suite, request.sources)
+    required_cases = (review_case_ids or set()) if partitions_reviewed else cases
+    citations = verification_case_citations(suite, required_cases)
+    report_sites = (
+        developer_report_sites(suite, required_cases)
+        if profile and profile.acceptance_server
+        else {}
+    )
+    if (
+        partitions_reviewed
+        and review_case_ids
+        and (
+            report_sites
+            or any(
+                source.category == "build_review_feedback" for source in request.sources
+            )
+        )
+    ):
+        # A delegated assertion or human dispute requires individual case review.
+        partitions_reviewed = False
+        cases = required_cases
+        request = verification_context(request, cases)
+        parts = {path.partition("/")[0] for path, _ in citations.values()}
+        suite = suite.model_copy(
+            update={
+                "cases": [case for case in suite.cases if case.test_id in cases],
+                "platform_cases": [
+                    case for case in suite.platform_cases if case.test_id in cases
+                ],
+                "files": [
+                    file
+                    for file in suite.files
+                    if not file.path.startswith("part-")
+                    or file.path.partition("/")[0] in parts
+                ],
+            }
+        )
     focus = (
-        render_prompt("build/model_generation_messages", "focus_when")
+        render_prompt("build/verification_review_messages", "focus_when")
         if partitions_reviewed
         else render_prompt(
-            "build/model_generation_messages",
+            "build/verification_review_messages",
             "focus_otherwise",
             sorted_cases=", ".join(sorted(cases)),
             agentpromptname_build_verification_review=load_agent_prompt(
@@ -404,33 +524,52 @@ async def check_verification(
     )
     if partitions_reviewed and review_case_ids:
         focus += render_prompt(
-            "build/model_generation_messages",
+            "build/verification_review_messages",
             "also_audit_complete_coverage_for_the_current",
             sorted_review_case_ids=", ".join(sorted(review_case_ids)),
         )
+    if profile:
+        focus += "\n\n" + native_acceptance_instruction(profile)
     if profile and profile.acceptance_server:
         focus += render_prompt(
-            "build/model_generation_messages", "the_isolated_http_verifier_can_call_the"
+            "build/verification_review_messages",
+            "the_isolated_http_verifier_can_call_the",
         )
     if suite.platform_cases:
         focus += render_prompt(
-            "build/model_generation_messages",
+            "build/verification_review_messages",
             "for_each_platform_case_review_exactly_one",
         )
-    required_cases = (review_case_ids or set()) if partitions_reviewed else cases
-    citations = verification_case_citations(suite, required_cases)
     references = verification_case_references(suite, required_cases)
     if citations:
         focus += render_prompt(
-            "build/model_generation_messages",
+            "build/verification_review_messages",
             "quote_each_native_case",
             case_paths=json.dumps({key: path for key, (path, _) in citations.items()}),
         )
     if any(references.values()):
         focus += render_prompt(
-            "build/model_generation_messages",
+            "build/verification_review_messages",
             "native_case_references",
             references=json.dumps(references, ensure_ascii=False),
+        )
+    if report_sites and profile:
+        focus += render_prompt(
+            "build/verification_review_messages",
+            "delegated_report_counterexamples",
+            sites=json.dumps(report_sites, ensure_ascii=False),
+            unrelated=json.dumps(
+                [
+                    {"report": report, "name": "unrelated_test", "passed": True}
+                    for report in profile.developer_reports
+                ]
+            ),
+        )
+    if discarded := discarded_setup_calls(suite, required_cases):
+        focus += render_prompt(
+            "build/verification_review_messages",
+            "discarded_setup_results",
+            locations=json.dumps(discarded, ensure_ascii=False),
         )
     await review_artifact(
         provider,
@@ -446,6 +585,11 @@ async def check_verification(
             for case in suite.platform_cases
         },
         coverage_citations=citations,
+        coverage_case_names={
+            case.test_id: case.test_name
+            for case in suite.cases
+            if case.test_id in citations
+        },
         coverage_references=references,
         retry_invalid_response=True,
     )

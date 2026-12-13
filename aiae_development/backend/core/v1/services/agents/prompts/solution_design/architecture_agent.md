@@ -53,15 +53,15 @@ and recovery to the workloads they support. For relational data, include the
 managed database, backup/restore and HA design; add storage or scheduled jobs
 only where needed. Use Azure Kubernetes Service (AKS) as the proposed host for
 application containers, with Azure Container Registry for the images. Azure
-Container Apps is a separate alternative only if MetLife asks for it, not a second
-host in the same deployment. Respect an explicitly approved different hosting
-constraint and flag a conflict rather than silently overriding it.
+Container Apps is an alternative when requested. If an approved project constraint
+excludes the proposed host, retain the approved host in the diagram and record
+the conflict in unresolved_inputs.
 Map monitoring to the workloads that emit telemetry, not the business audit store.
 Use METIQ for proposed production model access if inference
 is in scope. Keep its interface and access subject to MetLife confirmation.
 Do not substitute a model provider, infer model use from deterministic workflows,
-or treat this post-handover plan as a development dependency. Surface conflicts
-with approved hosting constraints. Never claim production resources are deployed.
+or treat this post-handover plan as a development dependency. Describe production
+resources as proposals until deployment is evidenced.
 
 ## AI architecture and orchestration view
 
@@ -73,7 +73,8 @@ even if the model is optional and routing is deterministic. Name the engine when
 specified. Show named business-significant graph nodes as distinct nodes. Label
 model-assisted tasks, deterministic rules, human decisions and external triggers
 separately. Use connections for real order, branch conditions, pause/resume and retry
-paths. Include the persistent checkpoint and identify the thread that resumes.
+paths. For work that must survive interruption, identify the durable state,
+the execution identity and the caller that resumes it.
 Do not create a missing agent or invent a transition from a numbering gap. An engine
 box connected to a generic model box does not describe a required workflow.
 
@@ -84,10 +85,10 @@ protected from replay. Do not let a model's prose decide authority or business r
 
 For approved AI quality criteria, state the labeled cases, expected outcomes and
 measurement boundary. Distinguish end-to-end latency from model time and human wait.
-Keep unmeasured quality and unknown targets explicit. Use `not_applicable` and empty
-nodes, edges, controls and assumptions only when the evidence establishes neither
-runtime AI nor a designed orchestration workflow for this view. Optional model use,
-fixed routing rules and unresolved AI choices do not justify omitting the view.
-AIAE's own generation workflow is not the delivered application's orchestration.
-
-Resolve hosting precedence before drafting the views: keep the evidenced project hosting in the diagram, do not insert AKS as a compatible choice where approved evidence excludes it, and record the hosting conflict in unresolved_inputs. Leave host-owned application stack and profile fields to AIAE.
+Keep unmeasured quality and unknown targets explicit. Include the AI view for
+evidenced runtime model use, including optional calls, or an application workflow
+that needs orchestration. Record open implementation choices in unresolved_inputs.
+When neither capability is in scope, cite the application evidence in
+`not_applicable` and leave nodes, edges, controls and assumptions empty. A
+deterministic calculation inside a request can stand on its own. AIAE's use of
+models to build an application is outside the delivered application's runtime.

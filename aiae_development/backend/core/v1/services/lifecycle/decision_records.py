@@ -184,6 +184,7 @@ async def actor_approval(
         for item in records:
             if (
                 item.status == ApprovalStatus.APPROVED
+                and item.approver_id == user_id
                 and item.approval_group_id == pending[0].approval_group_id
                 and in_scope(item)
             ):

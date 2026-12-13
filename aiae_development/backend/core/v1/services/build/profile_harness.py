@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from playwright.sync_api import Browser, BrowserType, Page
 
 ACCEPTANCE_CONTROL_PORT = 8001
@@ -344,6 +346,17 @@ def capture_review_image(page: Page, label: str) -> bytes:
     raise RuntimeError(f"Visual review image for {label} exceeds 65,000 bytes.")
 
 
+def assert_passed_developer_result(report: str, name: str) -> None:
+    """Require one unambiguous passing JUnit entry from the runner-owned report."""
+    path = Path(os.environ["AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR"]) / "results.json"
+    rows = json.loads(path.read_bytes())
+    matches = [row for row in rows if row["report"] == report and row["name"] == name]
+    if not name or not report or len(matches) != 1 or matches[0]["passed"] is not True:
+        raise AssertionError(
+            f"Expected one passing developer test {name!r} in {report!r}."
+        )
+
+
 def main() -> None:
     """Execute only the requested environment or check phase as a non-root user."""
     phase = sys.argv[1]
@@ -354,6 +367,11 @@ def main() -> None:
 
         class IsolatedApplication:
             """Provide the optional application reset fixture to the test runner."""
+
+            @pytest.fixture
+            def assert_developer_result(self) -> Callable[[str, str], None]:
+                """Supply a source-bound assertion for a named developer result."""
+                return assert_passed_developer_result
 
             @pytest.fixture(autouse=True)
             def isolated_application(self) -> None:

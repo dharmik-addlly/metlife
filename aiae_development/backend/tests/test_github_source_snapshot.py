@@ -86,7 +86,7 @@ class SourceSnapshotTests(unittest.IsolatedAsyncioTestCase):
     async def test_incomplete_or_unsupported_source_stops_before_download(
         self,
     ):
-        for kind in ("truncated", "symlink", "secret", "overflow"):
+        for kind in ("truncated", "symlink", "secret", "duplicate", "overflow"):
             with self.subTest(kind=kind):
                 client, base = self.client()
                 if kind == "truncated":
@@ -95,8 +95,10 @@ class SourceSnapshotTests(unittest.IsolatedAsyncioTestCase):
                     self.entry["mode"] = "120000"
                 elif kind == "secret":
                     self.entry["path"] = ".env"
-                else:
+                elif kind == "duplicate":
                     self.tree["tree"] *= 81
+                else:
+                    self.entry["size"] = 1_500_001
                 with self.assertRaises(ConflictError):
                     await source_snapshot(
                         client, "owner/project", "evaluation-token", base
@@ -107,6 +109,17 @@ class SourceSnapshotTests(unittest.IsolatedAsyncioTestCase):
                         for c in client.request.await_args_list
                     )
                 )
+
+    async def test_all_81_pinned_files_are_loaded_with_their_modes(self):
+        client, base = self.client()
+        self.tree["tree"] = [dict(self.entry, path=f"docs/{n}.md") for n in range(81)]
+        self.tree["tree"][-1]["mode"] = "100755"
+        files = await source_snapshot(client, "owner/project", "evaluation-token", base)
+        self.assertEqual(
+            [f.path for f in files], [item["path"] for item in self.tree["tree"]]
+        )
+        self.assertTrue(files[-1].executable)
+        self.assertEqual(self.branch_calls, 2)
 
     async def test_tampered_bytes_binary_content_and_credentials_never_reach_the_model(
         self,

@@ -192,6 +192,129 @@ def verification_case_references(
     return references
 
 
+def _discarded_loop_lines(scope: ast.AST, error_results: set[str]) -> list[int]:
+    """Find bare loop calls that may return an uninspected result."""
+    lines = set()
+    for loop in _fixture_scope_nodes(scope):
+        if not isinstance(loop, (ast.For, ast.AsyncFor, ast.While)):
+            continue
+        for node in _fixture_scope_nodes(loop):
+            if not isinstance(node, ast.Expr):
+                continue
+            call = node.value.value if isinstance(node.value, ast.Await) else node.value
+            match call:
+                case ast.Call(func=ast.Name(id=name)) if name in error_results:
+                    lines.add(node.lineno)
+                case ast.Call(
+                    func=ast.Attribute(
+                        attr="post" | "put" | "patch" | "delete" | "request"
+                    )
+                ):
+                    lines.add(node.lineno)
+    return sorted(lines)
+
+
+def discarded_setup_calls(
+    suite: VerificationSuite, case_ids: set[str]
+) -> dict[str, dict[str, list[int]]]:
+    """Locate loop results to inspect in selected tests and their direct helpers."""
+    selected = {
+        case.test_name: case.test_id for case in suite.cases if case.test_id in case_ids
+    }
+    hints = {}
+    for file in suite.files:
+        if not file.path.endswith(".py") or not any(
+            name in file.content for name in selected
+        ):
+            continue
+        tree = ast.parse(file.content, filename=file.path)
+        functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+        helpers = {node.name: node for node in tree.body if isinstance(node, functions)}
+        error_results = {
+            name
+            for name, fn in helpers.items()
+            if any(
+                isinstance(node, ast.ExceptHandler)
+                and any(
+                    isinstance(child, ast.Return)
+                    for child in _fixture_scope_nodes(node)
+                )
+                for node in _fixture_scope_nodes(fn)
+            )
+        }
+        for fn in ast.walk(tree):
+            if not isinstance(fn, functions) or fn.name not in selected:
+                continue
+            locations = {}
+            scopes = [(fn.lineno, fn)]
+            for call in _fixture_scope_nodes(fn):
+                if (
+                    isinstance(call, ast.Call)
+                    and isinstance(call.func, ast.Name)
+                    and call.func.id in helpers
+                ):
+                    scopes.append((call.lineno, helpers[call.func.id]))
+            for call_line, scope in scopes:
+                if lines := _discarded_loop_lines(scope, error_results):
+                    locations[f"{file.path}:{call_line} → {scope.name}"] = lines
+            if locations:
+                hints[selected[fn.name]] = locations
+    return hints
+
+
+def developer_report_sites(
+    suite: VerificationSuite, case_ids: set[str]
+) -> dict[str, list[str]]:
+    """Locate report readers and their case-specific call sites."""
+    selected = {
+        case.test_name: case.test_id for case in suite.cases if case.test_id in case_ids
+    }
+    channel = "AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR"
+    sites: dict[str, list[str]] = {}
+    for file in suite.files:
+        if (
+            not selected
+            or not file.path.endswith(".py")
+            or (
+                channel not in file.content
+                and "assert_developer_result" not in file.content
+            )
+        ):
+            continue
+        tree = ast.parse(file.content)
+        functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+        readers = {
+            fn.name: fn.lineno
+            for fn in tree.body
+            if isinstance(fn, functions)
+            and any(
+                isinstance(n, ast.Constant) and n.value == channel
+                for n in _fixture_scope_nodes(fn)
+            )
+        }
+        for fn in ast.walk(tree):
+            if not isinstance(fn, functions) or fn.name not in selected:
+                continue
+            locations = [f"{file.path}:{fn.lineno}"] if fn.name in readers else []
+            for node in _fixture_scope_nodes(fn):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and (
+                        node.func.id in readers
+                        or node.func.id == "assert_developer_result"
+                    )
+                ):
+                    target = node.func.id
+                    location = f"{file.path}:{node.lineno} calls {target}"
+                    if target in readers:
+                        location += f" at line {readers[target]}"
+                    locations.append(location)
+            if locations:
+                sites[selected[fn.name]] = locations
+    return sites
+
+
 def reject_duplicate_keys(files: list[ProjectFile]) -> None:
     """Catch overwritten fixture values before freezing new tests and helpers."""
     for file in files:
@@ -245,6 +368,7 @@ def fixed_due_date_fixtures(
 
 
 def _fixture_scope_nodes(root: ast.AST) -> Iterator[ast.AST]:
+    """Yield descendants belonging to this fixture scope, excluding nested scopes."""
     for node in ast.iter_child_nodes(root):
         if not isinstance(node, _FIXTURE_SCOPE):
             yield node

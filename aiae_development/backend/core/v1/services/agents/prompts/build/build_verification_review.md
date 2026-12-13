@@ -47,8 +47,9 @@ screenshot alone leaves the responsive outcome unverified.
 
 For a transition case, locate the setup that establishes its starting state,
 the operation that triggers the change and the observation on the same record.
-Compare the setup with the literal approved fixture values. A row identifier
-or a scenario description alone cannot establish a counter, history or state.
+Compare the setup with the approved fixture. Verify that each required action
+succeeded on that record, with the required elapsed time and distinct effects.
+A loop count or a fixture identifier alone cannot establish a business history.
 For a role-denial case, require a successful login as the intended role before
 the protected operation and check its authorization result.
 

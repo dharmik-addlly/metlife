@@ -12,6 +12,10 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 
+from core.v1.services.agents.jobs.build_runs import (
+    is_build_execution,
+    recorded_build_revision,
+)
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
 from model.database.v1 import AgentRun, AgentRunEvent, Approval
@@ -203,8 +207,9 @@ class AgentRunWorkerState:
                 )
                 await session.commit()
                 return
-            is_build = run.action in {"start_build", "revise_build"} or (
-                run.action == "retry_current_step" and run.current_stage == "build"
+            is_build = is_build_execution(run) and (
+                run.action != "decide_build"
+                or await recorded_build_revision(session, run) is not None
             )
             if is_build and isinstance(error, ConversationBusyError):
                 await AgentRunStore.requeue(
@@ -257,6 +262,41 @@ class AgentRunWorkerState:
                     session, run, "waiting_human", error_code="build_decision_required"
                 )
                 return
+            if (
+                is_build
+                and run.conversation_id
+                and isinstance(error, BuildChecksFailedError)
+                and error.repair_key
+                and error.candidate_key
+            ):
+                prior_attempt = await session.scalar(
+                    select(AgentRunEvent.id)
+                    .where(
+                        AgentRunEvent.run_id == run.id,
+                        AgentRunEvent.event_type == "build_retry_scheduled",
+                        (
+                            AgentRunEvent.payload["repair_key"].as_string()
+                            == error.repair_key
+                        )
+                        | (
+                            AgentRunEvent.payload["candidate_key"].as_string()
+                            == error.candidate_key
+                        ),
+                    )
+                    .limit(1)
+                )
+                if prior_attempt is None:
+                    await AgentRunStore.requeue(
+                        session,
+                        run,
+                        "build_retry_scheduled",
+                        "AIAE is continuing the build from the saved checks.",
+                        error_code=error.error_code,
+                        repair_key=error.repair_key,
+                        candidate_key=error.candidate_key,
+                    )
+                    await session.commit()
+                    return
             if isinstance(error, ProviderUnavailableError) and error.recoverable:
                 checkpoint = (
                     error.recovery_checkpoint_id
@@ -276,14 +316,38 @@ class AgentRunWorkerState:
                     # A second, longer cooldown helps temporary provider outages.
                     # Invalid model verdicts keep the smaller recovery budget.
                     delays = (15,) if error.recoverable_response else (15, 60)
-                    retries = await session.scalar(
+                    retry_count = (
                         select(func.count())
                         .select_from(AgentRunEvent)
                         .where(
                             AgentRunEvent.run_id == run.id,
                             AgentRunEvent.event_type == event,
+                            AgentRunEvent.payload["repair_key"].as_string().is_(None),
                         )
                     )
+                    if build_retry:
+                        # A resumed graph may replay an earlier task's completion.
+                        # Only its first completion advances durable build progress.
+                        task_id = AgentRunEvent.payload["task_id"].as_string()
+                        first_completion = func.min(AgentRunEvent.sequence)
+                        last_progress = await session.scalar(
+                            select(first_completion)
+                            .where(
+                                AgentRunEvent.run_id == run.id,
+                                AgentRunEvent.event_type == "workflow_progress",
+                                AgentRunEvent.payload["step"].as_string()
+                                == "task_completed",
+                                task_id.is_not(None),
+                                task_id != "",
+                            )
+                            .group_by(task_id)
+                            .order_by(first_completion.desc())
+                            .limit(1)
+                        )
+                        retry_count = retry_count.where(
+                            AgentRunEvent.sequence > (last_progress or 0)
+                        )
+                    retries = await session.scalar(retry_count)
                     if retries < len(delays):
                         delay = delays[retries]
                         if checkpoint:

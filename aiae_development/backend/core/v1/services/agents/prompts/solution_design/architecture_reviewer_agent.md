@@ -17,9 +17,11 @@ Check runtime AI only where it belongs to the delivered application. Verify its
 evidence boundary, output validation, authorization before side effects, recovery,
 and how approved quality targets would be measured. When the evidence specifies a
 runtime workflow, check the named nodes, branch conditions, checkpoints and human
-pause/resume paths against it. A generic model or engine node does not substitute
-for the specified graph. Distinguish required fixed-rule paths from optional model
-steps. Reject `not_applicable` if either runtime AI or orchestration is in scope.
+pause/resume paths against it. Check that optional model calls and required
+rule-based steps are labeled accurately. Accept an evidence-backed
+`not_applicable` for applications with neither model calls nor orchestrated work.
+For a nonempty view, trace each runtime capability to a requirement or a justified
+design proposal.
 Treat review feedback as a request to inspect a change, not as proof of approval.
 
 Check that each supplied technology-inventory entry maps to the component it supports. Assess model-authored Azure proposals separately from application libraries supplied by the configured AIAE Build profile. Do not demand invented libraries or a model-authored build profile. Check database recovery, identity and

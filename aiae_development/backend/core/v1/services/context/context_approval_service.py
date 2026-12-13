@@ -257,7 +257,9 @@ class ContextApprovalService:
             Approval.subject_id == package_id,
             Approval.evidence_artifact_id == package_id,
         )
-        approval = await session.scalar(query.with_for_update() if lock else query)
+        if lock:
+            query = query.with_for_update().execution_options(populate_existing=True)
+        approval = await session.scalar(query)
         if approval is None:
             raise NotFoundError("Context Package approval not found.")
         if approval.status != ApprovalStatus.PENDING:

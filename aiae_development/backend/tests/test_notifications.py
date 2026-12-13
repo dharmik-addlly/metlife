@@ -12,13 +12,17 @@ from core.v1.services.auth import AuthService
 from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.notifications import service
 from core.v1.services.system import SystemService
+from core.v1.services.workspace.workspace_service import WorkspaceService
 from model.api.v1.system import SystemCreateRequest, SystemOwnerInput
 from model.database.v1 import (
     AccessAssignment,
     AgentRun,
+    AgentRunEvent,
     Approval,
     Artifact,
     Conversation,
+    GitHubConnection,
+    GitHubDelivery,
     Message,
     Notification,
     NotificationOutbox,
@@ -400,7 +404,7 @@ class NotificationTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTest
             request_hash="a" * 64,
             status="failed",
             current_stage="requirements",
-            error_code="provider_unavailable",
+            error_code="provider_safety",
             correlation_id=uuid4(),
         )
         self.session.add(run)
@@ -420,6 +424,294 @@ class NotificationTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTest
         await service.refresh(self.session, principal)
         self.assertEqual(incident.state, "resolved")
         self.assertFalse(incident.requires_action)
+
+    async def test_build_alerts_stay_in_engineering_and_old_notices_stay_in_history(
+        self,
+    ):
+        owner, business = await self.person("project_owner")
+        _, technical = await self.person("technical_owner")
+        project = await self.session.get(System, self.project.id)
+        project.current_stage = "build"
+        run = AgentRun(
+            system_id=self.project.id,
+            system_version_id=self.project.working_version_id,
+            created_by_id=owner.id,
+            action="start_build",
+            request_payload={"action": "start_build"},
+            request_hash="a" * 64,
+            status="failed",
+            current_stage="build",
+            error_code="provider_unavailable",
+            correlation_id=uuid4(),
+        )
+        self.session.add(run)
+        await self.session.flush()
+        await service.project_notifications(self.session, self.project.id)
+        await service.refresh(self.session, business)
+        self.assertEqual(
+            await WorkspaceService.build_alerts(self.session, business), []
+        )
+        self.assertEqual(
+            [
+                x.run_id
+                for x in await WorkspaceService.build_alerts(self.session, technical)
+            ],
+            [run.id],
+        )
+        for person in (self.admin, business, technical):
+            self.assertFalse(
+                await self.session.scalar(
+                    select(Notification.id).where(
+                        Notification.system_id == self.project.id,
+                        Notification.user_id == person.user_id,
+                        Notification.kind == "workflow_attention",
+                    )
+                )
+            )
+        # Pre-upgrade deliveries can still be active and unread on a paused project.
+        await service.put(
+            self.session,
+            self.admin.workspace_id,
+            self.project.id,
+            {owner.id},
+            key=f"incident:{run.id}",
+            kind="workflow_attention",
+            section="Code build",
+            title="Workflow requires attention: Code build",
+            subject_id=run.id,
+        )
+        baseline = await service.counts(self.session, business, self.project.id)
+
+        async def incidents(**options):
+            page = await service.list_notifications(
+                self.session, business, system_id=self.project.id, **options
+            )
+            return [i for i in page["items"] if i["kind"] == "workflow_attention"]
+
+        self.assertEqual(await incidents(), [])
+        self.assertEqual(await incidents(unread_only=True), [])
+        (archived,) = await incidents(view="history")
+        self.assertFalse(archived["requires_action"])
+        self.assertNotIn("requires attention", archived["title"].lower())
+        self.assertEqual(archived["state"], "superseded")
+        self.assertEqual(baseline["needs_action"], 0)
+        row = await self.session.get(Notification, archived["id"])
+        await service.read_all(self.session, business, self.project.id)
+        await self.session.refresh(row)
+        self.assertIsNone(row.read_at)
+        await service.mark_read(self.session, business, row.id, True)
+        await service.mark_read(self.session, business, row.id, False)
+        self.assertEqual(
+            await service.counts(self.session, business, self.project.id),
+            {"unread": 0, "needs_action": 0},
+        )
+        detail = await service.notification_detail(self.session, business, row.id)
+        self.assertEqual(detail["state"], "superseded")
+        self.assertFalse(detail["requires_action"])
+        self.assertIsNone(detail["href"])
+        self.assertFalse(detail["guidance"])
+        self.assertIn("earlier", detail["message"].lower())
+        self.assertEqual(run.status, "failed")
+
+    async def test_provider_failure_reaches_engineering_across_stages(self):
+        owner, business = await self.person("project_owner")
+        _, technical = await self.person("technical_owner")
+        project = await self.session.get(System, self.project.id)
+        for phase, stage, action, expected_path in [
+            (
+                "synthetic_data",
+                "synthetic_data",
+                "start_synthetic_data",
+                "synthetic-data/data",
+            ),
+            (
+                "interactive_prototype",
+                "prototype",
+                "start_prototype",
+                "interactive-prototype/prototype",
+            ),
+        ]:
+            with self.subTest(phase=phase):
+                project.current_stage = phase
+                run = AgentRun(
+                    system_id=project.id,
+                    system_version_id=project.working_version_id,
+                    created_by_id=owner.id,
+                    action=action,
+                    request_payload={"action": action},
+                    request_hash="c" * 64,
+                    status="failed",
+                    current_stage=stage,
+                    error_code="provider_invalid_response",
+                    correlation_id=uuid4(),
+                )
+                self.session.add(run)
+                await self.session.flush()
+                await service.project_notifications(self.session, project.id)
+                inbox = await service.list_notifications(
+                    self.session, business, system_id=project.id
+                )
+                self.assertFalse(
+                    any(i["kind"] == "workflow_attention" for i in inbox["items"])
+                )
+                for actor in (technical, self.admin):
+                    (alert,) = await WorkspaceService.workflow_alerts(
+                        self.session, actor
+                    )
+                    self.assertEqual(alert.run_id, run.id)
+                    self.assertEqual(alert.path, expected_path)
+                self.assertEqual(
+                    await WorkspaceService.workflow_alerts(self.session, business), []
+                )
+                self.assertEqual(
+                    await WorkspaceService.build_alerts(self.session, technical), []
+                )
+                await service.put(
+                    self.session,
+                    self.admin.workspace_id,
+                    project.id,
+                    {owner.id},
+                    key=f"incident:{run.id}",
+                    kind="workflow_attention",
+                    section=stage,
+                    subject_id=run.id,
+                    title="Earlier provider failure",
+                )
+                inbox = await service.list_notifications(
+                    self.session, business, system_id=project.id
+                )
+                self.assertFalse(
+                    any(i["kind"] == "workflow_attention" for i in inbox["items"])
+                )
+                history = await service.list_notifications(
+                    self.session, business, system_id=project.id, view="history"
+                )
+                self.assertTrue(
+                    any(i["kind"] == "workflow_attention" for i in history["items"])
+                )
+                run.status = "queued"
+                await self.session.flush()
+                self.assertEqual(
+                    await WorkspaceService.workflow_alerts(self.session, technical), []
+                )
+
+    async def test_repository_delivery_stays_actionable_for_engineering_until_recovery(
+        self,
+    ):
+        _, business = await self.person("project_owner")
+        reviewer, technical = await self.person("technical_owner")
+        approval = await self.review(reviewer, kind="build_candidate")
+        connection = GitHubConnection(
+            workspace_id=self.admin.workspace_id,
+            system_id=self.project.id,
+            connected_by_id=self.admin.user_id,
+            github_user_id=42,
+            account_login="test",
+            authorized_repository_ids=[123],
+            status="connected",
+        )
+        self.session.add(connection)
+        await self.session.flush()
+        delivery = GitHubDelivery(
+            system_id=self.project.id,
+            artifact_id=approval.subject_id,
+            connection_id=connection.id,
+            repository_id=123,
+            source_sha256="a" * 64,
+            receipt={"status": "blocked"},
+        )
+        self.session.add(delivery)
+        await self.session.flush()
+        await service.project_notifications(self.session, self.project.id)
+        self.assertFalse(
+            await self.session.scalar(
+                select(Notification.id).where(
+                    Notification.user_id == business.user_id,
+                    Notification.subject_id == delivery.id,
+                )
+            )
+        )
+        row = await self.session.scalar(
+            select(Notification).where(
+                Notification.user_id == technical.user_id,
+                Notification.subject_id == delivery.id,
+            )
+        )
+        self.assertTrue(row.requires_action)
+        row.read_at = datetime.now(UTC) - timedelta(days=3)
+        await self.session.flush()
+        page = await service.list_notifications(
+            self.session, technical, system_id=self.project.id
+        )
+        self.assertIn(row.id, [i["id"] for i in page["items"]])
+        for assignment in await self.session.scalars(
+            select(AccessAssignment).where(
+                AccessAssignment.system_id == self.project.id,
+                AccessAssignment.role_key == "technical_owner",
+            )
+        ):
+            assignment.status = "revoked"
+        await self.session.flush()
+        await service.project_notifications(self.session, self.project.id)
+        recipients = await self.session.scalars(
+            select(Notification.user_id).where(
+                Notification.subject_id == delivery.id,
+                Notification.state == "active",
+            )
+        )
+        self.assertEqual(set(recipients), {self.admin.user_id})
+        delivery.receipt = {"status": "delivered"}
+        await self.session.flush()
+        await service.project_notifications(self.session, self.project.id)
+        history = await service.list_notifications(
+            self.session, self.admin, system_id=self.project.id, view="history"
+        )
+        archived_delivery = await self.session.scalar(
+            select(Notification.id).where(
+                Notification.subject_id == delivery.id,
+                Notification.user_id == self.admin.user_id,
+            )
+        )
+        self.assertIn(archived_delivery, [i["id"] for i in history["items"]])
+
+    async def test_recorded_check_failure_does_not_duplicate_a_current_build_decision(
+        self,
+    ):
+        project = await self.session.get(System, self.project.id)
+        project.current_stage = "build"
+        run = AgentRun(
+            system_id=self.project.id,
+            system_version_id=self.project.working_version_id,
+            created_by_id=self.admin.user_id,
+            correlation_id=uuid4(),
+            action="start_build",
+            request_payload={"action": "start_build"},
+            request_hash="d" * 64,
+            status="waiting_human",
+            current_stage="build",
+            error_code="build_decision_required",
+        )
+        self.session.add(run)
+        await self.session.flush()
+        self.session.add(
+            AgentRunEvent(
+                run_id=run.id,
+                sequence=1,
+                event_type="build_checks_failed",
+                payload={},
+                correlation_id=run.correlation_id,
+            )
+        )
+        await self.session.flush()
+        await service.project_notifications(self.session, self.project.id)
+        page = await service.list_notifications(
+            self.session, self.admin, system_id=self.project.id
+        )
+        self.assertIn("human_input_required", [item["kind"] for item in page["items"]])
+        self.assertNotIn("workflow_attention", [item["kind"] for item in page["items"]])
+        self.assertEqual(
+            await WorkspaceService.build_alerts(self.session, self.admin), []
+        )
 
     async def test_reassignment_resolves_old_recipient_and_routes_new_reviewer(self):
         first, first_principal = await self.person()
@@ -873,7 +1165,7 @@ class NotificationTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTest
             request_hash="b" * 64,
             status="failed",
             current_stage="requirements",
-            error_code="provider_unavailable",
+            error_code="provider_safety",
             current_message="INTERNAL_STACK_SHOULD_NOT_BE_EXPOSED",
             correlation_id=uuid4(),
         )

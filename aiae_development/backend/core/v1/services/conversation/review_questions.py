@@ -1,4 +1,8 @@
-"""Exact saved open questions that a plain Chat message may answer."""
+"""Read open questions from a saved artifact revision for use in Chat.
+
+Each question carries its original wording and revision so a reply can be bound
+to the reviewed item and checked against previously recorded answers.
+"""
 
 import json
 import re
@@ -21,12 +25,14 @@ REVIEW_TITLES = {
 
 @dataclass(frozen=True, slots=True)
 class ReviewQuestion:
+    """A question attached to one saved artifact revision."""
     label: str
     title: str
     revision: int
     text: str
 
     def bind(self, message: str) -> str:
+        """Attach a discussion message to the exact question and revision."""
         return (
             f"{self.label} · {self.title} version {self.revision}\n"
             f"{self.text}{DISCUSSION_SEPARATOR}{message}"
@@ -34,6 +40,7 @@ class ReviewQuestion:
 
 
 def saved_questions(kind: str, revision: int, raw: bytes) -> tuple[ReviewQuestion, ...]:
+    """Extract reviewable questions from a saved Markdown or JSON artifact."""
     title = REVIEW_TITLES.get(kind)
     if title is None:
         return ()
@@ -79,6 +86,7 @@ def saved_questions(kind: str, revision: int, raw: bytes) -> tuple[ReviewQuestio
 
 
 def has_recorded_answer(question: ReviewQuestion, answers: list[dict]) -> bool:
+    """Check saved replies for this question's kind and exact prompt text."""
     for answer in answers:
         context = answer["body"].partition(RESPONSE_SEPARATOR)[0]
         header = REVIEW_HEADER.match(context)

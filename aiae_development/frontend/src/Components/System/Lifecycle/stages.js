@@ -55,8 +55,10 @@ export const isContextReviewRun = (run) => Boolean(run && (
   run.current_stage === "context_package" ||
   ["submit_answers", "revise_context_package", "refresh_context"].includes(run.action)
 ));
-export const isBuildExecution = (run) => ["start_build", "revise_build"].includes(run.action) ||
-  (run.action === "retry_current_step" && run.current_stage === "build");
+export const isBuildExecution = (run) => run.is_build_execution ?? (
+  ["start_build", "revise_build"].includes(run.action) ||
+  (run.action === "retry_current_step" && run.current_stage === "build")
+);
 
 const dataDesignActions = new Set(["start_data_design", "decide_data_design", "revise_data_design"]);
 const dataDesignProgressSteps = {

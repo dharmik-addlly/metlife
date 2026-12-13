@@ -103,10 +103,11 @@ export const systemsApi = baseApi.injectEndpoints({
         const { data } = await queryFulfilled.catch(() => ({}));
         if (data) dispatch(systemsApi.util.updateQueryData("getSystem", systemId, () => data));
       },
-      invalidatesTags: (result, error, { systemId }) => [
+      invalidatesTags: (result, error, { systemId, review_gate_approvers }) => [
         { type: "System", id: systemId },
         { type: "System", id: "LIST" },
         { type: "SystemMember", id: `LIST:${systemId}` },
+        ...(!error && review_gate_approvers ? [{ type: "Lifecycle", id: systemId }, "ApprovalInbox"] : []),
       ],
     }),
 

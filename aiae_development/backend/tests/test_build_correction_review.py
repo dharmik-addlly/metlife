@@ -9,29 +9,464 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    CoverageCheck,
+)
 from core.v1.services.build.correction_review import (
     CorrectionCheck,
     CorrectionCriteria,
     CorrectionCriterion,
     CorrectionEvidence,
+    CorrectionSourceChoice,
+    CorrectionSourceChoices,
     CorrectiveReview,
     correction_criteria,
+    corrective_review_schema,
     reconcile_corrections,
 )
+from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.model_generation import review_candidate
 from core.v1.services.build.runtime_selection import initial_request
-from core.v1.services.build.schemas import TaskBuildExecution
+from core.v1.services.build.schemas import (
+    BuildProject,
+    ProjectFile,
+    TaskBuildExecution,
+    VerificationFileRepair,
+)
+from core.v1.services.build.validation import files_hash
+from core.v1.services.build.verification_revision import review_fixture_corrections
 from model.api.v1.code_change import CodeReviewAssessment
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
+from tests.build_runtime_fixture import (
+    ProfiledBuildProvider,
+    build_test_profile,
+    profiled_project,
+)
 from tests.test_build import project, reviewed_outcome, verification
 from tests.test_build_resilience import check
 
 
 class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
-    async def test_launch_comment_cannot_promote_pending_tests_to_corrections(self):
+    async def test_delegated_fixture_supplies_its_own_citation_scope_on_first_review(
+        self,
+    ):
+        suite = verification()
+        suite.cases[0].test_name = "test_selected"
+        suite.files[0].content = (
+            "def verify_result(value, expected):\n    assert value == expected\n\n"
+            "def test_selected():\n    verify_result(response(), 201)\n\n"
+            "def test_neighbor():\n    verify_result(response(), 404)\n"
+        )
+        target = CorrectionCriterion(
+            criterion_id="COR-101",
+            verification_case_id="TC-001",
+            feedback_quote="Check the created response.",
+            obligation="Check the created response.",
+        )
+        provider = AsyncMock()
+        # Quoting the shared assertion or another test still fails validation.
+        provider.generate.side_effect = [
+            _agent_result(
+                ArtifactQualityReview(
+                    coverage=[
+                        CoverageCheck(
+                            evidence=target.criterion_id,
+                            status="covered",
+                            candidate_location=suite.files[0].path,
+                            candidate_quote=quote,
+                            explanation="Checks the expected status.",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                ),
+                "review",
+            )
+            for quote in (
+                "assert value == expected",
+                "verify_result(response(), 404)",
+                "verify_result(response(), 201)",
+            )
+        ]
+        with TemporaryDirectory() as root:
+            rows = await review_fixture_corrections(
+                provider,
+                initial_request(build_evidence()),
+                suite,
+                [target],
+                (AIMessage(role="user", text=target.feedback_quote),),
+                None,
+                root=Path(root),
+            )
+        first_request = provider.generate.await_args_list[0].args[0]
+        prompt = next(m.text for m in first_request.messages if '"case_body"' in m.text)
+        self.assertIn("verify_result(response(), 201)", prompt)
+        self.assertNotIn("verify_result(response(), 404)", prompt)
+        self.assertNotIn("assert value == expected", prompt)
+        candidate = next(
+            s for s in first_request.sources if s.category == "candidate_for_review"
+        )
+        self.assertIn("assert value == expected", candidate.content)
+        self.assertEqual(
+            rows[0]["evidence"][0]["quote"], "verify_result(response(), 201)"
+        )
+
+    async def test_fixture_correction_accepts_only_its_own_assertion_reference(self):
+        suite = verification()
+        suite.files[0].content += " def test_other(self):\n  assert 7 == 7\n"
+        suite.cases.append(
+            suite.cases[0].model_copy(
+                update={"test_id": "TC-002", "test_name": "test_other"}
+            )
+        )
+        obligations = [
+            CorrectionCriterion(
+                criterion_id="COR-101",
+                verification_case_id="TC-001",
+                feedback_quote="Verify the returned status.",
+                obligation="Verify the returned status.",
+            ),
+            CorrectionCriterion(
+                criterion_id="COR-102",
+                verification_case_id="TC-002",
+                feedback_quote="Verify the expected count.",
+                obligation="Verify the expected count.",
+            ),
+        ]
+        response = ArtifactQualityReview(
+            coverage=[
+                CoverageCheck(
+                    evidence=item.criterion_id,
+                    status="covered",
+                    candidate_location="test_http.py",
+                    candidate_reference=f"{item.verification_case_id}/statement/1",
+                    explanation=item.obligation,
+                )
+                for item in obligations
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        misquoted = response.model_copy(deep=True)
+        misquoted.coverage[0].candidate_reference = None
+        misquoted.coverage[0].candidate_quote = "assert 7 == 7"
+        wrong_case = response.model_copy(deep=True)
+        wrong_case.coverage[0].candidate_reference = "TC-002/statement/1"
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(r, "review") for r in [misquoted, wrong_case, response]
+        ]
+        feedback = tuple(
+            AIMessage(role="user", text=i.feedback_quote) for i in obligations
+        )
+        evidence = build_evidence(
+            cases={
+                i.verification_case_id: "REQ-001: " + i.obligation for i in obligations
+            }
+        )
+        with TemporaryDirectory() as root:
+            rows = await review_fixture_corrections(
+                provider,
+                initial_request(evidence),
+                suite,
+                obligations,
+                feedback,
+                None,
+                root=Path(root),
+            )
+        self.assertEqual(
+            [r["evidence"][0]["quote"] for r in rows],
+            ["self.assertEqual(status[0],'200 OK')", "assert 7 == 7"],
+        )
+        initial, quoted_retry, reference_retry = [
+            call.args[0] for call in provider.generate.await_args_list
+        ]
+        self.assertIn('"COR-102": {"TC-002/statement/1"', initial.system_instruction)
+        for retry in [quoted_retry, reference_retry]:
+            hint = retry.messages[-1].text
+            self.assertIn('"references": {"TC-001/statement/1"', hint)
+            self.assertNotIn('"TC-002/statement/1"', hint)
+
+    async def test_only_the_independent_fixture_writer_can_close_a_case_correction(
+        self,
+    ):
+        # The application already has a similarly named, passing developer test.
+        # The saved independent fixture still issues the wrong request.
+        old = verification()
+        before = "list(app.application({},lambda s,h:status.append(s)))"
+        after = "list(app.application({'PATH_INFO':'/'},lambda s,h:status.append(s)))"
+        self.assertIn(before, old.files[0].content)
+        corrected = old.files[0].model_copy(
+            update={"content": old.files[0].content.replace(before, after)}
+        )
+        app = profiled_project()
+        app.files.append(
+            ProjectFile(path="tests/test_http.py", content=corrected.content)
+        )
+        note = AIMessage(
+            role="user",
+            text="TC-001: correct the native fixture to request the documented path.",
+        )
+        evidence = replace(build_evidence(), review_messages=(note,))
+        phases = []
+        fallback = ProfiledBuildProvider(
+            [
+                _agent_result(old, "qa"),
+                _agent_result(app, "code"),
+                _agent_result(
+                    CodeReviewAssessment(
+                        summary="Tested",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "app review",
+                ),
+            ]
+        )
+
+        async def generate(req):
+            if req.response_schema is CorrectionCriteria:
+                return _agent_result(
+                    CorrectionCriteria(
+                        criteria=[
+                            CorrectionCriterion(
+                                criterion_id="COR-001",
+                                feedback_quote=note.text,
+                                obligation="Request the documented path.",
+                                verification_case_id="TC-001",
+                            )
+                        ]
+                    ),
+                    "catalog",
+                )
+            if (
+                req.response_schema is ArtifactQualityReview
+                and "For each COR ID" in req.system_instruction
+            ):
+                body = json.loads(
+                    next(
+                        s.content
+                        for s in req.sources
+                        if s.category == "candidate_for_review"
+                    )
+                )
+                contents = {f["path"]: f["content"] for f in body["files"]}
+                self.assertEqual(contents.keys(), {"test_http.py"})
+                repaired = after in contents["test_http.py"]
+                phases.append("pass" if repaired else "reject")
+                if phases == ["reject"]:
+                    # Try to close this case using the real developer test.
+                    path, quote, coverage = "tests/test_http.py", after, "covered"
+                elif repaired:
+                    path, quote, coverage = "test_http.py:test_home", after, "covered"
+                else:
+                    path, quote, coverage = "test_http.py", None, "conflict"
+                return _agent_result(
+                    ArtifactQualityReview(
+                        coverage=[
+                            CoverageCheck(
+                                evidence="COR-001: request path",
+                                candidate_location=path,
+                                candidate_quote=quote,
+                                status=coverage,
+                                explanation="Submit the documented path.",
+                            )
+                        ]
+                        + (
+                            [
+                                CoverageCheck(
+                                    evidence="COR-001-detail: supporting observation",
+                                    candidate_location="test_http.py",
+                                    candidate_quote=quote,
+                                    status="covered",
+                                    explanation="The same fixture exercises the route.",
+                                )
+                            ]
+                            if repaired
+                            else []
+                        ),
+                        decision_checks=[],
+                        findings=[],
+                    ),
+                    "independent",
+                )
+            if req.response_schema is VerificationFileRepair:
+                phases.append("repair")
+                return _agent_result(
+                    VerificationFileRepair(
+                        files=[corrected],
+                        explanation="Set the documented path in the original fixture.",
+                    ),
+                    "repair",
+                )
+            if req.response_schema is BuildProject:
+                self.assertFalse(
+                    any(old.files[0].content in m.text for m in req.messages)
+                )
+                self.assertFalse(
+                    any(old.files[0].content in str(s.content) for s in req.sources)
+                )
+            return await fallback.generate(req)
+
+        with TemporaryDirectory() as temp:
+            settings = BuildConfig(
+                _env_file=None,
+                AIAE_BUILD_ROOT=Path(temp),
+                AIAE_BUILD_PROFILES=[build_test_profile()],
+                AIAE_BUILD_AGENT_ENABLED=False,
+                AIAE_BUILD_QA_REPAIR_ENABLED=True,
+                AIAE_BUILD_VERIFICATION_PROBES=0,
+            )
+            with (
+                patch(
+                    "core.v1.services.build.verification_revision.review_fixture_corrections",
+                    wraps=review_fixture_corrections,
+                ) as fixture_review,
+                patch(
+                    "core.v1.services.build.drafting.image_identity",
+                    AsyncMock(return_value="sha256:test"),
+                ),
+                patch(
+                    "core.v1.services.build.drafting.DockerBuildRunner.check",
+                    AsyncMock(
+                        side_effect=[
+                            check().model_copy(
+                                update={"verification_sha256": files_hash(old.files)}
+                            ),
+                            check().model_copy(
+                                update={
+                                    "attempt": 1,
+                                    "verification_sha256": files_hash([corrected]),
+                                }
+                            ),
+                        ]
+                    ),
+                ) as native,
+            ):
+                result = await draft_build(
+                    SimpleNamespace(generate=generate), evidence, settings
+                )
+            no_model = SimpleNamespace(
+                generate=AsyncMock(side_effect=AssertionError("repeated QA review"))
+            )
+            args, kwargs = fixture_review.await_args
+            repeat = await review_fixture_corrections(no_model, *args[1:], **kwargs)
+            self.assertEqual(repeat, result.output.reviews[-1].correction_checks)
+            no_model.generate.assert_not_awaited()
+        self.assertEqual(phases, ["reject", "reject", "repair", "pass"])
+        self.assertEqual(result.output.status, "checks_passed")
+        self.assertEqual(result.output.project, native.await_args_list[0].args[0])
+        self.assertEqual(result.output.project, native.await_args_list[1].args[0])
+        self.assertEqual(result.output.verification.files, [corrected])
+        self.assertEqual(native.await_count, 2)
+        self.assertEqual(
+            [call.args[1].files[0].content for call in native.await_args_list],
+            [old.files[0].content, corrected.content],
+        )
+        self.assertEqual(result.output.diagnoses[0].category, "verification")
+        proof = result.output.reviews[-1].correction_checks
+        self.assertEqual(len(proof), 1)
+        self.assertEqual(
+            proof[0]["evidence"],
+            [{"path": "verification/test_http.py", "quote": after}],
+        )
+
+    async def test_initial_task_reconciles_only_corrections_assigned_to_it(self):
         request = initial_request(build_evidence())
+        task = TaskBuildExecution(
+            task_id="TASK-001",
+            title="Current task",
+            requirement_ids=["REQ-001"],
+            completed_task_ids=[],
+            active_test_ids=["TC-001"],
+            pending_test_ids=["TC-002"],
+        )
+        request = replace(
+            request,
+            sources=(
+                *request.sources,
+                replace(
+                    request.sources[0],
+                    category="build_task_scope",
+                    content=task.model_dump_json(),
+                ),
+            ),
+        )
+        candidate = project()
+        path = candidate.files[0].path
+        source = candidate.files[0].content.splitlines()[0]
+        ready = CodeReviewAssessment(
+            summary="Review complete",
+            verdict="ready",
+            findings=[],
+            outcome_checks=[reviewed_outcome()],
+        )
+        checked = CorrectiveReview(
+            summary="One issue remains",
+            verdict="ready",
+            findings=[],
+            correction_checks=[
+                CorrectionCheck(
+                    criterion_id="COR-001",
+                    status="open",
+                    rationale="Restore the missing boundary.",
+                    evidence=[CorrectionEvidence(path=path, quote=source)],
+                )
+            ],
+        )
+
+        async def generate(operation):
+            response = (
+                checked
+                if issubclass(operation.response_schema, CorrectiveReview)
+                else ready
+            )
+            return _agent_result(response, "test-review")
+
+        for reference in ("TASK-001", "TC-001"):
+            with self.subTest(reference=reference):
+                finding = AIMessage(
+                    role="user", text=f"{reference}: enforce the boundary."
+                )
+                future = AIMessage(role="user", text="TASK-002: add the future screen.")
+                criteria = CorrectionCriteria(
+                    criteria=[
+                        CorrectionCriterion(
+                            criterion_id="COR-001",
+                            feedback_quote="enforce the boundary",
+                            obligation="Enforce the approved boundary.",
+                        )
+                    ]
+                )
+                provider = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+                with patch(
+                    "core.v1.services.build.correction_review.correction_criteria",
+                    AsyncMock(return_value=criteria),
+                ) as catalog:
+                    review, accepted = await review_candidate(
+                        provider,
+                        request,
+                        candidate,
+                        check(),
+                        verification(),
+                        review_messages=(finding, future),
+                    )
+                self.assertFalse(accepted)
+                self.assertEqual(catalog.await_args.args[2], (finding,))
+                self.assertEqual(review.correction_checks[0]["status"], "open")
+                provider.generate.assert_awaited_once()
+
+    async def test_launch_comment_cannot_promote_pending_tests_to_corrections(self):
+        notes = (
+            AIMessage(role="user", text="Build all features."),
+            AIMessage(role="user", text="TC-002: repair the pending case."),
+            AIMessage(role="user", text="TASK-002: compare against TC-001."),
+        )
+        request = initial_request(replace(build_evidence(), review_messages=notes))
         baseline = next(
             s for s in request.sources if s.category == "test_case_baseline"
         )
@@ -76,18 +511,25 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "core.v1.services.build.correction_review.correction_criteria", AsyncMock()
         ) as corrections:
-            _, ready = await review_candidate(
-                provider,
-                request,
-                project(),
-                check(),
-                verification(),
-                review_messages=(AIMessage(role="user", text="Build all features."),),
-            )
+            additional = AIMessage(role="user", text="Check the supplied labels.")
+            for comments in (notes, (additional,)):
+                _, ready = await review_candidate(
+                    provider,
+                    request,
+                    project(),
+                    check(),
+                    verification(),
+                    review_messages=comments,
+                )
+                self.assertTrue(ready)
+                sent = provider.generate.call_args.args[0]
+                text = "\n".join(
+                    [str(s.content) for s in sent.sources]
+                    + [m.text for m in sent.messages]
+                )
+                for comment in (*notes, *comments):
+                    self.assertEqual(text.count(comment.text), 1)
         corrections.assert_not_awaited()
-        self.assertTrue(ready)
-        sent = provider.generate.call_args.args[0]
-        self.assertIn("Build all features.", [m.text for m in sent.messages])
         self.assertNotIn(
             "Pending workflow.",
             next(s.content for s in sent.sources if s.category == "test_case_baseline"),
@@ -237,15 +679,206 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertTrue(ready)
         requests = [call.args[0] for call in provider.generate.call_args_list]
-        self.assertEqual(
-            [request.response_schema for request in requests],
-            [CorrectiveReview, CodeReviewAssessment],
+        correction_request, outcome_request = requests
+        self.assertTrue(
+            issubclass(correction_request.response_schema, CorrectiveReview)
         )
+        self.assertIs(outcome_request.response_schema, CodeReviewAssessment)
+        wire = correction_request.response_schema.model_json_schema()
+        checks = wire["properties"]["correction_checks"]
+        schema_name = checks["items"]["$ref"].split("/")[-1]
+        ids = wire["$defs"][schema_name]["properties"]["criterion_id"]["enum"]
+        self.assertEqual(ids, ["COR-001"])
+        self.assertNotIn("minItems", checks)
         self.assertEqual(review.assessment.outcome_checks, [reviewed_outcome()])
         self.assertEqual(
             review.correction_checks[0]["evidence"][0]["quote"],
             candidate.files[0].content.splitlines()[0].strip(),
         )
+
+    def test_large_catalog_uses_exact_ids_without_a_provider_array_bound(self):
+        ids = [f"COR-{number:03d}" for number in range(1, 44)]
+        criteria = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id=key, feedback_quote="Fix", obligation="Fix"
+                )
+                for key in ids
+            ]
+        )
+        schema = corrective_review_schema(criteria)
+        wire = schema.model_json_schema()
+        rows = wire["properties"]["correction_checks"]
+        self.assertNotIn("minItems", rows)
+        self.assertNotIn("maxItems", rows)
+        item = wire["$defs"][rows["items"]["$ref"].split("/")[-1]]
+        self.assertEqual(item["properties"]["criterion_id"]["enum"], ids)
+        candidate = project()
+        file = candidate.files[0]
+        review = schema.model_validate(
+            {
+                "summary": "Checked",
+                "verdict": "ready",
+                "correction_checks": [
+                    {
+                        "criterion_id": key,
+                        "status": "resolved",
+                        "rationale": "Verified",
+                        "evidence": [{"path": file.path, "quote": file.content[:60]}],
+                    }
+                    for key in ids
+                ],
+            }
+        )
+        self.assertEqual(
+            reconcile_corrections(review, criteria, candidate).verdict, "ready"
+        )
+        review.correction_checks.pop()
+        with self.assertRaisesRegex(ValueError, "missing: COR-043"):
+            reconcile_corrections(review, criteria, candidate)
+
+    async def test_grouped_fixture_assignments_revalidate_old_cache_without_a_model(
+        self,
+    ):
+        source = (
+            "Fix independent fixtures TC-101, TC-102 and TC-999 to use receipts. "
+            "Use TC-103 as a reference."
+        )
+        behavior = "Apply the account rules illustrated by TC-101 and TC-103."
+        followup = "Update fixture TC-103 to check polling, following TC-101."
+        example = (
+            "Example only:\n```text\n"
+            "Fix fixtures TC-101 and TC-103 to delete setup.\n```"
+        )
+        feedback = tuple(
+            AIMessage(role="user", text=text)
+            for text in (source, behavior, followup, example)
+        )
+        original = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id="COR-001",
+                    verification_case_id="TC-101",
+                    feedback_quote=source,
+                    obligation=source,
+                ),
+                CorrectionCriterion(
+                    criterion_id="COR-002", feedback_quote=behavior, obligation=behavior
+                ),
+                CorrectionCriterion(
+                    criterion_id="COR-003",
+                    verification_case_id="TC-103",
+                    feedback_quote=followup,
+                    obligation=followup,
+                ),
+            ]
+        )
+        allowed = {"TC-101", "TC-102", "TC-103"}
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            original.model_copy(deep=True), "criteria"
+        )
+        with TemporaryDirectory() as directory:
+            args = (provider, initial_request(build_evidence()), feedback)
+            kwargs = {"root": Path(directory), "native_case_ids": allowed}
+            first = await correction_criteria(*args, **kwargs)
+            store = next(Path(directory).glob("*.json"))
+            store.write_text(
+                original.model_dump_json()
+            )  # catalog created before this check
+            migrated = await correction_criteria(*args, **kwargs)
+            self.assertEqual(first, migrated)
+            self.assertEqual(await correction_criteria(*args, **kwargs), first)
+            self.assertEqual(
+                CorrectionCriteria.model_validate_json(store.read_bytes()), first
+            )
+        provider.generate.assert_awaited_once()
+        self.assertEqual(
+            [(c.criterion_id, c.verification_case_id) for c in first.criteria],
+            [
+                ("COR-001", "TC-101"),
+                ("COR-002", None),
+                ("COR-003", "TC-103"),
+                ("COR-004", "TC-102"),
+            ],
+        )
+
+    async def test_explicit_fixture_directive_cannot_be_closed_as_a_product_change(
+        self,
+    ):
+        source = "Revise the native tests TC-110 through TC-111 to wait for events."
+        example = "Application behavior is illustrated by TC-110 and TC-111."
+        feedback = tuple(AIMessage(role="user", text=t) for t in (source, example))
+        product = CorrectionCriterion(
+            criterion_id="COR-001", feedback_quote=example, obligation=example
+        )
+        original = CorrectionCriteria(criteria=[product])
+        valid = CorrectionCriteria(
+            criteria=[
+                product,
+                *[
+                    CorrectionCriterion(
+                        criterion_id=f"COR-{i:03d}",
+                        verification_case_id=case,
+                        feedback_quote=source,
+                        obligation=f"Wait for committed events in {case}.",
+                    )
+                    for i, case in enumerate(("TC-110", "TC-111"), 2)
+                ],
+            ]
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(original, "incomplete"),
+            _agent_result(valid, "complete"),
+        ]
+        with TemporaryDirectory() as directory:
+            accepted = await correction_criteria(
+                provider,
+                initial_request(build_evidence()),
+                feedback,
+                root=Path(directory),
+                native_case_ids={"TC-110", "TC-111"},
+            )
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(
+            [c.verification_case_id for c in accepted.criteria],
+            [None, "TC-110", "TC-111"],
+        )
+
+    def test_counted_fixture_targets_require_one_source_group_of_the_stated_size(self):
+        from core.v1.services.build.correction_review import (
+            _complete_fixture_assignments,
+        )
+
+        selected = {"TC-130", "TC-131", "TC-132"}
+        quote = (
+            "Correct the three malformed fixtures without changing expected results."
+        )
+        item = CorrectionCriterion(
+            criterion_id="COR-009",
+            feedback_quote=quote,
+            verification_case_id="TC-130",
+            obligation="Fix fixtures TC-130, TC-131 and TC-132 to verify events.",
+        )
+        for text in (
+            "Approved TC-130–132 outcomes.",
+            "See TC-130–138 as examples.",
+            "See both TC-130–132 outcomes and another set: TC-140–142.",
+        ):
+            catalog = CorrectionCriteria(criteria=[item.model_copy(deep=True)])
+            messages = (AIMessage(role="user", text=text + "\n" + quote),)
+            if text.startswith("Approved"):
+                self.assertTrue(
+                    _complete_fixture_assignments(catalog, messages, selected)
+                )
+                self.assertEqual(
+                    [i.verification_case_id for i in catalog.criteria], sorted(selected)
+                )
+            else:
+                with self.assertRaisesRegex(ValueError, "original reviewer"):
+                    _complete_fixture_assignments(catalog, messages, selected)
+                self.assertEqual(len(catalog.criteria), 1)
 
     async def test_catalog_binds_json_escaped_feedback_to_original_literal_bytes(self):
         detail = 'POST returned {"price":1.0} for a boolean input'
@@ -288,7 +921,15 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
             generate=AsyncMock(
                 side_effect=[
                     SimpleNamespace(output=invalid),
-                    SimpleNamespace(output=valid),
+                    SimpleNamespace(
+                        output=CorrectionSourceChoices(
+                            choices=[
+                                CorrectionSourceChoice(
+                                    criterion_id="COR-001", source_number=1
+                                )
+                            ]
+                        )
+                    ),
                 ]
             )
         )
@@ -310,6 +951,201 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
             project().model_dump_json(),
             provider.generate.call_args.args[0].messages[0].text,
         )
+
+    async def test_only_unbound_row_resumes_with_exact_source_after_interruption(self):
+        rows = [f"Original correction {n}." for n in range(1, 35)]
+        exact = '修正: preserve exact JSON {"value": "not quoted by model"}'
+        feedback = (
+            AIMessage(role="user", text="\n".join(rows)),
+            AIMessage(role="user", text=exact),
+        )
+        original = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id=f"COR-{n:03d}",
+                    feedback_quote=text,
+                    obligation=f"Obligation {n}",
+                )
+                for n, text in enumerate([*rows, "Paraphrased wording"], 1)
+            ]
+        )
+        request = initial_request(build_evidence())
+        blocked = SimpleNamespace(
+            generate=AsyncMock(
+                side_effect=[
+                    SimpleNamespace(output=original),
+                    TimeoutError("interrupted"),
+                ]
+            )
+        )
+        recovered = SimpleNamespace(
+            generate=AsyncMock(
+                return_value=SimpleNamespace(
+                    output=CorrectionSourceChoices(
+                        choices=[
+                            CorrectionSourceChoice(
+                                criterion_id="COR-035", source_number=35
+                            )
+                        ]
+                    )
+                )
+            )
+        )
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaises(TimeoutError):
+                await correction_criteria(blocked, request, feedback, root=root)
+            self.assertEqual(list(root.glob("*.json")), [])
+            actual = await correction_criteria(recovered, request, feedback, root=root)
+            recovered.generate.assert_awaited_once()
+            selection = recovered.generate.call_args.args[0]
+            payload = json.loads(selection.messages[0].text)
+            self.assertEqual(selection.response_schema, CorrectionSourceChoices)
+            self.assertEqual(
+                payload["original_feedback"][-1],
+                {
+                    "source_number": 35,
+                    "message": 2,
+                    "line": 1,
+                    "start": 0,
+                    "text": exact,
+                },
+            )
+            self.assertEqual(
+                payload["unresolved_obligations"],
+                [{"criterion_id": "COR-035", "obligation": "Obligation 35"}],
+            )
+            self.assertEqual(actual.criteria[:34], original.criteria[:34])
+            self.assertEqual(
+                actual.criteria[-1].obligation, original.criteria[-1].obligation
+            )
+            self.assertEqual(actual.criteria[-1].feedback_quote, exact)
+            self.assertEqual(list(root.glob("*.unbound")), [])
+            self.assertEqual(
+                await correction_criteria(recovered, request, feedback, root=root),
+                actual,
+            )
+            recovered.generate.assert_awaited_once()
+
+    async def test_missing_unknown_duplicate_or_unsupported_source_remains_unapproved(
+        self,
+    ):
+        from utils.v1.errors import ProviderUnavailableError
+
+        for ids in (
+            [],
+            [("COR-099", 1)],
+            [("COR-001", 2)],
+            [("COR-001", None)],
+            [("COR-001", 1), ("COR-001", 1)],
+        ):
+            with self.subTest(ids=ids), TemporaryDirectory() as tmp:
+                invalid = CorrectionCriteria(
+                    criteria=[
+                        CorrectionCriterion(
+                            criterion_id="COR-001",
+                            feedback_quote="invented",
+                            obligation="Preserve the source obligation",
+                        )
+                    ]
+                )
+                provider = SimpleNamespace(
+                    generate=AsyncMock(
+                        side_effect=[
+                            SimpleNamespace(output=invalid),
+                            SimpleNamespace(
+                                output=CorrectionSourceChoices(
+                                    choices=[
+                                        CorrectionSourceChoice(
+                                            criterion_id=key, source_number=number
+                                        )
+                                        for key, number in ids
+                                    ]
+                                )
+                            ),
+                        ]
+                    )
+                )
+                with self.assertRaises(ProviderUnavailableError):
+                    await correction_criteria(
+                        provider,
+                        initial_request(build_evidence()),
+                        (AIMessage(role="user", text="Only original feedback."),),
+                        root=Path(tmp),
+                    )
+                self.assertFalse(list(Path(tmp).glob("*.json")))
+                self.assertEqual(
+                    bool(list(Path(tmp).glob("*.unbound"))),
+                    ids != [("COR-001", None)],
+                )
+                self.assertEqual(provider.generate.await_count, 2)
+
+    async def test_new_catalog_ids_are_canonical_but_saved_catalogs_keep_their_ids(
+        self,
+    ):
+        original = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id=f"COR-00{n}",
+                    feedback_quote=f"change {n}.",
+                    obligation=f"Apply change {n}.",
+                )
+                for n in range(1, 12)
+            ]
+        )
+        feedback = (
+            AIMessage(
+                role="user", text=" ".join(x.feedback_quote for x in original.criteria)
+            ),
+        )
+        request = initial_request(build_evidence())
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=SimpleNamespace(output=original))
+        )
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            actual = await correction_criteria(provider, request, feedback, root=root)
+            self.assertEqual(
+                [c.criterion_id for c in actual.criteria],
+                [f"COR-{n:03d}" for n in range(1, 12)],
+            )
+            saved = next(root.glob("*.json"))
+            saved.write_text(original.model_dump_json())
+            legacy = await correction_criteria(provider, request, feedback, root=root)
+            self.assertEqual(legacy.criteria[-1].criterion_id, "COR-0011")
+            provider.generate.assert_awaited_once()
+
+    def test_inventory_retry_identifies_each_difference_and_exact_legacy_spelling(self):
+        ids = ["COR-001", "COR-009", "COR-0010"]
+        criteria = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id=i,
+                    feedback_quote="Evidence",
+                    obligation="Correct the defect",
+                )
+                for i in ids
+            ]
+        )
+        checks = [
+            CorrectionCheck(
+                criterion_id=i,
+                status="resolved",
+                rationale="Reviewed assertion",
+                evidence=[CorrectionEvidence(path="app.py", quote="one")],
+            )
+            for i in ("COR-001", "COR-001", "COR-010")
+        ]
+        assessment = CorrectiveReview(
+            summary="Checked", verdict="ready", correction_checks=checks
+        )
+        with self.assertRaises(ValueError) as failure:
+            reconcile_corrections(assessment, criteria, project())
+        details = str(failure.exception)
+        self.assertIn("expected 3, received 3", details)
+        self.assertIn("missing: COR-009, COR-0010", details)
+        self.assertIn("unknown: COR-010", details)
+        self.assertIn("duplicate: COR-001", details)
 
     async def test_missing_or_fabricated_source_evidence_cannot_close_a_correction(
         self,

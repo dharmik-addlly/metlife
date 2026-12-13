@@ -125,6 +125,127 @@ class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Missing: ['TASK-001-OUT-001']", requests[1].messages[-1].text)
         self.assertIn("cite verbatim current source", requests[2].messages[-1].text)
 
+    async def test_failed_citations_shrink_in_one_review_without_losing_findings(self):
+        requirements = {f"REQ-{n:03d}": f"Operation {n}" for n in range(1, 4)}
+        candidate = project()
+        candidate.tasks = [
+            candidate.tasks[0].model_copy(
+                update={"task_id": f"TASK-{n:03d}", "requirement_ids": [key]}
+            )
+            for n, key in enumerate(requirements, 1)
+        ]
+        first, second, third = [
+            reviewed_outcome().model_copy(
+                update={"outcome_id": task.task_id + "-OUT-001"}
+            )
+            for task in candidate.tasks
+        ]
+        bad_path = third.model_copy(update={"path": "README.md"})
+        bad_range = second.model_copy(update={"line_start": 800, "line_end": 801})
+        finding = dict(
+            severity="medium",
+            path="app.py",
+            evidence="Observed incorrect return value.",
+            recommendation="Correct the return value.",
+        )
+        for result_type in ("supported", "missing", "new blocker", "earlier blocker"):
+            with self.subTest(result_type=result_type):
+                last = (
+                    third
+                    if result_type != "missing"
+                    else third.model_copy(update={"status": "missing", "quote": None})
+                )
+                provider = AsyncMock()
+                responses = [
+                    CodeReviewAssessment(
+                        summary="Initial review",
+                        verdict="ready",
+                        outcome_checks=[first, bad_range, bad_path],
+                        findings=[finding] if result_type == "earlier blocker" else [],
+                    ),
+                    CodeReviewAssessment(
+                        summary="Second review",
+                        verdict="ready",
+                        outcome_checks=[second, bad_path],
+                    ),
+                    CodeReviewAssessment(
+                        summary="Scoped verdict",
+                        verdict="ready",
+                        outcome_checks=[last],
+                        findings=[finding] if result_type == "new blocker" else [],
+                    ),
+                ]
+                provider.generate.side_effect = [
+                    _agent_result(r, "review") for r in responses
+                ]
+                result, ready = await review_candidate(
+                    provider,
+                    initial_request(build_evidence(requirements=requirements)),
+                    candidate,
+                    check(),
+                    verification(),
+                )
+                self.assertEqual(ready, result_type == "supported")
+                self.assertEqual(
+                    result.assessment.outcome_checks, [first, second, last]
+                )
+                if result_type.endswith("blocker"):
+                    self.assertEqual(
+                        result.assessment.findings[0].evidence, finding["evidence"]
+                    )
+                requests = [call.args[0] for call in provider.generate.await_args_list]
+                self.assertEqual(len(requests), 3)
+                self.assertEqual(requests[0].messages[:-1], requests[1].messages[:-1])
+                for request, wanted in zip(
+                    requests,
+                    ([first, second, third], [second, third], [third]),
+                    strict=True,
+                ):
+                    catalog = json.loads(
+                        request.messages[-1]
+                        .text.split("Build outcome catalog: ")[1]
+                        .splitlines()[0]
+                    )
+                    self.assertEqual(
+                        list(catalog), [item.outcome_id for item in wanted]
+                    )
+                    self.assertFalse(
+                        any(message.role == "assistant" for message in request.messages)
+                    )
+
+    async def test_scoped_repair_cannot_rewrite_a_previously_valid_outcome(self):
+        from utils.v1.errors import ProviderUnavailableError
+
+        requirements = {"REQ-001": "First", "REQ-002": "Second"}
+        candidate = project()
+        candidate.tasks.append(
+            candidate.tasks[0].model_copy(
+                update={"task_id": "TASK-002", "requirement_ids": ["REQ-002"]}
+            )
+        )
+        first = reviewed_outcome()
+        second = first.model_copy(update={"outcome_id": "TASK-002-OUT-001"})
+        wrong = second.model_copy(update={"path": "README.md"})
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(
+                CodeReviewAssessment(
+                    summary="review", verdict="ready", outcome_checks=items
+                ),
+                "r",
+            )
+            for items in ([first, wrong], [first, second], [second, second])
+        ]
+        with self.assertRaises(ProviderUnavailableError):
+            await review_candidate(
+                provider,
+                initial_request(build_evidence(requirements=requirements)),
+                candidate,
+                check(),
+                verification(),
+            )
+        self.assertEqual(provider.generate.await_count, 3)
+
     async def test_missing_outcome_blocks_ready_even_with_no_model_findings(self):
         missing = reviewed_outcome().model_copy(
             update={"status": "missing", "path": None, "quote": None}

@@ -9,6 +9,13 @@ regression obligations distinct. Preserve specific receiving boundaries and oper
 sequences. Combine exact duplicates; do not replace several obligations with a vague
 "all standards" item. Assign COR-001 style IDs in first-appearance order in the supplied feedback. When combining exact duplicates, use the first occurrence as the source-order anchor.
 
+Use verification_case_id when the feedback explicitly requests a change to the
+independent acceptance test itself. Give each named case its own criterion and
+quote its original feedback. Leave the field null for required application behavior,
+including behavior illustrated by a test ID and changes to application-owned
+developer tests. Separate a fixture correction from related product changes.
+Split independently falsifiable clauses, even when a single comment mentions them.
+
 Use a short, verbatim phrase that states the issue. Preserve capitalization and literal
 escape characters exactly as supplied. Feedback may contain serialized JSON diagnostics:
 do not decode their strings and then quote the decoded payload as if it appeared in the

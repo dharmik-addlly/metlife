@@ -4,15 +4,22 @@ Every edit must match its declared occurrence count (one by default). The host
 assembles and validates the complete candidate. Protected verification stays immutable.
 """
 
+import hashlib
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from difflib import SequenceMatcher
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pydantic import Field
 
-from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
+from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.build.model_generation import generate_checked
 from core.v1.services.build.schemas import (
     BuildModel,
@@ -20,15 +27,25 @@ from core.v1.services.build.schemas import (
     ProjectFile,
     TaskImplementation,
 )
+from utils.v1.errors import ProviderUnavailableError
+
+if TYPE_CHECKING:
+    from core.v1.services.build.coding_contracts import SourceLineEdit
 
 
 class SourceAnchorMismatch(ValueError):
     """An edit did not match the source snapshot it tried to change."""
 
-    def __init__(self, message: str, paths: tuple[str, ...]) -> None:
+    def __init__(
+        self,
+        message: str,
+        paths: tuple[str, ...],
+        failed_edit: tuple[int, ProjectFile] | None = None,
+    ) -> None:
         """Retain the affected paths for coding recovery."""
         super().__init__(message)
         self.paths = paths
+        self.failed_edit = failed_edit
 
 
 class FileEdit(BuildModel):
@@ -68,12 +85,19 @@ class ProjectRepair(BuildModel):
     limitations: list[str] | None = None
 
 
+class DiagnosedSourceEdits(BuildModel):
+    """Return exact textual edits to existing files implicated by a failed check."""
+
+    edits: list[FileEdit] = Field(min_length=1)
+
+
 def apply_repair(
     project: BuildProject,
     repair: ProjectRepair,
     *,
     allowed_tasks: dict[str, set[str]] | None = None,
     protected_paths: frozenset[str] = frozenset(),
+    resolved_line: tuple[int, SourceLineEdit] | None = None,
 ) -> BuildProject:
     """Reject stale, ambiguous, missing and no-op edits before changing any bytes."""
     files = {file.path: file for file in project.files}
@@ -142,7 +166,8 @@ def apply_repair(
     if issues:
         raise ValueError("\n".join(issues))
     anchor_errors: dict[str, str] = {}
-    for edit in repair.edits:
+    failed_edit = None
+    for index, edit in enumerate(repair.edits):
         if edit.path in anchor_errors:
             # Later anchors in this file may depend on the rejected edit.
             continue
@@ -150,8 +175,22 @@ def apply_repair(
             anchor_errors[edit.path] = f"Edit path does not exist: {edit.path}"
             continue
         file = files[edit.path]
+        if resolved_line is not None and index == resolved_line[0]:
+            from core.v1.services.build.coding_tools import replace_source_lines
+
+            line_edit = resolved_line[1]
+            if line_edit.path != edit.path:
+                raise ValueError(
+                    "Line correction must target the rejected edit's file."
+                )
+            files[edit.path] = replace_source_lines(
+                project.model_copy(update={"files": [file]}), [line_edit]
+            )[0]
+            continue
         count = file.content.count(edit.old_text)
         if count != edit.expected_occurrences:
+            if edit.expected_occurrences == 1:
+                failed_edit = (index, file)
             lines = file.content.splitlines()
             anchor_lines = edit.old_text.splitlines()
             match = SequenceMatcher(
@@ -179,7 +218,7 @@ def apply_repair(
     if anchor_errors:
         if len(anchor_errors) == 1:
             raise SourceAnchorMismatch(
-                next(iter(anchor_errors.values())), tuple(anchor_errors)
+                next(iter(anchor_errors.values())), tuple(anchor_errors), failed_edit
             )
         raise SourceAnchorMismatch(
             "Independent anchor failures (no changes committed):\n"
@@ -298,8 +337,94 @@ async def repair_project(
     repair_checkpoint: Path | None = None,
 ) -> BuildProject:
     """Let the model choose repairs; validate the assembled complete project."""
+    from core.v1.services.build.coding_contracts import SourceLineEdit
+    from core.v1.services.build.structured_generation import DEFAULT_TOTAL_ATTEMPTS
     from core.v1.services.build.verification_generation import prototype_context
 
+    def assemble(
+        repair: ProjectRepair, line: tuple[int, SourceLineEdit] | None = None
+    ) -> BuildProject:
+        """Apply all operations atomically, in their original order and ownership."""
+        return apply_repair(
+            project,
+            repair,
+            allowed_tasks=allowed_tasks,
+            protected_paths=protected_paths,
+            resolved_line=line,
+        )
+
+    async def recover_saved_anchor() -> BuildProject | None:
+        """Resume only a repeated exact-anchor failure in the saved project proposal."""
+        if repair_checkpoint is None:
+            return None
+        try:
+            saved = json.loads(repair_checkpoint.read_text())
+            corrections = saved["corrections"]
+            if not isinstance(corrections, list) or len(corrections) < 2:
+                return None
+            proposal = ProjectRepair.model_validate(saved["candidate"])
+            assemble(proposal)
+        except SourceAnchorMismatch as error:
+            if not error.failed_edit or corrections.count(str(error)) < 2:
+                return None
+            index, file = error.failed_edit
+        except OSError, KeyError, ValueError:
+            return None
+        else:
+            return None
+        remaining = (
+            DEFAULT_TOTAL_ATTEMPTS
+            - len(corrections)
+            - saved.get("provider_failures", 0)
+        )
+        if remaining <= 0:
+            return None
+        fingerprint = hashlib.sha256(
+            (project.model_dump_json() + "\n" + proposal.model_dump_json()).encode()
+        ).hexdigest()
+        scoped = replace(
+            request,
+            sources=(),
+            response_schema=SourceLineEdit,
+            thinking_level="low",
+            system_instruction=render_prompt(
+                "build/drafting_messages", "recover_saved_anchor"
+            ),
+            messages=(
+                AIMessage(
+                    role="user",
+                    text=json.dumps(
+                        {
+                            "proposed_edit": proposal.edits[index].model_dump(),
+                            "sha256": hashlib.sha256(file.content.encode()).hexdigest(),
+                            "source": "\n".join(
+                                f"{n}: {text}"
+                                for n, text in enumerate(
+                                    file.content.splitlines(), start=1
+                                )
+                            ),
+                        },
+                        ensure_ascii=False,
+                    ),
+                ),
+            ),
+        )
+        line = await generate_checked(
+            provider,
+            scoped,
+            lambda value: validate(assemble(proposal, (index, value))),
+            repair_checkpoint=repair_checkpoint.with_suffix(
+                f".line-{fingerprint}.json"
+            ),
+            max_attempts=remaining,
+            max_total_attempts=remaining,
+        )
+        revised = assemble(proposal, (index, line))
+        repair_checkpoint.unlink(missing_ok=True)
+        return revised
+
+    if (revised := await recover_saved_anchor()) is not None:
+        return revised
     current = replace(
         prototype_context(request, include_visual_reference=True),
         response_schema=ProjectRepair,
@@ -309,20 +434,82 @@ async def repair_project(
         + "\n\n"
         + load_agent_prompt(AgentPromptName.BUILD_REPAIR),
     )
-    repair = await generate_checked(
-        provider,
+    try:
+        repair = await generate_checked(
+            provider,
+            current,
+            lambda value: validate(assemble(value)),
+            repair_checkpoint=repair_checkpoint,
+            resume_source_repair=True,
+        )
+    except ProviderUnavailableError as error:
+        if (
+            isinstance(error.__cause__, SourceAnchorMismatch)
+            and (revised := await recover_saved_anchor()) is not None
+        ):
+            return revised
+        raise
+    return assemble(repair)
+
+
+async def repair_diagnosed_source(
+    provider: AIProvider,
+    request: AIRequest,
+    project: BuildProject,
+    paths: set[str],
+    validate: Callable[[BuildProject], Awaitable[None] | None],
+    *,
+    allowed_tasks: dict[str, set[str]],
+    protected_paths: frozenset[str],
+) -> BuildProject:
+    """Recover one oversized repair with anchored edits to the checked snapshot."""
+    from core.v1.services.build.prompt_context import coding_context
+
+    selected = [file for file in project.files if file.path in paths]
+    if (
+        not paths
+        or paths & protected_paths
+        or {file.path for file in selected} != paths
+    ):
+        raise ValueError("Diagnosed edits require existing, editable source files.")
+    current = coding_context(request)
+    current = replace(
         current,
-        lambda value: validate(
-            apply_repair(
-                project,
-                value,
-                allowed_tasks=allowed_tasks,
-                protected_paths=protected_paths,
-            )
+        sources=tuple(
+            replace(source, content="The current checked source is supplied below.")
+            if source.category == "repository_baseline"
+            else source
+            for source in current.sources
         ),
-        repair_checkpoint=repair_checkpoint,
-        resume_source_repair=True,
+        response_schema=DiagnosedSourceEdits,
+        thinking_level="low",
+        messages=(
+            *current.messages,
+            AIMessage(
+                role="user",
+                text=render_prompt(
+                    "build/drafting_messages",
+                    "repair_diagnosed_source",
+                    files=json.dumps(
+                        [file.model_dump() for file in selected], ensure_ascii=False
+                    ),
+                ),
+            ),
+        ),
     )
-    return apply_repair(
-        project, repair, allowed_tasks=allowed_tasks, protected_paths=protected_paths
+
+    def assemble(value: DiagnosedSourceEdits) -> BuildProject:
+        """Bind every proposed change to the named files of the complete candidate."""
+        if any(edit.path not in paths for edit in value.edits):
+            raise ValueError("An edit targets a path outside the supplied diagnosis.")
+        return apply_repair(
+            project,
+            ProjectRepair(edits=value.edits),
+            allowed_tasks=allowed_tasks,
+            protected_paths=protected_paths,
+        )
+
+    edits = await generate_checked(
+        provider, current, lambda value: validate(assemble(value))
     )
+    return assemble(edits)

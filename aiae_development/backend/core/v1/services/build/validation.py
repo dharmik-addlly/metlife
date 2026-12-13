@@ -7,6 +7,7 @@ application, implement business rules or treat the model's own assertions as evi
 import ast
 import hashlib
 import re
+from collections import Counter
 from pathlib import Path, PurePosixPath
 
 from core.v1.services.build.native_contract import (
@@ -37,7 +38,7 @@ from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
 
 
-def generation_policy_identity() -> str:
+def generation_policy_identity(*, before_correction_review: bool = False) -> str:
     """Invalidate saved approvals when their enforcing controller code changes."""
     root = Path(__file__).parent
     digest = hashlib.sha256()
@@ -62,6 +63,9 @@ def generation_policy_identity() -> str:
         "../requirements/case_baseline.py",
         "../agents/runtime/quality_review.py",
     ):
+        if before_correction_review and name == "correction_review.py":
+            # This reviewer runs only after the native execution receipt exists.
+            continue
         digest.update(name.encode() + b"\0" + (root / name).read_bytes())
     return digest.hexdigest()
 
@@ -259,11 +263,17 @@ def validate_files(files: list[ProjectFile]) -> None:
         )
     if sum(len(f.content.encode()) for f in files) > 1_500_000:
         raise ValueError("Combined project source exceeds the 1,500,000-byte limit.")
-    if any(b.startswith(a + "/") for a in names for b in names):
+    if any(
+        str(parent) in seen for name in names for parent in PurePosixPath(name).parents
+    ):
         raise ValueError("A file cannot also be a parent directory.")
 
 
-def _signing_environment_key(node: ast.AST) -> str | None:
+_MODEL_SETTINGS = {"VERTEX_MODEL", "GEMINI_MODEL", "VERTEX_MODEL_ID", "GEMINI_MODEL_ID"}
+
+
+def _required_environment_key(node: ast.AST) -> str | None:
+    """Recognize deployment settings that must come from the environment."""
     if not isinstance(node, ast.Call) or not node.args:
         return None
     if ast.unparse(node.func) not in {"os.getenv", "os.environ.get"}:
@@ -272,13 +282,16 @@ def _signing_environment_key(node: ast.AST) -> str | None:
     if (
         isinstance(key, ast.Constant)
         and isinstance(key.value, str)
-        and key.value.endswith(
-            (
-                "JWT_SECRET",
-                "JWT_SECRET_KEY",
-                "SESSION_SECRET",
-                "SIGNING_KEY",
-                "SIGNING_SECRET",
+        and (
+            key.value in _MODEL_SETTINGS
+            or key.value.endswith(
+                (
+                    "JWT_SECRET",
+                    "JWT_SECRET_KEY",
+                    "SESSION_SECRET",
+                    "SIGNING_KEY",
+                    "SIGNING_SECRET",
+                )
             )
         )
     ):
@@ -286,8 +299,8 @@ def _signing_environment_key(node: ast.AST) -> str | None:
     return None
 
 
-def _signing_fallbacks(files: list[ProjectFile]) -> list[str]:
-    """Identify literal signing-key defaults in executable Python settings."""
+def _configuration_fallbacks(files: list[ProjectFile]) -> list[str]:
+    """Identify embedded defaults for deployment-owned Python settings."""
     issues = []
     for file in files:
         path = PurePosixPath(file.path)
@@ -302,7 +315,7 @@ def _signing_fallbacks(files: list[ProjectFile]) -> list[str]:
         except SyntaxError:
             continue  # The runtime reports syntax errors with its own diagnostics.
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and (key := _signing_environment_key(node)):
+            if isinstance(node, ast.Call) and (key := _required_environment_key(node)):
                 defaults = [
                     *node.args[1:],
                     *(kw.value for kw in node.keywords if kw.arg == "default"),
@@ -312,7 +325,7 @@ def _signing_fallbacks(files: list[ProjectFile]) -> list[str]:
                     (
                         key_value
                         for term in node.values[:-1]
-                        if (key_value := _signing_environment_key(term))
+                        if (key_value := _required_environment_key(term))
                     ),
                     None,
                 )
@@ -325,11 +338,15 @@ def _signing_fallbacks(files: list[ProjectFile]) -> list[str]:
                 and value.value
                 for value in defaults
             ):
-                issues.append(
-                    f"{file.path}:{node.lineno}: {key} uses a source-defined signing "
-                    "key fallback. Require operator configuration at startup and give "
-                    "developer tests explicit isolated values."
+                reason = (
+                    "uses a hardcoded model fallback. Read the deployed model ID "
+                    "from configuration and handle missing configuration explicitly."
+                    if key in _MODEL_SETTINGS
+                    else "uses a source-defined signing key fallback. Require operator "
+                    "configuration at startup and give developer tests "
+                    "explicit isolated values."
                 )
+                issues.append(f"{file.path}:{node.lineno}: {key} {reason}")
     return issues
 
 
@@ -341,7 +358,7 @@ def validate_project(
     """Require real files for every approved task without accepting new task IDs."""
     validate_files(project.files)
     paths = {f.path for f in project.files}
-    issues = _signing_fallbacks(project.files)
+    issues = _configuration_fallbacks(project.files)
     if profile:
         try:
             validate_native_project(project, profile)
@@ -356,21 +373,30 @@ def validate_project(
     if not profile and not any(re.search(r"(^|/)test_\w+\.py$", p) for p in paths):
         raise ValueError("Build requires executable developer tests.")
     tasks = {t.task_id: set(t.requirement_ids) for t in plan.plan.tasks}
-    if len(project.tasks) != len(tasks) or {t.task_id for t in project.tasks} != set(
-        tasks
-    ):
+    counts = Counter(task.task_id for task in project.tasks)
+    for task_id in sorted(tasks.keys() - counts.keys()):
         issues.append(
-            "Preserve every approved task and its exact requirement IDs: " + str(tasks)
+            f"Missing task mapping for {task_id}. Add its implemented paths and "
+            f"requirement IDs {sorted(tasks[task_id])}. "
+            "Omit unchanged mappings in repairs."
         )
+    for task_id, count in counts.items():
+        if task_id not in tasks:
+            issues.append(f"Unapproved task mapping: {task_id}.")
+        if count > 1:
+            issues.append(f"Duplicate task mapping: {task_id}. Keep one entry.")
     for task in project.tasks:
         if task.task_id not in tasks:
             continue
-        if (
-            set(task.requirement_ids) != tasks[task.task_id]
-            or not set(task.paths) <= paths
-        ):
+        if set(task.requirement_ids) != tasks[task.task_id]:
             issues.append(
-                f"{task.task_id}: task requirements or source paths do not match."
+                f"{task.task_id} requires these exact requirement IDs: "
+                f"{sorted(tasks[task.task_id])}."
+            )
+        if missing_paths := set(task.paths) - paths:
+            issues.append(
+                f"{task.task_id} source paths do not match. "
+                f"Missing files: {sorted(missing_paths)}."
             )
     if issues:
         raise ValueError("\n".join(issues))

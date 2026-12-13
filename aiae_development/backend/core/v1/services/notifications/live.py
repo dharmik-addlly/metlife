@@ -1,14 +1,19 @@
-"""Send committed notification changes to the recipient's open browser streams."""
+"""Signal a recipient's open browser streams when notification data changes.
+
+One PostgreSQL listener per API process wakes local subscribers. The browser
+then reads the inbox through the authenticated notification API.
+"""
 
 import asyncio
 import logging
 from collections import defaultdict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from uuid import UUID
 
 import asyncpg
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.database_config import db_config
 
@@ -17,10 +22,13 @@ logger = logging.getLogger(__name__)
 
 
 def recipient_key(workspace_id: UUID, user_id: UUID) -> str:
+    """Identify a user's notification stream within one workspace."""
     return f"{workspace_id}:{user_id}"
 
 
-async def signal_recipient(session, workspace_id: UUID, user_id: UUID) -> None:
+async def signal_recipient(
+    session: AsyncSession, workspace_id: UUID, user_id: UUID
+) -> None:
     """Postgres delivers this only if the current notification transaction commits."""
     await session.execute(
         select(func.pg_notify(CHANNEL, recipient_key(workspace_id, user_id)))
@@ -31,10 +39,12 @@ class NotificationSignals:
     """Use one Postgres listener per API process, not one per browser connection."""
 
     def __init__(self) -> None:
+        """Track local browser subscriptions by recipient."""
         self._subscribers: dict[str, set[asyncio.Event]] = defaultdict(set)
 
     @contextmanager
-    def subscribe(self, key: str):
+    def subscribe(self, key: str) -> Iterator[asyncio.Event]:
+        """Register a wake-up event for the lifetime of one browser connection."""
         changed = asyncio.Event()
         self._subscribers[key].add(changed)
         try:
@@ -45,7 +55,10 @@ class NotificationSignals:
             if not subscribers:
                 del self._subscribers[key]
 
-    def received(self, _connection, _pid, _channel, key) -> None:
+    def received(
+        self, _connection: asyncpg.Connection, _pid: int, _channel: str, key: str
+    ) -> None:
+        """Wake local subscribers for the recipient in the PostgreSQL message."""
         for changed in self._subscribers.get(key, ()):
             changed.set()
 

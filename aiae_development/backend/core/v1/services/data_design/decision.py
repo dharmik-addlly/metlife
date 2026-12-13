@@ -104,6 +104,7 @@ class DataDesignDecisionService:
                         Approval.superseded_by_id.is_(None),
                     )
                     .with_for_update()
+                    .execution_options(populate_existing=True)
                 )
             )
             if not approvals or any(

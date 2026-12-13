@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRunStatus, buildTaskPercent, taskPresentation } from "../src/Components/System/Build/buildPresentation.js";
+import { buildActivity, buildRunStatus, buildTaskPercent, logSeverity, reviewForCheck, taskPresentation } from "../src/Components/System/Build/buildPresentation.js";
+
+test("the check drawer shows the last review for the displayed source and native attempt", () => {
+  const check = { project_sha256: "source-two", attempt: 1 };
+  const open = { ...check, assessment: { verdict: "needs_attention" } };
+  const reviews = [
+    { ...check, assessment: { verdict: "ready" } }, open,
+    { ...check, attempt: 2 }, { ...check, project_sha256: "source-one" },
+  ];
+  assert.equal(reviewForCheck(reviews, check), open);
+  assert.equal(reviewForCheck(reviews, { project_sha256: "unreviewed", attempt: 3 }), null);
+  assert.equal(reviewForCheck(reviews, null), null);
+});
 
 test("task progress counts completed work, not running, waiting or blocked work", () => {
   const tasks = ["completed", "in_progress", "not_started", "needs_attention"].map((status) => ({ status }));
@@ -42,4 +54,22 @@ test("a queued retry, a blocked build and a failed check have distinct statuses"
   assert.equal(buildRunStatus(null, { status: "checks_failed" }).label, "Build checks failed");
   assert.equal(buildRunStatus(null, null, true, true).label, "Delivery blocked");
   assert.equal(buildRunStatus({ status: "waiting_human", error_code: "build_decision_required" }).label, "Waiting for an answer");
+});
+
+
+test("earlier attempts retain audit events without an active error or passing the new checks", () => {
+  const old = { at: "2026-12-13T08:20:00Z", sequence: 1, message: "The AI output could not be validated.", run_id: "previous", earlier_attempt: true };
+  const current = { ...old, run_id: "current", earlier_attempt: false };
+  const task = { task_id: "TASK-001", status: "in_progress", logs: [old, { ...old, message: "Build checks passed" }] };
+  assert.equal(logSeverity(old.message, { earlierAttempt: old.earlier_attempt }), "neutral");
+  assert.equal(logSeverity(current.message, { earlierAttempt: current.earlier_attempt }), "error");
+  assert.equal(taskPresentation(task).checks.label, "Not run");
+  assert.equal(buildActivity([task], [current]).length, 3);
+});
+
+test("rechecking a task keeps its earlier delivery distinct from its new checks", () => {
+  const task = { status: "in_progress", artifact_id: "new", last_merged_artifact_id: "earlier", logs: [] };
+  assert.equal(taskPresentation(task).checks.label, "Not run");
+  assert.equal(taskPresentation(task).delivery.label, "Previously merged");
+  assert.equal(taskPresentation({ ...task, status: "completed", artifact_id: "earlier" }).delivery.label, "Merged");
 });

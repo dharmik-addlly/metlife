@@ -34,6 +34,13 @@ class BuildAlert(BaseModel):
     run_id: UUID
 
 
+class WorkflowAlert(BuildAlert):
+    """A current engineering incident and its internal project section route."""
+
+    section: str
+    path: str
+
+
 class WorkspaceResponse(BaseModel):
     """Describe the API response returned for workspace response."""
 

@@ -39,7 +39,7 @@ import DataFlowReview from "./DataFlowReview";
 import { applyReviewAnswers } from "./reviewNoteAnswers";
 import ReviewNotesSummary from "./ReviewNotesSummary";
 import { reviewNoteTitles, reviewNoteGroups, supportsReviewNotes } from "./reviewNotes";
-import { backendStages, dataDesignRunStep, isActiveRun, isApproved, isStageFailure, latestStageRun, retryStageCommand, lifecycleViews, prerequisiteStep } from "./stages";
+import { backendStages, dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, isStageFailure, latestStageRun, retryStageCommand, lifecycleViews, prerequisiteStep } from "./stages";
 
 const SavedEntityDiagram = lazy(() => import("../Data/ERDiagram").then((module) => ({ default: module.SavedEntityDiagram })));
 
@@ -637,7 +637,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           {buildDetail === "checks" ? <div className="flex min-h-0 flex-1 flex-col">
             <BuildChecksReview key={artifactId ?? "pending"} value={saved?.data} loading={Boolean(artifact && !saved)}
               error={saved?.error} historical={historical} revision={artifact?.revision} running={workingHere} />
-          </div> : showBuildTasks ? <LiveBuildTasks systemId={system.id} run={latest} candidate={saved?.data}
+          </div> : showBuildTasks ? <LiveBuildTasks systemId={system.id} run={state.runs.find(isBuildExecution)} candidate={saved?.data}
             showActivity={buildDetail === "activity"} failureMessage={buildFailureMessage}
             retryAction={retryBuildAction} onViewChange={changeBuildTab} /> : output}
         </div>

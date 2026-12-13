@@ -120,7 +120,9 @@ async def _queue_next_stage(
     )
 
 
-async def require_approved_handoff(session, run, artifact_id, action):
+async def require_approved_handoff(
+    session: AsyncSession, run: AgentRun, artifact_id: str, action: str
+) -> None:
     """Authorize only automatic generation following an exact current approval."""
     artifact = await session.get(Artifact, UUID(artifact_id))
     system = await session.get(System, run.system_id)
@@ -294,6 +296,7 @@ class ArtifactDecisionService:
                         Approval.superseded_by_id.is_(None),
                     )
                     .with_for_update()
+                    .execution_options(populate_existing=True)
                 )
             )
             if not approvals or any(

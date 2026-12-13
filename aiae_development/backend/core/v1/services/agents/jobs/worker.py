@@ -15,7 +15,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.graph import AgentGraphManager
-from core.v1.services.agents.jobs.build_runs import latest_build_run
+from core.v1.services.agents.jobs.build_runs import (
+    is_build_execution,
+    latest_build_run,
+    recorded_build_revision,
+)
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.worker_state import (
     AgentRunCancellationRequested,
@@ -200,10 +204,7 @@ class AgentRunWorker(AgentRunWorkerState):
             )
         elif approved_plan_id is None:
             await require_command_editor(session, principal, run.system_id, request)
-        build_replay = run.attempt_count > 1 and (
-            run.action in {"start_build", "revise_build"}
-            or (run.action == "retry_current_step" and run.current_stage == "build")
-        )
+        build_replay = run.attempt_count > 1 and is_build_execution(run)
         if run.action == "refresh_context" or build_replay or recovery_checkpoint_id:
             version_id = await session.scalar(
                 select(System.working_version_id).where(System.id == run.system_id)
@@ -217,6 +218,7 @@ class AgentRunWorker(AgentRunWorkerState):
                 action="retry_current_step", conversation_id=run.conversation_id
             )
         resume_interrupted_build = False
+        revision_approval_id = None
         if build_replay:
             latest_id = await session.scalar(
                 latest_build_run(
@@ -225,9 +227,18 @@ class AgentRunWorker(AgentRunWorkerState):
             )
             if latest_id != run.id:
                 raise ConflictError("A newer build has superseded this request.")
+            # The compound action signs first and has no build_started event.
+            # Its committed audit also survives a worker lost before event delivery.
+            revision_approval_id = await recorded_build_revision(session, run)
+            if revision_approval_id:
+                request = RetryCurrentStepAction(
+                    action="retry_current_step", conversation_id=run.conversation_id
+                )
+                resume_interrupted_build = True
             # Resume the failed graph node with its original feedback and inputs.
-            if (
-                run.current_step in {"build_retry_scheduled", "build_resumed"}
+            elif (
+                run.action != "decide_build"
+                and run.current_step in {"build_retry_scheduled", "build_resumed"}
                 and run.conversation_id
                 and await session.scalar(
                     select(AgentRunEvent.id)
@@ -259,6 +270,11 @@ class AgentRunWorker(AgentRunWorkerState):
             correlation_id=run.correlation_id,
             conversation_resolved=bind_conversation,
             approved_plan_id=UUID(approved_plan_id) if approved_plan_id else None,
+            **(
+                {"revision_approval_id": revision_approval_id}
+                if revision_approval_id
+                else {}
+            ),
             recovery_checkpoint_id=recovery_checkpoint_id,
             resume_interrupted_build=resume_interrupted_build,
         )

@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 from core.v1.services.agents.runtime.quality_review import InvalidReviewResponseError
-from core.v1.services.build.schemas import BuildReview
+from core.v1.services.build.schemas import BuildReview, ProjectFile
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.validation import (
     deferred_acceptance_cases,
@@ -379,6 +379,14 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
         from core.v1.services.build.handover import handover_zip
         from core.v1.services.github.delivery import deliver_build
 
+        # Both the original immutable task artifact and the revised cumulative
+        # candidate must remain available to API clients and handover packaging.
+        files = self.output.project.files
+        files.extend(
+            ProjectFile(path=f"docs/page-{i}.md", content=f"Page {i}\n")
+            for i in range(81 - len(files))
+        )
+        expected_paths = {f.path for f in files}
         count = 0
 
         async def publish(project, *args, **kwargs):
@@ -410,7 +418,17 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
             patch(
                 "core.v1.services.build.task_generation.revision_selection",
                 new_callable=AsyncMock,
-                return_value=SimpleNamespace(task_ids=["TASK-001"]),
+                return_value=SimpleNamespace(
+                    task_ids=["TASK-001"],
+                    targets=[
+                        SimpleNamespace(
+                            task_id="TASK-001",
+                            kind="application_source",
+                            feedback_quote="Correct setup instructions",
+                        )
+                    ],
+                    rationale="Correct setup instructions.",
+                ),
             ),
         ):
             _, original_id = await self.start_build()
@@ -431,6 +449,17 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
             result = await self.client.get(f"/systems/{self.sid}/builds/{revised_id}")
             results = result.json()["task_results"]
             self.assertEqual(len(results), 2)
+            self.assertEqual(
+                {f["path"] for f in result.json()["project"]["files"]}, expected_paths
+            )
+            original_task = await self.client.get(
+                f"/systems/{self.sid}/build-tasks/{results[0]['artifact_id']}"
+            )
+            self.assertEqual(original_task.status_code, 200, original_task.text)
+            self.assertEqual(
+                {f["path"] for f in original_task.json()["project"]["files"]},
+                expected_paths,
+            )
             self.assertNotEqual(
                 results[0]["source_sha256"], results[1]["source_sha256"]
             )
@@ -483,6 +512,14 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
                 self.session, self.principal, self.sid, UUID(revised_id), self.storage
             )
             with ZipFile(BytesIO(raw)) as pack:
+                self.assertEqual(
+                    {
+                        name.removeprefix("project/")
+                        for name in pack.namelist()
+                        if name.startswith("project/")
+                    },
+                    expected_paths,
+                )
                 self.assertIn(
                     "qa/tasks/TASK-001/"
                     + results[0]["artifact_id"]

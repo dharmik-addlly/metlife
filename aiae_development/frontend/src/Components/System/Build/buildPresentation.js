@@ -20,10 +20,10 @@ export function buildRunStatus(run, candidate, blockedTask, deliveryBlocked, all
 }
 
 export function taskPresentation(task, result) {
-  const messages = task.logs.map((log) => log.message);
+  const messages = task.logs.filter((log) => task.status === "completed" || !log.earlier_attempt).map((log) => log.message);
   const last = messages.at(-1) ?? "";
   const deliveryBlocked = task.status === "needs_attention" && /passed checks but its PR did not merge/.test(last);
-  const merged = task.status === "completed" && (result?.status === "merged" || messages.some((message) => /tested and merged into development/.test(message)));
+  const merged = task.status === "completed" && (result?.status === "merged" || Boolean(task.last_merged_artifact_id && task.last_merged_artifact_id === task.artifact_id) || messages.some((message) => /tested and merged into development/.test(message)));
   const gitFree = task.status === "completed" && (result?.status === "not_requested" || messages.some((message) => /Git delivery not requested/.test(message)));
   const lastPass = messages.findLastIndex((message) => /Build checks passed|passed checks but its PR did not merge/.test(message));
   const lastInvalidating = messages.findLastIndex((message) => /^TASK-\d+:|Generating application files|Updating application files|Repairing application|Running application and acceptance tests|checks failed|Build stopped/i.test(message));
@@ -33,13 +33,14 @@ export function taskPresentation(task, result) {
     messages.findLastIndex((message) => /Checking delivery to the development repository/.test(message)) > lastInvalidating;
   const checks = passed ? { label: "Passed", status: "passed" }
     : checking ? { label: "Running", status: "running" }
-      : ["not_started", "in_progress", "waiting_for_answer"].includes(task.status) ? { label: "Not run", status: "not-started", tone: "neutral" }
+      : ["not_started", "pending", "in_progress", "waiting_for_answer"].includes(task.status) ? { label: "Not run", status: "not-started", tone: "neutral" }
         : { label: "Needs review", status: "needs-attention", tone: "warning" };
   const delivery = merged ? { label: "Merged", status: "completed" }
     : gitFree ? { label: "Not required", status: "not-started", tone: "neutral" }
       : deliveryBlocked ? { label: "Blocked", status: "blocked", tone: "warning" }
         : delivering ? { label: "In progress", status: "running", tone: "info" }
-          : { label: task.status === "completed" ? "Not recorded" : "Waiting", status: "not-started", tone: "neutral" };
+          : task.status !== "completed" && task.last_merged_artifact_id ? { label: "Previously merged", status: "completed", tone: "neutral" }
+            : { label: task.status === "completed" ? "Not recorded" : "Waiting", status: "not-started", tone: "neutral" };
   return { checks, delivery, deliveryBlocked };
 }
 
@@ -50,7 +51,7 @@ export function buildActivity(tasks, logs) {
   ];
   const unique = new Map();
   for (const entry of entries) {
-    const key = `${entry.at}:${entry.sequence}:${entry.message}`;
+    const key = `${entry.run_id ?? entry.at}:${entry.sequence}:${entry.message}`;
     const previous = unique.get(key);
     if (!previous || entry.taskId) unique.set(key, entry);
   }
@@ -58,7 +59,8 @@ export function buildActivity(tasks, logs) {
 }
 
 /** Severity is presentation only; never infer a check verdict from log wording. */
-export function logSeverity(message, { expectedFailure = false } = {}) {
+export function logSeverity(message, { expectedFailure = false, earlierAttempt = false } = {}) {
+  if (earlierAttempt) return "neutral";
   const text = String(message ?? "").replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g"), "").trim();
   if (/^Identifying the source, test or environment failure\b|^Checking that acceptance tests detect\b|^Retrying the saved application after a failed check\b|^Applying a targeted repair from failed checks\b/i.test(text) || /^AIAE_NATIVE_REPORT=/.test(text)) return "neutral";
   if (expectedFailure && /\b(?:failed|failures?|AssertionError)\b/i.test(text) && !/\b(?:TimeoutError|ConnectionError|ImportError|ModuleNotFoundError|RuntimeError)\b/.test(text)) return "neutral";
@@ -89,4 +91,11 @@ export function checkOutcome(check) {
 
 export function latestBaseline(checks) {
   return checks.findLast((check) => check.purpose === "baseline") ?? null;
+}
+
+export function reviewForCheck(reviews, check) {
+  if (!check?.project_sha256 || !Number.isInteger(check.attempt)) return null;
+  return reviews?.findLast((review) =>
+    review.project_sha256 === check.project_sha256 && review.attempt === check.attempt
+  ) ?? null;
 }

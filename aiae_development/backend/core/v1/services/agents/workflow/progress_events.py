@@ -21,6 +21,7 @@ _SAFE_PROGRESS_KEYS = {
     "chunks_completed",
     "chunks_total",
     "task_id",
+    "revision_task_ids",
 }
 
 

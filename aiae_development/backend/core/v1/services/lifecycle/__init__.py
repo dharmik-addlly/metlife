@@ -5,6 +5,7 @@ stages share the internal execution, evidence, and persistence modules.
 """
 
 from core.v1.services.lifecycle import change_requests
+from core.v1.services.lifecycle.approval_inbox import load_approval_inbox
 from core.v1.services.lifecycle.artifact_decision_service import ArtifactDecisionService
 from core.v1.services.lifecycle.artifact_reader import ReviewedArtifactReader
 from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
@@ -18,6 +19,7 @@ __all__ = [
     "ArtifactDecisionService",
     "ReviewedArtifactReader",
     "change_requests",
+    "load_approval_inbox",
     "load_lifecycle_summary",
     "load_review_versions",
     "load_revision_impact",

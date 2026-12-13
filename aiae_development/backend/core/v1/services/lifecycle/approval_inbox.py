@@ -1,8 +1,14 @@
-"""Project the approval ledger into a read-only workspace inbox."""
+"""Project the approval ledger into a read-only workspace inbox.
+
+The inbox groups reviews visible to the signed-in user and resolves each
+artifact's section so reviewers can navigate to the relevant project version.
+"""
 
 from collections import defaultdict
+from collections.abc import Collection, Mapping
+from uuid import UUID
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -23,7 +29,10 @@ from utils.v1.review_gates import REVIEW_GATE_KINDS
 from utils.v1.section_access import can_edit_section
 
 
-def inbox_records(principal: CurrentPrincipal):
+def inbox_records(
+    principal: CurrentPrincipal,
+) -> Select[tuple[Approval, Artifact, System, int]]:
+    """Select visible current review requests and recorded human decisions."""
     newer = aliased(Artifact)
     newer_revision = (
         select(newer.id)
@@ -96,7 +105,10 @@ def inbox_records(principal: CurrentPrincipal):
     )
 
 
-async def active_project_roles(session, workspace_id, project_ids):
+async def active_project_roles(
+    session: AsyncSession, workspace_id: UUID, project_ids: Collection[UUID]
+) -> dict[UUID, dict[UUID, set[str]]]:
+    """Index the active roles of current workspace members by project and user."""
     if not project_ids:
         return {}
     assignment = aliased(AccessAssignment)
@@ -129,7 +141,10 @@ async def active_project_roles(session, workspace_id, project_ids):
     return roles
 
 
-def eligible_reviewers(project, approval, roles):
+def eligible_reviewers(
+    project: System, approval: Approval, roles: Mapping[UUID, set[str]]
+) -> set[UUID]:
+    """Find eligible signers for this approval in its project and assigned pool."""
     named = set(approval.reviewer_ids)
     return {
         user_id
@@ -143,6 +158,7 @@ def eligible_reviewers(project, approval, roles):
 async def load_approval_inbox(
     session: AsyncSession, principal: CurrentPrincipal
 ) -> ApprovalInbox:
+    """Assemble pending requests and past decisions visible to this principal."""
     rows = (await session.execute(inbox_records(principal))).all()
     roles = await active_project_roles(
         session,

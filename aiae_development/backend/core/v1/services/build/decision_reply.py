@@ -1,4 +1,8 @@
-"""Match explicit Build decision replies without changing approved scope."""
+"""Match an operator's reply to the Build decisions it answers.
+
+Numbered and labeled replies can answer several questions at once. Ambiguous
+matches stay unsaved so the operator can clarify the intended decision.
+"""
 
 import re
 from collections import defaultdict
@@ -71,6 +75,7 @@ _STOP = set(
 
 
 def _terms(text: str) -> set[str]:
+    """Extract significant terms for matching a reply to an open question."""
     return {
         word
         for raw in re.findall(r"[a-z][a-z0-9]+", text.lower())
@@ -79,11 +84,12 @@ def _terms(text: str) -> set[str]:
 
 
 def _equivalent(left: set[str], right: set[str]) -> bool:
-    # Share a reply only when the differing words add no new policy dimension.
+    """Share a reply only when differing terms add no new policy dimension."""
     return len(left & right) >= 6 and (left ^ right) <= {"duration", "user", "value"}
 
 
 def _answerable(text: str) -> bool:
+    """Exclude questions, change requests and explicitly undecided replies."""
     return bool(
         text
         and not text.endswith("?")
@@ -94,6 +100,7 @@ def _answerable(text: str) -> bool:
 
 
 def _targets(title: str, answer: str, questions: dict[str, str]) -> list[str]:
+    """Find the unambiguous decision targets for a supplied reply."""
     title_terms = _terms(title)
     answer_terms = _terms(answer)
     # A case ID is exact. It must never be interpreted as a broader policy answer.

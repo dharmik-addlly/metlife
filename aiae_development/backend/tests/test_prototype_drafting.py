@@ -636,6 +636,121 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             resumed.generate.call_args.args[0].response_schema, ArtifactQualityReview
         )
 
+    async def test_semantic_checkpoint_repairs_only_its_exact_rejected_application(
+        self,
+    ):
+        app = application_output()
+        revised = app.model_copy(
+            update={"html": app.html.replace("</body>", "<p>Done</p></body>")}
+        )
+        request = AIRequest(
+            "Prototype", (), (), PrototypeApplication, "fixture", "v1", "low"
+        )
+        provider = LifecycleProvider(
+            [_agent_result(app, "a"), _agent_result(revised, "b")]
+        )
+        storage = MemoryArtifactStorage()
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="Submission confirmation",
+                    candidate_location="html",
+                    status="missing",
+                    explanation="Confirmation is absent.",
+                )
+            ],
+            decision_checks=[],
+            findings=[
+                dict(
+                    location="html",
+                    issue="Confirmation is absent.",
+                    evidence="Confirm submission.",
+                    correction="Show a confirmation after submission.",
+                    severity="material",
+                    confidence="high",
+                )
+            ],
+        )
+
+        async def draft(request=request, store=storage, stage="prototype"):
+            return await reviewed_draft(
+                provider,
+                request,
+                lambda _: None,
+                "Review HTML",
+                [],
+                None,
+                store,
+                max_attempts=1,
+                stage=stage,
+            )
+
+        with patch(
+            "core.v1.services.prototype.draft_cache.review_artifact",
+            side_effect=[QualityReviewError(review), _agent_result({}, "r")],
+        ) as reviewer:
+            with self.assertRaises(QualityReviewError) as first:
+                await draft()
+            self.assertTrue(first.exception.recoverable_response)
+            (saved,) = storage.values.values()
+            self.assertEqual(
+                json.loads(saved)["candidate"], app.model_dump(mode="json")
+            )
+            self.assertFalse(json.loads(saved)["pending_review"])
+            self.assertEqual(await draft(), revised)
+            self.assertEqual(await draft(), revised)
+            self.assertEqual(reviewer.await_count, 2)
+        self.assertEqual(
+            [item.response_schema for item in provider.requests],
+            [PrototypeApplication, PrototypeApplicationRevision],
+        )
+        self.assertIn(
+            "Show a confirmation",
+            provider.requests[-1].messages[-1].text
+            + provider.requests[-1].messages[-2].text,
+        )
+
+        for context, store, stage in [
+            (replace(request, prompt_version="v2"), storage, "prototype"),
+            (request, None, "prototype"),
+            (request, MemoryArtifactStorage(), "synthetic_data"),
+        ]:
+            with self.subTest(
+                stage=stage, version=context.prompt_version, stored=store is not None
+            ):
+                provider.results.append(_agent_result(app, "x"))
+                with (
+                    patch(
+                        "core.v1.services.prototype.draft_cache.review_artifact",
+                        side_effect=QualityReviewError(review),
+                    ),
+                    self.assertRaises(QualityReviewError) as failure,
+                ):
+                    await draft(context, store, stage)
+                self.assertIs(
+                    provider.requests[-1].response_schema, PrototypeApplication
+                )
+                self.assertEqual(
+                    failure.exception.recoverable_response,
+                    context.prompt_version == "v2",
+                )
+
+        for unreadable in [None, {"candidate": {"html": "different"}}]:
+            provider.results.append(_agent_result(app, "x"))
+            with (
+                patch(
+                    "core.v1.services.prototype.draft_cache.read_json",
+                    return_value=unreadable,
+                ),
+                patch(
+                    "core.v1.services.prototype.draft_cache.review_artifact",
+                    side_effect=QualityReviewError(review),
+                ),
+            ):
+                with self.assertRaises(QualityReviewError) as failure:
+                    await draft(store=MemoryArtifactStorage())
+                self.assertFalse(failure.exception.recoverable_response)
+
     async def test_review_timeout_resumes_review_of_the_validated_draft(self):
         candidate = application_output()
         request = AIRequest(

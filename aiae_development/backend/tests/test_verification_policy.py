@@ -9,7 +9,9 @@ from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
-from core.v1.services.build.drafting import draft_build
+from core.v1.services.build.checkpoint import save_snapshot
+from core.v1.services.build.drafting import _prepare_verification, draft_build
+from core.v1.services.build.model_generation import check_verification
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.validation import input_manifest
@@ -25,6 +27,145 @@ from utils.v1.errors import ConflictError
 
 
 class VerificationPolicyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_disputed_case_receives_a_scoped_semantic_review(self):
+        evidence = build_evidence(
+            cases={
+                "TC-001": "REQ-001: GET / succeeds with status 200.",
+                "TC-002": "REQ-001: Reject an invalid payload.",
+            }
+        )
+        feedback = AIMessage(role="user", text="TC-001: The setup discarded its error.")
+        request = initial_request(replace(evidence, review_messages=(feedback,)))
+        suite = verification()
+        suite.files[0].path = "part-000/test_http.py"
+        suite.files.append(
+            suite.files[0].model_copy(
+                update={
+                    "path": "part-001/test_other.py",
+                    "content": suite.files[0].content.replace(
+                        "test_home", "test_other"
+                    ),
+                }
+            )
+        )
+        suite.cases.append(
+            suite.cases[0].model_copy(
+                update={
+                    "test_id": "TC-002",
+                    "test_name": "test_other",
+                }
+            )
+        )
+        with patch(
+            "core.v1.services.agents.runtime.quality_review.review_artifact",
+            new_callable=AsyncMock,
+        ) as reviewer:
+            await check_verification(
+                AsyncMock(),
+                request,
+                suite,
+                {"TC-001", "TC-002"},
+                {"REQ-001"},
+                build_test_profile(),
+                partitions_reviewed=True,
+                review_case_ids={"TC-001"},
+            )
+        _, scoped, candidate = reviewer.await_args.args
+        options = reviewer.await_args.kwargs
+        self.assertEqual(options["required_coverage_ids"], {"TC-001"})
+        self.assertIn(
+            "Review only these selected original cases: TC-001.", options["focus"]
+        )
+        self.assertNotIn(
+            "The independent partition reviews already checked", options["focus"]
+        )
+        self.assertEqual([case.test_id for case in candidate.cases], ["TC-001"])
+        self.assertEqual(candidate.files, suite.files[:1])
+        baseline = next(s for s in scoped.sources if s.category == "test_case_baseline")
+        self.assertNotIn("TC-002", baseline.content)
+        self.assertTrue(any(feedback.text in s.content for s in scoped.sources))
+
+    async def test_review_feedback_reopens_inherited_and_cached_case_review(self):
+        evidence = build_evidence()
+        original = initial_request(evidence)
+        feedback = AIMessage(
+            role="user",
+            text="TC-002: The setup returns an error. Verify its result before use.",
+        )
+        request = initial_request(replace(evidence, review_messages=(feedback,)))
+        suite = verification()
+        suite.files[0].path = "part-000/test_http.py"
+        suite.files.append(
+            suite.files[0].model_copy(
+                update={
+                    "path": "part-001/test_other.py",
+                    "content": suite.files[0].content.replace(
+                        "test_home", "test_other"
+                    ),
+                }
+            )
+        )
+        suite.cases.append(
+            suite.cases[0].model_copy(
+                update={"test_id": "TC-002", "test_name": "test_other"}
+            )
+        )
+        profile = build_test_profile()
+        previous = BuildBundle(
+            prompt_version="fixture",
+            inputs=input_manifest(evidence),
+            status="checks_passed",
+            project=profiled_project(),
+            runtime=profile,
+            verification=suite,
+            verification_policy_sha256=verification_policy(original, suite, profile),
+            checks=[check()],
+            model_calls=0,
+            latency_ms=0,
+            workspace_key=uuid4().hex,
+        )
+        with (
+            TemporaryDirectory() as directory,
+            patch(
+                "core.v1.services.build.drafting.check_verification",
+                new_callable=AsyncMock,
+            ) as review,
+        ):
+            root = Path(directory)
+            settings = BuildConfig(_env_file=None, AIAE_BUILD_ROOT=root)
+            save_snapshot(
+                verification_checkpoint(
+                    original, profile, root / "verification-cache", "image"
+                ),
+                suite,
+            )
+            args = (
+                AsyncMock(),
+                request,
+                profile,
+                previous,
+                settings,
+                "image",
+                {"TC-001", "TC-002"},
+                {"REQ-001"},
+                lambda *_: None,
+                None,
+            )
+            for _ in range(2):
+                result, revisions = await _prepare_verification(
+                    *args, task_id="TASK-001", task_test_ids={"TC-001"}
+                )
+                self.assertEqual((result, revisions), (suite, []))
+            review.assert_awaited_once()
+            checked = review.await_args
+            self.assertEqual(checked.kwargs["review_case_ids"], {"TC-001", "TC-002"})
+            self.assertTrue(
+                any(
+                    feedback.text in source.content
+                    for source in checked.args[1].sources
+                )
+            )
+
     def test_saved_decisions_are_shared_with_qa_and_bind_the_cache(self):
         evidence = build_evidence()
         decision = AIMessage(role="user", text="Use an immutable account identifier.")
@@ -55,6 +196,24 @@ class VerificationPolicyTests(unittest.IsolatedAsyncioTestCase):
             old = verification_policy(request, suite, None)
         with patch(path + "verification_policy_identity", return_value="new"):
             self.assertNotEqual(old, verification_policy(request, suite, None))
+
+    def test_case_review_prompt_change_expires_an_inherited_pass(self):
+        request = initial_request(build_evidence())
+        suite = verification()
+        original = verification_policy(request, suite, None)
+        read = Path.read_bytes
+
+        def revised_prompt(path: Path) -> bytes:
+            content = read(path)
+            if path.name == "verification_review_messages.md":
+                return content.replace(
+                    b"Review only these selected original cases",
+                    b"Audit the prerequisites of these selected original cases",
+                )
+            return content
+
+        with patch.object(Path, "read_bytes", revised_prompt):
+            self.assertNotEqual(original, verification_policy(request, suite, None))
 
     def test_delivery_changes_invalidate_build_recovery_but_not_qa(self):
         request = initial_request(build_evidence())

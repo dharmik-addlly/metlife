@@ -84,7 +84,7 @@ class BuildProject(BuildModel):
 
     title: str = Field(min_length=1)
     runtime_id: str = Field(min_length=1)
-    files: list[ProjectFile] = Field(min_length=1, max_length=80)
+    files: list[ProjectFile] = Field(min_length=1)
     tasks: list[TaskImplementation] = Field(min_length=1)
     limitations: list[str]
 

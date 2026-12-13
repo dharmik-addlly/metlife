@@ -20,6 +20,8 @@ from model.database.v1.base import GUID, Base, _utcnow
 
 
 class Notification(Base):
+    """One saved event delivery with its recipient's read and action state."""
+
     __tablename__ = "notifications"
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
     workspace_id = Column(GUID(), ForeignKey("workspaces.id"), nullable=False)
@@ -67,6 +69,8 @@ class Notification(Base):
 
 
 class NotificationOutbox(Base):
+    """A transactional event awaiting projection into recipient notifications."""
+
     __tablename__ = "notification_outbox"
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
     workspace_id = Column(GUID(), ForeignKey("workspaces.id"), nullable=False)

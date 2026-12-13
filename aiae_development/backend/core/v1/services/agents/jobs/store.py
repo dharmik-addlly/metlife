@@ -119,6 +119,8 @@ class AgentRunStore:
         *,
         eligible_at: datetime | None = None,
         error_code: str | None = None,
+        repair_key: str | None = None,
+        candidate_key: str | None = None,
     ) -> None:
         """Release the run for its next claim in the caller's transaction."""
         run.status = "queued"
@@ -138,6 +140,11 @@ class AgentRunStore:
                 "status": "queued",
                 "message": message,
                 **({"error_code": error_code} if error_code else {}),
+                **(
+                    {"repair_key": repair_key, "candidate_key": candidate_key}
+                    if repair_key
+                    else {}
+                ),
             },
         )
 

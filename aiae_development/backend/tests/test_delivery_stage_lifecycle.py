@@ -1,7 +1,7 @@
 """Rollback-isolated API tests for architecture, data import, review and metrics."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -10,6 +10,7 @@ from sqlalchemy import select
 from core.v1.api.agents.delivery_stage_api import router as stage_router
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.api.agents.metrics_api import router as metrics_router
+from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -28,9 +29,11 @@ from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactService,
 )
 from core.v1.services.prototype.schemas import PrototypeBundle
+from model.api.v1.delivery_stage import StartSyntheticDataAction
 from model.database.v1 import (
     AccessAssignment,
     AgentRun,
+    AgentRunEvent,
     Approval,
     Artifact,
     ArtifactChangeRequest,
@@ -47,6 +50,7 @@ from tests.prototype_fixture import (
     prototype_plan,
 )
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
+from tests.test_stage_job_recovery import isolated_stage_worker
 from utils.v1.enum import (
     ArtifactClassification,
     LifecycleStage,
@@ -792,6 +796,98 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             f"/systems/{self.system.id}/synthetic-data/{identity}"
         )
         self.assertEqual(saved.json()["tables"][1]["rows"][0][2], "Priority report")
+
+    async def test_rejected_dataset_gets_one_worker_recovery_from_its_reviewed_rows(
+        self,
+    ):
+        await self.prepare_synthetic_stage()
+        worker, progress = isolated_stage_worker(self)
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartSyntheticDataAction(
+                action="start_synthetic_data", conversation_id=self.conversation.id
+            ),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, submitted.id)
+        variant = dataset()
+        self.provider = LifecycleProvider([])
+        requested_drafts = []
+        generate = self.provider.generate
+
+        async def still_missing(request):
+            if request.response_schema is ArtifactQualityReview:
+                return _agent_result(
+                    ArtifactQualityReview(
+                        coverage=[
+                            dict(
+                                evidence="TC-001",
+                                status="missing",
+                                candidate_location="/tables/1/rows/0",
+                                explanation="Expected product is absent.",
+                            )
+                        ],
+                        decision_checks=[],
+                        findings=[
+                            dict(
+                                item_key="TC-001",
+                                location="/tables/1/rows/0",
+                                evidence="Priority report",
+                                issue="Missing named product.",
+                                correction="Name the product Priority report.",
+                                severity="material",
+                                confidence="high",
+                            )
+                        ],
+                    ),
+                    "r",
+                )
+            requested_drafts.append(request)
+            variant.tables[1].rows[0][2] = f"Proposed name {len(requested_drafts)}"
+            self.provider.results.append(
+                _agent_result(variant.model_copy(deep=True), "d")
+            )
+            return await generate(request)
+
+        with patch.object(self.provider, "generate", side_effect=still_missing):
+            await worker.run_once()
+            await self.session.refresh(run)
+            self.assertEqual(
+                (run.status, run.current_step), ("queued", "stage_retry_scheduled")
+            )
+            self.assertTrue(run.request_payload["_recovery_checkpoint_id"])
+            self.assertGreater(run.lease_expires_at, datetime.now(UTC))
+            first_drafts = len(requested_drafts)
+            run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await self.session.commit()
+            await worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(
+            (run.status, run.error_code, run.attempt_count),
+            ("failed", "provider_invalid_response", 2),
+        )
+        self.assertEqual(
+            sum(req.response_schema is SyntheticDataset for req in requested_drafts), 1
+        )
+        resumed = requested_drafts[first_drafts]
+        self.assertIs(resumed.response_schema, SyntheticDatasetRevision)
+        self.assertIn(f"Proposed name {first_drafts}", resumed.messages[-1].text)
+        self.assertIn("Name the product Priority report.", resumed.messages[-1].text)
+        events = list(
+            await self.session.scalars(
+                select(AgentRunEvent.event_type).where(AgentRunEvent.run_id == run.id)
+            )
+        )
+        self.assertEqual(events.count("stage_retry_scheduled"), 1)
+        self.assertNotIn("synthetic_data_completed", progress)
+        self.assertFalse(
+            any(
+                key.startswith("prototype-cache/") and not key.endswith(".repair.json")
+                for key in self.storage.values
+            )
+        )
 
     async def test_generated_and_uploaded_auth_crud_data_are_validated_and_approved(
         self,

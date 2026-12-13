@@ -169,42 +169,30 @@ class LargeSourceEvidence:
             and identities[source.artifact_id].object_key is not None
             for source in context.sources
         )
-        recorded_size = sum(
-            (
-                identities[source.artifact_id].size_bytes
-                if source.content == ""
-                and identities.get(source.artifact_id) is not None
-                and identities[source.artifact_id].size_bytes is not None
-                else LargeSourceEvidence._bytes(source.content)
-            )
-            for source in context.sources
-        )
-        if deferred and recorded_size <= config.GEMINI_MAX_PREPARED_SOURCE_BYTES:
-            materialized: list[AISource] = []
-            fully_materialized = True
+        if deferred:
+            # Office archives include styles and media that never enter the prompt.
+            # Measure extracted bytes, retaining at most one over-budget source.
             actual_size = 0
-            for index, source in enumerate(context.sources):
+            for index, source in enumerate(source_candidates):
                 identity = identities.get(source.artifact_id)
                 if source.content == "" and identity is not None:
-                    source = await SourceContextBuilder.materialize_deferred_source(
-                        source, identity, storage, config
-                    )
+                    try:
+                        source = await SourceContextBuilder.materialize_deferred_source(
+                            source, identity, storage, config
+                        )
+                    except SourceExtractionError, NotFoundError, KeyError, OSError:
+                        raise ProviderUnavailableError(
+                            "source_evidence_incomplete"
+                        ) from None
                     materialized_ids.append(source.artifact_id)
-                materialized.append(source)
+                    source_candidates[index] = source
                 actual_size += LargeSourceEvidence._bytes(source.content)
                 if (
                     not isinstance(source.content, str)
                     or actual_size > config.GEMINI_MAX_PREPARED_SOURCE_BYTES
                 ):
-                    fully_materialized = False
-                    materialized.extend(context.sources[index + 1 :])
                     break
-            source_candidates = materialized
-            if (
-                fully_materialized
-                and all(isinstance(source.content, str) for source in source_candidates)
-                and actual_size <= config.GEMINI_MAX_PREPARED_SOURCE_BYTES
-            ):
+            else:
                 prepared_context = replace(context, sources=tuple(source_candidates))
                 LargeSourceEvidence._report_ready_sources(
                     prepared_context, progress, progress_stage

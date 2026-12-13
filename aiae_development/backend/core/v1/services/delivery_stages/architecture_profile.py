@@ -1,4 +1,8 @@
-"""Use the provisioned application contract, not a model-invented stack."""
+"""Bind the architecture's application stack to the selected Build profile.
+
+Design generation receives the profile's available packages. The saved design
+records the selected profile and maps provisioned libraries to their components.
+"""
 
 import json
 import re
@@ -40,6 +44,7 @@ def architecture_profile_id(content: str) -> str | None:
 
 
 def profile_instructions(profile: BuildRuntimeProfile | None) -> str:
+    """Describe verified build capabilities for the architecture generator."""
     if profile is None:
         return (
             "No application Build profile is pinned yet. Use plain component roles "

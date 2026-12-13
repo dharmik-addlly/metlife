@@ -272,7 +272,17 @@ class PasswordLoginTests(FoundationApplicationCase):
             algorithms=["HS256"],
             audience="aiae-browser",
         )
-        invalid = [valid + "!!!!", valid[:-2] + "AA", "bad.token", ""]
+        # Replacing a signature suffix could accidentally leave a valid token
+        # unchanged. Sign the same test claims with a different test key.
+        wrong_signature = jwt.encode(
+            claims, self.settings.signing_key + "-other", algorithm="HS256"
+        )
+        invalid = [
+            ("malformed encoding", valid + "!!!!"),
+            ("wrong signing key", wrong_signature),
+            ("missing segment", "bad.token"),
+            ("empty", ""),
+        ]
         for key, value in (
             ("exp", int(time()) - 1),
             ("iat", True),
@@ -285,12 +295,17 @@ class PasswordLoginTests(FoundationApplicationCase):
             ("sub", None),
         ):
             invalid.append(
-                jwt.encode(
-                    {**claims, key: value}, self.settings.signing_key, algorithm="HS256"
+                (
+                    f"invalid {key} ({type(value).__name__})",
+                    jwt.encode(
+                        {**claims, key: value},
+                        self.settings.signing_key,
+                        algorithm="HS256",
+                    ),
                 )
             )
-        for token in invalid:
-            with self.subTest(token_kind=token[:8]):
+        for token_kind, token in invalid:
+            with self.subTest(token_kind=token_kind):
                 response = await self.client.get(
                     "/api/v1/auth/me", headers={"Authorization": "Bearer " + token}
                 )

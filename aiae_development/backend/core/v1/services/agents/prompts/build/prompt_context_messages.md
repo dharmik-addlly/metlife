@@ -30,9 +30,33 @@ and AIAE_ACCEPTANCE_REPORT paths for their respective native results.
 Use AIAE_ACCEPTANCE_URL for the running application and AIAE_VERIFICATION_DIR
 for frozen verification files. The verifier cannot read candidate source,
 private logs or datastores. Where the approved case also requires a private
-assertion, use runner-produced developer evidence from
-AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR. A public HTTP response cannot prove an
-internal outcome. Let the configured runner supply the acceptance report path.
+assertion, freeze the mapped developer test's name, report and expected behavior
+in the shared contract. The verifier reads results.json under
+AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR and requires an exact executed entry with
+the agreed report, name and passed=true. Configured developer reports: {developer_reports}.
+In isolated pytest cases, request the runner fixture assert_developer_result and call it with the agreed report filename and unique developer test name. It fails on a missing file, missing or ambiguous entry, or unsuccessful result. Review the actual developer assertions when application source is available.
+An entry alone establishes execution. Exercise the observable public behavior
+under the available configuration.
+<!-- /prompt -->
+
+<!-- Purpose: Distinguishes candidate integration evidence in the isolated runner from live service verification. -->
+<!-- prompt: external_service_evidence -->
+Native checks run without outbound network access or the host's live service credentials.
+A dependency installation network applies only during setup. For an external service,
+declare the real adapter entrypoint, runtime settings and expected evidence. Exercise
+the real adapter with a controlled transport at its external boundary, assert the
+outbound configuration and request, then trace a distinctive fixture response through
+the application. Use that same boundary for error and invalid-response fixtures.
+A test running in a separate process cannot patch the running application's client.
+Use only documented runner controls. Never add a public fault-injection switch or
+require ordinary success from a service the runner cannot reach.
+
+For credential isolation, exercise runtime credential resolution with a disposable
+fixture and inspect the surfaces named by the requirement. An unrelated success
+response or absence of a few key names cannot establish credential handling.
+If the baseline requires an actual remote transaction, live integration remains unverified
+until authorized execution supplies a service receipt. Retain that requirement and
+report the missing evidence. An offline fixture cannot earn that verdict.
 <!-- /prompt -->
 
 <!-- Purpose: Establishes real privileged setup without shipping default accounts. -->

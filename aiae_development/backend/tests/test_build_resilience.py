@@ -240,10 +240,6 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 AsyncMock(return_value="sha256:test"),
             ),
             patch(
-                "core.v1.services.build.drafting.repair_project",
-                AsyncMock(side_effect=RuntimeError("Requested repair reached")),
-            ) as repair,
-            patch(
                 "core.v1.services.build.drafting.check_verification",
                 new_callable=AsyncMock,
             ),
@@ -259,18 +255,29 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 AIAE_BUILD_ROOT=Path(tmp),
                 AIAE_BUILD_VERIFICATION_PROBES=0,
             )
+            provider = SimpleNamespace(
+                generate=AsyncMock(side_effect=RuntimeError("Requested repair reached"))
+            )
             with self.assertRaisesRegex(RuntimeError, "Requested repair reached"):
-                await draft_build(
-                    SimpleNamespace(generate=AsyncMock()), evidence, settings
-                )
+                await draft_build(provider, evidence, settings)
             execute.assert_not_awaited()
-            self.assertIn(
-                "Measured boundary failure", repair.call_args.args[1].messages[-1].text
+            submitted = provider.generate.await_args.args[0]
+            self.assertIs(submitted.response_schema, ProjectRepair)
+            self.assertEqual(
+                sum(
+                    row.text.count("Measured boundary failure")
+                    for row in submitted.messages
+                )
+                + sum(
+                    str(s.content).count("Measured boundary failure")
+                    for s in submitted.sources
+                ),
+                1,
             )
             self.assertEqual(
                 sum(
                     row.text.count(previous.project.model_dump_json())
-                    for row in repair.call_args.args[1].messages
+                    for row in submitted.messages
                 ),
                 1,
             )

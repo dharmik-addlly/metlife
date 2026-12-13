@@ -20,6 +20,7 @@ class InvalidApplicationRevisionError(ProviderUnavailableError):
     """The returned patch cannot be replayed on its exact source document."""
 
     def __init__(self, detail: str) -> None:
+        """Keep the invalid edit diagnostic available for the next repair."""
         super().__init__("provider_invalid_response")
         self.detail = detail
 

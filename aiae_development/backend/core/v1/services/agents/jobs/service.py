@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.jobs.build_runs import is_build_execution
 from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from model.api.v1.agent_run import (
@@ -105,6 +106,8 @@ class AgentRunService:
             attempt_count=0,
             correlation_id=correlation_id,
         )
+        if run.action == "decide_build" and is_build_execution(run):
+            run.current_stage = "build"
         session.add(run)
         try:
             await session.flush()
@@ -174,7 +177,14 @@ class AgentRunService:
             scope = await ConversationScopeService.load_visible(
                 session, principal, system_id
             )
-            gate = STAGE_GATES.get(visible.current_stage or scope.system.current_stage)
+            gate = STAGE_GATES.get(
+                visible.current_stage
+                or (
+                    "build"
+                    if is_build_execution(visible)
+                    else scope.system.current_stage
+                )
+            )
             require_section_editor(scope, principal, gate)
         if visible.status == "cancelled" or visible.cancel_requested_at is not None:
             return AgentRunResponse.model_validate(visible)

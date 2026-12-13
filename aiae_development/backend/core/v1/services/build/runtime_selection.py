@@ -35,6 +35,22 @@ from model.api.v1.build_runtime import BuildRuntimeProfile, BuildRuntimeSelectio
 from utils.v1.errors import ConflictError
 
 
+def build_review_feedback(messages: tuple[AIMessage, ...]) -> AISource:
+    """Bind the original reviewer text and attribution to a stable evidence source."""
+    feedback = render_prompt(
+        "build/runtime_selection_messages",
+        "reviewed_verification_evidence",
+        comments="\n\n".join(message.text for message in messages),
+    )
+    return AISource(
+        artifact_id=uuid5(NAMESPACE_URL, feedback),
+        display_name="build-review-feedback.txt",
+        category="build_review_feedback",
+        media_type="text/plain",
+        content=feedback,
+    )
+
+
 def initial_request(evidence: ApprovedEvidence) -> AIRequest:
     """Use the configured provider with the complete approved project context."""
     sources = tuple(row.source for row in (evidence, *evidence.additional))
@@ -49,6 +65,8 @@ def initial_request(evidence: ApprovedEvidence) -> AIRequest:
                 content=decisions,
             ),
         )
+    if evidence.review_messages:
+        sources += (build_review_feedback(evidence.review_messages),)
     return AIRequest(
         system_instruction=load_agent_prompt(AgentPromptName.BUILD_VERIFICATION),
         messages=(

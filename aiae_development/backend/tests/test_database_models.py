@@ -611,6 +611,7 @@ class DatabaseModelTests(unittest.TestCase):
             set(AuditEvent.__table__.columns.keys()),
             {
                 "correlation_id",
+                "details",
                 "event_type",
                 "id",
                 "occurred_at",

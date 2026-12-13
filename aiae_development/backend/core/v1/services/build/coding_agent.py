@@ -133,6 +133,7 @@ def inspection_streak(session: CodingSession, source_sha256: str | None) -> int:
             result.get("reads")
             or result.get("searches")
             or result.get("inspection_rejected")
+            or "previous_passing_check" in result
         ):
             break
         count += 1
@@ -272,6 +273,9 @@ async def code_with_tools(
     }
     executor_sha = executor_identity()
     inspection_limit = max(2, min(6, settings.AIAE_BUILD_AGENT_STALL_TURNS // 2))
+    # Only the live repair workspace can reuse its immediately preceding check.
+    # A new invocation gets fresh evidence even when its journal is restored.
+    previous_passing_check: tuple[str, tuple[int, ...], int] | None = None
     while True:
         async with asyncio.timeout(settings.AIAE_BUILD_AGENT_SECONDS):
             sequence = len(session.observations)
@@ -443,6 +447,7 @@ async def code_with_tools(
                     project = candidate
                     commit(project, None)
                     observed["patch"] = "saved"
+                    previous_passing_check = None
                 if turn.reads or turn.searches or turn.commands or turn.diagnostics:
                     if project is None:
                         raise ValueError(
@@ -462,17 +467,39 @@ async def code_with_tools(
                         settings.AIAE_BUILD_TIMEOUT_SECONDS,
                         max(0.01, deadline - perf_counter()),
                     )
+                    batch = (files_hash(project.files), tuple(turn.commands))
                     if turn.diagnostics:
+                        previous_passing_check = None
                         observed["execution"] = await workspace.execute(
                             project,
                             turn.commands,
                             timeout,
                             diagnostics=turn.diagnostics,
                         )
+                    elif (
+                        previous_passing_check is not None
+                        and previous_passing_check[:2] == batch
+                        and turn.decision == "continue"
+                    ):
+                        observed["previous_passing_check"] = previous_passing_check[2]
                     else:
-                        observed["execution"] = await workspace.execute(
-                            project, turn.commands, timeout
-                        )
+                        previous_passing_check = None
+                        check = await workspace.execute(project, turn.commands, timeout)
+                        observed["execution"] = check
+                        if (
+                            recover_edits
+                            and set(turn.commands) <= required_commands
+                            and check.get("source_sha256") == batch[0]
+                            and check["exit_code"] == 0
+                            and check.get("timed_out") is False
+                            and set(turn.commands)
+                            <= {
+                                command["index"]
+                                for command in check["commands"]
+                                if command["exit_code"] == 0
+                            }
+                        ):
+                            previous_passing_check = (*batch, sequence)
                 if turn.decision == "finish":
                     if project is None:
                         raise ValueError("No implemented source to finish.")

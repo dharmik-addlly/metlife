@@ -9,8 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
-from core.v1.services.notifications import service
-from core.v1.services.notifications.live import recipient_key, signals
+from core.v1.services.notifications import recipient_key, service, signals
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.notification import (
     NotificationCounts,
@@ -25,12 +24,16 @@ Session = Annotated[AsyncSession, Depends(get_db)]
 
 
 class ReadRequest(BaseModel):
+    """Read status to apply to the selected notice and its grouped items."""
+
     model_config = ConfigDict(extra="forbid")
     is_read: bool = True
     notification_ids: list[UUID] = Field(default_factory=list, max_length=100)
 
 
 class ReadAllRequest(BaseModel):
+    """Optional project scope for marking a recipient's notifications as read."""
+
     model_config = ConfigDict(extra="forbid")
     system_id: UUID | None = None
 
@@ -44,7 +47,8 @@ async def notifications(
     view: Literal["inbox", "history"] = "inbox",
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
-):
+) -> service.NotificationPagePayload:
+    """List the signed-in user's inbox or history, optionally filtered by project."""
     return await service.list_notifications(
         session,
         principal,
@@ -59,7 +63,8 @@ async def notifications(
 @router.get("/unread-count", response_model=NotificationCounts)
 async def unread_count(
     principal: Principal, session: Session, system_id: UUID | None = None
-):
+) -> dict[str, int]:
+    """Count unread notification groups and groups that require action."""
     return await service.counts(session, principal, system_id)
 
 
@@ -81,7 +86,8 @@ async def notification_events(
 @router.patch("/{notification_id}/read", status_code=204)
 async def read_notification(
     notification_id: UUID, payload: ReadRequest, principal: Principal, session: Session
-):
+) -> Response:
+    """Update the read status of visible notifications for the signed-in user."""
     await service.mark_read(
         session, principal, notification_id, payload.is_read, payload.notification_ids
     )
@@ -91,7 +97,8 @@ async def read_notification(
 @router.post("/read-all", status_code=204)
 async def mark_all_read(
     payload: ReadAllRequest, principal: Principal, session: Session
-):
+) -> Response:
+    """Mark the signed-in user's inbox as read across a project or workspace."""
     await service.read_all(session, principal, payload.system_id)
     return Response(status_code=204)
 
@@ -101,5 +108,6 @@ async def notification_details(
     notification_id: UUID,
     principal: Principal,
     session: Session,
-):
+) -> service.NotificationPayload:
+    """Read a visible notification and its available project action."""
     return await service.notification_detail(session, principal, notification_id)

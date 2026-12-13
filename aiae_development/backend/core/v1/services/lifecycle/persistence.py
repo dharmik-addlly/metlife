@@ -95,6 +95,7 @@ class ArtifactPersistence:
                     System.workspace_id == principal.workspace_id,
                 )
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
             conversation = await session.scalar(
                 select(Conversation)

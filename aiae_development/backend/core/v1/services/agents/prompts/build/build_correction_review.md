@@ -9,7 +9,9 @@ implicit. Apply the declared runtime and approved responsibility conventions.
 Put every COR- ID in `correction_checks`. Leave `outcome_checks` empty,
 because task outcome evidence is assessed separately after this review passes.
 
-Read every original feedback message and every catalog obligation. The catalog is
+Read every original feedback message and every application catalog obligation.
+Explicit changes to frozen acceptance tests are assessed separately against those
+tests. Assess related product responsibilities on their own application evidence. The catalog is
 an index, not permission to ignore a clause omitted during extraction. Inspect the
 actual current source and project.tasks metadata. Seek a concrete counterexample
 before marking each item resolved. Earlier verdicts and passing test counts are

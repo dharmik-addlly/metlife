@@ -11,6 +11,25 @@ QUALITY_REVIEW_PAUSE = (
     "The generated work needs another check against the approved requirements. "
     "Retry this step to continue."
 )
+PROVIDER_REQUEST_REJECTED = "The AI service rejected the request sent by AIAE."
+
+
+# These codes identify model output, infrastructure or platform configuration.
+# Safety refusals and generic workflow errors can require a change to project inputs.
+ENGINEERING_PROVIDER_ERRORS = frozenset(
+    {
+        "provider_invalid_response",
+        "provider_invalid_request",
+        "provider_output_truncated",
+        "provider_unavailable",
+        "provider_timeout",
+        "provider_rate_limit",
+        "provider_quota",
+        "provider_authentication",
+        "provider_disabled",
+        "provider_not_configured",
+    }
+)
 
 
 def public_review_message(message: str) -> str:
@@ -87,6 +106,18 @@ class BuildChecksFailedError(DomainError):
     status_code = 422
     error_code = "build_checks_failed"
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        repair_key: str | None = None,
+        candidate_key: str | None = None,
+    ) -> None:
+        """Bind a saved repair without exposing code or private findings."""
+        super().__init__(message)
+        self.repair_key = repair_key
+        self.candidate_key = candidate_key
+
 
 class BuildDecisionRequired(ConflictError):
     """A build can continue once owners answer these exact scoped decisions."""
@@ -136,11 +167,10 @@ class ProviderUnavailableError(DomainError):
     def __init__(self, error_code: str, *, message: str | None = None) -> None:
         """Keep a stable operational code and a safe message for the project."""
         self.error_code = error_code
-        default_message = (
-            "The AI response could not be validated."
-            if error_code == "provider_invalid_response"
-            else "AI provider is temporarily unavailable."
-        )
+        default_message = {
+            "provider_invalid_response": "The AI response could not be validated.",
+            "provider_invalid_request": PROVIDER_REQUEST_REJECTED,
+        }.get(error_code, "AI provider is temporarily unavailable.")
         super().__init__(message or default_message)
 
 

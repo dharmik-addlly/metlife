@@ -16,6 +16,7 @@ from dataclasses import replace
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIProvider, AIResult
 from core.v1.services.agents.runtime.progress import ProgressReporter
+from core.v1.services.build.checkpoint import extends_reviewed_qa
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.schemas import BuildBundle, BuildProject
 from core.v1.services.build.task_scope import TaskBuildScope
@@ -61,6 +62,8 @@ class IndependentTasks:
         evidence: ApprovedEvidence,
         settings: BuildConfig,
         progress: ProgressReporter | None,
+        *,
+        saved_retries: dict[str, BuildBundle] | None = None,
     ) -> None:
         """Start a wave only after a common tested scaffold and frozen QA exist."""
         if (
@@ -75,7 +78,8 @@ class IndependentTasks:
                 break
             if task.task_id in self.pending:
                 continue
-            candidate_scope = replace(scope, task=task)
+            previous = (saved_retries or {}).get(task.task_id, scope.previous)
+            candidate_scope = replace(scope, task=task, previous=previous)
             self.pending[task.task_id] = (
                 asyncio.create_task(
                     self.builder(
@@ -96,12 +100,21 @@ class IndependentTasks:
         evidence: ApprovedEvidence,
         settings: BuildConfig,
         progress: ProgressReporter | None,
+        *,
+        retry: BuildBundle | None = None,
+        prior_is_failed_sibling: bool = False,
     ) -> AIResult[BuildBundle]:
         """Requalify merged bytes, or regenerate against the new head on a conflict."""
         entry = self.pending.pop(scope.task.task_id, None)
         if entry is None:
             return await self.builder(
-                provider, evidence, settings, progress, task_scope=scope
+                provider,
+                evidence,
+                settings,
+                progress,
+                task_scope=replace(scope, previous=retry)
+                if retry is not None
+                else scope,
             )
         work, base = entry
         current = scope.previous
@@ -117,72 +130,44 @@ class IndependentTasks:
             )
         branch = result.output
         if current is None or (
-            base.project == current.project
+            base is current
             and branch.task_execution is not None
-            and branch.task_execution.previous_artifact_id == scope.previous_artifact_id
+            and branch.task_execution.task_id == scope.task.task_id
+            and branch.task_execution.revision_fingerprint == scope.revision_fingerprint
+            and (
+                branch.task_execution.previous_artifact_id == scope.previous_artifact_id
+                or prior_is_failed_sibling
+            )
             and branch.task_execution.completed_task_ids
             == list(scope.completed_task_ids)
             and branch.task_execution.base_sha == scope.base_sha
         ):
-            return result
-        if branch.status != "checks_passed" or (
-            base.verification != current.verification
-            and branch.verification != current.verification
-        ):
-            return await self.builder(
-                provider, evidence, settings, progress, task_scope=scope
-            )
-        try:
-            project = merge_project(
-                base.project, current.project, branch.project, scope.task.task_id
-            )
-        except ConflictError:
-            # Keep independently repaired QA when only the application source conflicts.
             if (
-                base.verification == current.verification
-                and branch.verification != current.verification
-                and branch.verification_revisions[: len(current.verification_revisions)]
-                == current.verification_revisions
-                and len(branch.verification_revisions)
-                > len(current.verification_revisions)
-                and branch.verification_revisions[
-                    len(current.verification_revisions)
-                ].previous_sha256
-                == files_hash(current.verification.files)
-                and branch.checks[-1].passed
-                and files_hash(branch.verification.files)
-                == branch.checks[-1].verification_sha256
-                == branch.verification_revisions[-1].revised_sha256
+                current is not None
+                and branch.task_execution.previous_artifact_id
+                != scope.previous_artifact_id
             ):
-                scope = replace(scope, verification_seed=branch)
-            return await self.builder(
-                provider, evidence, settings, progress, task_scope=scope
-            )
-        assert branch.task_execution is not None
-        metadata = branch.task_execution.model_copy(
-            update={
-                "completed_task_ids": list(scope.completed_task_ids),
-                "previous_artifact_id": scope.previous_artifact_id,
-                "base_sha": scope.base_sha,
-            }
-        )
-        integrated = branch.model_copy(
-            update={
-                "project": project,
-                "task_execution": metadata,
-                "status": "checks_failed",
-                "reviews": [],
-                "verification_experiments": [],
-                "blocking_reason": None,
-            }
-        )
+                # Another failed sibling was recorded on the same checked head.
+                # Only the artifact audit link advances; source, QA and scope match.
+                metadata = branch.task_execution.model_copy(
+                    update={"previous_artifact_id": scope.previous_artifact_id}
+                )
+                output = branch.model_copy(update={"task_execution": metadata})
+                return replace(
+                    result,
+                    output=output,
+                    response_hash=hashlib.sha256(
+                        output.model_dump_json().encode()
+                    ).hexdigest(),
+                )
+            return result
         # Existing draft recovery enters checks for this already-generated task.
         checked = await self.builder(
             provider,
             evidence,
             settings,
             progress,
-            task_scope=replace(scope, previous=integrated),
+            task_scope=_integration_scope(scope, base, current, branch),
         )
         output = checked.output.model_copy(
             update={
@@ -204,6 +189,70 @@ class IndependentTasks:
             + (checked.output_token_count or 0),
             response_hash=hashlib.sha256(output.model_dump_json().encode()).hexdigest(),
         )
+
+
+def _integration_scope(
+    scope: TaskBuildScope, base: BuildBundle, current: BuildBundle, branch: BuildBundle
+) -> TaskBuildScope:
+    """Reconcile provisional work for independent validation on the delivered head."""
+    if base.verification != current.verification and branch.verification not in (
+        base.verification,
+        current.verification,
+    ):
+        return scope
+    try:
+        project = merge_project(
+            base.project, current.project, branch.project, scope.task.task_id
+        )
+    except ConflictError:
+        # Keep independently repaired QA when only the application source conflicts.
+        if (
+            base.verification == current.verification
+            and extends_reviewed_qa(
+                branch, current.verification, current.verification_revisions
+            )
+            and files_hash(branch.verification.files)
+            == branch.checks[-1].verification_sha256
+        ):
+            qa_seed = branch
+            if not branch.checks[-1].passed:
+                # A failed app check cannot approve QA or diagnose the new head.
+                # Keep only its traceable edits for independent current-policy review.
+                qa_seed = branch.model_copy(
+                    update={"verification_policy_sha256": None, "diagnoses": []}
+                )
+            scope = replace(scope, verification_seed=qa_seed)
+        return scope
+    assert branch.task_execution is not None
+    metadata = branch.task_execution.model_copy(
+        update={
+            "completed_task_ids": list(scope.completed_task_ids),
+            "previous_artifact_id": scope.previous_artifact_id,
+            "base_sha": scope.base_sha,
+        }
+    )
+    integrated = branch.model_copy(
+        update={
+            "project": project,
+            "task_execution": metadata,
+            "status": "checks_failed",
+            "reviews": [],
+            "diagnoses": [],
+            "verification_experiments": [],
+            "blocking_reason": None,
+        }
+    )
+    if current.verification != base.verification:
+        # The branch inherited the old suite or already matches the new one.
+        # Execute the delivered head's independent QA on the combined source.
+        integrated = integrated.model_copy(
+            update={
+                "verification": current.verification,
+                "verification_policy_sha256": current.verification_policy_sha256,
+                "verification_revisions": current.verification_revisions,
+            }
+        )
+    return replace(scope, previous=integrated)
 
 
 def merge_project(

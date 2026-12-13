@@ -11,13 +11,14 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
-from core.v1.services.lifecycle.approval_inbox import load_approval_inbox
+from core.v1.services.lifecycle import load_approval_inbox
 from core.v1.services.workspace import AccessService, WorkspaceService
 from model.api.v1 import APIResponse, Page
 from model.api.v1.approval_inbox import ApprovalInbox
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.workspace import (
     BuildAlert,
+    WorkflowAlert,
     WorkspaceMemberCreateRequest,
     WorkspaceMemberResponse,
     WorkspaceMemberUpdateRequest,
@@ -167,5 +168,19 @@ async def build_alerts(
         success=True,
         message="Build alerts loaded.",
         data=await WorkspaceService.build_alerts(session, principal),
+        status_code=200,
+    )
+
+
+@router.get("/workflow-alerts", response_model=APIResponse[list[WorkflowAlert]])
+async def workflow_alerts(
+    principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> APIResponse[list[WorkflowAlert]]:
+    """List current machine failures with their authorized project destinations."""
+    return APIResponse(
+        success=True,
+        message="Workflow alerts loaded.",
+        data=await WorkspaceService.workflow_alerts(session, principal),
         status_code=200,
     )

@@ -7,19 +7,19 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
-from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.conversation import ConversationScopeService
 from model.api.v1.auth import CurrentPrincipal
-from model.database.v1 import Artifact
 from utils.v1.connections import get_db
 from utils.v1.errors import NotFoundError
-from utils.v1.section_access import require_section_editor
+from utils.v1.section_access import artifact_section_kind, require_section_editor
 
 
 async def enforce_section_write(
     request: Request,
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> None:
+    """Check editor authority for the project section affected by this write."""
     if request.method in {"GET", "HEAD", "OPTIONS"}:
         return
     system_id = request.path_params.get("system_id")
@@ -36,10 +36,9 @@ async def enforce_section_write(
     if "/handover/" in path:
         kind = "final_test_report"
     elif artifact_id:
-        artifact = await session.get(Artifact, artifact_id)
-        if artifact is None or str(artifact.system_id) != str(system_id):
+        kind = await artifact_section_kind(session, system_id, artifact_id)
+        if kind is None:
             raise NotFoundError("Artifact not found.")
-        kind = artifact.kind
     elif path.endswith("/artifacts"):
         kind = "context_package"
     elif "/build/decisions" in path or "/code-runs" in path:

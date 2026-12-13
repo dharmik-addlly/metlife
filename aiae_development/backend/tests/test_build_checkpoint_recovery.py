@@ -5,20 +5,241 @@ run again, while edited source and historical diagnostics remain available.
 """
 
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+from config.v1.build_config import BuildConfig
+from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.build.checkpoint import (
     BuildCheckpoint,
+    build_source_references,
     recover_checkpoint,
     save_snapshot,
     save_source_reference,
     source_reference_path,
 )
-from tests.test_build import project, verification
+from core.v1.services.build.drafting import _recover_build_attempt
+from core.v1.services.build.parallel_tasks import merge_project
+from core.v1.services.build.runtime_selection import initial_request, profile_hash
+from core.v1.services.build.schemas import (
+    BuildReview,
+    ProjectFile,
+    ReadinessAssessment,
+    ReadinessDecision,
+    VerificationRevision,
+)
+from core.v1.services.build.validation import (
+    executor_identity,
+    files_hash,
+    validate_files,
+)
+from core.v1.services.build.verification_generation import verification_policy
+from model.api.v1.code_change import CodeReviewAssessment
+from tests.build_fixture import build_evidence
+from tests.build_runtime_fixture import build_test_profile
+from tests.test_build import project, reviewed_outcome, verification
+from tests.test_build_resilience import check
 
 
 class BuildCheckpointRecoveryTests(unittest.TestCase):
+    def test_only_changed_correction_reviewer_resumes_pending_native_receipt(self):
+        request = initial_request(build_evidence())
+        source, suite, runtime = project(), verification(), build_test_profile()
+        case_ids = {case.test_id for case in suite.cases}
+        receipt = check().model_copy(
+            update={
+                "project_sha256": files_hash(source.files),
+                "verification_sha256": files_hash(suite.files),
+                "executor_sha256": executor_identity(),
+                "image_id": "sha256:test",
+                "runtime_sha256": profile_hash(runtime),
+                "executed_test_ids": sorted(case_ids),
+            }
+        )
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = BuildConfig(_env_file=None, AIAE_BUILD_ROOT=root)
+            ref = source_reference_path(root, {"scope": "fixed"})
+
+            def recover(req=request, qa=suite, active=case_ids):
+                return _recover_build_attempt(
+                    req, runtime, settings, "sha256:test", None, ref, (qa, []), active
+                )
+
+            old_path, missing, authority = recover()
+            self.assertIsNone(missing)
+            old = BuildCheckpoint(
+                workspace_key="a" * 32,
+                phase="assessment",
+                project=source,
+                verification=suite,
+                checks=[receipt],
+                pending_review_sha256=authority,
+                verification_policy_sha256=verification_policy(request, suite, runtime),
+            )
+            save_snapshot(old_path, old)
+            save_source_reference(ref, old_path)
+            read = Path.read_bytes
+
+            def changed_reviewer(path):
+                value = read(path)
+                return (
+                    value + b"\n# Changed correction schema"
+                    if path.name == "correction_review.py"
+                    else value
+                )
+
+            with patch.object(Path, "read_bytes", changed_reviewer):
+                new_path, resumed, current_authority = recover()
+                self.assertNotEqual(new_path, old_path)
+                self.assertEqual(current_authority, authority)
+                self.assertEqual(resumed, old)
+                self.assertEqual(resumed.reviews, [])
+                self.assertFalse(old_path.exists())
+                self.assertTrue(new_path.is_file())
+                self.assertEqual(recover()[1], old)
+                # Restore the original interrupted state for independent negatives.
+                save_snapshot(old_path, old)
+                save_source_reference(ref, old_path)
+                new_path.unlink()
+                changed_message = AIMessage(
+                    role="user", text="New approved instruction"
+                )
+                self.assertEqual(
+                    recover(
+                        req=replace(
+                            request, messages=(*request.messages, changed_message)
+                        )
+                    )[1].phase,
+                    "coding",
+                )
+                self.assertEqual(recover(active=set())[1].checks, [])
+                changed_suite = suite.model_copy(deep=True)
+                changed_suite.files[0].content += "\n# Changed frozen assertion"
+                self.assertEqual(recover(qa=changed_suite)[1].checks, [])
+                assessed = BuildReview(
+                    project_sha256=receipt.project_sha256,
+                    attempt=receipt.attempt,
+                    assessment=CodeReviewAssessment(
+                        verdict="ready",
+                        summary="Previously assessed",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                )
+                bad_receipts = [
+                    {"checks": [receipt.model_copy(update={field: value})]}
+                    for field, value in (
+                        ("exit_code", 1),
+                        ("project_sha256", "unmatched"),
+                        ("executor_sha256", None),
+                        ("verification_sha256", "unmatched"),
+                        ("image_id", "changed"),
+                        ("runtime_sha256", "changed"),
+                    )
+                ]
+                for update in (
+                    {"pending_review_sha256": None},
+                    {"requires_fresh_check": True},
+                    {"verification_policy_sha256": "other"},
+                    {"reviews": [assessed]},
+                    *bad_receipts,
+                ):
+                    with self.subTest(change=tuple(update)):
+                        save_snapshot(old_path, old.model_copy(update=update))
+                        fresh = recover()[1]
+                        self.assertEqual(fresh.phase, "coding")
+                        self.assertEqual(fresh.checks, [])
+                        self.assertNotEqual(fresh.workspace_key, old.workspace_key)
+
+    def test_preexisting_merged_checkpoint_recovers_all_81_source_files(self):
+        base = project()
+        base.files.extend(
+            ProjectFile(path=f"docs/{n}.md", content=str(n))
+            for n in range(79 - len(base.files))
+        )
+        current, branch = base.model_copy(deep=True), base.model_copy(deep=True)
+        current.files.append(ProjectFile(path="docs/current.md", content="current"))
+        branch.files.append(
+            ProjectFile(path="bin/branch", content="run", executable=True)
+        )
+        merged = merge_project(base, current, branch, base.tasks[0].task_id)
+        validate_files(merged.files)
+        self.assertEqual(len(merged.files), 81)
+        with TemporaryDirectory() as directory:
+            saved = Path(directory) / "checkpoint.json"
+            save_snapshot(
+                saved, BuildCheckpoint(workspace_key="a" * 32, project=merged)
+            )
+            # Before the fix the merge wrote this snapshot but resuming failed.
+            self.assertEqual(recover_checkpoint(saved, None).project, merged)
+
+    def test_cancellation_recovers_source_after_readiness_explanation_changes(self):
+        scope = {"task": "TASK-008", "previous_source": "same-receipted-source"}
+        decision = ReadinessDecision(
+            decision_id="DEC-1",
+            disposition="stakeholder_answer",
+            implementation_choice="Apply the recorded rule",
+            rationale="First assessment",
+            owner_reply_id="reply-one",
+            source_artifact_id="approved-design",
+            source_quote="Apply the rule",
+        )
+        before = ReadinessAssessment(decisions=[decision])
+        after = ReadinessAssessment(
+            decisions=[
+                decision.model_copy(
+                    update={
+                        "rationale": "Same authorized decision, different explanation"
+                    }
+                )
+            ]
+        )
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            resume = root / "resume" / ("a" * 64 + ".json")
+            current = resume.with_name("b" * 64 + ".json")
+            old = BuildCheckpoint(
+                workspace_key="a" * 32,
+                project=project(),
+                attempt=4,
+                phase="assessment",
+                verification=verification(),
+            )
+            save_snapshot(resume, old)
+            legacy = source_reference_path(
+                root, {**scope, "readiness": before.model_dump(mode="json")}
+            )
+            save_source_reference(legacy, resume)
+            publish, recover = build_source_references(root, scope, before)
+            self.assertEqual(recover, legacy)
+            self.assertEqual(
+                recover_checkpoint(current, None, recover).project, old.project
+            )
+            save_source_reference(publish, resume)
+            publish_again, recover = build_source_references(root, scope, after)
+            self.assertEqual(publish_again, publish)
+            restored = recover_checkpoint(current, None, recover)
+            self.assertEqual(restored.project, old.project)
+            self.assertNotEqual(restored.workspace_key, old.workspace_key)
+            self.assertEqual(
+                (restored.phase, restored.checks, restored.verification),
+                ("coding", [], None),
+            )
+            for field, value in {
+                "implementation_choice": "A different rule",
+                "disposition": "deferred",
+                "owner_reply_id": "reply-two",
+                "source_quote": "A different justification in the approved artifact",
+            }.items():
+                with self.subTest(field=field):
+                    changed = ReadinessAssessment(
+                        decisions=[decision.model_copy(update={field: value})]
+                    )
+                    _, recover = build_source_references(root, scope, changed)
+                    self.assertIsNone(recover_checkpoint(current, None, recover))
+
     def test_upgrade_preserves_source_but_requires_fresh_coding_and_checks(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -44,7 +265,11 @@ class BuildCheckpointRecoveryTests(unittest.TestCase):
             old_path = root / "resume" / ("a" * 64 + ".json")
             current = old_path.with_name("b" * 64 + ".json")
             old = BuildCheckpoint(
-                workspace_key="a" * 32, phase="assessment", project=project()
+                workspace_key="a" * 32,
+                phase="assessment",
+                project=project(),
+                attempt=2,
+                feedback="Implement the superseded diagnosis",
             )
             save_snapshot(old_path, old)
             reference = source_reference_path(
@@ -55,6 +280,12 @@ class BuildCheckpointRecoveryTests(unittest.TestCase):
             self.assertEqual(recovered.project, old.project)
             self.assertEqual(recovered.phase, "coding")
             self.assertIsNone(recovered.verification)
+            self.assertNotIn(old.feedback, recovered.feedback)
+            self.assertEqual(recovered.attempt, 0)
+            self.assertNotEqual(recovered.workspace_key, old.workspace_key)
+            self.assertEqual(
+                BuildCheckpoint.model_validate_json(old_path.read_text()), old
+            )
             for identity in (
                 {"approved_input": "changed", "task": "TASK-001"},
                 {"approved_input": "first", "task": "TASK-002"},
@@ -70,6 +301,88 @@ class BuildCheckpointRecoveryTests(unittest.TestCase):
                 + '"}'
             )
             self.assertIsNone(recover_checkpoint(current, None, reference))
+
+    def test_scoped_checkpoint_keeps_only_a_traceable_qa_descendant_for_new_review(
+        self,
+    ):
+        base = verification()
+        saved = base.model_copy(deep=True)
+        saved.files[0].content += "\n# Independently revised fixture"
+        base_hash = files_hash(base.files)
+        saved_hash = files_hash(saved.files)
+
+        def revision(before, after):
+            return VerificationRevision(
+                previous_sha256=before,
+                revised_sha256=after,
+                changed_paths=[base.files[0].path],
+                explanation="Correct fixture",
+            )
+
+        history = [revision("older", base_hash)]
+        changes = [
+            revision(base_hash, "intermediate"),
+            revision("intermediate", saved_hash),
+        ]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = source_reference_path(root, {"baseline": "fixed"})
+            prior = root / "resume" / ("a" * 64 + ".json")
+            current = prior.with_name("b" * 64 + ".json")
+            old = BuildCheckpoint(
+                workspace_key="a" * 32,
+                project=project(),
+                phase="assessment",
+                verification=saved,
+                verification_revisions=history + changes,
+                verification_policy_sha256="old-approval",
+            )
+            save_snapshot(prior, old)
+            save_source_reference(reference, prior)
+
+            def recover(baseline=base, revisions=history):
+                return recover_checkpoint(
+                    current, None, reference, reviewed_qa=(baseline, revisions)
+                )
+
+            recovered = recover()
+            self.assertEqual(recovered.verification, saved)
+            self.assertEqual(recovered.verification_revisions, history + changes)
+            self.assertIsNone(recovered.verification_policy_sha256)
+            self.assertEqual(recovered.checks, [])
+            self.assertNotEqual(recovered.workspace_key, old.workspace_key)
+            self.assertIsNone(
+                recover(
+                    base.model_copy(update={"contract": "changed contract"})
+                ).verification
+            )
+            changed_cases = base.model_copy(deep=True)
+            changed_cases.cases[0].test_name = "different_case"
+            self.assertIsNone(recover(changed_cases).verification)
+            renamed = base.model_copy(deep=True)
+            renamed.files[0].path = "another_fixture.py"
+            self.assertIsNone(recover(renamed).verification)
+            self.assertIsNone(
+                recover(revisions=[revision("other", base_hash)]).verification
+            )
+            for invalid in [
+                [revision("unrelated", saved_hash)],
+                [
+                    revision(base_hash, "intermediate"),
+                    revision("unrelated", saved_hash),
+                ],
+                [revision(base_hash, "other-file-hash")],
+                [
+                    changes[0],
+                    changes[1].model_copy(update={"changed_paths": ["other.py"]}),
+                ],
+            ]:
+                with self.subTest(invalid=invalid):
+                    candidate = old.model_copy(
+                        update={"verification_revisions": history + invalid}
+                    )
+                    save_snapshot(prior, candidate)
+                    self.assertIsNone(recover().verification)
 
     def test_exact_current_checkpoint_takes_priority(self):
         with TemporaryDirectory() as directory:
@@ -100,7 +413,8 @@ class BuildCheckpointRecoveryTests(unittest.TestCase):
 
             recovered = recover_checkpoint(current, previous_executor, reference)
             self.assertIsNotNone(recovered)
-            self.assertEqual(recovered.workspace_key, scoped.workspace_key)
+            self.assertEqual(recovered.project, scoped.project)
+            self.assertNotEqual(recovered.workspace_key, scoped.workspace_key)
             self.assertEqual(recovered.phase, "coding")
             self.assertIsNone(recovered.verification)
 

@@ -1,22 +1,241 @@
 """Ensure AI-authored repairs cannot overwrite stale or protected source."""
 
+import asyncio
+import json
 import unittest
 from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock
 
+from core.v1.services.build.coding_contracts import SourceLineEdit
 from core.v1.services.build.editing import (
+    DiagnosedSourceEdits,
     FileEdit,
     ProjectRepair,
     apply_repair,
+    repair_diagnosed_source,
     repair_project,
 )
 from core.v1.services.build.runtime_selection import initial_request
+from core.v1.services.build.schemas import ProjectFile
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
 from tests.test_build import project
+from utils.v1.errors import ProviderUnavailableError, SavedBuildRepairError
 
 
 class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
+    async def test_malformed_reply_after_source_proposal_resumes_within_original_budget(
+        self,
+    ):
+        app = project()
+        original = app.files[0]
+        updated = original.model_copy(
+            update={"content": original.content + "\n# corrected\n"}
+        )
+        bad_link = app.tasks[0].model_copy(update={"paths": ["absent/file.py"]})
+        bad = ProjectRepair(replace_files=[updated], tasks=[bad_link])
+        good = ProjectRepair(replace_files=[updated], tasks=[app.tasks[0]])
+        request = initial_request(build_evidence())
+        for corrected in (True, False):
+            with self.subTest(corrected=corrected), TemporaryDirectory() as tmp:
+                path = Path(tmp) / "source-draft-0.json"
+                validate = AsyncMock()
+                invalid = ProviderUnavailableError(
+                    "provider_invalid_response", message="Malformed JSON reply"
+                )
+                provider = AsyncMock()
+                provider.generate.side_effect = [
+                    _agent_result(bad, "b"),
+                    invalid,
+                    invalid,
+                ]
+                with self.assertRaises(SavedBuildRepairError):
+                    await repair_project(
+                        provider, request, app, validate, repair_checkpoint=path
+                    )
+                self.assertEqual(
+                    json.loads(path.read_text())["candidate"], bad.model_dump()
+                )
+                validate.assert_not_awaited()
+                provider.generate.side_effect = (
+                    [_agent_result(good, "g")] if corrected else [invalid] * 3
+                )
+                if corrected:
+                    result = await repair_project(
+                        provider, request, app, validate, repair_checkpoint=path
+                    )
+                    self.assertEqual(result.files[0], updated)
+                    validate.assert_awaited_once_with(result)
+                    self.assertFalse(path.exists())
+                else:
+                    for _ in range(2):
+                        with self.assertRaises(ProviderUnavailableError) as failure:
+                            await repair_project(
+                                provider, request, app, validate, repair_checkpoint=path
+                            )
+                        self.assertFalse(failure.exception.recoverable)
+                    self.assertEqual(provider.generate.await_count, 6)
+                    validate.assert_not_awaited()
+                resumed = provider.generate.call_args_list[3].args[0]
+                self.assertIn("absent/file.py", resumed.system_instruction)
+                self.assertIn("Malformed JSON reply", str(resumed.messages))
+                self.assertEqual(
+                    json.loads(
+                        next(m.text for m in resumed.messages if m.role == "assistant")
+                    ),
+                    bad.model_dump(),
+                )
+
+    async def test_only_malformed_source_replies_have_no_resumable_proposal(self):
+        provider = AsyncMock()
+        provider.generate.side_effect = ProviderUnavailableError(
+            "provider_invalid_response"
+        )
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source-draft-0.json"
+            with self.assertRaises(ProviderUnavailableError) as failure:
+                await repair_project(
+                    provider,
+                    initial_request(build_evidence()),
+                    project(),
+                    AsyncMock(),
+                    repair_checkpoint=path,
+                )
+            self.assertFalse(failure.exception.recoverable)
+            self.assertFalse(path.exists())
+            self.assertEqual(provider.generate.await_count, 3)
+
+    async def test_resume_one_bad_anchor_preserves_five_other_edits_atomically(self):
+        app = project()
+        paths = ["api.py", "ui.tsx", "dash.tsx", "form.tsx", "records.tsx"]
+        original = "const run = hook(() => value);\nconst visible = false;\n"
+        app.files.extend(ProjectFile(path=p, content=original) for p in paths)
+        edits = [FileEdit(path=p, old_text="false", new_text="true") for p in paths]
+        edits.insert(
+            1,
+            FileEdit(
+                path=paths[1],
+                old_text="const run = hook(()) => value);",
+                new_text="const run = hook(()) => guarded(value));",
+            ),
+        )
+        patch = ProjectRepair(edits=edits, limitations=["A retained limitation"])
+        line = SourceLineEdit(
+            path=paths[1],
+            sha256=sha256(original.encode()).hexdigest(),
+            start_line=1,
+            end_line=1,
+            replacement="const run = hook(() => guarded(value));",
+        )
+        request = initial_request(build_evidence())
+        validate = AsyncMock()
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(patch, "proposal"),
+            _agent_result(patch, "same-error"),
+            asyncio.CancelledError,
+        ]
+        with TemporaryDirectory() as tmp:
+            checkpoint = Path(tmp) / "source-draft-2.json"
+            with self.assertRaises(asyncio.CancelledError):
+                await repair_project(
+                    provider, request, app, validate, repair_checkpoint=checkpoint
+                )
+            stored = json.loads(checkpoint.read_text())
+            self.assertEqual(ProjectRepair.model_validate(stored["candidate"]), patch)
+            self.assertEqual(
+                provider.generate.call_args.args[0].response_schema, SourceLineEdit
+            )
+            self.assertEqual([f.content for f in app.files[-5:]], [original] * 5)
+            validate.assert_not_awaited()
+
+            # Wrong path and stale expected snapshot are both rejected within the
+            # same original budget. No other part of the approved patch is reauthored.
+            provider.reset_mock()
+            provider.generate.side_effect = [
+                _agent_result(line.model_copy(update={"path": "api.py"}), "wrong-path"),
+                _agent_result(line.model_copy(update={"sha256": "f" * 64}), "stale"),
+                _agent_result(line, "corrected"),
+            ]
+            revised = await repair_project(
+                provider,
+                request,
+                app,
+                validate,
+                repair_checkpoint=checkpoint,
+                protected_paths=frozenset({app.files[0].path}),
+                allowed_tasks={app.tasks[0].task_id: set(app.tasks[0].requirement_ids)},
+            )
+            validate.assert_awaited_once_with(revised)
+            self.assertEqual(revised.tasks, app.tasks)
+            self.assertEqual(revised.limitations, patch.limitations)
+            self.assertEqual(
+                revised.files[-4].content,
+                "const run = hook(() => guarded(value));\nconst visible = true;\n",
+            )
+            for file in revised.files[-5:]:
+                if file.path != paths[1]:
+                    self.assertEqual(file.content, original.replace("false", "true"))
+            self.assertFalse(checkpoint.exists())
+            self.assertEqual(revised.files[:-5], app.files[:-5])
+            for call in provider.generate.await_args_list:
+                self.assertIs(call.args[0].response_schema, SourceLineEdit)
+            data = json.loads(
+                provider.generate.await_args_list[0].args[0].messages[0].text
+            )
+            self.assertEqual(data["proposed_edit"], edits[1].model_dump())
+            self.assertEqual(data["sha256"], line.sha256)
+            self.assertIn("1: const run = hook(() => value);", data["source"])
+            # A retry after the last budgeted correction cannot start a new
+            # series of model calls for the same saved patch and source.
+            stored["corrections"] = [stored["corrections"][-1]] * 5
+            checkpoint.write_text(json.dumps(stored))
+            rejected = AsyncMock()
+            rejected.generate.return_value = _agent_result(
+                line.model_copy(update={"sha256": "f" * 64}), "stale"
+            )
+            for _ in range(2):
+                with self.assertRaises(ProviderUnavailableError):
+                    await repair_project(
+                        rejected, request, app, validate, repair_checkpoint=checkpoint
+                    )
+            rejected.generate.assert_awaited_once()
+            self.assertEqual(
+                ProjectRepair.model_validate(
+                    json.loads(checkpoint.read_text())["candidate"]
+                ),
+                patch,
+            )
+
+    async def test_diagnosed_retry_cannot_edit_an_unrelated_file(self):
+        candidate = project()
+        unrelated = candidate.files[1]
+        edits = DiagnosedSourceEdits(
+            edits=[
+                FileEdit(
+                    path=unrelated.path, old_text=unrelated.content, new_text="changed"
+                )
+            ]
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(edits, "repair")
+        validate = AsyncMock()
+        with self.assertRaises(ProviderUnavailableError):
+            await repair_diagnosed_source(
+                provider,
+                initial_request(build_evidence()),
+                candidate,
+                {"app.py"},
+                validate,
+                allowed_tasks={},
+                protected_paths=frozenset(),
+            )
+        validate.assert_not_awaited()
+        self.assertEqual(candidate, project())
+
     async def test_structured_repair_reserves_budget_for_edits(self):
         candidate = project()
         provider = AsyncMock()

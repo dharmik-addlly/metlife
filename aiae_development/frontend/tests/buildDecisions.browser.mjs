@@ -9,6 +9,46 @@ const dist = fileURLToPath(new URL("../dist", import.meta.url));
 const id = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
 const base = `/systems/${id}`;
 
+async function mockBuild(page, runs, taskActivity = () => ({ tasks: [] })) {
+  const artifact = { artifact_id: "plan", revision: 1,
+    approvals: [{ role: "technical_owner", approver_id: "reviewer", status: "approved" }] };
+  const artifacts = Object.fromEntries([
+    "context_package", "requirement_baseline", "data_source_catalog",
+    "data_mapping_feasibility", "data_flow_design", "entity_relationship_design",
+    "architecture_design", "test_case_baseline", "html_prototype", "synthetic_dataset",
+    "implementation_plan",
+  ].map((kind) => [kind, { ...artifact, artifact_id: kind }]));
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== origin) return route.abort();
+    if (!url.pathname.startsWith("/api/v1/")) {
+      const filename = url.pathname.startsWith("/assets/")
+        ? resolve(dist, `.${url.pathname}`) : resolve(dist, "index.html");
+      assert.ok(filename.startsWith(dist + sep));
+      return route.fulfill({ path: filename });
+    }
+    const api = url.pathname.slice("/api/v1".length);
+    const json = (value) => route.fulfill({ json: value });
+    if (api === "/auth/me") return json({ principal: {
+      id: "reviewer", user_id: "reviewer", name: "Project Owner", is_workspace_admin: true,
+    } });
+    if (api === base) return json({ id, display_name: "Decision review", status: "active",
+      current_stage: "build", working_version_id: "working",
+      current_user_roles: ["business_owner", "technical_owner"],
+      review_gate_roles: { build: ["technical_owner"] },
+      review_gate_approvers: { build: ["reviewer"] },
+    });
+    if (api === `${base}/lifecycle`) return json({
+      current_stage: "build", artifacts,
+      runs,
+    });
+    if (api.endsWith("/build/task-activity")) return json(taskActivity());
+    if (api.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+    return json({ items: [], total: 0 });
+  });
+}
+
 test("Build chat records a pasted reply and keeps the unmatched part editable", async () => {
   const browser = await chromium.launch();
   try {
@@ -20,40 +60,11 @@ test("Build chat records a pasted reply and keeps the unmatched part editable", 
     const second = "2. Include TC-004 in the plan.";
     const decision = { id: "DEC-0000000000000002", question: "Which telemetry service should we use?" };
     let answer = null;
-    const artifact = { artifact_id: "plan", revision: 1,
-      approvals: [{ role: "technical_owner", approver_id: "reviewer", status: "approved" }] };
-    const artifacts = Object.fromEntries([
-      "context_package", "requirement_baseline", "data_source_catalog",
-      "data_mapping_feasibility", "data_flow_design", "entity_relationship_design",
-      "architecture_design", "test_case_baseline", "html_prototype", "synthetic_dataset",
-      "implementation_plan",
-    ].map((kind) => [kind, { ...artifact, artifact_id: kind }]));
-    await page.route("**/*", async (route) => {
+    await mockBuild(page, [{ id: "build", action: "start_build", status: "failed", current_stage: "build" }]);
+    await page.route("**/api/v1/**", async (route) => {
       const request = route.request();
-      const url = new URL(request.url());
-      if (url.origin !== origin) return route.abort();
-      if (!url.pathname.startsWith("/api/v1/")) {
-        const filename = url.pathname.startsWith("/assets/")
-          ? resolve(dist, `.${url.pathname}`) : resolve(dist, "index.html");
-        assert.ok(filename.startsWith(dist + sep));
-        return route.fulfill({ path: filename });
-      }
-      const api = url.pathname.slice("/api/v1".length);
+      const api = new URL(request.url()).pathname.slice("/api/v1".length);
       const json = (value) => route.fulfill({ json: value });
-      if (api === "/auth/me") return json({ principal: {
-        id: "reviewer", user_id: "reviewer", name: "Project Owner", is_workspace_admin: true,
-      } });
-      if (api === base) return json({ id, display_name: "Decision review", status: "active",
-        current_stage: "build", working_version_id: "working",
-        current_user_roles: ["business_owner", "technical_owner"],
-        review_gate_roles: { build: ["technical_owner"] },
-        review_gate_approvers: { build: ["reviewer"] },
-      });
-      if (api === `${base}/lifecycle`) return json({
-        current_stage: "build", artifacts,
-        runs: [{ id: "build", action: "start_build", status: "failed", current_stage: "build" }],
-      });
-      if (api.endsWith("/build/task-activity")) return json({ tasks: [] });
       const records = () => ({ scope_key: scope, can_answer: true, blocking_decision_ids: [],
         decisions: [{ ...decision, answer }] });
       if (api === `${base}/build/decisions`) return json(records());
@@ -66,8 +77,7 @@ test("Build chat records a pasted reply and keeps the unmatched part editable", 
       if (api === `${base}/agent-runs` && request.method() === "POST") {
         assert.fail("Build answers should not be sent to general chat.");
       }
-      if (api.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
-      return json({ items: [], total: 0 });
+      return route.fallback();
     });
 
     await page.goto(`${origin}${base}/build/tasks`);
@@ -82,6 +92,39 @@ test("Build chat records a pasted reply and keeps the unmatched part editable", 
     assert.equal(await draft.inputValue(), second);
     assert.deepEqual(replies, [{ scope_key: scope, message: `${first}\n\n${second}` }]);
     await pane.getByText(answer, { exact: false }).filter({ hasText: "Saved answer" }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a compound Build revision polls task activity and preserves earlier delivery receipts", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10000);
+    let nextStep = false;
+    const previous = { at: "2026-12-13T08:00:00Z", run_id: "previous", sequence: 1,
+      earlier_attempt: true, message: "The generated output did not pass validation in this attempt." };
+    const task = { task_id: "TASK-001", title: "Intake", depends_on: [], requirement_ids: [],
+      status: "in_progress", artifact_id: "earlier", last_merged_artifact_id: "earlier", logs: [previous] };
+    await mockBuild(page, [
+      { id: "decision", action: "decide_build", status: "completed", current_stage: "build", is_build_execution: false },
+      { id: "correction", action: "decide_build", status: "running", current_stage: "build", is_build_execution: true },
+      { id: "previous", action: "start_build", status: "completed", current_stage: "build", is_build_execution: true },
+    ], () => ({ tasks: [task], logs: nextStep ? [{
+      at: "2026-12-13T08:03:00Z", run_id: "correction", sequence: 2, message: "Rechecking the corrected intake",
+    }] : [] }));
+    await page.goto(`${origin}${base}/build/tasks`);
+    const workspace = page.getByRole("region", { name: "Code build" });
+    await workspace.getByText("Build in progress", { exact: true }).waitFor();
+    await workspace.getByRole("row", { name: /TASK-001/ }).getByText("Previously merged", { exact: true }).waitFor();
+    await page.getByRole("tab", { name: "Build activity" }).click();
+    const timeline = page.getByRole("region", { name: "Build activity" });
+    const history = timeline.getByRole("listitem").filter({ hasText: "did not pass validation" });
+    await history.getByText("TASK-001 · Earlier attempt", { exact: true }).waitFor();
+    assert.equal(await history.locator(".build-timeline__message").getAttribute("data-severity"), "neutral");
+    nextStep = true;
+    await timeline.getByText("Rechecking the corrected intake", { exact: true }).waitFor();
   } finally {
     await browser.close();
   }

@@ -18,53 +18,66 @@ from core.v1.services.workspace import AccessService
 from model.api.v1.context import DecideContextPackageAction, StartContextAction
 from model.api.v1.system import SystemUpdateRequest
 from model.api.v1.workspace import WorkspaceMemberCreateRequest
-from model.database.v1 import AgentRun, AgentRunEvent, Message
+from model.database.v1 import AccessAssignment, AgentRun, AgentRunEvent, Message
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from tests.agent_stream_results import requirements_result
-from utils.v1.enum import ContextDecision, MessageKind, ReviewGate, RoleKey
+from utils.v1.enum import (
+    AssignmentStatus,
+    ContextDecision,
+    MessageKind,
+    ReviewGate,
+    RoleKey,
+)
 from utils.v1.errors import ProviderUnavailableError
+
+
+def isolated_stage_worker(fixture):
+    """Use the real queue on the rollback fixture's one project and connection."""
+    # Use the real queue and lease queries, limited to this fixture project.
+    system_id = fixture.system.id
+
+    @event.listens_for(fixture.session.sync_session, "do_orm_execute")
+    def isolate_queue_reads(execution):
+        if execution.is_select:
+            execution.statement = execution.statement.options(
+                with_loader_criteria(
+                    AgentRun,
+                    lambda run: run.system_id == system_id,
+                    include_aliases=True,
+                )
+            )
+
+    @asynccontextmanager
+    async def fixture_session():
+        yield fixture.session
+
+    worker = AgentRunWorker(
+        SimpleNamespace(session=fixture_session),
+        fixture.graph,
+        lambda: nullcontext(fixture.provider),
+        fixture.storage,
+        worker_id="stage-test",
+        lease_seconds=120,
+        poll_seconds=1,
+    )
+
+    # This rollback-only fixture shares one connection. The live worker uses
+    # separate transactions for progress events and graph writes.
+    progress_events = []
+
+    async def collect_progress(_run_id, event_type, _data):
+        progress_events.append(event_type)
+
+    worker._record_event = collect_progress
+
+    return worker, progress_events
 
 
 class StageJobRecoveryTests(AgentLifecycleCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
 
-        # Use the real queue and lease queries, limited to this fixture project.
-        system_id = self.system.id
-
-        @event.listens_for(self.session.sync_session, "do_orm_execute")
-        def isolate_queue_reads(execution):
-            if execution.is_select:
-                execution.statement = execution.statement.options(
-                    with_loader_criteria(
-                        AgentRun,
-                        lambda run: run.system_id == system_id,
-                        include_aliases=True,
-                    )
-                )
-
-        @asynccontextmanager
-        async def fixture_session():
-            yield self.session
-
-        self.worker = AgentRunWorker(
-            SimpleNamespace(session=fixture_session),
-            self.graph,
-            lambda: nullcontext(self.provider),
-            self.storage,
-            worker_id="stage-test",
-            lease_seconds=120,
-            poll_seconds=1,
-        )
-
-        # This rollback-only fixture shares one connection. The live worker uses
-        # separate transactions for progress events and graph writes.
-        self.progress_events = []
-
-        async def collect_progress(_run_id, event_type, _data):
-            self.progress_events.append(event_type)
-
-        self.worker._record_event = collect_progress
+        self.worker, self.progress_events = isolated_stage_worker(self)
 
     async def submit(self):
         result = await AgentRunService.submit(
@@ -163,16 +176,8 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             ),
             uuid4(),
         )
-        await SystemService.update(
-            self.session,
-            self.principal,
-            self.system.id,
-            SystemUpdateRequest(
-                review_gate_approvers={ReviewGate.CONTEXT: person.user_id}
-            ),
-            uuid4(),
-        )
         started = await self._stream({"action": "start_context"})
+        self.assertEqual(started.status_code, 200, started.text)
         batch_id = self._event_data(started, "clarification_completed")[
             "question_batch_id"
         ]
@@ -203,6 +208,15 @@ class StageJobRecoveryTests(AgentLifecycleCase):
                 "workspace_role": RoleKey.REVIEWER,
                 "is_workspace_admin": False,
             }
+        )
+        await SystemService.update(
+            self.session,
+            self.principal,
+            self.system.id,
+            SystemUpdateRequest(
+                review_gate_approvers={ReviewGate.CONTEXT: person.user_id}
+            ),
+            uuid4(),
         )
         submitted = await AgentRunService.submit(
             self.session,
@@ -240,6 +254,29 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             await self.execute(run)
         self.assertEqual(run.status, "failed")
         self.assertEqual(run.attempt_count, 1)
+
+    async def test_revoked_original_section_authority_prevents_automatic_recovery(self):
+        run = await self.submit()
+        with patch.object(
+            self.provider,
+            "generate",
+            side_effect=ProviderUnavailableError("provider_timeout"),
+        ):
+            await self.execute(run)
+        self.assertEqual(run.status, "queued")
+        assignment = await self.session.scalar(
+            select(AccessAssignment).where(
+                AccessAssignment.system_id == self.system.id,
+                AccessAssignment.user_id == self.principal.user_id,
+                AccessAssignment.role_key == RoleKey.DATA_OWNER,
+            )
+        )
+        assignment.status = AssignmentStatus.REVOKED
+        await self.elapse_backoff(run)
+        with patch.object(self.provider, "generate") as generate:
+            await self.execute(run)
+        self.assertEqual((run.status, run.error_code), ("failed", "section_read_only"))
+        generate.assert_not_called()
 
     async def test_checkpoint_change_during_delay_prevents_generating_again(self):
         run = await self.submit()

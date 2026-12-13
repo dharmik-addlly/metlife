@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import replace
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 
@@ -27,11 +28,24 @@ from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
 
 
-class TaskRevisionSelection(BuildModel):
-    """The model selects affected feature IDs; it cannot expand their scope."""
+class TaskRevisionTarget(BuildModel):
+    """Identify the kind of work the original reviewer requested for one task."""
 
-    task_ids: list[str] = Field(min_length=1)
+    task_id: str = Field(pattern=r"^TASK-[0-9]{3,}$")
+    kind: Literal["application_source", "verification_or_evidence"]
+    feedback_quote: str = Field(min_length=1)
+
+
+class TaskRevisionSelection(BuildModel):
+    """Select affected approved tasks with an explicit, evidence-bound repair kind."""
+
+    targets: list[TaskRevisionTarget] = Field(min_length=1)
     rationale: str = Field(min_length=1)
+
+    @property
+    def task_ids(self) -> list[str]:
+        """Retain the selected task order for scheduling and progress reporting."""
+        return [target.task_id for target in self.targets]
 
 
 async def revision_selection(
@@ -64,18 +78,30 @@ async def revision_selection(
             value.task_ids
         ) <= {task.task_id for task in plan.plan.tasks}:
             raise ValueError("Select unique existing approved task IDs only.")
+        comments = [message.text for message in evidence.review_messages]
+        for target in value.targets:
+            if not target.feedback_quote.strip() or not any(
+                target.feedback_quote in comment for comment in comments
+            ):
+                raise ValueError(
+                    f"{target.task_id} needs an exact quote from the review."
+                )
 
     if path.exists():
-        selected = TaskRevisionSelection.model_validate_json(path.read_text())
-        validate(selected)
-        return selected
+        try:
+            selected = TaskRevisionSelection.model_validate_json(path.read_text())
+            validate(selected)
+            return selected
+        except ValueError:
+            # Legacy task IDs and prose cannot establish application vs fixture work.
+            pass
     selected = await generate_checked(
         provider,
         replace(
             request,
             system_instruction=instruction,
             response_schema=TaskRevisionSelection,
-            prompt_version="build-task-revision-v1",
+            prompt_version="build-task-revision-v2",
             thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
             sources=tuple(
                 source

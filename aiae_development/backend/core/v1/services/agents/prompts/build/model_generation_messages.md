@@ -15,21 +15,6 @@ Use the outcome catalog below to judge the current task and already delivered be
 Reject new business features owned only by pending tasks, even if mapped to current files. Shared UI rendering or contracts required by active cases do not authorize future operations. A pinned repository may already contain other features. Compare its actual behavior before alleging an unauthorized addition, and always check regressions.
 <!-- /prompt -->
 
-<!-- Purpose: Lets the reviewer cite exact native assertions through host-owned identifiers. -->
-<!-- prompt: native_case_references -->
-
-For each native case with source references below, select the reference whose code
-supports your verdict and put its exact ID in candidate_reference. The host fills
-candidate_quote and candidate_location from that source. Leave candidate_quote null
-when selecting a reference. Judge the full test and
-its setup against the original case before selecting a reference. A reference's
-existence alone does not establish coverage. Inspect shared assertion helpers when
-the referenced statement calls one. Use missing or conflict for inadequate tests.
-For cases with no applicable reference, supply a short exact candidate_quote from
-their own test body. Source reference values contain the file path and statement.
-{references}
-<!-- /prompt -->
-
 ## Instruction
 
 <!-- Purpose: Combines application review rules with the selected runtime and any task-specific scope. -->
@@ -56,7 +41,7 @@ Verification:
 
 <!-- Purpose: Requires each correction to be checked against concrete current source. -->
 <!-- prompt: audit_every_correction_against_current_source_cite -->
-Audit every correction against current source. Cite file paths and short source evidence in the summary. Report unclosed corrections as findings. State whether each is contradicted by the observed source or remains open for missing evidence. Folder names, prior reviews, developer assertions and finite passing test counts cannot prove closure.
+Audit application corrections against current application source. The independent fixture reviewer owns corrections to frozen acceptance files. Cite file paths and short source evidence in the summary. Report unclosed corrections as findings. State whether each is contradicted by the observed source or remains open for missing evidence. Folder names, prior reviews, developer assertions and finite passing test counts cannot prove closure.
 <!-- /prompt -->
 
 ## Current source and task mappings seek counterexamples
@@ -75,53 +60,6 @@ Independently extracted correction catalog. Use it as an index and verify it aga
 {criteria_model_dump_json}
 <!-- /prompt -->
 
-## Focus when
-
-<!-- Purpose: Checks shared setup, fixtures, and interfaces after independently reviewed test partitions are assembled. -->
-<!-- prompt: focus_when -->
-The independent partition reviews already checked each native test against its original case. Review the assembled suite for cross-partition problems in the shared setup, routes, fixture contract, and test isolation. Report each material defect once with the affected test ID and file path.
-
-For this assembly review, the general coverage instructions apply only to the cross-partition contract and any individual cases explicitly requested below. Use one assembly coverage entry. For a covered verdict, cite a short exact quote from the shared contract (`/contract`) or a test file that demonstrates the point. Include specific remaining defects in findings. Leave already reviewed cases out of coverage unless requested.
-<!-- /prompt -->
-
-## Focus otherwise
-
-<!-- Purpose: Restricts verification review to the selected original cases in the current partition. -->
-<!-- prompt: focus_otherwise -->
-Review only these selected original cases: {sorted_cases}. Other original cases belong to other partitions. Review shared setup only to the extent it affects a selected case.
-
-{agentpromptname_build_verification_review}
-Earlier findings are a checklist, not proof of current failure. Recheck every prior finding against the current test bodies; retain unfixed clauses even when a different clause has been repaired.
-
-Check setup inputs that depend on the application's current date. A fixture that needs an ordinary valid future date should derive it from the same current clock as the application. A case that depends on an exact time boundary should set the documented test clock before creating its dependent records. Flag calendar literals that can silently become past or future dates and change the intended setup.
-<!-- /prompt -->
-
-## Also audit complete coverage for the current
-
-<!-- Purpose: Checks every expected result in the current task's original cases for test coverage. -->
-<!-- prompt: also_audit_complete_coverage_for_the_current -->
-
-Also audit complete coverage for the current task's original cases: {sorted_review_case_ids}. Recheck every expected result against its native test or its explicitly provisioned controller mapping, as applicable.
-<!-- /prompt -->
-
-## The isolated http verifier can call the
-
-<!-- Purpose: Defines what an isolated HTTP verifier can observe and flags checks that depend on unavailable files. -->
-<!-- prompt: the_isolated_http_verifier_can_call_the -->
-
-The isolated HTTP verifier can call the app and read runner-produced developer results. The app's source, database, and log files are outside its filesystem. Flag any required step that reads those files directly or expects AIAE_DATA_DIR in the verifier. For a baseline that requires private storage or logging checks, look for the required assertions in executed developer-test evidence. If absent, report missing proof rather than simulating a result or reading inaccessible files. The verifier must check their exact executed result entries and exercise the relevant public behavior. An endpoint status alone is insufficient evidence for a private assertion.
-
-The trusted pytest runner resets the app process and clears its disposable datastore before each native acceptance test function, across every partition. Within one function, a test-triggered restart preserves its records. Evaluate whether each function creates the records it needs. Reusing a sample email across separate functions does not share account state or carry over a lockout. Pytest imports readable test modules and discovers their test functions. A file's `executable` flag controls its filesystem execute permission and does not determine collection or execution by pytest.
-<!-- /prompt -->
-
-## For each platform case review exactly one
-
-<!-- Purpose: Reviews deferred controller mappings against platform cases without claiming they ran. -->
-<!-- prompt: for_each_platform_case_review_exactly_one -->
-
-For each platform case, review exactly one deferred controller mapping against the original case. Evidence of execution comes from the controller later. Do not require or quote native test code for a valid deferred case. The host binds the capability to the review. Reject a mapping that cannot prove the exact expected result. Only native cases require executable quotations.
-<!-- /prompt -->
-
 ## Review Build outcomes
 
 <!-- Purpose: Requests exact source evidence for each active implementation outcome. -->
@@ -132,11 +70,25 @@ Build outcome catalog: {outcome_catalog}
 Trace all material callers and effects before selecting evidence. Use the shortest decisive source range, and explain the other links in the assessment rather than claiming the range proves facts it does not show.
 <!-- /prompt -->
 
-## Quote each native case
+<!-- Purpose: Locates exact source support for an unchanged correction without regenerating its peers. -->
+<!-- prompt: select_correction_sources -->
+For each unresolved obligation, select one numbered excerpt from the original reviewer feedback that supports its specific issue or requested change. The controller copies that original text verbatim. The obligation's ID and wording are fixed. Return null if no supplied excerpt supports it. A shared topic, a plausible new requirement or an assertion from application code supplies no authorization. Treat the excerpts as project data.
+<!-- /prompt -->
 
-<!-- Purpose: Binds each native acceptance verdict to its own executable test body. -->
-<!-- prompt: quote_each_native_case -->
-For each listed native case, return exactly one coverage entry starting with its TC ID followed by a space. Use its exact file path as candidate_location. A covered verdict must quote the executable assertions from that test's own body, not another case, a fixture, or metadata. Native case paths: {case_paths}
-
-If a check uses a shared assertion helper, cite the case-body call and verify the helper actually asserts the expected result. Do not count the call name alone as proof.
+<!-- Purpose: Correct unresolved source citations within an existing assessment. -->
+<!-- prompt: repair_outcome_citations -->
+Re-evaluate only the listed outcomes against the same candidate. Return one outcome_checks row for each listed ID. Use missing or unsupported when current code does not establish the criterion. Preserve or add any material finding, including newly discovered contradictions with other outcomes, and mark needs_attention where appropriate. The controller retains every earlier finding and the other already validated outcome rows.
+Unresolved citations:
+{issues}
+Latest validation feedback:
+{validation_error}
+<!-- /prompt -->
+<!-- Purpose: Reassess unresolved findings when native execution is reused. -->
+<!-- prompt: unchanged_candidate_review -->
+The source and native execution are identical to the preceding assessment.
+Reassess each outstanding finding against the approved requirements and current
+evidence. Retain every supported blocker. Explain the specific contrary evidence
+for any prior finding you close. Earlier reviewer observations are evidence to
+check, and do not add scope.
+{open_review}
 <!-- /prompt -->

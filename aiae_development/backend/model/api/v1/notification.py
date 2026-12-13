@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 
 
 class NotificationItem(BaseModel):
+    """A recipient's feed entry for one notice or a group of related notices."""
+
     id: UUID
     kind: Literal[
         "approval_required",
@@ -33,6 +35,8 @@ class NotificationItem(BaseModel):
 
 
 class NotificationPage(BaseModel):
+    """A page of visible notification groups with the total matching count."""
+
     items: list[NotificationItem]
     total: int
     limit: int
@@ -40,11 +44,15 @@ class NotificationPage(BaseModel):
 
 
 class NotificationCounts(BaseModel):
+    """Counts of unread inbox groups and groups requiring the recipient's action."""
+
     unread: int
     needs_action: int
 
 
 class NotificationSection(BaseModel):
+    """The affected section, its reviewer changes and any available action."""
+
     previous_reviewers: list[str] = Field(default_factory=list)
     reviewers: list[str] = Field(default_factory=list)
     label: str
@@ -54,6 +62,8 @@ class NotificationSection(BaseModel):
 
 
 class NotificationDetail(NotificationItem):
+    """A feed entry with its explanation, next steps and affected project sections."""
+
     message: str
     guidance: str
     reference: str | None = None

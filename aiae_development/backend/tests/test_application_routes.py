@@ -15,6 +15,7 @@ class ApplicationRouteTests(FoundationApplicationCase):
         ]
         expected = {
             ("/api/v1/notifications", "GET"),
+            ("/api/v1/notifications/events", "GET"),
             ("/api/v1/notifications/{notification_id}", "GET"),
             ("/api/v1/notifications/unread-count", "GET"),
             ("/api/v1/notifications/{notification_id}/read", "PATCH"),
@@ -57,6 +58,7 @@ class ApplicationRouteTests(FoundationApplicationCase):
             ("/api/v1/systems/{system_id}/prototypes/{artifact_id}/reopen", "POST"),
             ("/api/v1/systems/{system_id}/build/decisions", "GET"),
             ("/api/v1/systems/{system_id}/build/decisions", "POST"),
+            ("/api/v1/systems/{system_id}/build/decisions/reply", "POST"),
             ("/api/v1/systems/{system_id}/build/task-activity", "GET"),
             ("/api/v1/systems/{system_id}/builds", "GET"),
             ("/api/v1/systems/{system_id}/builds/{artifact_id}", "GET"),
@@ -78,7 +80,9 @@ class ApplicationRouteTests(FoundationApplicationCase):
             ("/api/v1/auth/refresh", "POST"),
             ("/api/v1/auth/logout", "POST"),
             ("/api/v1/workspace", "GET"),
+            ("/api/v1/workspace/approvals", "GET"),
             ("/api/v1/workspace/build-alerts", "GET"),
+            ("/api/v1/workspace/workflow-alerts", "GET"),
             ("/api/v1/workspace/members", "GET"),
             ("/api/v1/workspace/members", "POST"),
             ("/api/v1/workspace/members/{assignment_id}", "PATCH"),

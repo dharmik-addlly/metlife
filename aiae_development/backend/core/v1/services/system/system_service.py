@@ -42,6 +42,7 @@ from utils.v1.constant import (
     EVENT_SYSTEM_VERSION_CREATED,
 )
 from utils.v1.enum import (
+    ApprovalStatus,
     AssignmentStatus,
     LifecycleStage,
     ReviewGate,
@@ -57,7 +58,7 @@ from utils.v1.errors import (
     NotFoundError,
 )
 from utils.v1.project_access import project_open_condition, project_owner_condition
-from utils.v1.review_gates import NAMED_REVIEW_GATE_ROLES
+from utils.v1.review_gates import NAMED_REVIEW_GATE_ROLES, REVIEW_GATE_KINDS
 from utils.v1.section_access import can_edit_section
 
 _SYSTEM_ROLES = {
@@ -627,7 +628,64 @@ class SystemService:
                 )
                 roles.add((user_id, RoleKey.REVIEWER))
             reviewers[gate] = [str(user_id) for user_id in user_ids]
+            await SystemService._transfer_pending_reviews(
+                session, principal, system, gate, reviewers[gate], correlation_id
+            )
         system.review_gate_approvers = reviewers
+
+    @staticmethod
+    async def _transfer_pending_reviews(
+        session: AsyncSession,
+        principal: CurrentPrincipal,
+        system: System,
+        gate: ReviewGate,
+        reviewers: list[str],
+        correlation_id: UUID,
+    ) -> None:
+        """Transfer the current review under the same project lock as a decision."""
+        latest_subject = (
+            select(Artifact.id)
+            .where(
+                Artifact.system_id == system.id,
+                Artifact.introduced_in_version_id == system.working_version_id,
+                Artifact.kind == REVIEW_GATE_KINDS[gate],
+            )
+            .order_by(Artifact.artifact_revision.desc(), Artifact.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        records = await session.scalars(
+            select(Approval)
+            .where(
+                Approval.system_id == system.id,
+                Approval.system_version_id == system.working_version_id,
+                Approval.gate_key == gate,
+                Approval.subject_id == latest_subject,
+                Approval.status == ApprovalStatus.PENDING,
+                Approval.invalidated_at.is_(None),
+                Approval.superseded_by_id.is_(None),
+                Approval.review_optional.is_(False),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        for record in records:
+            previous = record.reviewer_ids
+            if previous == reviewers:
+                continue
+            record.assigned_user_ids = reviewers
+            # Retire the legacy single-reviewer value on records created before pools.
+            record.assigned_user_id = None
+            SystemService._add_audit(
+                session,
+                principal,
+                system.id,
+                "approval",
+                record.id,
+                "approval.reviewer_reassigned",
+                correlation_id,
+                details={"previous_reviewer_ids": previous, "reviewer_ids": reviewers},
+            )
 
     @staticmethod
     async def _create_initial_version(
@@ -967,6 +1025,8 @@ class SystemService:
         subject_id: UUID,
         event_type: str,
         correlation_id: UUID,
+        *,
+        details: dict[str, object] | None = None,
     ) -> None:
         """Record audit in the authoritative store."""
         session.add(
@@ -975,6 +1035,7 @@ class SystemService:
                 system_id=system_id,
                 user_id=principal.user_id,
                 event_type=event_type,
+                details=details,
                 subject_type=subject_type,
                 subject_id=subject_id,
                 correlation_id=correlation_id,

@@ -222,6 +222,7 @@ class AgentGraphStreaming:
         *,
         recovery_checkpoint_id: str | None = None,
         resume_interrupted_build: bool = False,
+        revision_approval_id: UUID | None = None,
     ) -> AsyncIterator[dict[str, object]]:
         """Resume failed work or replay the current approval/completion state."""
 
@@ -242,10 +243,37 @@ class AgentGraphStreaming:
             resume_interrupted_build and checkpoint_command not in {None, command_id}
         ):
             raise ConflictError("A newer workflow has superseded this recovery.")
+        if revision_approval_id is not None:
+            revision_generation = (
+                len(snapshot.tasks) == 1
+                and snapshot.tasks[0].name == "build_agent"
+                and snapshot.values.get("phase") == "revision_started"
+            )
+            waiting_review = (
+                len(snapshot.tasks) == 1
+                and snapshot.tasks[0].name == "build_decision_gate"
+                and snapshot.interrupts
+                and snapshot.values.get("phase") == "waiting_for_build_approval"
+            )
+            if (
+                checkpoint_command != command_id
+                or snapshot.values.get("approval_id") != str(revision_approval_id)
+                or not (revision_generation or waiting_review)
+            ):
+                raise ConflictError(
+                    "The workflow checkpoint no longer matches this Build revision."
+                )
         actor_changed = snapshot.values.get("actor_id") != expected_state.get(
             "actor_id"
         )
-        if actor_changed:
+        # The worker reauthorizes the original command on every claim. A reviewer
+        # resuming that exact command can finish generation triggered by their
+        # approval even when the next section belongs to another reviewer.
+        same_command_recovery = (
+            bool(recovery_checkpoint_id or revision_approval_id)
+            and checkpoint_command == command_id
+        )
+        if actor_changed and not same_command_recovery:
             await require_command_editor(
                 runtime_context.session,
                 runtime_context.principal,
@@ -259,8 +287,7 @@ class AgentGraphStreaming:
             snapshot.values,
             expected_state,
             runtime_context,
-            allow_actor_change=actor_changed
-            or (recovery_checkpoint_id is not None and checkpoint_command is not None),
+            allow_actor_change=actor_changed,
         )
         failed_tasks = [task for task in snapshot.tasks if task.error is not None]
         if snapshot.interrupts and not failed_tasks:
