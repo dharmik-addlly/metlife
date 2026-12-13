@@ -13,14 +13,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import String, TypeDecorator
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.sql.type_api import TypeEngine
-
-try:
-    from sqlalchemy.dialects.postgresql import UUID as PG_UUID
-except ImportError:  # pragma: no cover
-    PG_UUID = None  # type: ignore[assignment,misc]
 
 Base = declarative_base()
 
@@ -42,7 +38,7 @@ class GUID(TypeDecorator[uuid.UUID]):
 
     def load_dialect_impl(self, dialect: Dialect) -> TypeEngine[Any]:
         """Load dialect impl from its authoritative source."""
-        if dialect.name == "postgresql" and PG_UUID is not None:
+        if dialect.name == "postgresql":
             return dialect.type_descriptor(PG_UUID(as_uuid=True))
         return dialect.type_descriptor(String(36))
 

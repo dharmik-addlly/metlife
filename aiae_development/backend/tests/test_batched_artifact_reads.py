@@ -21,7 +21,7 @@ from utils.v1.enum import (
     ArtifactExtractionStatus,
     ArtifactScanStatus,
 )
-from utils.v1.errors import NotFoundError
+from utils.v1.errors import ConflictError, NotFoundError
 
 
 class BatchedArtifactReadTests(unittest.IsolatedAsyncioTestCase):
@@ -126,6 +126,8 @@ class BatchedArtifactReadTests(unittest.IsolatedAsyncioTestCase):
                     "base_sha": base_sha,
                     "merge_sha": merge_sha,
                     "source_sha256": "source",
+                    "tests_gate_source_sha256": "source",
+                    "tests_gate_passed": True,
                 },
             )
             for artifact_id, base_sha, merge_sha in (
@@ -148,9 +150,24 @@ class BatchedArtifactReadTests(unittest.IsolatedAsyncioTestCase):
                 session, system_id, repository_id, bundle
             )
 
-        self.assertEqual(session.scalars.await_count, 1)
-        self.assertEqual(len(receipt["task_receipts"]), 2)
-        self.assertEqual(receipt["merge_sha"], "merge-2")
+            self.assertEqual(session.scalars.await_count, 1)
+            self.assertEqual(len(receipt["task_receipts"]), 2)
+            self.assertEqual(receipt["merge_sha"], "merge-2")
+            self.assertTrue(receipt["tests_gate_passed"])
+
+            rows[0].receipt["source_sha256"] = "different-source"
+            rows[0].receipt["tests_gate_source_sha256"] = "different-source"
+            with self.assertRaises(ConflictError):
+                await aggregate_task_receipts(session, system_id, repository_id, bundle)
+
+            del (
+                rows[0].receipt["source_sha256"],
+                rows[0].receipt["tests_gate_source_sha256"],
+            )
+            legacy = await aggregate_task_receipts(
+                session, system_id, repository_id, bundle
+            )
+            self.assertFalse(legacy["tests_gate_passed"])
 
     async def test_data_design_inputs_batch_artifacts_and_approvals(self):
         kinds = (

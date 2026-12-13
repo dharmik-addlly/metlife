@@ -19,6 +19,7 @@ from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.runtime import AIProvider
 from core.v1.services.agents.workflow import (
+    AgentStreamEvent,
     AgentWorkflowService,
     PreparedAgentStream,
 )
@@ -49,7 +50,7 @@ async def _event_body(
     system_id: UUID,
 ) -> AsyncIterator[bytes]:
     """Build the durable event for body."""
-    pending: asyncio.Task[object] | None = None
+    pending: asyncio.Task[AgentStreamEvent] | None = None
     try:
         events = aiter(prepared.events)
         while True:
@@ -60,10 +61,14 @@ async def _event_body(
                 )
                 if not done:
                     yield b": keepalive\n\n"
+                    if await request.is_disconnected():
+                        return
             try:
                 event = pending.result()
             except StopAsyncIteration:
                 break
+            finally:
+                pending = None
             yield _encode_event(event.name, event.data)
             if await request.is_disconnected():
                 break
@@ -87,7 +92,7 @@ async def _event_body(
             },
         )
     finally:
-        if pending is not None and not pending.done():
+        if pending is not None:
             pending.cancel()
             await asyncio.gather(pending, return_exceptions=True)
         await prepared.aclose()

@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import axiosClient from "../../app/api/axiosClient";
-import { runTerminalStatus, terminalRunEvents, updateRunProgress } from "./runProgress";
+import { runProgressEvents, runTerminalStatus, updateRunProgress } from "./runProgress";
 
 const EMPTY_PROGRESS = { steps: [], terminal: null };
-const RUN_EVENTS = ["agent_run_queued", "agent_run_started", "workflow_progress", "stage_retry_scheduled", ...Object.keys(terminalRunEvents)];
 
 /** Replay backend progress without changing the lifecycle polling schedule. */
 export default function useRunProgress(systemId, runId) {
@@ -30,7 +29,7 @@ export default function useRunProgress(systemId, runId) {
       if (status) finish();
     };
     const finish = () => { disposed = true; stream.close(); };
-    for (const name of RUN_EVENTS) stream.addEventListener(name, onProgress);
+    for (const name of runProgressEvents) stream.addEventListener(name, onProgress);
     return finish;
   }, [systemId, runId]);
   return snapshot?.systemId === systemId && snapshot.runId === runId ? snapshot : EMPTY_PROGRESS;

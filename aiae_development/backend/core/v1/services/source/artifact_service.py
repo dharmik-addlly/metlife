@@ -23,6 +23,7 @@ from core.v1.services.context.source_extractors import (
     SourceExtractionError,
     extract_source,
 )
+from core.v1.services.lifecycle.evidence_queries import artifact_for_stored_object
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1 import Page
@@ -112,6 +113,7 @@ class ArtifactService:
     ) -> ArtifactResponse:
         """Validate and store the uploaded artifact."""
         stored_object = None
+        response = None
         try:
             system, roles = await ArtifactService._upload_scope(
                 session,
@@ -261,17 +263,31 @@ class ArtifactService:
                 artifact,
                 category,
                 artifact_object,
-            )
+            ).model_copy(update={"context_refresh_run_id": refresh_run_id})
             await session.commit()
-            return response.model_copy(
-                update={"context_refresh_run_id": refresh_run_id}
-            )
-        except BaseException:
+            return response
+        except BaseException as error:
+            rolled_back = False
             try:
                 await session.rollback()
+                rolled_back = True
             except Exception:
                 logger.exception("Artifact transaction rollback failed.")
             if stored_object is not None:
+                if response is not None:
+                    if not rolled_back:
+                        raise
+                    try:
+                        owner = await artifact_for_stored_object(session, stored_object)
+                    except Exception:
+                        logger.exception(
+                            "Could not verify the upload commit; retaining its bytes."
+                        )
+                        raise error from None
+                    if owner is not None:
+                        if owner == response.id and isinstance(error, Exception):
+                            return response
+                        raise
                 try:
                     await storage.delete(stored_object.object_key)
                 except Exception:

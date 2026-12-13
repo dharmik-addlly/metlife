@@ -14,6 +14,7 @@ from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.build.model_generation import visual_review_sources
 from core.v1.services.build.native_contract import native_evidence
 from core.v1.services.build.profile_harness import (
+    acceptance_argv,
     capture_review_image,
     launch_review_browser,
 )
@@ -43,6 +44,18 @@ from utils.v1.errors import ConflictError
 
 
 class RuntimeContractTests(unittest.TestCase):
+    def test_custom_acceptance_selectors_keep_their_configured_arguments(self):
+        command = ["node", "--test", "/verification/acceptance.js"]
+        profile = {
+            "acceptance_filter_args": ["--test-name-pattern=${TEST_NAMES}"],
+            "acceptance_filter_joiner": "|",
+        }
+        self.assertEqual(
+            acceptance_argv(profile, command, ["one", "two"], isolated=False),
+            [*command, "--test-name-pattern=one|two"],
+        )
+        self.assertEqual(acceptance_argv(profile, command, [], isolated=False), command)
+
     def test_runtime_prompt_selects_the_actual_acceptance_boundary(self):
         """Do not present an in-process candidate mount as an HTTP fixture."""
         profile = native_profile("python-pytest")

@@ -48,6 +48,20 @@ def delivery_receipt(data: dict) -> dict:
     return result
 
 
+def _matches_merged_source(
+    row: GitHubDelivery, merge_sha: str | None, source_sha256: str
+) -> bool:
+    """Older receipts carry the source digest only on their delivery row."""
+    data = row.receipt
+    return (
+        bool(merge_sha)
+        and data.get("status") == "merged"
+        and data.get("merge_sha") == merge_sha
+        and row.source_sha256 == source_sha256
+        and data.get("source_sha256", row.source_sha256) == source_sha256
+    )
+
+
 async def task_bundle_under_lock(
     session: AsyncSession,
     system_id: UUID,
@@ -118,10 +132,11 @@ async def _require_merged_predecessor(
         )
         if receipt is not None and receipt.receipt.get("status") == "merged":
             if (
-                receipt.receipt.get("merge_sha") != task.base_sha
+                not _matches_merged_source(
+                    receipt, task.base_sha, files_hash(previous.project.files)
+                )
                 or set(preceding_task.completed_task_ids) | {preceding_task.task_id}
                 != completed
-                or receipt.source_sha256 != files_hash(previous.project.files)
                 or unchanged_sources - {receipt.source_sha256}
                 or (anchor or crossed_failed_review)
                 and (
@@ -382,17 +397,14 @@ async def merged_revision_history(
             or set(execution.completed_task_ids)
             != {t.task_id for t in approved.project.tasks}
             or not check.passed
-            or check.purpose != "baseline"
             or check.project_sha256 != digest
             or check.verification_sha256 != files_hash(bundle.verification.files)
-            or data.get("status") != "merged"
+            or not _matches_merged_source(row, cursor, digest)
             or data.get("base_branch") != bound.base_branch
             or data.get("base_sha") != execution.base_sha
-            or data.get("merge_sha") != cursor
             or data.get("tests_gate_passed") is not True
             or data.get("tests_gate_source_sha256") != digest
-            or row.source_sha256 != digest
-            or data.get("source_sha256") != digest
+            or "source_sha256" not in data
         ):
             raise ConflictError(
                 "The delivery receipt does not match the approved source and checks."
@@ -444,9 +456,7 @@ async def aggregate_task_receipts(
         if (
             row is None
             or item.status != "merged"
-            or row.receipt.get("merge_sha") != item.merge_sha
-            or row.receipt.get("status") != "merged"
-            or row.source_sha256 != item.source_sha256
+            or not _matches_merged_source(row, item.merge_sha, item.source_sha256)
         ):
             raise ConflictError("A task delivery receipt is missing or mismatched.")
         if receipts and row.receipt.get("base_sha") != receipts[-1].get("merge_sha"):
@@ -459,7 +469,7 @@ async def aggregate_task_receipts(
         {item.artifact_id for item in bundle.task_results}
     ) or set(ids) != {task.task_id for task in bundle.project.tasks}:
         raise ConflictError("Final delivery requires every implemented task receipt.")
-    if not receipts or receipts[-1]["source_sha256"] != files_hash(
+    if not receipts or receipts[-1].get("source_sha256") != files_hash(
         bundle.project.files
     ):
         raise ConflictError("Final source differs from the last tested task delivery.")
@@ -470,6 +480,7 @@ async def aggregate_task_receipts(
         "task_receipts": receipts,
         "tests_gate_passed": all(
             x.get("tests_gate_passed") is True
+            and x.get("source_sha256") is not None
             and x.get("tests_gate_source_sha256") == x.get("source_sha256")
             for x in receipts
         ),

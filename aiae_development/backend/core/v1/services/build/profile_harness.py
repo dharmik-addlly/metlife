@@ -357,10 +357,38 @@ def assert_passed_developer_result(report: str, name: str) -> None:
         )
 
 
+def acceptance_argv(
+    profile: dict, argv: list[str], selected: list[str], *, isolated: bool
+) -> list[str]:
+    """Keep custom selectors and bind the built-in pytest filter to exact names."""
+    filters = profile.get("acceptance_filter_args", [])
+    joiner = profile.get("acceptance_filter_joiner", " or ")
+    if (
+        selected
+        and argv[1:3] == ["-m", "pytest"]
+        and (filters == ["-k", "${TEST_NAMES}"] and joiner == " or ")
+    ):
+        # pytest -k also selects longer names and parent keywords.
+        return [
+            *([sys.executable, "-I"] if isolated else [argv[0]]),
+            "/profile_harness.py",
+            "pytest" if isolated else "task_pytest",
+            "--aiae-exact-cases",
+            json.dumps(selected),
+            *argv[3:],
+        ]
+    if isolated:
+        argv = [sys.executable, "-I", "/profile_harness.py", "pytest", *argv[3:]]
+    if selected:
+        names = joiner.join(selected)
+        return [*argv, *(arg.replace("${TEST_NAMES}", names) for arg in filters)]
+    return argv
+
+
 def main() -> None:
     """Execute only the requested environment or check phase as a non-root user."""
     phase = sys.argv[1]
-    if phase == "pytest":
+    if phase in {"pytest", "task_pytest"}:
         from urllib.request import ProxyHandler, Request, build_opener
 
         import pytest
@@ -386,7 +414,28 @@ def main() -> None:
                     if not result.get("ready"):
                         raise RuntimeError("Acceptance application reset failed.")
 
-        sys.exit(pytest.main(sys.argv[2:], plugins=[IsolatedApplication()]))
+        args = sys.argv[2:]
+        plugins = [IsolatedApplication()] if phase == "pytest" else []
+        if phase == "task_pytest":
+            # The in-process profile invokes python -m pytest from the project cwd.
+            sys.path[0] = os.getcwd()
+        if args[:1] == ["--aiae-exact-cases"]:
+            wanted = set(json.loads(args[1]))
+            args = args[2:]
+
+            class ExactCases:
+                """Restrict just this native invocation to its frozen case names."""
+
+                def pytest_collection_modifyitems(
+                    self, config: pytest.Config, items: list[pytest.Item]
+                ) -> None:
+                    """Preserve order and report deselection to pytest."""
+                    omitted = [item for item in items if item.name not in wanted]
+                    config.hook.pytest_deselected(items=omitted)
+                    items[:] = [item for item in items if item.name in wanted]
+
+            plugins.append(ExactCases())
+        sys.exit(pytest.main(args, plugins=plugins))
     if phase == "idle":
         sleep(3600)
         return
@@ -465,16 +514,7 @@ def main() -> None:
             break
         argv = command["argv"]
         if phase in {"probe", "task"} and command["stage"] == "acceptance":
-            selected = profile.get("acceptance_filter_joiner", " or ").join(
-                sys.argv[2:]
-            )
-            argv = [
-                *argv,
-                *[
-                    argument.replace("${TEST_NAMES}", selected)
-                    for argument in profile.get("acceptance_filter_args", [])
-                ],
-            ]
+            argv = acceptance_argv(profile, argv, sys.argv[2:], isolated=False)
         for placeholder, value in values.items():
             argv = [argument.replace(placeholder, value) for argument in argv]
         directory = (project / command["cwd"]).resolve()
@@ -606,21 +646,16 @@ def run_verifier(profile: dict, selected: list[str]) -> None:
     for command in profile["commands"]:
         if command["stage"] != "acceptance":
             continue
-        args = command["argv"][3:]
-        if selected:
-            names = profile.get("acceptance_filter_joiner", " or ").join(selected)
-            args.extend(
-                argument.replace("${TEST_NAMES}", names)
-                for argument in profile.get("acceptance_filter_args", [])
-            )
         argv = [
             arg.replace("${VERIFICATION}", "/verification")
             .replace("${ACCEPTANCE_REPORT}", acceptance_report)
             .replace("${WORK}", str(root))
-            for arg in args
+            for arg in acceptance_argv(
+                profile, command["argv"], selected, isolated=True
+            )
         ]
         with subprocess.Popen(
-            [sys.executable, "-I", "/profile_harness.py", "pytest", *argv],
+            argv,
             cwd="/verification",
             env=environment,
             stdout=subprocess.PIPE,

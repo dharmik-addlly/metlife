@@ -1,7 +1,7 @@
 """Persist ordered events and state transitions for durable agent runs.
 
-All event appends lock the parent run, allocate one monotonic sequence, and update the
-small current-progress projection used by inexpensive run status reads.
+Callers lock existing runs before appending events. Each append allocates a monotonic
+sequence and updates the current-progress projection used by run status reads.
 """
 
 from collections.abc import Mapping
@@ -22,6 +22,13 @@ from utils.v1.errors import NotFoundError
 
 class AgentRunStore:
     """Provide consistent durable run and event persistence operations."""
+
+    @staticmethod
+    async def lock(session: AsyncSession, run_id: UUID) -> AgentRun | None:
+        """Lock the run and refresh any snapshot read earlier in this session."""
+        return await session.get(
+            AgentRun, run_id, with_for_update=True, populate_existing=True
+        )
 
     @staticmethod
     async def load_visible(
@@ -153,6 +160,22 @@ class AgentRunStore:
                 ),
             },
         )
+
+    @staticmethod
+    async def finish_cancelled(session: AsyncSession, run: AgentRun) -> None:
+        """Record cancellation and release ownership in one transaction."""
+        await AgentRunStore.append(
+            session,
+            run,
+            "agent_run_cancelled",
+            {
+                "system_id": str(run.system_id),
+                "run_id": str(run.id),
+                "status": "cancelled",
+                "message": "Your request was cancelled",
+            },
+        )
+        await AgentRunStore.finish(session, run, "cancelled")
 
     @staticmethod
     async def finish(

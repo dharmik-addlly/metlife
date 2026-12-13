@@ -45,6 +45,13 @@ One worker process picks up chat and lifecycle jobs independently. A long genera
 job does not hold up an advisory chat on a separate conversation. Jobs still run one
 at a time within each lane, and commands for the same conversation cannot overlap.
 
+Recoverable generation failures can retry from saved work up to three times.
+Completing a new Build task restores that allowance for the next task. An
+identical checked candidate and diagnosis pauses after its first unsuccessful
+retry. A busy Build conversation uses short delays before retrying its lock.
+The worker releases a cancelled request and keeps its saved artifacts and
+review history.
+
 ### Check the API
 
 - Swagger UI: http://127.0.0.1:8000/docs
@@ -425,10 +432,6 @@ PDF content, unsafe Office archives, macros, encrypted archives, path traversal,
 archive bombs, and files over the configured limits. Accepted files are recorded
 with scan status `clean`; rejected files are not stored. Extraction remains
 `pending` until the Context workflow reads the source.
-
-The optional Azure configuration helper is present but unused by the API. Its
-dependency can be installed with `uv sync --extra azure`; Azure credentials are
-not required to run this scaffold.
 
 ## AI prompts
 

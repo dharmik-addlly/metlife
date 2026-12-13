@@ -48,18 +48,7 @@ class AgentRunQueue:
             )
         )
         if abandoned_cancellation is not None:
-            await AgentRunStore.append(
-                session,
-                abandoned_cancellation,
-                "agent_run_cancelled",
-                {
-                    "system_id": str(abandoned_cancellation.system_id),
-                    "run_id": str(abandoned_cancellation.id),
-                    "status": "cancelled",
-                    "message": "Your request was cancelled",
-                },
-            )
-            await AgentRunStore.finish(session, abandoned_cancellation, "cancelled")
+            await AgentRunStore.finish_cancelled(session, abandoned_cancellation)
             return None
         sibling = aliased(AgentRun)
         prior_work = (
@@ -103,7 +92,6 @@ class AgentRunQueue:
                                 (
                                     "build_retry_scheduled",
                                     "stage_retry_scheduled",
-                                    "build_resumed",
                                 )
                             ),
                         )
@@ -163,6 +151,7 @@ class AgentRunQueue:
                 AgentRun.id == run_id,
                 AgentRun.status == "running",
                 AgentRun.lease_owner == worker_id,
+                AgentRun.lease_expires_at > now,
                 AgentRun.cancel_requested_at.is_(None),
             )
             .values(lease_expires_at=now + timedelta(seconds=lease_seconds))

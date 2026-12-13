@@ -7,9 +7,12 @@ cannot commit, roll back, or otherwise interfere with long-running business work
 import asyncio
 import logging
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from random import uniform
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.jobs.build_runs import (
     is_build_execution,
@@ -31,10 +34,43 @@ from utils.v1.errors import (
 )
 
 logger = logging.getLogger(__name__)
+_AUTOMATIC_RETRY_LIMIT = 3
+
+
+async def _scheduled_retries(
+    session: AsyncSession, run_id: UUID, event_type: str, *, build: bool = False
+) -> int:
+    """Count attempts after the last newly completed Build task, if applicable."""
+    events = AgentRunEvent
+    count = (
+        select(func.count())
+        .select_from(events)
+        .where(events.run_id == run_id, events.event_type == event_type)
+    )
+    if build:
+        task_id = events.payload["task_id"].as_string()
+        first_completions = (
+            select(func.min(events.sequence).label("sequence"))
+            .where(
+                events.run_id == run_id,
+                events.event_type == "workflow_progress",
+                events.payload["step"].as_string() == "task_completed",
+                task_id.is_not(None),
+            )
+            .group_by(task_id)
+            .subquery()
+        )
+        last_progress = select(func.max(first_completions.c.sequence)).scalar_subquery()
+        count = count.where(events.sequence > func.coalesce(last_progress, 0))
+    return int(await session.scalar(count) or 0)
 
 
 class AgentRunCancellationRequested(Exception):
     """Signal that the run owner requested cooperative worker cancellation."""
+
+
+class AgentRunLeaseLost(RuntimeError):
+    """Signal that another worker may now recover this run."""
 
 
 class AgentRunWorkerState:
@@ -44,6 +80,24 @@ class AgentRunWorkerState:
     _worker_id: str
     _lease_seconds: int
 
+    def _owns_live_lease(self, run: AgentRun | None) -> bool:
+        """Check the same ownership boundary before work and progress writes."""
+        return (
+            run is not None
+            and run.status == "running"
+            and run.lease_owner == self._worker_id
+            and run.lease_expires_at is not None
+            and run.lease_expires_at > datetime.now(UTC)
+        )
+
+    def _require_live_lease(self, run: AgentRun | None) -> None:
+        """Stop work once its owner requests cancellation or the lease lapses."""
+        if not self._owns_live_lease(run):
+            raise AgentRunLeaseLost("Agent run ownership was lost during execution.")
+        assert run is not None
+        if run.cancel_requested_at is not None:
+            raise AgentRunCancellationRequested
+
     async def _record_event(
         self,
         run_id: UUID,
@@ -52,15 +106,9 @@ class AgentRunWorkerState:
     ) -> None:
         """Persist one live event in an isolated short transaction."""
         async with self._database.session() as session:
-            run = await session.scalar(
-                select(AgentRun).where(AgentRun.id == run_id).with_for_update()
-            )
-            if (
-                run is None
-                or run.status != "running"
-                or run.lease_owner != self._worker_id
-            ):
-                raise RuntimeError("Agent run ownership was lost during execution.")
+            run = await AgentRunStore.lock(session, run_id)
+            self._require_live_lease(run)
+            assert run is not None
             await AgentRunStore.append(session, run, event_type, payload)
             await session.commit()
 
@@ -68,15 +116,9 @@ class AgentRunWorkerState:
         """Persist the command outcome and release its renewable lease."""
         status = "waiting_human" if waiting else "completed"
         async with self._database.session() as session:
-            run = await session.scalar(
-                select(AgentRun).where(AgentRun.id == run_id).with_for_update()
-            )
-            if (
-                run is None
-                or run.status != "running"
-                or run.lease_owner != self._worker_id
-            ):
-                raise RuntimeError("Agent run ownership was lost before completion.")
+            run = await AgentRunStore.lock(session, run_id)
+            self._require_live_lease(run)
+            assert run is not None
             await AgentRunStore.append(
                 session,
                 run,
@@ -111,14 +153,14 @@ class AgentRunWorkerState:
                         session, run_id, self._worker_id
                     ):
                         raise AgentRunCancellationRequested
-                raise RuntimeError("Agent run ownership was lost during execution.")
+                raise AgentRunLeaseLost(
+                    "Agent run ownership was lost during execution."
+                )
 
     async def _cancel(self, run_id: UUID) -> None:
         """Confirm cancellation only after active workflow work has stopped."""
         async with self._database.session() as session:
-            run = await session.scalar(
-                select(AgentRun).where(AgentRun.id == run_id).with_for_update()
-            )
+            run = await AgentRunStore.lock(session, run_id)
             if (
                 run is None
                 or run.status != "running"
@@ -126,18 +168,7 @@ class AgentRunWorkerState:
                 or run.cancel_requested_at is None
             ):
                 return
-            await AgentRunStore.append(
-                session,
-                run,
-                "agent_run_cancelled",
-                {
-                    "system_id": str(run.system_id),
-                    "run_id": str(run.id),
-                    "status": "cancelled",
-                    "message": "Your request was cancelled",
-                },
-            )
-            await AgentRunStore.finish(session, run, "cancelled")
+            await AgentRunStore.finish_cancelled(session, run)
 
     async def _fail(self, run_id: UUID, error: BaseException) -> None:
         """Resume recoverable runs or record their terminal outcome."""
@@ -149,23 +180,12 @@ class AgentRunWorkerState:
             else "workflow_failed"
         )
         async with self._database.session() as session:
-            run = await session.scalar(
-                select(AgentRun).where(AgentRun.id == run_id).with_for_update()
-            )
-            if (
-                run is None
-                or run.status != "running"
-                or run.lease_owner != self._worker_id
-            ):
+            run = await AgentRunStore.lock(session, run_id)
+            if not self._owns_live_lease(run):
                 return
+            assert run is not None
             if run.cancel_requested_at is not None:
-                await AgentRunStore.append(
-                    session,
-                    run,
-                    "agent_run_cancelled",
-                    {"status": "cancelled", "message": "Your request was cancelled"},
-                )
-                await AgentRunStore.finish(session, run, "cancelled")
+                await AgentRunStore.finish_cancelled(session, run)
                 return
             if (
                 type(error) is ValueError
@@ -209,14 +229,18 @@ class AgentRunWorkerState:
                 or await recorded_build_revision(session, run) is not None
             )
             if is_build and isinstance(error, ConversationBusyError):
-                await AgentRunStore.requeue(
-                    session,
-                    run,
-                    "build_resumed",
-                    "Waiting for the previous worker to release the build.",
-                )
-                await session.commit()
-                return
+                retries = await _scheduled_retries(session, run.id, "build_resumed")
+                if retries < _AUTOMATIC_RETRY_LIMIT:
+                    delay = uniform(1, 2) * (2**retries)
+                    await AgentRunStore.requeue(
+                        session,
+                        run,
+                        "build_resumed",
+                        "Waiting for the previous worker to release the build.",
+                        eligible_at=datetime.now(UTC) + timedelta(seconds=delay),
+                    )
+                    await session.commit()
+                    return
             if is_build and isinstance(error, BuildDecisionRequired):
                 from core.v1.services.build.decisions import build_answer_messages
 
@@ -311,7 +335,12 @@ class AgentRunWorkerState:
                         prior_retry is not None
                         and prior_retry.payload.get("error_code") == "provider_quota"
                     )
-                if not repeated_failure:
+                if not repeated_failure and (
+                    await _scheduled_retries(
+                        session, run.id, "build_retry_scheduled", build=True
+                    )
+                    < _AUTOMATIC_RETRY_LIMIT
+                ):
                     await AgentRunStore.requeue(
                         session,
                         run,
@@ -331,6 +360,8 @@ class AgentRunWorkerState:
                 and isinstance(error, ProviderUnavailableError)
                 and error.retryable_generation
                 and (checkpoint := error.recovery_checkpoint_id)
+                and await _scheduled_retries(session, run.id, "stage_retry_scheduled")
+                < _AUTOMATIC_RETRY_LIMIT
             ):
                 run.request_payload = {
                     **run.request_payload,

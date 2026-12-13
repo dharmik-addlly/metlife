@@ -2,7 +2,7 @@
 
 import asyncio
 import unittest
-from dataclasses import replace
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -23,8 +23,10 @@ from core.v1.services.build.schemas import (
 from core.v1.services.build.task_generation import (
     _can_retry_source_failure,
     _reviewed_revision,
+    _TaskArtifactCache,
     draft_task_series,
     saved_build_failure,
+    task_prior,
 )
 from core.v1.services.build.task_revision import (
     retains_reviewed_qa,
@@ -36,15 +38,79 @@ from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.validation import files_hash, input_manifest
 from core.v1.services.github.task_delivery import _require_merged_predecessor
 from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.storage.bytes_reader import BytesAsyncReader
 from model.api.v1.code_change import CodeReviewAssessment, CodeReviewFinding
+from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
 from tests.test_build import project, reviewed_outcome, verification
 from tests.test_build_resilience import check
+from utils.v1.enum import ArtifactClassification, ArtifactStorageStatus
 from utils.v1.errors import BuildChecksFailedError, ConflictError
 
 
 class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
+    async def test_task_prior_reuses_verified_bytes_for_current_storage_identity(self):
+        evidence = build_evidence()
+        system_id = uuid4()
+        bundle = BuildBundle(
+            prompt_version="unit",
+            inputs=input_manifest(evidence),
+            status="checks_passed",
+            project=project(),
+            verification=verification(),
+            checks=[check(passed=True)],
+            model_calls=0,
+            latency_ms=0,
+            workspace_key="cache-test",
+        )
+        content = bundle.model_dump_json()
+        storage = MemoryArtifactStorage()
+        stored = await storage.save(
+            object_key="task-build.json",
+            content=BytesAsyncReader(content.encode()),
+            content_type="application/json",
+        )
+        artifact = SimpleNamespace(
+            id=uuid4(),
+            classification=ArtifactClassification.INTERNAL,
+            original_filename="task-build.json",
+        )
+        obj = SimpleNamespace(
+            id=uuid4(), storage_status=ArtifactStorageStatus.AVAILABLE, **asdict(stored)
+        )
+        cache = _TaskArtifactCache()
+        with (
+            patch(
+                "core.v1.services.build.task_generation.latest_artifact_object",
+                new=AsyncMock(return_value=(artifact, obj)),
+            ) as latest,
+            patch.object(storage, "stream", wraps=storage.stream) as stream,
+        ):
+            cache.remember_saved(artifact.id, stored, content, bundle)
+            prior, resumed = await task_prior(None, system_id, evidence, storage, cache)
+            self.assertEqual(prior.object_id, obj.id)
+            self.assertIs(resumed, bundle)
+            stream.assert_not_called()
+
+            obj.blob_version_id = "2"
+            _, resumed = await task_prior(None, system_id, evidence, storage, cache)
+            self.assertEqual(resumed, bundle)
+            _, cached = await task_prior(None, system_id, evidence, storage, cache)
+            self.assertIs(cached, resumed)
+            stream.assert_called_once_with(stored.object_key)
+
+            obj.checksum_sha256 = "0" * 64
+            with self.assertRaisesRegex(ConflictError, "does not match its record"):
+                await task_prior(None, system_id, evidence, storage, cache)
+            obj.checksum_sha256 = stored.checksum_sha256
+            obj.storage_status = ArtifactStorageStatus.DELETED
+            await storage.delete(stored.object_key)
+            with self.assertRaises(KeyError):
+                await task_prior(None, system_id, evidence, storage, cache)
+            self.assertEqual(stream.call_count, 3)
+            self.assertEqual(latest.await_count, 5)
+
     async def test_saved_siblings_resume_together_and_recheck_after_serial_delivery(
         self,
     ):
@@ -187,7 +253,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             key = next(reversed(artifacts))
             return SimpleNamespace(artifact_id=key), artifacts[key]
 
-        async def persist(*args):
+        async def persist(*args, **kwargs):
             return SimpleNamespace(artifact_id=save(args[-2].output))
 
         delivered = []
@@ -310,6 +376,16 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             await require()
         task.completed_task_ids.pop()
         receipt.receipt["merge_sha"] = "b" * 40
+        with self.assertRaises(ConflictError):
+            await require()
+
+        receipt.receipt["merge_sha"] = head
+        receipt.receipt["source_sha256"] = "conflicting-source"
+        with self.assertRaises(ConflictError):
+            await require()
+        del receipt.receipt["source_sha256"]
+        task.base_sha = failed.task_execution.base_sha = None
+        receipt.receipt.pop("merge_sha")
         with self.assertRaises(ConflictError):
             await require()
 
@@ -979,7 +1055,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             artifact, bundle = list(history.items())[-1]
             return SimpleNamespace(artifact_id=artifact), bundle
 
-        async def persist(*args):
+        async def persist(*args, **kwargs):
             bundle = args[-2].output
             artifact = uuid4()
             history[artifact] = bundle

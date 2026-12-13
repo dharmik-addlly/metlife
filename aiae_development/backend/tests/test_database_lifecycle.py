@@ -92,6 +92,38 @@ class DatabaseLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(manager.state, DatabaseState.DISCONNECTED)
         self.assertEqual(engine.dispose_count, 2)
 
+    async def test_shutdown_deadline_applies_to_pool_disposal(self) -> None:
+        release = asyncio.Event()
+
+        class SlowEngine(FakeEngine):
+            async def dispose(self) -> None:
+                await release.wait()
+                await super().dispose()
+
+        engine = SlowEngine()
+        config = make_config().model_copy(
+            update={"POSTGRES_SHUTDOWN_TIMEOUT_SECONDS": 0.01}
+        )
+        manager = DatabaseManager(
+            config,
+            engine_factory=FakeEngineFactory(engine),
+            session_factory=FakeSessionFactoryBuilder(),
+        )
+        await manager.connect()
+        shutdown = asyncio.create_task(manager.disconnect())
+        try:
+            done, _ = await asyncio.wait({shutdown}, timeout=0.5)
+            self.assertIn(shutdown, done, "Pool disposal exceeded the shutdown budget")
+            with self.assertRaises(TimeoutError):
+                await shutdown
+            self.assertEqual(manager.state, DatabaseState.FAILED)
+            release.set()
+            await manager.disconnect()
+            self.assertEqual(manager.state, DatabaseState.DISCONNECTED)
+        finally:
+            release.set()
+            await asyncio.gather(shutdown, return_exceptions=True)
+
     async def test_session_requires_an_initialized_engine(self) -> None:
         manager = DatabaseManager(make_config())
 

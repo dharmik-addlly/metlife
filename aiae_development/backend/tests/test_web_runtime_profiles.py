@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.build.drafting import draft_build
+from core.v1.services.build.native_contract import executed_acceptance_names
 from core.v1.services.build.runner import DockerBuildRunner, image_identity
 from core.v1.services.build.runtime_selection import initial_request, select_runtime
 from core.v1.services.build.schemas import (
@@ -201,10 +202,17 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
                 (workspace / "attempt-1" / "visual-review.json").is_file(),
                 first.log,
             )
+            selected = await runner.check(
+                project, suite, workspace, 2, case_ids={"TC-001"}, capture_visuals=False
+            )
+            self.assertTrue(selected.passed, selected.log)
+            self.assertEqual(
+                executed_acceptance_names(selected.test_reports), {"test_http"}
+            )
             app = project.files[0]
             app.content = app.content.replace("<h1>ready ", "<h1>broken ")
             failed = await runner.check(
-                project, suite, workspace, 2, case_ids={"TC-001"}
+                project, suite, workspace, 3, case_ids={"TC-001"}
             )
         self.assertFalse(failed.passed)
         self.assertNotIn("Phase: verification preflight", failed.log)

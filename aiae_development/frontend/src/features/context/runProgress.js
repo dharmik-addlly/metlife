@@ -2,8 +2,21 @@ export const terminalRunEvents = Object.freeze({
   agent_run_completed: "completed",
   agent_run_waiting: "waiting",
   agent_run_cancelled: "cancelled",
+  build_decision_required: "waiting",
   workflow_failed: "failed",
 });
+
+export const runProgressEvents = [
+  "agent_run_queued",
+  "agent_run_started",
+  "agent_run_recovered",
+  "agent_run_cancellation_requested",
+  "workflow_progress",
+  "build_resumed",
+  "build_retry_scheduled",
+  "stage_retry_scheduled",
+  ...Object.keys(terminalRunEvents),
+];
 
 export function runTerminalStatus(eventType) {
   return Object.hasOwn(terminalRunEvents, eventType) ? terminalRunEvents[eventType] : null;

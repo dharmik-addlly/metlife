@@ -126,9 +126,7 @@ class GenerationReuseTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_identical_pass_and_rejection_reuse_only_exact_review_inputs(self):
         candidate = dataset()
-        request = AIRequest(
-            "Review", (), (), SyntheticDataset, "fixture", "v1", "low"
-        )
+        request = AIRequest("Review", (), (), SyntheticDataset, "fixture", "v1", "low")
         for status in ("covered", "missing"):
             with self.subTest(status=status):
                 storage = MemoryArtifactStorage()
@@ -220,9 +218,7 @@ class GenerationReuseTests(unittest.IsolatedAsyncioTestCase):
         provider.generate.side_effect = ProviderUnavailableError(
             "provider_invalid_response"
         )
-        request = AIRequest(
-            "Review", (), (), SyntheticDataset, "fixture", "v1", "low"
-        )
+        request = AIRequest("Review", (), (), SyntheticDataset, "fixture", "v1", "low")
         storage = MemoryArtifactStorage()
         for _ in range(2):
             with self.assertRaises(InvalidReviewResponseError):

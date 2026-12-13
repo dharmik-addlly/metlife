@@ -60,10 +60,13 @@ async def import_dataset(
     scope = await ConversationScopeService.load_visible(
         session, principal, system_id, conversation_id=conversation_id
     )
+    assert scope.version is not None
+    if save and scope.version.id != scope.system.working_version_id:
+        raise ConflictError("Test data can only be saved to the working version.")
     _, obj = await approved_input(
         session,
         system_id,
-        scope.system.working_version_id,
+        scope.version.id,
         "entity_relationship_design",
     )
     model = EntityRelationshipDesign.model_validate_json(

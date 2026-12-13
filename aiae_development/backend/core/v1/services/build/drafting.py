@@ -225,12 +225,13 @@ def _recover_build_attempt(
         )
 
     resume_path = checkpoint_path(executor_sha)
-    previous_executor_path = None
-    if previous and previous.checks[-1].executor_sha256:
-        previous_executor_path = checkpoint_path(previous.checks[-1].executor_sha256)
+    previous_executor = previous.checks[-1].executor_sha256 if previous else None
+    previous_path = None
+    if previous_executor and previous_executor != executor_sha and agent_run_id is None:
+        previous_path = checkpoint_path(previous_executor)
     state = recover_checkpoint(
         resume_path,
-        None if agent_run_id else previous_executor_path,
+        previous_path,
         source_reference,
         reviewed_qa=reviewed_qa,
         pending_review_matches=pending_review_matches,
@@ -241,19 +242,14 @@ def _recover_build_attempt(
 
     # Before budgets were removed from the identity, the configured limits or the
     # previous defaults were included immediately before the executor hash.
-    for turns, seconds in (
-        (settings.AIAE_BUILD_AGENT_TURNS, settings.AIAE_BUILD_AGENT_SECONDS),
-        (16, 600),
-    ):
+    configured = (settings.AIAE_BUILD_AGENT_TURNS, settings.AIAE_BUILD_AGENT_SECONDS)
+    for turns, seconds in dict.fromkeys((configured, (16, 600))):
         legacy_path = checkpoint_path(str(turns) + str(seconds) + executor_sha)
-        if legacy_path.is_file():
-            state = recover_checkpoint(
-                legacy_path, None, source_command_id=agent_run_id
-            )
-            if state is not None:
-                save_snapshot(resume_path, state)
-                legacy_path.unlink()
-                return resume_path, state, pending_review_sha
+        state = recover_checkpoint(legacy_path, None, source_command_id=agent_run_id)
+        if state is not None:
+            save_snapshot(resume_path, state)
+            legacy_path.unlink(missing_ok=True)
+            return resume_path, state, pending_review_sha
     return resume_path, None, pending_review_sha
 
 

@@ -70,18 +70,29 @@ async def load_lifecycle_summary(
     current_stage: str,
 ) -> dict:
     """Return the current artifact, approval and run records for each stage."""
-    artifact_query = (
-        select(Artifact.id)
+    ranked = (
+        select(
+            Artifact.id,
+            func.row_number()
+            .over(
+                partition_by=Artifact.kind,
+                order_by=(Artifact.artifact_revision.desc(), Artifact.id.desc()),
+            )
+            .label("rank"),
+        )
         .where(
             Artifact.system_id == system_id,
             Artifact.introduced_in_version_id == version_id,
             Artifact.kind.in_(REVIEWED_KINDS),
         )
-        .distinct(Artifact.kind)
-        .order_by(Artifact.kind, Artifact.artifact_revision.desc(), Artifact.id.desc())
+        .subquery()
     )
     artifacts = list(
-        await session.scalars(select(Artifact).where(Artifact.id.in_(artifact_query)))
+        await session.scalars(
+            select(Artifact)
+            .join(ranked, Artifact.id == ranked.c.id)
+            .where(ranked.c.rank == 1)
+        )
     )
     return {
         "current_stage": current_stage,

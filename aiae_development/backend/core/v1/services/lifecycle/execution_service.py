@@ -130,7 +130,7 @@ class ExecutionService:
         try:
             await session.execute(
                 update(Execution)
-                .where(Execution.id == handle.id)
+                .where(Execution.id == handle.id, Execution.status != "succeeded")
                 .values(
                     status="failed",
                     state_version=Execution.state_version + 1,

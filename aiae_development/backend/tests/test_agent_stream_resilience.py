@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
@@ -23,14 +24,20 @@ from tests.agent_stream_fakes import (
 from utils.v1.errors import AuthorizationError
 
 
+class StreamRequest:
+    def __init__(self, *, disconnected: bool = False) -> None:
+        self.disconnected = disconnected
+
+    async def is_disconnected(self) -> bool:
+        return self.disconnected
+
+
 class AgentStreamResilienceTests(AgentStreamApiCase):
     async def test_long_step_sends_keepalive_until_next_event(self) -> None:
-        class ConnectedRequest:
-            async def is_disconnected(self) -> bool:
-                return False
+        release = asyncio.Event()
 
         async def events() -> AsyncIterator[AgentStreamEvent]:
-            await asyncio.sleep(0.01)
+            await release.wait()
             yield AgentStreamEvent(name="clarification_completed", data={})
 
         prepared = PreparedAgentStream(
@@ -39,17 +46,116 @@ class AgentStreamResilienceTests(AgentStreamApiCase):
             updates=_iterator([]),
         )
         with patch(
-            "core.v1.api.agents.agent_stream_api._STREAM_HEARTBEAT_SECONDS",
-            0.001,
+            "core.v1.api.agents.agent_stream_api._STREAM_HEARTBEAT_SECONDS", 0.001
         ):
-            chunks = [
-                chunk
-                async for chunk in _event_body(
-                    ConnectedRequest(), prepared, self.system_id
-                )
-            ]
-        self.assertIn(b": keepalive\n\n", chunks)
+            async with (
+                asyncio.timeout(5),
+                aclosing(
+                    _event_body(StreamRequest(), prepared, self.system_id)
+                ) as body,
+            ):
+                self.assertEqual(await anext(body), b": keepalive\n\n")
+                release.set()
+                chunks = [chunk async for chunk in body]
         self.assertIn(b"event: clarification_completed", chunks[-1])
+
+    async def test_close_after_keepalive_drains_finished_producer_failure(self) -> None:
+        release, failed = asyncio.Event(), asyncio.Event()
+
+        async def events() -> AsyncIterator[AgentStreamEvent]:
+            yield AgentStreamEvent(name="clarification_started", data={})
+            await release.wait()
+            failed.set()
+            raise RuntimeError("Producer failed after the keepalive")
+
+        prepared = PreparedAgentStream(
+            conversation_id=self.conversation_id,
+            events=events(),
+            updates=_iterator([]),
+        )
+        loop = asyncio.get_running_loop()
+        previous_handler = loop.get_exception_handler()
+        unhandled = []
+        loop.set_exception_handler(lambda _loop, context: unhandled.append(context))
+        try:
+            with patch(
+                "core.v1.api.agents.agent_stream_api._STREAM_HEARTBEAT_SECONDS", 0.001
+            ):
+                async with (
+                    asyncio.timeout(5),
+                    aclosing(
+                        _event_body(StreamRequest(), prepared, self.system_id)
+                    ) as body,
+                ):
+                    self.assertIn(b"event: clarification_started", await anext(body))
+                    self.assertEqual(await anext(body), b": keepalive\n\n")
+                    release.set()
+                    await failed.wait()
+        finally:
+            loop.set_exception_handler(previous_handler)
+        self.assertEqual(unhandled, [])
+
+    async def test_idle_disconnect_cancels_the_event_producer(self) -> None:
+        release, closed = asyncio.Event(), asyncio.Event()
+        request = StreamRequest()
+
+        async def events() -> AsyncIterator[AgentStreamEvent]:
+            yield AgentStreamEvent(name="clarification_started", data={})
+            try:
+                await release.wait()
+            finally:
+                closed.set()
+
+        prepared = PreparedAgentStream(
+            conversation_id=self.conversation_id,
+            events=events(),
+            updates=_iterator([]),
+        )
+        with patch(
+            "core.v1.api.agents.agent_stream_api._STREAM_HEARTBEAT_SECONDS", 0.001
+        ):
+            async with (
+                asyncio.timeout(5),
+                aclosing(_event_body(request, prepared, self.system_id)) as body,
+            ):
+                self.assertIn(b"event: clarification_started", await anext(body))
+                self.assertEqual(await anext(body), b": keepalive\n\n")
+                request.disconnected = True
+                with self.assertRaises(StopAsyncIteration):
+                    await anext(body)
+        self.assertTrue(closed.is_set())
+
+    async def test_stream_releases_updates_when_event_cleanup_fails(self) -> None:
+        closed = []
+
+        async def events():
+            try:
+                yield AgentStreamEvent(name="clarification_started", data={})
+            finally:
+                closed.append("events")
+                raise RuntimeError("Event cleanup failed")
+
+        async def updates():
+            try:
+                yield {}
+            finally:
+                closed.append("updates")
+
+        async def release():
+            closed.append("lease")
+
+        event_stream, update_stream = events(), updates()
+        await anext(event_stream)
+        await anext(update_stream)
+        prepared = PreparedAgentStream(
+            conversation_id=self.conversation_id,
+            events=event_stream,
+            updates=update_stream,
+            on_close=release,
+        )
+        with self.assertRaisesRegex(RuntimeError, "Event cleanup failed"):
+            await prepared.aclose()
+        self.assertEqual(closed, ["events", "updates", "lease"])
 
     async def test_unknown_action_and_cross_action_fields_are_rejected(self) -> None:
         unknown = await self._post({"action": "unknown"}, FakeGraph([]))
@@ -90,10 +196,6 @@ class AgentStreamResilienceTests(AgentStreamApiCase):
         self.assertNotIn("private key", response.text.lower())
 
     async def test_disconnect_closes_prepared_stream(self) -> None:
-        class DisconnectedRequest:
-            async def is_disconnected(self) -> bool:
-                return True
-
         closed = False
 
         async def events() -> AsyncIterator[AgentStreamEvent]:
@@ -112,7 +214,7 @@ class AgentStreamResilienceTests(AgentStreamApiCase):
         chunks = [
             chunk
             async for chunk in _event_body(
-                DisconnectedRequest(),
+                StreamRequest(disconnected=True),
                 prepared,
                 self.system_id,
             )
@@ -123,10 +225,6 @@ class AgentStreamResilienceTests(AgentStreamApiCase):
         self.assertTrue(closed)
 
     async def test_code_stream_failure_identifies_run(self) -> None:
-        class ConnectedRequest:
-            async def is_disconnected(self) -> bool:
-                return False
-
         async def events() -> AsyncIterator[AgentStreamEvent]:
             yield AgentStreamEvent(name="code_run_started", data={})
             raise RuntimeError("secret provider failure")
@@ -140,7 +238,7 @@ class AgentStreamResilienceTests(AgentStreamApiCase):
         )
         chunks = [
             chunk
-            async for chunk in _event_body(ConnectedRequest(), prepared, self.system_id)
+            async for chunk in _event_body(StreamRequest(), prepared, self.system_id)
         ]
         failure = parse_sse(b"".join(chunks).decode())[-1]
         self.assertEqual(failure[0], "workflow_failed")

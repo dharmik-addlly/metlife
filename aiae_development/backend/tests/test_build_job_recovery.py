@@ -557,12 +557,15 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
             await self.worker.run_once()
             await self.session.refresh(run)
             self.assertEqual(run.status, "queued")
-            self.assertIsNone(run.lease_expires_at)
+            self.assertGreater(run.lease_expires_at, datetime.now(UTC))
+            self.assertFalse(await self.worker.run_once())
             self.assertEqual(self.draft.await_count, 1)
             self.assertEqual(await self.alerts(), [])
         finally:
             await lock.release()
 
+        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
         self.draft.side_effect = None
         await self.worker.run_once()
         await self.session.refresh(run)
@@ -573,26 +576,25 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         )
         self.assertEqual(len(list(messages)), 1)
 
-    async def test_repeated_provider_failures_are_immediately_eligible_until_stop(self):
+    async def test_repeated_provider_failures_pause_after_the_retry_budget(self):
         run = await self.submit()
-        system_id, run_id = run.system_id, run.id
         categories = (
             "provider_quota",
             "provider_invalid_response",
             "provider_output_truncated",
         )
-        for index, category in enumerate(categories * 2):
+        for index, category in enumerate(categories):
             self.draft.side_effect = ProviderUnavailableError(category)
             await self.worker.run_once()
             await self.session.refresh(run)
             self.assertEqual(run.status, "queued")
             self.assertIsNone(run.lease_expires_at)
             self.assertEqual(run.attempt_count, index + 1)
-        await AgentRunService.cancel(self.session, self.principal, system_id, run_id)
-        self.assertFalse(await self.worker.run_once())
+        self.draft.side_effect = ProviderUnavailableError("provider_invalid_response")
+        await self.worker.run_once()
         await self.session.refresh(run)
-        self.assertEqual(run.status, "cancelled")
-        self.assertEqual(await self.alerts(), [])
+        self.assertEqual((run.status, run.attempt_count), ("failed", 4))
+        self.assertFalse(await self.worker.run_once())
 
     async def test_business_answer_resumes_once_and_reaches_generation(self):
         data = (await self.client.get(self.decisions_url)).json()
@@ -775,6 +777,34 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         self.assertEqual((run.status, run.attempt_count), ("failed", 2))
         self.assertEqual(run.error_code, "build_checks_failed")
         self.assertFalse(await self.worker.run_once())
+
+    async def test_only_new_task_completion_restores_build_retry_budget(self):
+        run = await self.submit()
+        self.draft.side_effect = ProviderUnavailableError("provider_invalid_response")
+
+        async def complete_task(task_id):
+            await AgentRunStore.append(
+                self.session,
+                run,
+                "workflow_progress",
+                {"step": "task_completed", "task_id": task_id},
+            )
+            await self.session.commit()
+
+        await complete_task("TASK-001")
+        for _ in range(3):
+            await self.worker.run_once()
+            await self.session.refresh(run)
+            self.assertEqual(run.status, "queued")
+        await complete_task("TASK-002")
+        for _ in range(3):
+            await self.worker.run_once()
+            await self.session.refresh(run)
+            self.assertEqual(run.status, "queued")
+        await complete_task("TASK-002")
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "failed")
 
     async def test_answer_arriving_before_worker_records_block_is_used(self):
         snapshot = (await self.client.get(self.decisions_url)).json()

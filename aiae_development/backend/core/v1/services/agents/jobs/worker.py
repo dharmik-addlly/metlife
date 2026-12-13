@@ -23,6 +23,7 @@ from core.v1.services.agents.jobs.build_runs import (
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.worker_state import (
     AgentRunCancellationRequested,
+    AgentRunLeaseLost,
     AgentRunWorkerState,
 )
 from core.v1.services.agents.runtime.contracts import AIProvider
@@ -124,11 +125,11 @@ class AgentRunWorker(AgentRunWorkerState):
         run_id = run.id
         try:
             await self._run_owned(run)
-        except asyncio.CancelledError:
-            raise
         except AgentRunCancellationRequested:
             await self._cancel(run_id)
-        except BaseException as error:
+        except AgentRunLeaseLost:
+            logger.info("Released lost agent run lease: run_id=%s", run_id)
+        except Exception as error:
             await self._fail(run_id, error)
         return True
 
@@ -152,24 +153,22 @@ class AgentRunWorker(AgentRunWorkerState):
 
     async def _execute_owned(self, run: AgentRun) -> None:
         """Resolve the claimed identity and execute its workflow."""
-        provider_context = (
-            nullcontext(None)
-            if run.action in {"start_final_tests", "decide_final_tests"}
-            else self._provider_factory()
-        )
-        async with (
-            provider_context as provider,
-            self._database.session() as session,
-        ):
+        async with self._database.session() as session:
             claimed = await session.scalar(
                 select(AgentRun).where(AgentRun.id == run.id)
             )
-            if claimed is None:
-                raise RuntimeError("Claimed agent run disappeared.")
+            self._require_live_lease(claimed)
+            assert claimed is not None
             principal = await AuthService.resolve_worker_principal(
                 session, claimed.created_by_id, claimed.system_id
             )
-            await self.execute_claimed(session, claimed, principal, provider)
+            provider_context = (
+                nullcontext(None)
+                if claimed.action in {"start_final_tests", "decide_final_tests"}
+                else self._provider_factory()
+            )
+            async with provider_context as provider:
+                await self.execute_claimed(session, claimed, principal, provider)
 
     async def execute_claimed(
         self,

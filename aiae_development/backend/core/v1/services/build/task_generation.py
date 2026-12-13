@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from time import perf_counter
 from typing import Literal
 from uuid import UUID
@@ -74,11 +74,12 @@ from core.v1.services.lifecycle.generation_failures import (
     record_provider_failure,
 )
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
-from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.artifact_storage import ArtifactStorage, StoredArtifactObject
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
-from model.database.v1 import GitHubConnection
-from utils.v1.enum import ArtifactClassification
+from model.database.v1 import ArtifactObject, GitHubConnection
+from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+from utils.v1.enum import ArtifactClassification, ArtifactStorageStatus
 from utils.v1.errors import (
     BuildChecksFailedError,
     ConflictError,
@@ -97,20 +98,69 @@ def _task_response_error(error: BaseException) -> bool:
     }
 
 
+@dataclass(slots=True)
+class _TaskArtifactCache:
+    """Keep one candidate per Build run while its stored identity still matches."""
+
+    head: tuple[UUID, StoredArtifactObject, str, BuildBundle] | None = None
+
+    async def read(
+        self, artifact_id: UUID, obj: ArtifactObject, storage: ArtifactStorage
+    ) -> tuple[str, BuildBundle]:
+        """Read and verify a candidate once for each stored identity."""
+        stored = StoredArtifactObject(
+            container_name=obj.container_name,
+            object_key=obj.object_key,
+            blob_version_id=obj.blob_version_id,
+            checksum_sha256=obj.checksum_sha256,
+            content_type=obj.content_type,
+            size_bytes=obj.size_bytes,
+        )
+        if (
+            obj.storage_status == ArtifactStorageStatus.AVAILABLE
+            and self.head is not None
+            and self.head[:2] == (artifact_id, stored)
+        ):
+            return self.head[2], self.head[3]
+        content = (await ArtifactEvidenceService.read_verified(storage, obj)).decode()
+        bundle = BuildBundle.model_validate_json(content)
+        self.head = (artifact_id, stored, content, bundle)
+        return content, bundle
+
+    def remember_saved(
+        self,
+        artifact_id: UUID,
+        stored: StoredArtifactObject,
+        content: str,
+        bundle: BuildBundle,
+    ) -> None:
+        """Remember the bytes from a committed save when its receipt matches."""
+        data = content.encode("utf-8")
+        if (
+            len(data) == stored.size_bytes <= DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+            and hashlib.sha256(data).hexdigest() == stored.checksum_sha256
+        ):
+            self.head = (artifact_id, stored, content, bundle)
+        else:
+            self.head = None
+
+
 async def task_prior(
     session: AsyncSession,
     system_id: UUID,
     evidence: ApprovedEvidence,
     storage: ArtifactStorage,
+    cache: _TaskArtifactCache,
 ) -> tuple[PriorEvidence | None, BuildBundle | None]:
     """Load the actual latest task artifact for optimistic persistence and recovery."""
     row = await latest_artifact_object(
         session, system_id, evidence.system_version_id, "task_build_candidate"
     )
     if row is None:
+        cache.head = None
         return None, None
     artifact, obj = row
-    content = (await ArtifactEvidenceService.read_verified(storage, obj)).decode()
+    content, bundle = await cache.read(artifact.id, obj, storage)
     prior = PriorEvidence(
         artifact_id=artifact.id,
         object_id=obj.id,
@@ -124,7 +174,6 @@ async def task_prior(
             content=content,
         ),
     )
-    bundle = BuildBundle.model_validate_json(content)
     return prior, bundle if bundle.inputs == input_manifest(evidence) else None
 
 
@@ -138,25 +187,28 @@ async def persist_task(
     correlation_id: UUID,
     result: AIResult[BuildBundle],
     handle: ExecutionHandle,
+    *,
+    cache: _TaskArtifactCache,
 ) -> RequirementsArtifactResponse:
     """Persist checked or failed task evidence before any remote mutation."""
     task = result.output.task_execution
     assert task is not None
     try:
+        content = result.output.model_dump_json()
         staged = await GeneratedArtifactService.stage_json(
-            storage, result.output.model_dump_json(), session=session, handle=handle
+            storage, content, session=session, handle=handle
         )
     except BaseException:
         await fail_staging(session, handle)
         raise
-    return await ArtifactPersistence.persist(
+    response = await ArtifactPersistence.persist(
         session,
         principal,
         system_id,
         conversation_id,
         evidence,
         RenderedDeliverable(
-            markdown=result.output.model_dump_json(),
+            markdown=content,
             work_items=(),
             message_body=task.task_id + ": " + result.output.status,
         ),
@@ -173,6 +225,10 @@ async def persist_task(
         media_type="application/json",
         file_extension=".json",
     )
+    cache.remember_saved(
+        response.artifact_id, staged.stored_object, content, result.output
+    )
+    return response
 
 
 async def _load_task_history(
@@ -182,6 +238,8 @@ async def _load_task_history(
     evidence: ApprovedEvidence,
     storage: ArtifactStorage,
     revision_head: str | None = None,
+    *,
+    cache: _TaskArtifactCache,
 ) -> tuple[
     PriorEvidence | None,
     dict[str, tuple[UUID, BuildBundle]],
@@ -190,13 +248,14 @@ async def _load_task_history(
     """Reconstruct the latest task per ID from the exact approved artifact chain."""
     from core.v1.services.github.task_delivery import TaskBuildReader
 
-    prior, cursor = await task_prior(session, system_id, evidence, storage)
+    prior, cursor = await task_prior(session, system_id, evidence, storage, cache)
     if prior is None:
         return None, {}, []
     cursor_id = prior.artifact_id
     records: dict[str, tuple[UUID, BuildBundle]] = {}
     at_head = []
     visited: set[UUID] = set()
+    manifest = input_manifest(evidence)
     while cursor is not None and (execution := cursor.task_execution) is not None:
         if cursor_id in visited:
             raise ConflictError("Task artifact history contains a cycle.")
@@ -214,7 +273,7 @@ async def _load_task_history(
         cursor = await TaskBuildReader.bundle(
             session, principal, system_id, cursor_id, storage
         )
-        if cursor.inputs != input_manifest(evidence):
+        if cursor.inputs != manifest:
             raise ConflictError(
                 "Task predecessor belongs to a different approved baseline."
             )
@@ -390,6 +449,7 @@ async def draft_task_series(
             "and GITHUB_AUTO_DELIVERY=true. For explicit Git-free evaluation set "
             "AIAE_BUILD_TASK_DELIVERY_REQUIRED=false."
         )
+    artifact_cache = _TaskArtifactCache()
     prior, records, head_attempts = await _load_task_history(
         session,
         principal,
@@ -397,6 +457,7 @@ async def draft_task_series(
         evidence,
         storage,
         bound.base_sha if use_git and evidence.review_messages else None,
+        cache=artifact_cache,
     )
     replace_base = bool(
         use_git
@@ -644,7 +705,9 @@ async def draft_task_series(
                         "Saved task differs from the current dependency chain."
                     )
             else:
-                prior, latest = await task_prior(session, system_id, evidence, storage)
+                prior, latest = await task_prior(
+                    session, system_id, evidence, storage, artifact_cache
+                )
                 # Each retry owns its saved candidate. The last delivered bundle
                 # remains the common ancestor for integrating sibling changes.
                 saved_retries = {
@@ -885,6 +948,7 @@ async def draft_task_series(
                     correlation_id,
                     result,
                     handle,
+                    cache=artifact_cache,
                 )
                 artifact_id, bundle = response.artifact_id, result.output
                 await asyncio.to_thread(

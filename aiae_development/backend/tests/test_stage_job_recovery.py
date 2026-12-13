@@ -119,21 +119,23 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(events.count("stage_retry_scheduled"), 1)
         self.assertEqual(self.progress_events.count("waiting_for_answers"), 1)
 
-    async def test_unusable_verdict_keeps_retrying_its_checkpoint_then_recovers(self):
+    async def test_unusable_verdict_preserves_checkpoint_and_stops_after_budget(self):
         run = await self.submit()
         with patch.object(
             self.provider, "generate", side_effect=InvalidReviewResponseError()
         ):
-            for attempt in range(1, 8):
+            for attempt in range(1, 4):
                 await self.execute(run)
                 self.assertEqual(run.status, "queued")
                 self.assertTrue(run.request_payload["_recovery_checkpoint_id"])
                 self.assertEqual(run.attempt_count, attempt)
                 self.assertIsNone(run.lease_expires_at)
-        await self.execute(run)
-        self.assertEqual(run.status, "waiting_human")
-        self.assertEqual(run.attempt_count, 8)
-        self.assertEqual(self.progress_events.count("waiting_for_answers"), 1)
+            await self.execute(run)
+            self.assertEqual(run.status, "failed")
+            self.assertEqual(run.attempt_count, 4)
+            self.assertTrue(run.request_payload["_recovery_checkpoint_id"])
+        self.assertFalse(await self.worker.run_once())
+        self.assertNotIn("waiting_for_answers", self.progress_events)
 
     async def test_provider_outage_retries_again_immediately(self):
         run = await self.submit()

@@ -99,19 +99,17 @@ async def generate_checked(
                 "the_provider_response_did_not_match_the",
                 error_message=getattr(error, "detail", error.message),
             )
-            if resume_source_repair and repair_checkpoint is not None:
-                if saved and corrections:
-                    saved["provider_feedback"] = feedback
-                    write_text_atomic(repair_checkpoint, json.dumps(saved))
-                    if attempt == max_attempts - 1:
-                        # A malformed reply supplies no replacement for the previous
-                        # source proposal. Only a typed, saved candidate can resume.
-                        with suppress(ValueError):
-                            request.response_schema.model_validate(saved["candidate"])
-                            raise SavedBuildRepairError(
-                                "provider_invalid_response",
-                                message="The source repair and feedback are saved.",
-                            ) from error
+            if resume_source_repair and repair_checkpoint and saved and corrections:
+                saved["provider_feedback"] = feedback
+                write_text_atomic(repair_checkpoint, json.dumps(saved))
+                if attempt == max_attempts - 1:
+                    # Resume only a saved proposal that still matches the schema.
+                    with suppress(ValueError):
+                        request.response_schema.model_validate(saved["candidate"])
+                        raise SavedBuildRepairError(
+                            "provider_invalid_response",
+                            message="The source repair and feedback are saved.",
+                        ) from error
             if attempt == max_attempts - 1:
                 raise
             current = replace(

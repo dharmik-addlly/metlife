@@ -349,7 +349,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         cancelled = asyncio.Event()
         real_timeout = asyncio.timeout
 
-        async def stalled(request):
+        async def stalled(request, on_text=None):
             try:
                 await asyncio.Future()
             finally:
@@ -365,6 +365,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         ):
             await provider.generate(self.request())
         self.assertTrue(cancelled.is_set())
+        self.assertEqual(caught.exception.error_code, "provider_timeout")
         self.assertIn("time budget", caught.exception.detail)
 
     async def test_provider_uses_vertex_v1_and_structured_output(self) -> None:
@@ -618,6 +619,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         cases = (
             (400, "provider_invalid_request"),
             (401, "provider_authentication"),
+            (404, "provider_invalid_request"),
             (429, "provider_quota"),
         )
 
@@ -639,9 +641,17 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                     await provider.generate(self.request())
                 self.assertEqual(raised.exception.error_code, expected_code)
                 self.assertNotIn("sensitive upstream detail", str(raised.exception))
-                if status_code == 400:
+                if status_code in {400, 404}:
                     self.assertIn("rejected the request", raised.exception.message)
                     self.assertFalse(raised.exception.recoverable)
+
+    async def test_local_adapter_error_is_not_treated_as_a_provider_outage(self):
+        provider = GeminiAIProvider(
+            self.config,
+            client_factory=client_factory_with_error(RuntimeError("local adapter bug")),
+        )
+        with self.assertRaisesRegex(RuntimeError, "local adapter bug"):
+            await provider.generate(self.request())
 
     async def test_provider_maps_safety_block_without_exposing_feedback(self) -> None:
         response = FakeResponse(

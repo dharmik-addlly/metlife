@@ -381,7 +381,24 @@ class ArtifactUploadServiceTests(
         self.assertEqual(after, before)
         self.assertEqual(self._stored_files(), [])
 
-    async def test_cleanup_runs_and_preserves_error_when_rollback_fails(self) -> None:
+    async def test_committed_upload_survives_a_lost_commit_acknowledgement(self):
+        commit = self.session.commit
+
+        async def commit_then_disconnect():
+            await commit()
+            raise ForcedArtifactCommitFailure("commit response lost")
+
+        with patch.object(self.session, "commit", side_effect=commit_then_disconnect):
+            saved = await self._upload()
+        obj = await self.session.scalar(
+            select(ArtifactObject)
+            .join(Artifact)
+            .where(Artifact.system_id == self.system.id)
+        )
+        self.assertEqual(obj.artifact_id, saved.id)
+        self.assertEqual(self._stored_files()[0].read_bytes(), b"requirements")
+
+    async def test_unknown_commit_retains_bytes_when_rollback_fails(self) -> None:
         with (
             patch.object(
                 self.session,
@@ -401,7 +418,7 @@ class ArtifactUploadServiceTests(
         ):
             await self._upload()
 
-        self.assertEqual(self._stored_files(), [])
+        self.assertEqual(self._stored_files()[0].read_bytes(), b"requirements")
 
     async def _create_system(self):
         return await SystemService.create(

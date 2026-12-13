@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runTerminalStatus, updateRunProgress } from "../src/features/context/runProgress.js";
+import { runProgressEvents, runTerminalStatus, updateRunProgress } from "../src/features/context/runProgress.js";
 
 test("a terminal failure stops the active step without duplicating the error in history", () => {
   const queued = updateRunProgress([], 1, { message: "Queued" }, "agent_run_queued");
@@ -10,6 +10,15 @@ test("a terminal failure stops the active step without duplicating the error in 
   assert.deepEqual(stopped.map(({ message, status }) => [message, status]), [
     ["Queued", "done"], ["Checking fixture counts", "failed"],
   ]);
+});
+
+test("the live view subscribes to recovery, Stop and business decision events", () => {
+  for (const event of ["agent_run_recovered", "build_resumed", "build_retry_scheduled", "agent_run_cancellation_requested"]) {
+    assert.ok(runProgressEvents.includes(event));
+    assert.equal(runTerminalStatus(event), null);
+  }
+  assert.ok(runProgressEvents.includes("build_decision_required"));
+  assert.equal(runTerminalStatus("build_decision_required"), "waiting");
 });
 
 test("a scheduled retry keeps running, but worker outcomes end progress even without a message", () => {

@@ -3,6 +3,8 @@
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
+from sqlalchemy import select
+
 from core.v1.services.agents.runtime.quality_review import InvalidReviewResponseError
 from core.v1.services.build.correction_review import CorrectionCriteria
 from core.v1.services.build.schemas import BuildReview, ProjectFile
@@ -14,6 +16,7 @@ from core.v1.services.build.validation import (
     source_contract,
 )
 from core.v1.services.github.task_delivery import qualified_task_build
+from model.database.v1 import Artifact, ArtifactObject
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import _agent_result
 from tests.test_github_build_delivery import GitHubDeliveryCase
@@ -195,8 +198,23 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
                 independent_plan,
             ),
             patch(__name__ + ".source_contract", independent_plan),
+            patch.object(self.storage, "stream", wraps=self.storage.stream) as stream,
         ):
             first = await self._stream({"action": "start_build"})
+            saved_keys = set(
+                await self.session.scalars(
+                    select(ArtifactObject.object_key)
+                    .join(Artifact)
+                    .where(
+                        Artifact.system_id == self.sid,
+                        Artifact.kind == "task_build_candidate",
+                    )
+                )
+            )
+            self.assertTrue(saved_keys)
+            self.assertFalse(
+                saved_keys & {call.args[0] for call in stream.call_args_list}
+            )
             self.assertIn("task_needs_repair", first.text)
             if review_failure:
                 self.assertIn("waiting_for_build_approval", first.text)

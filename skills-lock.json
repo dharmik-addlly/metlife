@@ -1,5 +1,33 @@
 {
   "skills": {
+    "absolute-debt": {
+      "commit": "11cd3841183482e1753dec81763a8be6fdd97053",
+      "computedHash": "dbcb045b7029ac062e1c6b8dec2644b6b2b4eb1d5d9b8359a68faa7e4cd9b547",
+      "skillPath": "skills/absolute-debt/SKILL.md",
+      "source": "dhruvjainin/absolute",
+      "sourceType": "github"
+    },
+    "absolute-deflake": {
+      "commit": "11cd3841183482e1753dec81763a8be6fdd97053",
+      "computedHash": "2e7924522153b3b6bf5fc24ad2d15bae4437e945779e75113876aa91cd77bdfd",
+      "skillPath": "skills/absolute-deflake/SKILL.md",
+      "source": "dhruvjainin/absolute",
+      "sourceType": "github"
+    },
+    "absolute-prune": {
+      "commit": "11cd3841183482e1753dec81763a8be6fdd97053",
+      "computedHash": "f8634bb2b3a990164b8fb66098a4eff087d51a574607b4b00e67017e323f2ea8",
+      "skillPath": "skills/absolute-prune/SKILL.md",
+      "source": "dhruvjainin/absolute",
+      "sourceType": "github"
+    },
+    "absolute-simplify": {
+      "commit": "11cd3841183482e1753dec81763a8be6fdd97053",
+      "computedHash": "af31ad5d6022d361387ee5c8489fd99ef02d8d763711312638b3be9869317559",
+      "skillPath": "skills/absolute-simplify/SKILL.md",
+      "source": "dhruvjainin/absolute",
+      "sourceType": "github"
+    },
     "systematic-debugging": {
       "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
       "computedHash": "79ff0583175346e39431b0dc713b223edd1bd7a7ea2b6c8b78b2fb9a3fed6782",

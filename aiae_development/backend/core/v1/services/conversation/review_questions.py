@@ -26,6 +26,7 @@ REVIEW_TITLES = {
 @dataclass(frozen=True, slots=True)
 class ReviewQuestion:
     """A question attached to one saved artifact revision."""
+
     label: str
     title: str
     revision: int

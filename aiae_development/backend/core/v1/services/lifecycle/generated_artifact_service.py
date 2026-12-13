@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.lifecycle.evidence_queries import artifact_for_stored_object
 from core.v1.services.lifecycle.execution_service import ExecutionHandle
 from core.v1.storage.artifact_storage import ArtifactStorage, StoredArtifactObject
 from core.v1.storage.bytes_reader import BytesAsyncReader
@@ -220,6 +221,11 @@ class GeneratedArtifactService:
     ) -> None:
         """Delete staged content and close its recovery marker after failure."""
         try:
+            if (
+                await artifact_for_stored_object(session, staged.stored_object)
+                is not None
+            ):
+                return
             await storage.delete(staged.stored_object.object_key)
         except Exception:
             logger.exception(

@@ -6,6 +6,7 @@ client disconnects.
 """
 
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -57,16 +58,15 @@ class PreparedAgentStream:
     async def aclose(self) -> None:
         """Close prepared agent stream and release its resources."""
         close, self.on_close = self.on_close, None
-        try:
-            close_events = getattr(self.events, "aclose", None)
-            if close_events is not None:
-                await close_events()
+        async with AsyncExitStack() as cleanup:
+            if close is not None:
+                cleanup.push_async_callback(close)
             close_updates = getattr(self.updates, "aclose", None)
             if close_updates is not None:
-                await close_updates()
-        finally:
-            if close is not None:
-                await close()
+                cleanup.push_async_callback(close_updates)
+            close_events = getattr(self.events, "aclose", None)
+            if close_events is not None:
+                cleanup.push_async_callback(close_events)
 
 
 @dataclass(frozen=True, slots=True)

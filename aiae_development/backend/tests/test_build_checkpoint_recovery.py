@@ -36,7 +36,10 @@ from core.v1.services.build.validation import (
     files_hash,
     validate_files,
 )
-from core.v1.services.build.verification_generation import verification_policy
+from core.v1.services.build.verification_generation import (
+    verification_checkpoint,
+    verification_policy,
+)
 from model.api.v1.code_change import CodeReviewAssessment
 from tests.build_fixture import build_evidence
 from tests.build_runtime_fixture import build_test_profile
@@ -471,6 +474,65 @@ class BuildCheckpointRecoveryTests(unittest.TestCase):
                 save_snapshot(prior, ineligible)
                 self.assertIsNone(lookup("updated policy", owner)[1])
 
+    def test_source_pointer_without_a_readable_draft_defers_to_other_recovery(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "resume" / ("a" * 64 + ".json")
+            current = source.with_name("b" * 64 + ".json")
+            ref = source_reference_path(root, {"scope": "one"})
+            empty = BuildCheckpoint(workspace_key="a" * 32, phase="coding")
+            save_snapshot(source, empty)
+            save_source_reference(ref, source)
+            # Exact resumption can still use a coding journal before the first edit.
+            self.assertEqual(recover_checkpoint(source, None), empty)
+            self.assertIsNone(recover_checkpoint(current, None, ref))
+            for malformed in (b"{", b'{"workspace_key":"invalid"}'):
+                with self.subTest(snapshot=malformed):
+                    source.write_bytes(malformed)
+                    self.assertIsNone(recover_checkpoint(current, None, ref))
+                    with self.assertRaises(ValueError):
+                        recover_checkpoint(source, None)
+                    self.assertEqual(source.read_bytes(), malformed)
+                    self.assertFalse(current.exists())
+
+    def test_empty_source_hint_preserves_historical_checkpoint_recovery(self):
+        request, runtime = initial_request(build_evidence()), build_test_profile()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = BuildConfig(_env_file=None, AIAE_BUILD_ROOT=root)
+            reference = source_reference_path(root, {"scope": "one"})
+            recorded = []
+
+            def locate(*args, **kwargs):
+                path = verification_checkpoint(*args, **kwargs)
+                recorded.append(path)
+                return path
+
+            def recover():
+                return _recover_build_attempt(
+                    request, runtime, settings, "image", None, reference, None, None
+                )
+
+            with patch(
+                "core.v1.services.build.drafting.verification_checkpoint", locate
+            ):
+                current, _, _ = recover()
+            self.assertEqual(len(recorded), len(set(recorded)))
+            historical = recorded[-1]
+            self.assertNotEqual(current, historical)
+            valid = BuildCheckpoint(
+                workspace_key="c" * 32, project=project(), phase="checks"
+            )
+            save_snapshot(historical, valid)
+            empty = current.with_name("e" * 64 + ".json")
+            save_snapshot(empty, BuildCheckpoint(workspace_key="e" * 32))
+            save_source_reference(reference, empty)
+            _, state, _ = recover()
+            self.assertEqual(state, valid)
+            self.assertEqual(recover_checkpoint(current, None), valid)
+            self.assertFalse(historical.exists())
+            self.assertTrue(empty.exists())
+
     def test_exact_current_checkpoint_takes_priority(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -513,3 +575,8 @@ class BuildCheckpointRecoveryTests(unittest.TestCase):
             self.assertIsNotNone(recovered)
             self.assertEqual(recovered.workspace_key, previous.workspace_key)
             self.assertEqual(recovered.verification, previous.verification)
+            self.assertIsNone(
+                recover_checkpoint(
+                    current, previous_executor, reference, source_command_id=uuid4()
+                )
+            )

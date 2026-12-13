@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 class ProjectActivityEntry(BaseModel):
     """Describe a dated project action and the person responsible for it."""
+
     id: UUID
     occurred_at: datetime
     actor_email: str | None = None
@@ -25,6 +26,7 @@ class ProjectActivityEntry(BaseModel):
 
 class ProjectActivityMessage(BaseModel):
     """Represent a conversation turn linked to a project activity entry."""
+
     id: UUID
     occurred_at: datetime
     actor_email: str | None = None

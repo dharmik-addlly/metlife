@@ -5,15 +5,19 @@ from collections.abc import Mapping
 from contextlib import asynccontextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from core.v1.api.agents.agent_run_api import router as agent_run_router
 from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
+from core.v1.services.agents.jobs.worker_state import (
+    AgentRunCancellationRequested,
+    AgentRunLeaseLost,
+)
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.lifecycle import load_lifecycle_summary
 from model.api.v1.context import ChatAction, StartContextAction
@@ -333,6 +337,52 @@ class DurableAgentRunTests(AgentLifecycleCase):
         )
         self.assertEqual(response.status_code, 409, response.text)
 
+    async def test_cancel_refreshes_run_after_worker_claims_it(self) -> None:
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        load_visible = AgentRunStore.load_visible
+
+        async def claim_after_read(session, principal, system_id, run_id):
+            run = await load_visible(session, principal, system_id, run_id)
+            # Reproduce the committed row changing while the request retains its
+            # pre-lock ORM snapshot, using the fixture's rollback-only connection.
+            await session.execute(
+                update(AgentRun)
+                .where(AgentRun.id == run_id)
+                .values(status="running", lease_owner="worker-1")
+                .execution_options(synchronize_session=False)
+            )
+            await session.commit()
+            return run
+
+        with patch.object(AgentRunStore, "load_visible", side_effect=claim_after_read):
+            result = await AgentRunService.cancel(
+                self.session, self.principal, self.system.id, submitted.id
+            )
+
+        self.assertEqual(result.status, "running")
+        self.assertIsNotNone(result.cancel_requested_at)
+        self.assertEqual(
+            await self.session.scalar(
+                select(AgentRun.lease_owner).where(AgentRun.id == submitted.id)
+            ),
+            "worker-1",
+        )
+        self.assertEqual(
+            [
+                event.event_type
+                for event in await AgentRunService.events(
+                    self.session, self.principal, self.system.id, submitted.id, 0
+                )
+            ],
+            ["agent_run_queued", "agent_run_cancellation_requested"],
+        )
+
     async def test_cancel_running_run_requests_cooperative_stop(self) -> None:
         submitted = await AgentRunService.submit(
             self.session,
@@ -373,6 +423,8 @@ class DurableAgentRunTests(AgentLifecycleCase):
             lease_seconds=120,
             poll_seconds=1,
         )
+        with self.assertRaises(AgentRunCancellationRequested):
+            await worker._complete(submitted.id, waiting=False)
         await worker._cancel(submitted.id)
         run = await self.session.get(AgentRun, submitted.id)
         assert run is not None
@@ -475,6 +527,9 @@ class DurableAgentRunTests(AgentLifecycleCase):
         assert first is not None
         first.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
         await self.session.commit()
+        self.assertFalse(
+            await AgentRunQueue.renew(self.session, submitted.id, "worker-1", 120)
+        )
 
         recovered = await AgentRunQueue.claim(self.session, "worker-2", 120)
         assert recovered is not None
@@ -496,6 +551,40 @@ class DurableAgentRunTests(AgentLifecycleCase):
             event_types,
             ["agent_run_queued", "agent_run_started", "agent_run_recovered"],
         )
+
+    async def test_reclaimed_job_cannot_start_with_its_old_worker(self) -> None:
+        """A stale claim cannot open a provider after the new owner takes over."""
+        result = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await AgentRunQueue.claim(self.session, "old-worker", 120)
+        assert run is not None
+        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+        self.assertIsNotNone(await AgentRunQueue.claim(self.session, "new-worker", 120))
+
+        class FixtureDatabase:
+            @asynccontextmanager
+            async def session(_self):
+                yield self.session
+
+        factory = Mock()
+        worker = AgentRunWorker(
+            FixtureDatabase(),
+            self.graph,
+            factory,
+            self.storage,
+            worker_id="old-worker",
+            lease_seconds=120,
+            poll_seconds=1,
+        )
+        with self.assertRaises(AgentRunLeaseLost):
+            await worker._execute_owned(SimpleNamespace(id=result.id))
+        factory.assert_not_called()
 
     async def test_lost_lease_cancels_active_execution(self) -> None:
         """Prevent an old worker from continuing after another worker can recover."""

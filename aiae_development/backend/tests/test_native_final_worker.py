@@ -2,6 +2,7 @@
 
 import unittest
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
@@ -13,7 +14,14 @@ class NativeFinalWorkerTests(unittest.IsolatedAsyncioTestCase):
     async def test_final_actions_skip_provider_factory_but_resolve_authority(self):
         for action in ("start_final_tests", "decide_final_tests"):
             run = SimpleNamespace(
-                id=uuid4(), action=action, created_by_id=uuid4(), system_id=uuid4()
+                id=uuid4(),
+                action=action,
+                created_by_id=uuid4(),
+                system_id=uuid4(),
+                status="running",
+                lease_owner="native-worker",
+                lease_expires_at=datetime.now(UTC) + timedelta(minutes=2),
+                cancel_requested_at=None,
             )
             db_session = SimpleNamespace(scalar=AsyncMock(return_value=run))
 

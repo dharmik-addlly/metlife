@@ -116,6 +116,7 @@ def answer_parts(body: str) -> tuple[str, str | None, str | None, int | None]:
 
 class ProjectActivityService:
     """Read project activity visible to its owner and workspace administrators."""
+
     @staticmethod
     async def _require_activity_access(
         session: AsyncSession, principal: CurrentPrincipal, system_id: UUID

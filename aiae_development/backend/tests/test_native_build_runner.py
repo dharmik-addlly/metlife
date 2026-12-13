@@ -62,8 +62,11 @@ class NativeBuildContainerTests(unittest.IsolatedAsyncioTestCase):
     ):
         profile, suite = native_profile("python"), native_verification("python")
         profile.acceptance_filter_args = ["-k", "${TEST_NAMES}"]
-        suite.files[0].content = suite.files[0].content.replace(
-            "newer('not a version', '1.0')", "newer('2.0', '1.0')"
+        suite.cases[1].test_name = "test_newer_invalid_version"
+        suite.files[0].content = (
+            suite.files[0]
+            .content.replace("test_invalid_version", suite.cases[1].test_name)
+            .replace("newer('not a version', '1.0')", "newer('2.0', '1.0')")
         )
         settings = BuildConfig(AIAE_BUILD_TIMEOUT_SECONDS=120)
         image = await image_identity(settings, profile.image)
@@ -82,7 +85,7 @@ class NativeBuildContainerTests(unittest.IsolatedAsyncioTestCase):
                 case_ids={"TC-001", "TC-002"},
             )
             self.assertFalse(final.passed)
-            self.assertIn("test_invalid_version", final.failed_test_names)
+            self.assertIn(suite.cases[1].test_name, final.failed_test_names)
             broken = native_project("python")
             broken.files[0].content = "invalid syntax (\n"
             blocked = await runner.check(

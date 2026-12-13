@@ -200,11 +200,9 @@ class GeminiAIProvider:
         """Apply one request deadline to streamed and non-streamed generation."""
         try:
             async with asyncio.timeout(self._config.GEMINI_REQUEST_TIMEOUT_SECONDS):
-                if on_text is None:
-                    return await self._generate(request)
                 return await self._generate(request, on_text)
         except TimeoutError as error:
-            failure = ProviderUnavailableError("provider_unavailable")
+            failure = ProviderUnavailableError("provider_timeout")
             failure.detail = "Model request exceeded its configured time budget."
             raise failure from error
 
@@ -279,8 +277,12 @@ class GeminiAIProvider:
             raise
         except genai_errors.APIError as exc:
             self._raise_unavailable(self._api_error_code(exc.code), exc)
+        except httpx.RequestError as exc:
+            self._raise_unavailable("provider_unavailable", exc)
         except Exception as exc:
             status_code = getattr(exc, "code", None)
+            if status_code is None:
+                raise
             self._raise_unavailable(self._api_error_code(status_code), exc)
 
         usage = getattr(response, "usage_metadata", None)
@@ -521,7 +523,7 @@ class GeminiAIProvider:
             return "provider_authentication"
         if status_code in {408, 504}:
             return "provider_timeout"
-        if status_code == 400:
+        if status_code in {400, 404, 422}:
             return "provider_invalid_request"
         if status_code == 429:
             return "provider_quota"

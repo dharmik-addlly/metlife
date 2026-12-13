@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.storage.artifact_storage import StoredArtifactObject
 from model.database.v1 import Approval, Artifact, ArtifactObject, Message
 from utils.v1.enum import (
     ApprovalStatus,
@@ -18,6 +19,20 @@ from utils.v1.enum import (
 )
 from utils.v1.errors import ConflictError
 from utils.v1.review_gates import required_roles as required_roles
+
+
+async def artifact_for_stored_object(
+    session: AsyncSession, stored: StoredArtifactObject
+) -> UUID | None:
+    """Find the durable owner before deleting bytes after an uncertain commit."""
+    return await session.scalar(
+        select(ArtifactObject.artifact_id)
+        .where(
+            ArtifactObject.container_name == stored.container_name,
+            ArtifactObject.object_key == stored.object_key,
+        )
+        .limit(1)
+    )
 
 
 async def approved_input(

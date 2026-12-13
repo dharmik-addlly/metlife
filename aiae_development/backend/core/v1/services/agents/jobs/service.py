@@ -192,12 +192,9 @@ class AgentRunService:
                 )
             )
             require_section_editor(scope, principal, gate)
-        if visible.status == "cancelled" or visible.cancel_requested_at is not None:
-            return AgentRunResponse.model_validate(visible)
-        run = await session.scalar(
-            select(AgentRun).where(AgentRun.id == run_id).with_for_update()
-        )
-        assert run is not None
+        run = await AgentRunStore.lock(session, run_id)
+        if run is None:
+            raise NotFoundError("Agent run not found.")
         if run.status == "cancelled" or run.cancel_requested_at is not None:
             return AgentRunResponse.model_validate(run)
         if run.status not in {"queued", "running"}:
@@ -218,18 +215,7 @@ class AgentRunService:
             )
             await session.commit()
             return AgentRunResponse.model_validate(run)
-        await AgentRunStore.append(
-            session,
-            run,
-            "agent_run_cancelled",
-            {
-                "system_id": str(system_id),
-                "run_id": str(run_id),
-                "status": "cancelled",
-                "message": "Your request was cancelled",
-            },
-        )
-        await AgentRunStore.finish(session, run, "cancelled")
+        await AgentRunStore.finish_cancelled(session, run)
         return AgentRunResponse.model_validate(run)
 
     @staticmethod

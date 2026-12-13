@@ -6,7 +6,7 @@ from dataclasses import replace
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
 from core.v1.services.agents.runtime.quality_review import review_artifact
@@ -17,14 +17,27 @@ from core.v1.services.agents.runtime.schemas import (
     RequirementsBaselineOutput,
 )
 from core.v1.services.context.large_source_evidence import EvidenceFact, EvidenceFacts
+from core.v1.services.lifecycle.artifact_decision_service import ArtifactDecisionService
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.execution_service import ExecutionHandle
+from core.v1.services.lifecycle.generated_artifact_service import (
+    StagedGeneratedArtifact,
+)
+from core.v1.services.lifecycle.persistence_cleanup import cleanup_failed_persistence
 from core.v1.services.requirements.story_generation import StoryPlan
+from core.v1.services.system.version_lock_service import SystemVersionLockService
+from core.v1.storage.artifact_storage import StoredArtifactObject
+from model.api.v1.requirements import RequirementsDecisionRequest
 from model.database.v1 import (
     Approval,
     Artifact,
     ArtifactObject,
     Conversation,
     EvidenceLink,
+    Execution,
     SourceCategory,
+    System,
+    SystemVersion,
     WorkItem,
     WorkItemDependency,
 )
@@ -44,7 +57,7 @@ from utils.v1.enum import (
     LifecycleStage,
     RoleKey,
 )
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class LargeCorpusProvider(LifecycleProvider):
@@ -88,6 +101,110 @@ class LargeCorpusProvider(LifecycleProvider):
 
 
 class RequirementsLifecycleTests(RequirementsLifecycleCase):
+    async def test_late_cleanup_preserves_committed_artifact_and_successful_execution(
+        self,
+    ):
+        package_id = await self.approve_context()
+        obj = await self.session.scalar(
+            select(ArtifactObject).where(ArtifactObject.artifact_id == package_id)
+        )
+        run = await self.session.scalar(
+            select(Execution).where(Execution.output_artifact_id == package_id)
+        )
+        self.assertEqual(run.status, "succeeded")
+        stored = StoredArtifactObject(
+            **{
+                name: getattr(obj, name)
+                for name in StoredArtifactObject.__dataclass_fields__
+            }
+        )
+        run_id = run.id
+        original = await ArtifactEvidenceService.read_verified(self.storage, obj)
+        await cleanup_failed_persistence(
+            self.session,
+            StagedGeneratedArtifact(stored),
+            self.storage,
+            ExecutionHandle(run_id, run.system_id, run.input_hash),
+            "persistence_failed",
+        )
+        self.assertEqual(
+            await self.session.scalar(
+                select(Execution.status).where(Execution.id == run_id)
+            ),
+            "succeeded",
+        )
+        await self.session.refresh(obj)
+        self.assertEqual(
+            await ArtifactEvidenceService.read_verified(self.storage, obj), original
+        )
+
+    async def test_approval_rechecks_the_version_after_acquiring_the_lock(self):
+        await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        event = self._event_data(
+            self.requirements_started_response, "requirements_completed"
+        )
+        system_id = self.system.id
+        conversation_id = UUID(event["conversation_id"])
+        artifact_id = UUID(event["requirement_baseline_artifact_id"])
+        new_version = SystemVersion(
+            system_id=system_id,
+            version_no=2,
+            status="draft",
+            created_by_id=self.principal.user_id,
+        )
+        self.session.add(new_version)
+        await self.session.commit()
+        lock = SystemVersionLockService.lock_exact
+
+        async def switch_then_lock(session, system, version):
+            # Commit the competing switch after the first visibility query,
+            # without updating the approval request's retained ORM objects.
+            await session.execute(
+                update(System)
+                .where(System.id == system)
+                .values(
+                    working_version_id=new_version.id,
+                    current_stage=LifecycleStage.CONTEXT,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            await session.commit()
+            return await lock(session, system, version)
+
+        with (
+            patch.object(
+                SystemVersionLockService, "lock_exact", side_effect=switch_then_lock
+            ),
+            self.assertRaises(ConflictError),
+        ):
+            await ArtifactDecisionService.decide(
+                self.session,
+                self.principal,
+                system_id,
+                conversation_id,
+                RequirementsDecisionRequest(
+                    artifact_id=artifact_id, decision="approve"
+                ),
+                uuid4(),
+                artifact_kind="requirement_baseline",
+                gate_key="requirements",
+            )
+        self.assertEqual(
+            await self.session.scalar(
+                select(System.current_stage).where(System.id == system_id)
+            ),
+            LifecycleStage.CONTEXT,
+        )
+        self.assertEqual(
+            set(
+                await self.session.scalars(
+                    select(Approval.status).where(Approval.subject_id == artifact_id)
+                )
+            ),
+            {"pending"},
+        )
+
     async def test_invalid_review_retries_the_same_plan_and_draft(self) -> None:
         original_generate = LifecycleProvider.generate
         review_inputs: dict[str, list[str]] = {"stories": [], "requirements": []}

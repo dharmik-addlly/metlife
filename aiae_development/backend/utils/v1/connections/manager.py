@@ -95,7 +95,10 @@ class DatabaseManager:
                 if engine is not None:
                     self._engine = engine
                     try:
-                        await engine.dispose()
+                        async with asyncio.timeout(
+                            self._config.POSTGRES_SHUTDOWN_TIMEOUT_SECONDS
+                        ):
+                            await engine.dispose()
                     except BaseException:
                         self._state = DatabaseState.FAILED
                         logger.exception("Partial engine disposal failed.")
@@ -193,7 +196,7 @@ class DatabaseManager:
                     await self._lifecycle_changed.wait_for(
                         lambda: self._active_sessions == 0
                     )
-                await self._engine.dispose()
+                    await self._engine.dispose()
             except BaseException:
                 self._state = DatabaseState.FAILED
                 self._lifecycle_changed.notify_all()

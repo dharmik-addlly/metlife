@@ -93,6 +93,7 @@ class ContextApprovalService:
                     System.workspace_id == principal.workspace_id,
                 )
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
             locked_conversation = await session.scalar(
                 select(Conversation)
@@ -102,6 +103,7 @@ class ContextApprovalService:
                     Conversation.system_version_id == version_id,
                 )
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
             if system is None or locked_conversation is None:
                 raise NotFoundError("Context Package not found.")

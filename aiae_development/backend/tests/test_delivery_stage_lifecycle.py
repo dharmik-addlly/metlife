@@ -159,6 +159,41 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.conversation.status = "open"
         await self.session.commit()
 
+    async def test_upload_preview_uses_the_conversations_approved_schema(self):
+        # V1 has the approved ER model from setup. V2 has no schema yet.
+        conversation_id = str(self.conversation.id)
+        endpoint = f"/systems/{self.system.id}/synthetic-data/import"
+        working = SystemVersion(
+            system_id=self.system.id,
+            version_no=2,
+            status="draft",
+            created_by_id=self.principal.user_id,
+        )
+        self.session.add(working)
+        await self.session.flush()
+        self.system.working_version_id = working.id
+        await self.session.commit()
+        files = {"file": ("rows.json", dataset().model_dump_json(), "application/json")}
+        preview = await self.client.post(
+            endpoint, data={"conversation_id": conversation_id}, files=files
+        )
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertTrue(preview.json()["validation"]["ok"])
+        historical_save = await self.client.post(
+            endpoint,
+            data={"conversation_id": conversation_id, "save": "true"},
+            files=files,
+        )
+        self.assertEqual(historical_save.status_code, 409, historical_save.text)
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Artifact.id).where(
+                    Artifact.system_id == self.system.id,
+                    Artifact.kind == "synthetic_dataset",
+                )
+            )
+        )
+
     async def test_usage_reports_all_versions_and_distinguishes_unknown_cache_from_zero(
         self,
     ):

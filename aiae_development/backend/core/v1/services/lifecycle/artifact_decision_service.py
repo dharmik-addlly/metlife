@@ -265,6 +265,7 @@ class ArtifactDecisionService:
                     System.workspace_id == principal.workspace_id,
                 )
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
             conversation = await session.scalar(
                 select(Conversation)
@@ -274,6 +275,7 @@ class ArtifactDecisionService:
                     Conversation.system_version_id == version_id,
                 )
                 .with_for_update()
+                .execution_options(populate_existing=True)
             )
             if system is None or conversation is None:
                 raise NotFoundError("Requirements approval not found.")

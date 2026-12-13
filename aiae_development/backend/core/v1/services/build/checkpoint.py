@@ -267,116 +267,105 @@ def recover_checkpoint(
     source_command_id: UUID | None = None,
 ) -> BuildCheckpoint | None:
     """Keep exact-input source across executor upgrades; require new execution."""
-    if current.is_file():
-        current_state = BuildCheckpoint.model_validate_json(current.read_text())
+    try:
+        current_state = BuildCheckpoint.model_validate_json(current.read_bytes())
+    except FileNotFoundError:
+        pass
+    else:
         return (
             current_state
             if source_command_id is None
             or current_state.agent_run_id == source_command_id
             else None
         )
-    source_fallback = False
-    if source_reference is not None and (
-        previous_executor is None or not previous_executor.is_file()
-    ):
+
+    if previous_executor is not None and source_command_id is None:
         try:
-            if source_reference.is_symlink():
-                return None
-            pointer = SourceCheckpointReference.model_validate_json(
-                source_reference.read_text()
+            state = BuildCheckpoint.model_validate_json(previous_executor.read_bytes())
+        except FileNotFoundError:
+            pass
+        else:
+            state.phase = "coding"
+            state.feedback += render_prompt(
+                "build/checkpoint_messages", "rerun_checks_after_instruction_change"
             )
-            if pointer.scope_digest != source_reference.stem:
-                return None
-            previous_executor = current.parent / pointer.checkpoint_name
-            if previous_executor.is_symlink():
-                return None
-            source_fallback = True
-        except OSError, ValueError:
-            return None
-    if previous_executor is None or not previous_executor.is_file():
-        return None
-    previous_bytes = previous_executor.read_bytes()
-    state = BuildCheckpoint.model_validate_json(previous_bytes)
-    if source_fallback:
-        retain_qa = reviewed_qa is not None and extends_reviewed_qa(state, *reviewed_qa)
-        if source_command_id is not None:
-            check = state.checks[-1] if state.checks else None
-            if (
-                state.agent_run_id != source_command_id
-                or state.project is None
-                or state.verification is None
-                or check is None
-                or not check.passed
-                or check.purpose != "baseline"
-                or check.project_sha256 != files_hash(state.project.files)
-                or check.verification_sha256 != files_hash(state.verification.files)
-                or reviewed_qa is None
-                or (
-                    not retain_qa
-                    and (state.verification, state.verification_revisions)
-                    != reviewed_qa
-                )
-            ):
-                return None
-            # This command's measured source is just a draft under the new policy.
-            # No review decision, result, or mutation journal follows it.
-            return BuildCheckpoint(
-                workspace_key=uuid4().hex,
-                agent_run_id=source_command_id,
-                project=state.project,
-                phase="checks",
-                requires_fresh_check=True,
-                verification=state.verification if retain_qa else None,
-                verification_revisions=state.verification_revisions
-                if retain_qa
-                else [],
-                model_requests=state.model_requests,
-                elapsed_ms=state.elapsed_ms,
-                stage_timings_ms=state.stage_timings_ms,
-            )
-        if pending_review_matches is not None and pending_review_matches(state):
-            # Move the resumable identity without discarding the workspace's
-            # source-bound browser evidence. Retire the old key only after both
-            # the complete replacement and the scope pointer are durable.
-            assert source_reference is not None
-            with suppress(OSError):
-                save_snapshot(current, state)
-                save_source_reference(source_reference, current)
-                previous_executor.unlink(missing_ok=True)
             return state
-        # Only the source lineage matched. Earlier diagnoses, rejected patches
-        # and on-disk tool journals belong to the original review instructions.
-        # Leave that checkpoint intact for audit and exact-command recovery.
-        # An independently revised fixture may survive as a candidate for fresh
-        # review. The new workspace receives no prior QA policy or passing checks.
-        state = BuildCheckpoint(
-            workspace_key=uuid4().hex,
-            project=state.project,
-            native_receipt_origin=(
-                NativeReceiptOrigin(
-                    checkpoint_name=previous_executor.name,
-                    sha256=hashlib.sha256(previous_bytes).hexdigest(),
-                )
-                if reviewed_qa is not None
-                and (
-                    retain_qa
-                    or (state.verification, state.verification_revisions) == reviewed_qa
-                )
-                and state.checks
-                and state.checks[-1].passed
-                and not state.requires_fresh_check
-                and state.reviews
-                and state.reviews[-1].assessment.verdict == "needs_attention"
-                else None
-            ),
-            verification=state.verification if retain_qa else None,
-            verification_revisions=state.verification_revisions if retain_qa else [],
-            model_requests=state.model_requests,
-            elapsed_ms=state.elapsed_ms,
-            stage_timings_ms=state.stage_timings_ms,
+
+    if source_reference is None or source_reference.is_symlink():
+        return None
+    try:
+        pointer = SourceCheckpointReference.model_validate_json(
+            source_reference.read_bytes()
         )
-    state.phase = "coding"
-    state.feedback += render_prompt(
-        "build/checkpoint_messages", "rerun_checks_after_instruction_change"
+        if pointer.scope_digest != source_reference.stem:
+            return None
+        target = current.parent / pointer.checkpoint_name
+        if target.is_symlink():
+            return None
+        previous_bytes = target.read_bytes()
+        state = BuildCheckpoint.model_validate_json(previous_bytes)
+    except OSError, ValueError:
+        # Optional source hints may already have been retired or become unreadable.
+        return None
+    if state.project is None:
+        # The old coding journal belongs to its exact workspace and instruction.
+        return None
+    retain_qa = reviewed_qa is not None and extends_reviewed_qa(state, *reviewed_qa)
+    compatible_qa = reviewed_qa is not None and (
+        retain_qa or (state.verification, state.verification_revisions) == reviewed_qa
     )
-    return state
+    check = state.checks[-1] if state.checks else None
+    if source_command_id is not None:
+        if (
+            state.agent_run_id != source_command_id
+            or not compatible_qa
+            or state.verification is None
+            or check is None
+            or not check.passed
+            or check.project_sha256 != files_hash(state.project.files)
+            or check.verification_sha256 != files_hash(state.verification.files)
+        ):
+            return None
+    elif pending_review_matches is not None and pending_review_matches(state):
+        # Both replacement files must be durable before retiring the old identity.
+        with suppress(OSError):
+            save_snapshot(current, state)
+            save_source_reference(source_reference, current)
+            if target != current:
+                target.unlink(missing_ok=True)
+        return state
+
+    # The old workspace's tools, diagnoses and review verdicts cannot follow
+    # source-only recovery. A command-bound reclaim always needs new checks.
+    native_origin = (
+        NativeReceiptOrigin(
+            checkpoint_name=target.name,
+            sha256=hashlib.sha256(previous_bytes).hexdigest(),
+        )
+        if source_command_id is None
+        and compatible_qa
+        and check is not None
+        and check.passed
+        and not state.requires_fresh_check
+        and state.reviews
+        and state.reviews[-1].assessment.verdict == "needs_attention"
+        else None
+    )
+    return BuildCheckpoint(
+        workspace_key=uuid4().hex,
+        agent_run_id=source_command_id,
+        project=state.project,
+        phase="checks" if source_command_id is not None else "coding",
+        requires_fresh_check=source_command_id is not None,
+        native_receipt_origin=native_origin,
+        verification=state.verification if retain_qa else None,
+        verification_revisions=state.verification_revisions if retain_qa else [],
+        model_requests=state.model_requests,
+        elapsed_ms=state.elapsed_ms,
+        stage_timings_ms=state.stage_timings_ms,
+        feedback=""
+        if source_command_id is not None
+        else render_prompt(
+            "build/checkpoint_messages", "rerun_checks_after_instruction_change"
+        ),
+    )
