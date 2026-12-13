@@ -37,6 +37,7 @@ from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.build.checkpoint import (
     BuildCheckpoint,
     build_source_references,
+    extends_reviewed_qa,
     recover_checkpoint,
     save_snapshot,
     save_source_reference,
@@ -128,7 +129,10 @@ from core.v1.services.build.verification_revision import (
     inherited_test_diagnosis,
     revise_verification,
 )
-from core.v1.services.build.verification_strength import assess_verification
+from core.v1.services.build.verification_strength import (
+    assess_verification,
+    control_diagnosis,
+)
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.requirements.case_baseline import case_sections
 from model.api.v1.build_runtime import BuildRuntimeProfile
@@ -1068,7 +1072,16 @@ async def _draft_build(
         if task_metadata:
             task_metadata.revision_seed_artifact_id = None
     qa_seed = task_scope.verification_seed if task_scope else None
-    if revision_seed:
+    if qa_seed and not same_runtime(qa_seed, profile):
+        qa_seed = None
+        if task_metadata:
+            task_metadata.verification_seed_artifact_id = None
+    if revision_seed and (
+        not qa_seed
+        or extends_reviewed_qa(
+            revision_seed, qa_seed.verification, qa_seed.verification_revisions
+        )
+    ):
         # Only the authored fixture and its change history cross feedback scopes.
         qa_seed = revision_seed.model_copy(
             update={"verification_policy_sha256": None, "diagnoses": []}
@@ -2045,6 +2058,7 @@ async def _draft_build(
                 runner,
                 workspace,
                 settings.AIAE_BUILD_VERIFICATION_PROBES,
+                previous=previous,
             )
             if not all(item.detected for item in experiments):
                 ready = False
@@ -2052,6 +2066,11 @@ async def _draft_build(
                     "Verification sensitivity was not demonstrated; review the "
                     "saved negative control before changing application code."
                 )
+                unresolved = [item for item in experiments if not item.detected]
+                diagnosis = control_diagnosis(verification, unresolved)
+                if diagnosis is not None:
+                    state.diagnoses.append(diagnosis)
+                    blocking_reason = "verification: " + diagnosis.explanation
     except BaseException as error:
         timings[active_step] = timings.get(active_step, 0) + int(
             (perf_counter() - step_started) * 1000

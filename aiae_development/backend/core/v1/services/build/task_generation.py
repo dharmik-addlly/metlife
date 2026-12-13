@@ -32,8 +32,10 @@ from core.v1.services.build.schemas import (
 )
 from core.v1.services.build.task_handoff import retire_task_handoff
 from core.v1.services.build.task_revision import (
-    failed_revision_seed,
+    retains_reviewed_qa,
+    reviewed_head_qa,
     revision_baseline_digest,
+    revision_draft_seed,
     revision_selection,
 )
 from core.v1.services.build.task_scope import RequestedSourceChange, TaskBuildScope
@@ -45,6 +47,7 @@ from core.v1.services.build.validation import (
     source_contract,
     task_is_runnable,
 )
+from core.v1.services.build.verification_strength import surviving_controls
 from core.v1.services.github.delivery import deliver_build, delivery_status
 from core.v1.services.github.source_snapshot import (
     bound_source,
@@ -178,21 +181,32 @@ async def _load_task_history(
     system_id: UUID,
     evidence: ApprovedEvidence,
     storage: ArtifactStorage,
-) -> tuple[PriorEvidence | None, dict[str, tuple[UUID, BuildBundle]]]:
+    revision_head: str | None = None,
+) -> tuple[
+    PriorEvidence | None,
+    dict[str, tuple[UUID, BuildBundle]],
+    list[tuple[UUID, BuildBundle]],
+]:
     """Reconstruct the latest task per ID from the exact approved artifact chain."""
     from core.v1.services.github.task_delivery import TaskBuildReader
 
     prior, cursor = await task_prior(session, system_id, evidence, storage)
     if prior is None:
-        return None, {}
+        return None, {}, []
     cursor_id = prior.artifact_id
     records: dict[str, tuple[UUID, BuildBundle]] = {}
+    at_head = []
     visited: set[UUID] = set()
     while cursor is not None and (execution := cursor.task_execution) is not None:
         if cursor_id in visited:
             raise ConflictError("Task artifact history contains a cycle.")
         visited.add(cursor_id)
         records.setdefault(execution.task_id, (cursor_id, cursor))
+        if revision_head and execution.base_sha == revision_head:
+            if execution.revision_baseline_sha256 and cursor.checks[-1].passed:
+                at_head.append((cursor_id, cursor))
+        else:
+            revision_head = None
         parent = execution.previous_artifact_id
         if parent is None:
             break
@@ -204,7 +218,7 @@ async def _load_task_history(
             raise ConflictError(
                 "Task predecessor belongs to a different approved baseline."
             )
-    return prior, records
+    return prior, records, at_head
 
 
 def _can_retry_source_failure(bundle: BuildBundle) -> bool:
@@ -256,6 +270,14 @@ def saved_build_failure(
         targets = set(check.failed_test_names) | set(
             bundle.diagnoses[-1].affected_paths
         )
+    elif (
+        settings.AIAE_BUILD_VERIFICATION_PROBES
+        and settings.AIAE_BUILD_QA_REPAIR_ENABLED
+        and settings.AIAE_BUILD_QA_REPAIR_LIMIT
+        and (controls := surviving_controls(bundle))
+    ):
+        category = "verification_control"
+        targets = {key for item in controls for key in item.expected_test_ids}
     elif check.passed:
         review = bundle.reviews[-1] if bundle.reviews else None
         if (
@@ -306,23 +328,27 @@ def saved_build_failure(
 
 def _reviewed_revision(bundle: BuildBundle, scope: RevisionReviewScope) -> bool:
     """Require assigned results on the current checked source before delivery."""
+    check = bundle.checks[-1]
+    if (
+        not check.passed
+        or check.project_sha256 != files_hash(bundle.project.files)
+        or check.verification_sha256 != files_hash(bundle.verification.files)
+    ):
+        return False
     if not scope.owners:
         return True
     return bool(
         bundle.reviews
-        and bundle.checks[-1].passed
         and bundle.reviews[-1].assessment.verdict == "ready"
         and bundle.reviews[-1].assessment.outcome_checks
         and not any(
             item.severity in {"medium", "high"}
             for item in bundle.reviews[-1].assessment.findings
         )
-        and bundle.reviews[-1].project_sha256 == files_hash(bundle.project.files)
-        and bundle.checks[-1].verification_sha256
-        == files_hash(bundle.verification.files)
-        and bundle.reviews[-1].attempt == bundle.checks[-1].attempt
+        and bundle.reviews[-1].project_sha256 == check.project_sha256
+        and bundle.reviews[-1].attempt == check.attempt
         and bundle.reviews[-1].revision_contract_sha256
-        == scope.receipt_identity(bundle.checks[-1].verification_sha256)
+        == scope.receipt_identity(check.verification_sha256)
         and scope.covers(bundle.reviews[-1].correction_checks)
     )
 
@@ -364,8 +390,13 @@ async def draft_task_series(
             "and GITHUB_AUTO_DELIVERY=true. For explicit Git-free evaluation set "
             "AIAE_BUILD_TASK_DELIVERY_REQUIRED=false."
         )
-    prior, records = await _load_task_history(
-        session, principal, system_id, evidence, storage
+    prior, records, head_attempts = await _load_task_history(
+        session,
+        principal,
+        system_id,
+        evidence,
+        storage,
+        bound.base_sha if use_git and evidence.review_messages else None,
     )
     replace_base = bool(
         use_git
@@ -471,6 +502,7 @@ async def draft_task_series(
     ):
         client = GitHubClient(git_settings, http)
         restored_head = None
+        head_qa = None
         if revision and use_git and previous and summaries:
             previous, merged = await merged_revision_history(
                 session, system_id, evidence.system_version_id, bound, previous, storage
@@ -479,6 +511,25 @@ async def draft_task_series(
                 restored_head = merged[-1].merge_sha
                 await require_development_head(client, bound, restored_head)
                 summaries.extend(merged)
+            anchor = summaries[-1]
+            if (
+                head_attempts
+                and anchor.status == "merged"
+                and anchor.merge_sha == bound.base_sha
+                and anchor.source_sha256 == files_hash(previous.project.files)
+            ):
+                head_qa = reviewed_head_qa(
+                    evidence,
+                    bound,
+                    previous,
+                    anchor.artifact_id,
+                    head_attempts,
+                    initial_baseline_id=str(evidence.prior.artifact_id)
+                    if not merged and evidence.prior
+                    else None,
+                )
+                if head_qa and not restored_head:
+                    await require_development_head(client, bound, anchor.merge_sha)
         baseline_files = ()
         first_record = records.get(scheduled[0].task_id) if scheduled else None
         if (
@@ -534,7 +585,7 @@ async def draft_task_series(
                 raise ConflictError("No dependency-ready approved task is available.")
             if bound is not None:
                 await session.refresh(bound)
-            if restored_head and bound.base_sha != summaries[-1].merge_sha:
+            if (restored_head or head_qa) and bound.base_sha != summaries[-1].merge_sha:
                 raise ConflictError("Development changed during the Build revision.")
             existing = records.get(ready.task_id)
             source_change = source_changes.get(ready.task_id)
@@ -554,6 +605,7 @@ async def draft_task_series(
             protect_source = source_change is not None or any(
                 key in source_changes for key in delivered
             )
+            expected_qa = head_qa[1] if head_qa and not delivered else previous
             stale_pass = (
                 existing is not None
                 and existing[1].status == "checks_passed"
@@ -564,6 +616,11 @@ async def draft_task_series(
                         and existing[1].task_execution.base_sha != bound.base_sha
                         and files_hash(existing[1].project.files)
                         != files_hash(previous.project.files)
+                    )
+                    or (
+                        head_qa
+                        and expected_qa
+                        and not retains_reviewed_qa(existing[1], expected_qa)
                     )
                     or (
                         protect_source
@@ -629,12 +686,29 @@ async def draft_task_series(
                         elif metadata.revision_baseline_sha256 != baseline_digest:
                             del saved_retries[ready.task_id]
                     if existing is None:
-                        seed = failed_revision_seed(
-                            revision_history.get(ready.task_id),
+                        record = revision_history.get(ready.task_id)
+                        unpublished = False
+                        if (
+                            use_git
+                            and record
+                            and record[1].status == "checks_passed"
+                            and (
+                                record[1].project.files != previous.project.files
+                                and record[1].task_execution.revision_baseline_sha256
+                                == baseline_digest
+                            )
+                        ):
+                            receipt = await delivery_status(
+                                session, principal, system_id, record[0]
+                            )
+                            unpublished = receipt.get("status") == "not_started"
+                        seed = revision_draft_seed(
+                            record,
                             baseline_digest,
                             evidence.fingerprint,
                             ready.task_id,
                             previous,
+                            unpublished=unpublished,
                         )
                 rationale = selection.rationale if revision else None
                 if revision_review and catalog.criteria:
@@ -648,6 +722,31 @@ async def draft_task_series(
                             "\nCorrections assigned to this task:\n"
                             + "\n".join(assigned)
                         )
+                qa_seed = (
+                    existing
+                    if (
+                        stale_pass
+                        and previous is not None
+                        and existing[1].project.files == previous.project.files
+                        and (
+                            not head_qa
+                            or (
+                                expected_qa
+                                and retains_reviewed_qa(existing[1], expected_qa)
+                            )
+                        )
+                    )
+                    else None
+                )
+                if (
+                    head_qa
+                    and not delivered
+                    and (
+                        not qa_seed
+                        or qa_seed[1].verification == head_qa[1].verification
+                    )
+                ):
+                    qa_seed = head_qa
                 scope = TaskBuildScope(
                     task=ready,
                     completed_task_ids=tuple(completed),
@@ -663,13 +762,20 @@ async def draft_task_series(
                     revision_baseline_sha256=baseline_digest,
                     revision_seed=seed,
                     requalify_integrated_source=bool(
-                        restored_head and (not delivered or stale_pass)
+                        (restored_head or head_qa) and (not delivered or stale_pass)
                     ),
                     agent_run_id=agent_run_id,
-                    verification_seed=existing[1]
-                    if stale_pass
-                    and previous is not None
-                    and existing[1].project.files == previous.project.files
+                    verification_seed=qa_seed[1] if qa_seed else None,
+                    verification_seed_artifact_id=str(qa_seed[0]) if qa_seed else None,
+                    delivery_base_artifact_id=summaries[-1].artifact_id
+                    if revision
+                    and use_git
+                    and summaries
+                    and previous
+                    and summaries[-1].status == "merged"
+                    and summaries[-1].merge_sha == bound.base_sha
+                    and summaries[-1].source_sha256
+                    == files_hash(previous.project.files)
                     else None,
                     baseline_files=baseline_files if not completed else (),
                     delivered_artifact_id=previous_id
@@ -827,8 +933,7 @@ async def draft_task_series(
                 and last_delivery.source_sha256 == files_hash(bundle.project.files)
             ):
                 # The checked source already has a delivery receipt on this head.
-                if restored_head and last_delivery.merge_sha == restored_head:
-                    await require_development_head(client, bound, restored_head)
+                await require_development_head(client, bound, last_delivery.merge_sha)
                 delivered.append(ready.task_id)
                 bundles.append(bundle)
                 previous, previous_id = bundle, str(artifact_id)

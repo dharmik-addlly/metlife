@@ -121,21 +121,32 @@ def revision_baseline_digest(
     return hashlib.sha256(encoded).hexdigest()
 
 
-def failed_revision_seed(
+def retains_reviewed_qa(candidate: BuildBundle, baseline: BuildBundle) -> bool:
+    """Accept the same protected suite or an independently recorded successor."""
+    return (
+        candidate.verification == baseline.verification
+        and candidate.verification_revisions == baseline.verification_revisions
+    ) or extends_reviewed_qa(
+        candidate, baseline.verification, baseline.verification_revisions
+    )
+
+
+def revision_draft_seed(
     saved: tuple[UUID, BuildBundle] | None,
     baseline: str | None,
     fingerprint: str,
     task_id: str,
     integrated: BuildBundle,
+    *,
+    unpublished: bool = False,
 ) -> tuple[str, BuildBundle] | None:
-    """Select measured failed bytes with an identical recorded starting scope."""
+    """Reuse a measured, unfinished draft only under its original approved scope."""
     if not baseline or saved is None:
         return None
     artifact_id, candidate = saved
     metadata = candidate.task_execution
     if (
-        candidate.status != "checks_failed"
-        or not metadata
+        not metadata
         or metadata.mode != "revision"
         or metadata.task_id != task_id
         or not metadata.revision_fingerprint
@@ -147,22 +158,77 @@ def failed_revision_seed(
     ):
         return None
     checked = candidate.checks[-1]
+    if candidate.status == "checks_passed" and not (
+        unpublished
+        and checked.passed
+        and set(checked.executed_test_ids or ())
+        == {case.test_id for case in candidate.verification.cases}
+        and candidate.project.files != integrated.project.files
+    ):
+        return None
     if (
         checked.purpose != "baseline"
         or checked.project_sha256 != files_hash(candidate.project.files)
         or checked.verification_sha256 != files_hash(candidate.verification.files)
-        or (
-            (
-                candidate.verification != integrated.verification
-                or candidate.verification_revisions != integrated.verification_revisions
-            )
-            and not extends_reviewed_qa(
-                candidate, integrated.verification, integrated.verification_revisions
-            )
-        )
+        or not retains_reviewed_qa(candidate, integrated)
     ):
         return None
     return str(artifact_id), candidate
+
+
+def reviewed_head_qa(
+    evidence: ApprovedEvidence,
+    bound: GitHubConnection,
+    integrated: BuildBundle,
+    anchor_id: str,
+    newest_first: list[tuple[UUID, BuildBundle]],
+    *,
+    initial_baseline_id: str | None = None,
+) -> tuple[str, BuildBundle] | None:
+    """Recover protected fixtures checked on the same delivered source and branch."""
+    current, ancestor = integrated, anchor_id
+    baseline_id = initial_baseline_id or anchor_id
+    seed = None
+    source = files_hash(integrated.project.files)
+    expected = {row.test_id for row in integrated.verification.cases}
+    for artifact_id, candidate in reversed(newest_first):
+        task, check = candidate.task_execution, candidate.checks[-1]
+        if (
+            task is None
+            or task.mode != "revision"
+            or not task.revision_baseline_sha256
+            or task.previous_artifact_id != ancestor
+            or task.base_sha != bound.base_sha
+            or candidate.inputs != integrated.inputs
+            or candidate.runtime != integrated.runtime
+            or not check.passed
+            or set(check.executed_test_ids or ()) != expected
+            or check.project_sha256 != source
+            or files_hash(candidate.project.files) != source
+            or check.verification_sha256 != files_hash(candidate.verification.files)
+            or task.revision_baseline_sha256
+            != revision_baseline_digest(
+                evidence, current, baseline_id, bound, task.task_id
+            )
+        ):
+            continue
+        if (
+            candidate.verification != current.verification
+            or candidate.verification_revisions != current.verification_revisions
+        ):
+            if not extends_reviewed_qa(
+                candidate, current.verification, current.verification_revisions
+            ):
+                continue
+            seed = (
+                str(artifact_id),
+                candidate.model_copy(
+                    update={"verification_policy_sha256": None, "diagnoses": []}
+                ),
+            )
+        current, ancestor = candidate, str(artifact_id)
+        baseline_id = ancestor
+    return seed
 
 
 async def revision_selection(

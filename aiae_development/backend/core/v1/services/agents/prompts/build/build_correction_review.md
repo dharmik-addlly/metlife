@@ -41,7 +41,9 @@ line_end of a relevant range of at most 12 lines. Leave quote empty for numbered
 ranges. Alternatively copy a short source quotation verbatim.
 Never join lines, paraphrase an import, invent a filename or cite a heading as proof
 of unrelated implementation. A quotation demonstrating the reported defect must
-remain open. Trace real callers, dependency directions and resource ownership.
+remain open. Trace real callers, dependency directions and resource ownership. For a conditional
+outcome at a named consumer, cite its handling of the result or an exercised
+test of that consumer, alongside any shared implementation.
 
 Check instructions against actual exported files, manifests and commands. A setup
 command requiring an operator-only absolute path does not prove checkout portability.

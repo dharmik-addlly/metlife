@@ -129,6 +129,7 @@ class TaskBuildScope:
     revision_fingerprint: str | None = None
     baseline_files: tuple[ProjectFile, ...] = ()
     verification_seed: BuildBundle | None = None
+    verification_seed_artifact_id: str | None = None
     delivered_artifact_id: str | None = None
     revision_rationale: str | None = None
     revision_review: RevisionReviewScope | None = None
@@ -137,6 +138,7 @@ class TaskBuildScope:
     revision_seed: tuple[str, BuildBundle] | None = None
     requalify_integrated_source: bool = False
     agent_run_id: UUID | None = None
+    delivery_base_artifact_id: str | None = None
 
     def revision_checkpoint_scope(
         self, source_scope: dict[str, object], execution: TaskBuildExecution
@@ -155,6 +157,11 @@ class TaskBuildScope:
                 else None,
                 "origin": self.revision_baseline_sha256,
                 "seed": execution.revision_seed_artifact_id,
+                **(
+                    {"verification_seed": execution.verification_seed_artifact_id}
+                    if execution.verification_seed_artifact_id
+                    else {}
+                ),
                 "active": execution.active_test_ids,
                 "pending": execution.pending_test_ids,
                 "base_sha": execution.base_sha,
@@ -240,6 +247,7 @@ class TaskBuildScope:
             revision_seed_artifact_id=self.revision_seed[0]
             if self.revision_seed
             else None,
+            verification_seed_artifact_id=self.verification_seed_artifact_id,
             title=self.task.title,
             requirement_ids=self.task.requirement_ids,
             completed_task_ids=list(self.completed_task_ids),
@@ -247,6 +255,7 @@ class TaskBuildScope:
             pending_test_ids=sorted(case_ids - active),
             previous_artifact_id=self.previous_artifact_id,
             base_sha=self.base_sha,
+            delivery_base_artifact_id=self.delivery_base_artifact_id,
             commit_type="fix" if self.revision_fingerprint else self.task.commit_type,
         )
         return scoped, metadata

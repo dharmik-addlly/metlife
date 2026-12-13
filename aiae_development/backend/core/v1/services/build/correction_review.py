@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 from collections import Counter
+from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
@@ -126,9 +127,234 @@ class CorrectionCriteria(BuildModel):
         """Bind review assignments to exactly this ordered obligation inventory."""
         return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
 
+    def append_obligation(self, quote: str, obligation: str) -> None:
+        """Add a signed requirement while preserving all existing review identifiers."""
+        number = (
+            max((int(row.criterion_id[4:]) for row in self.criteria), default=0) + 1
+        )
+        self.criteria.append(
+            CorrectionCriterion(
+                criterion_id=f"COR-{number:03d}",
+                feedback_quote=quote,
+                obligation=obligation,
+            )
+        )
+
 
 class _MissingFixtureCases(ValueError):
     """A directly requested native fixture has no independent review assignment."""
+
+
+def _feedback_prose(text: str) -> list[str]:
+    """Read reviewer instructions outside quoted examples and code."""
+    if header := re.match(r"^REVIEW COMMENT \[([0-9a-fA-F-]{36})\]\n", text):
+        prefix = render_prompt(
+            "shared/evidence_service_messages", "review_comment", id=header[1], body=""
+        )
+        text = text.removeprefix(prefix)
+    # Examples in fenced or block-quoted code do not assign fixture work.
+    prose = []
+    fence = ""
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        marker = re.match(r"(`{3,}|~{3,})(.*)$", stripped)
+        if marker:
+            token, tail = marker.groups()
+            if not fence:
+                fence = token
+            elif token.startswith(fence) and not tail.strip():
+                fence = ""
+        elif (
+            not fence
+            and not stripped.startswith(">")
+            and not line.startswith(("    ", "\t"))
+        ):
+            prose.append(line)
+    return prose
+
+
+# Only explicit imperatives with a named consumer and a conditional outcome
+# qualify for deterministic completion. Free-form statements stay model-reviewed.
+_DIRECTIVE = re.compile(
+    r"^(?:add|allow|apply|assemble|block|change|check|compute|correct|count|create|deliver|"
+    r"deny|display|do not|emit|enforce|ensure|expose|generate|hold|implement|"
+    r"keep|mount|move|never|pause|persist|preserve|process|record|register|reject|"
+    r"replace|require|retain|return|route|run|save|select|send|skip|stop|submit|"
+    r"start|test|update|use|validate|verify)\b",
+    re.I,
+)
+_CONDITIONAL_OUTCOME = re.compile(
+    r"(?:^|[,;]\s*|\band\s+)(?P<action>(?:block|defer|deny|fail|hold|pause|"
+    r"reject|retry|skip|stop)\s+(?:if|when|unless)\s+[^.!?]+)",
+    re.I,
+)
+_CONSUMER_NAME = re.compile(
+    r"`([A-Za-z_/][\w./:-]*)`|(?<![\w-])([A-Z]{1,8}\d{1,4})(?![\w-])"
+)
+
+
+_SCOPED_CONSUMER = re.compile(
+    r"(?<![\w-])(`[A-Za-z_/][\w./:-]*`|[A-Z]{1,8}\d{1,4}) "
+    r"(?:callers?|consumers?|handlers?|workflows?)\b"
+)
+_PROHIBITED_OUTCOME = re.compile(r";\s*never allow\s+[^.;]+?\s+to\s+[^.;]+", re.I)
+_MISSING_OUTCOME = re.compile(
+    r"\b(?:with no|without|missing|unavailable|absent|invalid)\b[^.;]*?"
+    r"\b(?:holds?|blocks?|stops?|rejects?|defers?|fails? closed)\b",
+    re.I,
+)
+
+
+def _consumer_conditions(text: str) -> Iterator[tuple[str, str, str, str]]:
+    """Yield a signed condition, its contextual obligation, consumer and outcome."""
+    for line in _feedback_prose(text):
+        previous = header = inherited = ""
+        for raw in re.split(r"(?<=[.!?])\s+", line.strip()):
+            statement = re.sub(r"^(?:[-*]|\d+[.)])\s+", "", raw)
+            if re.match(r"^TASK-\d{3,}\b", statement):
+                named = _SCOPED_CONSUMER.findall(statement)
+                header, inherited = (
+                    (statement, named[0].strip("`")) if len(named) == 1 else ("", "")
+                )
+            action = (
+                _CONDITIONAL_OUTCOME.search(statement)
+                if _DIRECTIVE.match(statement)
+                else None
+            )
+            names = {a or b for a, b in _CONSUMER_NAME.findall(statement)}
+            quote = statement
+            if action and len(names) == 1:
+                name = names.pop()
+                if previous.startswith("For "):
+                    quote = f"{previous} {statement}"
+                obligation = f"{header} {quote}" if inherited == name else quote
+            elif inherited and (
+                action := _MISSING_OUTCOME.search(statement)
+                or _PROHIBITED_OUTCOME.search(statement)
+            ):
+                name = inherited
+                obligation = f"{header} {statement}"
+            else:
+                previous = statement
+                continue
+            if len(obligation) <= 1500 and quote in text:
+                yield (
+                    quote,
+                    obligation,
+                    name,
+                    (
+                        action["action"]
+                        if "action" in action.groupdict()
+                        else action.group(0).strip(" ,;")
+                    ),
+                )
+            previous = statement
+
+
+def _complete_consumer_conditions(
+    catalog: CorrectionCriteria, feedback: tuple[AIMessage, ...]
+) -> bool:
+    """Retain a signed consumer's conditional obligations on extraction and replay."""
+    expanded = False
+    for message in feedback:
+        if message.role != "user":
+            continue
+        for quote, obligation, name, action in _consumer_conditions(message.text):
+            existing = next(
+                (
+                    item
+                    for item in catalog.criteria
+                    if not item.verification_case_id
+                    and item.feedback_quote in quote
+                    and name in item.obligation
+                    and action.casefold() in item.obligation.casefold()
+                ),
+                None,
+            )
+            if existing:
+                combined = existing.obligation
+                if obligation not in combined:
+                    combined = (
+                        obligation
+                        if combined in obligation
+                        else f"{combined}\n{obligation}"
+                    )
+                if len(combined) <= 1500:
+                    if (
+                        existing.feedback_quote != quote
+                        or existing.obligation != combined
+                    ):
+                        existing.feedback_quote, existing.obligation = quote, combined
+                        expanded = True
+                    continue
+            catalog.append_obligation(quote, obligation)
+            expanded = True
+    return expanded
+
+
+def _complete_task_directives(
+    catalog: CorrectionCriteria, feedback: tuple[AIMessage, ...]
+) -> bool:
+    """Preserve explicit signed task directives lost in a model's summary."""
+    expanded = False
+    for message in feedback:
+        if message.role != "user":
+            continue
+        heading = ""
+        message_heading = ""
+        first_line = True
+        for line in _feedback_prose(message.text):
+            if not line.strip():
+                heading = message_heading
+                continue
+            stripped = line.strip()
+            numbered = re.match(r"^\d+[.)]\s+", stripped)
+            parts = re.split(
+                r"(?<=[.!?])\s+", stripped[numbered.end() :] if numbered else stripped
+            )
+            if numbered:
+                message_heading = ""
+                heading = ""
+                if re.match(r"^TASK-\d{3,}\b", parts[0]):
+                    heading, *parts = parts
+            elif task_prefix := re.match(
+                r"^(?:[-*]\s+)?(TASK-\d{3,})\b[\s:,.—–-]*", parts[0]
+            ):
+                heading = task_prefix[1]
+                parts[0] = parts[0][task_prefix.end() :]
+                if first_line or message_heading:
+                    message_heading = heading
+            first_line = False
+            if not heading:
+                continue
+            for statement in parts:
+                if not (
+                    _DIRECTIVE.match(statement)
+                    or re.search(r"\b(?:must|shall|remains?|stays?)\b", statement, re.I)
+                    or re.match(r"^only\b.+?\bmay\b", statement, re.I)
+                ):
+                    continue
+                if re.search(r"\bTC-\d+\b", statement, re.I):
+                    # Explicit native cases retain their separate fixture ownership.
+                    continue
+                obligation = f"{heading} {statement}"
+                if len(obligation) > 1500 or any(
+                    statement.casefold() in row.obligation.casefold()
+                    and (heading in row.obligation or heading in row.feedback_quote)
+                    for row in catalog.criteria
+                ):
+                    continue
+                catalog.append_obligation(statement, obligation)
+                expanded = True
+    return expanded
+
+
+def _complete_signed_criteria(
+    catalog: CorrectionCriteria, feedback: tuple[AIMessage, ...]
+) -> bool:
+    """Complete the consumer conditions first so task directives retain that scope."""
+    consumers_added = _complete_consumer_conditions(catalog, feedback)
+    return _complete_task_directives(catalog, feedback) or consumers_added
 
 
 def _complete_fixture_assignments(
@@ -139,24 +365,7 @@ def _complete_fixture_assignments(
         return False
     sources = []
     for message in feedback:
-        # Examples in fenced or block-quoted code do not assign fixture work.
-        prose = []
-        fence = ""
-        for line in message.text.splitlines():
-            stripped = line.lstrip()
-            marker = re.match(r"(`{3,}|~{3,})(.*)$", stripped)
-            if marker:
-                token, tail = marker.groups()
-                if not fence:
-                    fence = token
-                elif token.startswith(fence) and not tail.strip():
-                    fence = ""
-            elif (
-                not fence
-                and not stripped.startswith(">")
-                and not line.startswith(("    ", "\t"))
-            ):
-                prose.append(line)
+        prose = _feedback_prose(message.text)
         directives = [
             (_named_native_cases(match["targets"], allowed), " ".join(line.split()))
             for line in prose
@@ -487,7 +696,7 @@ async def correction_criteria(
             # Keep the previous file until a validated replacement can be saved.
             pass
         else:
-            if expanded:
+            if _complete_signed_criteria(value, feedback) or expanded:
                 save_snapshot(path, value)
             return value
     pending = path.with_suffix(".unbound")
@@ -513,6 +722,7 @@ async def correction_criteria(
             )  # Recheck case ownership after binding source text.
         if native_case_ids:
             _complete_fixture_assignments(value, feedback, native_case_ids)
+        _complete_signed_criteria(value, feedback)
 
     value = None
     if pending.is_file():
@@ -616,7 +826,30 @@ def reconcile_corrections(
     assessment = CodeReviewAssessment.model_validate(
         value.model_dump(exclude={"correction_checks"})
     )
+    obligations = {item.criterion_id: item for item in criteria.criteria}
     for check in value.correction_checks:
+        obligation = obligations[check.criterion_id]
+        if check.status == "resolved" and not obligation.verification_case_id:
+            for quote, _, name, _ in _consumer_conditions(obligation.obligation):
+                if quote not in obligation.feedback_quote:
+                    continue
+                marker = re.compile(
+                    r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", re.I
+                )
+                if not any(
+                    marker.search(item.path) or marker.search(item.quote or "")
+                    for item in check.evidence
+                ) and any(
+                    marker.search(file.path) or marker.search(file.content)
+                    for file in project.files
+                ):
+                    check.status = "open"
+                    check.rationale = (
+                        f"The evidence does not establish the condition at {name}. "
+                        "Cite the consumer's decision or an exercised test of this "
+                        "path, alongside any shared implementation."
+                    )
+                    break
         if check.status == "open":
             assessment.verdict = "needs_attention"
             if len(assessment.findings) < 12:

@@ -518,7 +518,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             saved.write_bytes(original)
             self.assertTrue(discard_completed_workspace(Path(tmp), result.output))
 
-    async def test_disabled_fixture_repair_and_environment_defects_leave_application_intact(
+    async def test_disabled_fixture_repair_and_environment_leave_application_intact(
         self,
     ):
         for kind in ("verification", "environment", "unknown"):
@@ -714,6 +714,8 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
             explanation="An unchanged guard preserves behavior.",
             evidence=[dict(path="app.py", quote="def ")],
         )
+        redesign = plan.model_copy(deep=True)
+        redesign.experiments[0].edits[0].new_text = "404 Not Found"
         for second, detected in (
             (check(passed=False, names=["test_home"]), True),
             (check(), False),
@@ -723,7 +725,13 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
                     side_effect=[
                         _agent_result(plan, "design"),
                         _agent_result(review, "review"),
-                        _agent_result(plan, "redesign"),
+                        _agent_result(redesign, "redesign"),
+                        _agent_result(
+                            VerificationControlReview(
+                                verdict="unknown", explanation="Missing evidence"
+                            ),
+                            "final-adjudication",
+                        ),
                     ]
                 )
             )
@@ -741,8 +749,10 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result[0].detected, detected)
                 self.assertEqual(result[0].expected_test_ids, ["TC-001"])
                 self.assertEqual(len(result[0].trials), 2)
-                self.assertEqual(result[0].control_reviews, [review])
-                self.assertEqual(provider.generate.await_count, 3)
+                self.assertEqual(result[0].control_reviews[0], review)
+                if not detected:
+                    self.assertEqual(result[0].control_reviews[-1].verdict, "unknown")
+                self.assertEqual(provider.generate.await_count, 3 if detected else 4)
 
     async def test_inconclusive_design_gets_one_retry_but_surviving_fault_does_not(
         self,
@@ -764,7 +774,9 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
                 generate=AsyncMock(
                     side_effect=lambda request: _agent_result(
                         VerificationControlReview(
-                            verdict="coverage_gap", explanation="Real defect survived."
+                            verdict="coverage_gap",
+                            explanation="Real defect survived.",
+                            case_quotes={"TC-001": "GET / succeeds with status 200."},
                         )
                         if request.response_schema is VerificationControlReview
                         else plan,
@@ -830,6 +842,149 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result[0].detected, expected)
                 self.assertIn("200 OK", baseline.files[0].content)
                 self.assertIn("500 OK", runner.check.call_args.args[0].files[0].content)
+
+    async def test_saved_survivor_retests_identical_fault_after_scoped_qa_repair(self):
+        from uuid import uuid4
+
+        from core.v1.services.build.task_generation import saved_build_failure
+        from core.v1.services.build.validation import executor_identity, files_hash
+        from core.v1.services.build.verification_strength import (
+            control_diagnosis,
+            surviving_controls,
+        )
+
+        source, suite = project(), verification()
+        request = initial_request(build_evidence())
+        plan = VerificationChallenges(
+            experiments=[
+                dict(
+                    title="Wrong status",
+                    expected_test_ids=["TC-001"],
+                    edits=[dict(path="app.py", old_text="200 OK", new_text="500 OK")],
+                )
+            ]
+        )
+        claimed = VerificationControlReview(
+            verdict="coverage_gap",
+            explanation="The status is unchecked.",
+            case_quotes={"TC-001": "GET / succeeds with status 200."},
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(
+                side_effect=[
+                    _agent_result(plan, "plan"),
+                    _agent_result(claimed, "review"),
+                ]
+            )
+        )
+        image = "sha256:test"
+        native = check().model_copy(
+            update=dict(
+                project_sha256=files_hash(source.files),
+                verification_sha256=files_hash(suite.files),
+                executor_sha256=executor_identity(),
+                executed_test_ids=["TC-001"],
+            )
+        )
+        killed = False
+
+        async def control(mutant, selected, *args, **kwargs):
+            self.assertTrue(kwargs["negative_control"])
+            self.assertIn(
+                "500 OK", next(f.content for f in mutant.files if f.path == "app.py")
+            )
+            return native.model_copy(
+                update=dict(
+                    purpose="negative_control",
+                    project_sha256=files_hash(mutant.files),
+                    verification_sha256=files_hash(selected.files),
+                    exit_code=int(killed),
+                    failures=int(killed),
+                    failed_test_names=["test_home"] if killed else [],
+                )
+            )
+
+        runner = SimpleNamespace(
+            check=AsyncMock(side_effect=control), image_id=image, profile=None
+        )
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            experiments = await assess_verification(
+                provider, request, source, suite, runner, root, 1
+            )
+            failed = BuildBundle(
+                prompt_version="test",
+                inputs=[],
+                status="checks_failed",
+                project=source,
+                verification=suite,
+                checks=[native],
+                model_calls=2,
+                latency_ms=1,
+                workspace_key="saved",
+                verification_experiments=experiments,
+            )
+            self.assertEqual(surviving_controls(failed), experiments)
+            diagnosis = control_diagnosis(suite, experiments)
+            self.assertEqual(
+                diagnosis.affected_paths, ["verification/" + suite.files[0].path]
+            )
+            legacy = failed.model_copy(deep=True)
+            legacy.verification_experiments[0].control_reviews[-1].case_quotes = {}
+            self.assertIsNone(control_diagnosis(suite, surviving_controls(legacy)))
+            self.assertTrue(
+                saved_build_failure(
+                    "TASK-001", uuid4(), legacy, BuildConfig()
+                ).repair_key
+            )
+            invalid = failed.model_copy(deep=True)
+            invalid.verification_experiments[0].check.project_sha256 = "unbound"
+            self.assertFalse(surviving_controls(invalid))
+
+            # Re-adjudicate the old provider verdict without rerunning identical bytes.
+            provider.generate = AsyncMock(return_value=_agent_result(claimed, "review"))
+            rerun = await assess_verification(
+                provider,
+                request,
+                source,
+                suite,
+                runner,
+                root / "legacy",
+                1,
+                previous=legacy,
+            )
+            self.assertFalse(rerun[0].detected)
+            provider.generate.assert_awaited_once()
+            self.assertIs(
+                provider.generate.await_args.args[0].response_schema,
+                VerificationControlReview,
+            )
+            self.assertEqual(runner.check.await_count, 1)
+
+            corrected = suite.model_copy(deep=True)
+            corrected.files[
+                0
+            ].content += "\n# Independently reviewed assertion revision\n"
+            killed = True
+            provider.generate = AsyncMock(
+                side_effect=AssertionError("Must test the known fault")
+            )
+            result = await assess_verification(
+                provider,
+                request,
+                source,
+                corrected,
+                runner,
+                root / "corrected",
+                1,
+                previous=failed,
+            )
+            self.assertTrue(result[0].detected)
+            self.assertEqual(result[0].mutant.files, experiments[0].mutant.files)
+            self.assertEqual(
+                result[0].check.verification_sha256, files_hash(corrected.files)
+            )
+            self.assertEqual(runner.check.await_count, 2)
 
     async def test_mutation_cannot_modify_test_sources(self):
         plan = VerificationChallenges(

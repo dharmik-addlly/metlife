@@ -201,6 +201,9 @@ class VerificationControlEvidence(BuildModel):
 class VerificationControlReview(BuildModel):
     """Separate ineffective mutations from genuine gaps in acceptance coverage."""
 
+    case_quotes: dict[str, str] = Field(
+        default_factory=dict, exclude_if=lambda v: not v
+    )
     verdict: Literal["equivalent", "coverage_gap", "unknown"]
     explanation: str = Field(min_length=1, max_length=3000)
     evidence: list[VerificationControlEvidence] = Field(
@@ -335,11 +338,17 @@ class TaskBuildExecution(BuildModel):
     revision_seed_artifact_id: str | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
+    verification_seed_artifact_id: str | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     completed_task_ids: list[str]
     active_test_ids: list[str]
     pending_test_ids: list[str]
     previous_artifact_id: str | None = None
     base_sha: str | None = None
+    delivery_base_artifact_id: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     commit_type: Literal["feat", "fix", "refactor", "test", "docs", "chore"] = "feat"
 
 

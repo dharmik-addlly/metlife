@@ -84,13 +84,17 @@ async def _require_merged_predecessor(
     storage: ArtifactStorage,
     task: TaskBuildExecution,
     completed: set[str],
+    *,
+    candidate: BuildBundle | None = None,
 ) -> None:
     """Bind the delivery base to a merged receipt through the saved task history."""
-    task_parent = task.previous_artifact_id
+    anchor = task.delivery_base_artifact_id
+    task_parent = anchor or task.previous_artifact_id
     if not task_parent:
         raise ConflictError("Task delivery predecessor is missing.")
     visited = {str(artifact_id)}
     unchanged_sources: set[str] = set()
+    crossed_failed_review = False
     while task_parent and task_parent not in visited:
         visited.add(task_parent)
         parent_id = UUID(task_parent)
@@ -101,9 +105,15 @@ async def _require_merged_predecessor(
         if preceding_task is None:
             raise ConflictError("The preceding task has not merged.")
         receipt = await session.scalar(
-            select(GitHubDelivery).where(
+            select(GitHubDelivery)
+            .join(GitHubConnection, GitHubConnection.id == GitHubDelivery.connection_id)
+            .where(
                 GitHubDelivery.system_id == system_id,
                 GitHubDelivery.artifact_id == parent_id,
+                GitHubConnection.system_id == system_id,
+                GitHubConnection.repository_id == GitHubDelivery.repository_id,
+                GitHubConnection.base_branch == "development",
+                GitHubConnection.status == "connected",
             )
         )
         if receipt is not None and receipt.receipt.get("status") == "merged":
@@ -113,11 +123,36 @@ async def _require_merged_predecessor(
                 != completed
                 or receipt.source_sha256 != files_hash(previous.project.files)
                 or unchanged_sources - {receipt.source_sha256}
+                or (anchor or crossed_failed_review)
+                and (
+                    receipt.receipt.get("base_branch") != "development"
+                    or receipt.receipt.get("tests_gate_passed") is not True
+                    or receipt.receipt.get("tests_gate_source_sha256")
+                    != receipt.source_sha256
+                )
+                or anchor
+                and (
+                    task.mode != "revision"
+                    or candidate is None
+                    or previous.inputs != candidate.inputs
+                    or previous.status != "checks_passed"
+                    or not previous.checks[-1].passed
+                    or previous.checks[-1].project_sha256 != receipt.source_sha256
+                    or previous.checks[-1].verification_sha256
+                    != files_hash(previous.verification.files)
+                    or set(previous.checks[-1].executed_test_ids or ())
+                    != set(preceding_task.active_test_ids)
+                    & {case.test_id for case in previous.verification.cases}
+                )
             ):
                 raise ConflictError(
                     "Preceding tasks must merge before the next task is delivered."
                 )
             return
+        if anchor:
+            raise ConflictError(
+                "The recorded development base has no matching merged task receipt."
+            )
         # A saved failure adds an artifact to history without advancing the Git
         # head. Its independent sibling still needs the last actual merge below.
         if (
@@ -137,14 +172,27 @@ async def _require_merged_predecessor(
                 or preceding_task.mode != "revision"
                 or preceding_task.base_sha != task.base_sha
                 or set(preceding_task.completed_task_ids) != completed
-                or previous.status != "checks_passed"
                 or not previous.checks
+                or (
+                    previous.status == "checks_failed"
+                    and (
+                        receipt is not None
+                        or not preceding_task.revision_baseline_sha256
+                        or previous.checks[-1].verification_sha256
+                        != files_hash(previous.verification.files)
+                        or set(previous.checks[-1].executed_test_ids or ())
+                        != {case.test_id for case in previous.verification.cases}
+                    )
+                )
                 or not previous.checks[-1].passed
                 or previous.checks[-1].project_sha256 != source
             ):
                 raise ConflictError("The preceding task has not merged.")
-            # A revision can be verified on the merged head without a new PR.
+            # A review may fail after the native checks pass on already-merged
+            # bytes. The matching Git receipt below alone proves that source.
             unchanged_sources.add(source)
+            if previous.status == "checks_failed":
+                crossed_failed_review = True
         task_parent = preceding_task.previous_artifact_id
     raise ConflictError("Task predecessor chain is incomplete.")
 
@@ -258,7 +306,14 @@ async def qualified_task_build(
         raise ConflictError("Task execution differs from the approved task graph.")
     if completed:
         await _require_merged_predecessor(
-            session, system_id, version_id, artifact_id, storage, task, completed
+            session,
+            system_id,
+            version_id,
+            artifact_id,
+            storage,
+            task,
+            completed,
+            candidate=bundle,
         )
     return bundle
 

@@ -22,12 +22,15 @@ from core.v1.services.build.schemas import (
 )
 from core.v1.services.build.task_generation import (
     _can_retry_source_failure,
+    _reviewed_revision,
     draft_task_series,
     saved_build_failure,
 )
 from core.v1.services.build.task_revision import (
-    failed_revision_seed,
+    retains_reviewed_qa,
+    reviewed_head_qa,
     revision_baseline_digest,
+    revision_draft_seed,
 )
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.validation import files_hash, input_manifest
@@ -215,7 +218,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             ),
             patch(
                 path + "_load_task_history",
-                AsyncMock(return_value=(None, dict(records))),
+                AsyncMock(return_value=(None, dict(records), [])),
             ),
             patch(path + "task_prior", side_effect=latest),
             patch(path + "persist_task", side_effect=persist),
@@ -371,6 +374,60 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         reviewed.status = "checks_failed"
         with self.assertRaisesRegex(ConflictError, "The preceding task has not merged"):
             await require()
+        reviewed.verification = verification()
+        reviewed.task_execution.revision_baseline_sha256 = "recorded-origin"
+        reviewed.checks[-1].verification_sha256 = files_hash(
+            reviewed.verification.files
+        )
+        reviewed.checks[-1].executed_test_ids = [
+            c.test_id for c in reviewed.verification.cases
+        ]
+        receipt.receipt.update(
+            base_branch="development",
+            tests_gate_passed=True,
+            tests_gate_source_sha256=source_sha,
+        )
+        await require()
+        reviewed.project = project(500)
+        reviewed.checks[-1].project_sha256 = files_hash(reviewed.project.files)
+        with self.assertRaises(ConflictError):
+            await require()
+
+        # An audit attempt can point to an aggregate. A new revision separately
+        # records its actual merged source authority and still validates the receipt.
+        task.delivery_base_artifact_id = str(merged_id)
+        merged.inputs = []
+        merged.status = "checks_passed"
+        merged.verification = verification()
+        merged.checks = [
+            reviewed.checks[-1].model_copy(update={"project_sha256": source_sha})
+        ]
+
+        async def require_anchor(record):
+            session = SimpleNamespace(scalar=AsyncMock(return_value=record))
+            with patch(
+                "core.v1.services.github.task_delivery.task_bundle_under_lock",
+                AsyncMock(return_value=merged),
+            ) as read:
+                await _require_merged_predecessor(
+                    session,
+                    system_id,
+                    version_id,
+                    current_id,
+                    None,
+                    task,
+                    set(completed),
+                    candidate=SimpleNamespace(inputs=[]),
+                )
+            self.assertEqual(read.await_args.args[3], merged_id)
+
+        await require_anchor(receipt)
+        self.assertEqual(task.previous_artifact_id, str(reviewed_id))
+        with self.assertRaises(ConflictError):
+            await require_anchor(None)
+        merged.checks[-1].project_sha256 = "different"
+        with self.assertRaises(ConflictError):
+            await require_anchor(receipt)
 
     async def test_changed_review_reuses_only_measured_drafts_on_the_same_base(
         self,
@@ -514,12 +571,107 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         )
         artifact_id = uuid4()
 
+        # A technical review may fail after every native case passed on the
+        # already merged source. Its improved fixture remains usable independently.
+        qualified = candidate.model_copy(deep=True)
+        qualified.task_execution.base_sha = destination.base_sha
+        qualified.task_execution.previous_artifact_id = ancestor
+        qualified.checks[-1].executed_test_ids = [c.test_id for c in suite.cases]
+        qualified.verification_policy_sha256 = "old-policy"
+        later = qualified.model_copy(deep=True)
+        later.task_execution.previous_artifact_id = str(artifact_id)
+        later.task_execution.revision_baseline_sha256 = revision_baseline_digest(
+            evidence, qualified, str(artifact_id), destination, key
+        )
+        history = [(uuid4(), later), (artifact_id, qualified)]
+        recovered = reviewed_head_qa(new_note, destination, head, ancestor, history)
+        self.assertIsNotNone(recovered)
+        origin, inherited = recovered
+        self.assertEqual(origin, str(artifact_id))
+        self.assertEqual(inherited.verification, revised)
+        self.assertEqual(inherited.verification_revisions, [entry])
+        self.assertTrue(retains_reviewed_qa(inherited, head))
+        self.assertTrue(retains_reviewed_qa(later, inherited))
+        self.assertFalse(retains_reviewed_qa(head, inherited))
+        self.assertIsNone(inherited.verification_policy_sha256)
+        self.assertEqual(qualified.verification_policy_sha256, "old-policy")
+        for invalid in (
+            qualified.model_copy(update={"project": project(500)}),
+            qualified.model_copy(update={"inputs": []}),
+            qualified.model_copy(update={"verification_revisions": []}),
+            qualified.model_copy(update={"checks": [native]}),
+            qualified.model_copy(
+                update={
+                    "checks": [
+                        qualified.checks[-1].model_copy(
+                            update={"executed_test_ids": []}
+                        )
+                    ]
+                }
+            ),
+            qualified.model_copy(
+                update={
+                    "task_execution": qualified.task_execution.model_copy(
+                        update={"previous_artifact_id": str(uuid4())}
+                    )
+                }
+            ),
+        ):
+            self.assertIsNone(
+                reviewed_head_qa(
+                    new_note, destination, head, ancestor, [(artifact_id, invalid)]
+                )
+            )
+        for changed in (
+            replace(new_note, system_version_id=uuid4()),
+            replace(new_note, build_decision_answers=(("DEC-1", "changed"),)),
+        ):
+            self.assertIsNone(
+                reviewed_head_qa(changed, destination, head, ancestor, history)
+            )
+        self.assertIsNone(
+            reviewed_head_qa(
+                new_note,
+                SimpleNamespace(**{**vars(destination), "repository_id": 1234}),
+                head,
+                ancestor,
+                history,
+            )
+        )
+
         def lookup(value):
-            return failed_revision_seed(
+            return revision_draft_seed(
                 (artifact_id, value), digest, "second", key, head
             )
 
         self.assertEqual(lookup(candidate), (str(artifact_id), candidate))
+        unpublished = qualified.model_copy(deep=True)
+        unpublished.status = "checks_passed"
+        unpublished.project = project(500)
+        unpublished.checks[-1].project_sha256 = files_hash(unpublished.project.files)
+        self.assertIsNone(lookup(unpublished))
+        self.assertEqual(
+            revision_draft_seed(
+                (artifact_id, unpublished),
+                digest,
+                "second",
+                key,
+                head,
+                unpublished=True,
+            ),
+            (str(artifact_id), unpublished),
+        )
+        unpublished.checks[-1].executed_test_ids = []
+        self.assertIsNone(
+            revision_draft_seed(
+                (artifact_id, unpublished),
+                digest,
+                "second",
+                key,
+                head,
+                unpublished=True,
+            )
+        )
         for invalid in (
             candidate.model_copy(update={"status": "checks_passed"}),
             candidate.model_copy(update={"checks": [native]}),
@@ -584,8 +736,13 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             ),
             patch(
                 prefix + "_load_task_history",
-                AsyncMock(return_value=(None, {key: (artifact_id, candidate)})),
+                AsyncMock(
+                    return_value=(None, {key: (artifact_id, candidate)}, history)
+                ),
             ),
+            patch(
+                prefix + "require_development_head", new_callable=AsyncMock
+            ) as require_head,
             patch(prefix + "task_prior", AsyncMock(return_value=(None, None))),
             patch(
                 prefix + "revision_selection",
@@ -626,7 +783,13 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                 BuildConfig(_env_file=None),
             )
         submitted = draft.await_args.kwargs["task_scope"]
+        require_head.assert_awaited_once()
         self.assertEqual(submitted.revision_seed, (str(artifact_id), candidate))
+        self.assertEqual(submitted.verification_seed.verification, revised)
+        self.assertIsNone(submitted.verification_seed.verification_policy_sha256)
+        self.assertEqual(submitted.verification_seed_artifact_id, str(artifact_id))
+        self.assertEqual(submitted.delivery_base_artifact_id, ancestor)
+        self.assertTrue(submitted.requalify_integrated_source)
         self.assertEqual(submitted.previous, head)
         self.assertEqual(submitted.revision_baseline_sha256, digest)
 
@@ -952,7 +1115,9 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             patch(path + "persist_task", side_effect=persist),
             patch(path + "draft_build", side_effect=draft) as generated,
             patch(path + "delivery_status", side_effect=status),
-            patch(path + "require_development_head", new_callable=AsyncMock),
+            patch(
+                path + "require_development_head", new_callable=AsyncMock
+            ) as confirm_head,
             patch(
                 "core.v1.services.github.task_delivery.task_bundle_under_lock",
                 side_effect=read,
@@ -1082,11 +1247,27 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                     ],
                     [["TASK-001", "TASK-002"]],
                 )
+                # The final task only revised QA on the first task's new merge.
+                # Verify Git still serves that commit before claiming it as delivered.
+                confirm_head.assert_awaited_once()
+                self.assertEqual(
+                    confirm_head.await_args.args[1:], (bound, bound.base_sha)
+                )
                 repeated = await draft_task_series(*args[:-2], feedback, settings)
                 # An old task review can expire while its real merge remains valid.
                 self.assertEqual(generated.await_count, 5)
                 merged_id = next(reversed(receipts))
                 head_bundle = history[merged_id]
+                # Independent review can only grant reuse of the exact native run.
+                scope = head_bundle.task_execution.revision_review
+                for allocation in (scope, scope.model_copy(update={"owners": {}})):
+                    self.assertTrue(_reviewed_revision(head_bundle, allocation))
+                    for field in ("project_sha256", "verification_sha256"):
+                        stale_check = head_bundle.checks[-1].model_copy(
+                            update={field: "other"}
+                        )
+                        stale = head_bundle.model_copy(update={"checks": [stale_check]})
+                        self.assertFalse(_reviewed_revision(stale, allocation), field)
                 self.assertNotEqual(
                     head_bundle.project.files, original.output.project.files
                 )

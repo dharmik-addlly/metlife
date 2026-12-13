@@ -17,6 +17,8 @@ Frozen suite:
 
 <!-- Purpose: Supplies source, a proposed fault, mapped assertions, and the actual control result for review. -->
 <!-- prompt: baseline_source -->
+Approved mapped cases:
+{approved}
 Baseline source:
 {source_json}
 Proposed mutation:

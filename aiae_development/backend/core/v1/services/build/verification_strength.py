@@ -5,8 +5,10 @@ mutant. Only an actual mapped assertion failure demonstrates fault sensitivity.
 """
 
 import hashlib
+import json
 from collections import Counter
 from dataclasses import replace
+from difflib import unified_diff
 from pathlib import Path, PurePosixPath
 
 from pydantic import Field
@@ -23,6 +25,8 @@ from core.v1.services.build.editing import FileEdit, ProjectRepair, apply_repair
 from core.v1.services.build.model_generation import generate_checked
 from core.v1.services.build.runner import DockerBuildRunner
 from core.v1.services.build.schemas import (
+    BuildBundle,
+    BuildDiagnosis,
     BuildModel,
     BuildProject,
     VerificationControlReview,
@@ -30,6 +34,9 @@ from core.v1.services.build.schemas import (
     VerificationSuite,
 )
 from core.v1.services.build.validation import executor_identity, files_hash
+from core.v1.services.build.verification_integrity import verification_case_citations
+from core.v1.services.requirements.case_baseline import case_sections
+from utils.v1.errors import ConflictError
 
 
 class VerificationChallenge(BuildModel):
@@ -60,6 +67,96 @@ def mutation_path(path: str) -> bool:
     )
 
 
+def surviving_controls(bundle: BuildBundle | None) -> list[VerificationExperiment]:
+    """Bind a measured survivor to the exact baseline, protected files and runner."""
+    if bundle is None or bundle.status != "checks_failed":
+        return []
+    baseline = bundle.checks[-1]
+    if (
+        not baseline.passed
+        or baseline.project_sha256 != files_hash(bundle.project.files)
+        or baseline.verification_sha256 != files_hash(bundle.verification.files)
+    ):
+        return []
+    survivors = []
+    for item in bundle.verification_experiments:
+        if item.detected:
+            continue
+        trial = item.check
+        paths = set(item.verification_files)
+        files = [f for f in bundle.verification.files if f.path in paths]
+        if (
+            not item.control_reviews
+            or item.control_reviews[-1].verdict != "coverage_gap"
+            or not item.trials
+            or item.trials[-1] != trial
+            or trial.purpose != "negative_control"
+            or trial.exit_code != 0
+            or trial.timed_out
+            or trial.errors
+            or trial.failures
+            or trial.skipped
+            or not trial.tests_run
+            or not item.expected_test_ids
+            or set(trial.executed_test_ids or ()) != set(item.expected_test_ids)
+            or not files
+            or len(files) != len(paths)
+            or files_hash(files) != trial.verification_sha256
+            or files_hash(item.mutant.files) != trial.project_sha256
+            or trial.project_sha256 == baseline.project_sha256
+            or (
+                trial.image_id,
+                trial.runtime_id,
+                trial.runtime_sha256,
+                trial.executor_sha256,
+            )
+            != (
+                baseline.image_id,
+                baseline.runtime_id,
+                baseline.runtime_sha256,
+                baseline.executor_sha256,
+            )
+        ):
+            # Runner failures and ambiguous outcomes do not authorize fixture edits.
+            return []
+        survivors.append(item)
+    return survivors
+
+
+def control_diagnosis(
+    suite: VerificationSuite, controls: list[VerificationExperiment]
+) -> BuildDiagnosis | None:
+    """Route a contract-cited surviving fault to its mapped independent fixtures."""
+    if not controls:
+        return None
+    ids = {key for item in controls for key in item.expected_test_ids}
+    cited = verification_case_citations(suite, ids)
+    if set(cited) != ids or any(
+        not item.control_reviews
+        or item.control_reviews[-1].verdict != "coverage_gap"
+        or set(item.control_reviews[-1].case_quotes) != set(item.expected_test_ids)
+        for item in controls
+    ):
+        return None
+    return BuildDiagnosis(
+        category="verification",
+        explanation="A measured mutation survived the mapped acceptance case.",
+        evidence=json.dumps(
+            [
+                {
+                    "cases": item.expected_test_ids,
+                    "approved_case_quotes": item.control_reviews[-1].case_quotes,
+                    "fault": item.title,
+                    "review": item.control_reviews[-1].explanation,
+                }
+                for item in controls
+            ],
+            ensure_ascii=False,
+        )[:3000],
+        affected_paths=sorted({"verification/" + path for path, _ in cited.values()}),
+    )
+
+
 async def assess_verification(
     provider: AIProvider,
     request: AIRequest,
@@ -68,6 +165,8 @@ async def assess_verification(
     runner: DockerBuildRunner,
     workspace: Path,
     count: int,
+    *,
+    previous: BuildBundle | None = None,
 ) -> list[VerificationExperiment]:
     """Require actual mapped assertion failures; crashes never establish sensitivity."""
     request = replace(
@@ -78,6 +177,13 @@ async def assess_verification(
             if source.category in {"requirement_baseline", "test_case_baseline"}
         ),
     )
+    retained = surviving_controls(previous)
+    approved_cases = {
+        key: body
+        for source in request.sources
+        if source.category == "test_case_baseline"
+        for key, body in case_sections(str(source.content)).items()
+    }
     names = {case.test_id: case.test_name for case in suite.cases}
     name_counts = Counter(names.values())
     aliases = {name: key for key, name in names.items() if name_counts[name] == 1}
@@ -90,7 +196,20 @@ async def assess_verification(
             + files_hash(suite.files)
             + load_agent_prompt(AgentPromptName.BUILD_SENSITIVITY)
             + load_agent_prompt(AgentPromptName.BUILD_SENSITIVITY_REVIEW)
+            + json.dumps(sorted(names.items()))
+            + json.dumps(
+                [(str(s.artifact_id), str(s.content)) for s in request.sources]
+            )
+            + "".join(
+                item.check.project_sha256
+                + item.check.verification_sha256
+                + item.control_reviews[-1].model_dump_json()
+                + json.dumps(item.expected_test_ids)
+                for item in retained
+            )
             + str(count)
+            + (gemini_config.GEMINI_REVIEW_MODEL or request.model)
+            + gemini_config.GEMINI_REVIEW_THINKING_LEVEL
             + request.model
             + executor_identity()
             + str(getattr(runner, "image_id", ""))
@@ -131,10 +250,13 @@ async def assess_verification(
                 if file.path.endswith(".py"):
                     compile(file.content, file.path, "exec")
 
-    if plan_path.is_file():
+    additional = max(0, count - len(retained))
+    fresh = []
+    if additional and plan_path.is_file():
         plan = VerificationChallenges.model_validate_json(plan_path.read_text())
-        validate(plan)
-    else:
+        validate(plan, additional)
+        fresh = plan.experiments
+    elif additional:
         plan = await generate_checked(
             provider,
             replace(
@@ -149,7 +271,7 @@ async def assess_verification(
                         text=render_prompt(
                             "build/verification_strength_messages",
                             "create_exactly",
-                            count=f"{count}",
+                            count=f"{additional}",
                             str_names=str(names),
                             source_json=source_json,
                             suite_model_dump_json=suite.model_dump_json(),
@@ -157,11 +279,12 @@ async def assess_verification(
                     ),
                 ),
             ),
-            validate,
+            lambda value: validate(value, additional),
         )
         save_snapshot(plan_path, plan)
+        fresh = plan.experiments
     results = []
-    for index, experiment in enumerate(plan.experiments):
+    for index, experiment in enumerate([*retained, *fresh]):
         path = folder / f"result-{index}.json"
         if path.is_file():
             results.append(VerificationExperiment.model_validate_json(path.read_text()))
@@ -171,7 +294,43 @@ async def assess_verification(
         trials = []
         control_reviews = []
         for revision in range(2):
-            mutant = apply_repair(project, ProjectRepair(edits=experiment.edits))
+            replay = isinstance(experiment, VerificationExperiment)
+            if replay:
+                assert previous is not None
+                original = {f.path: f for f in previous.project.files}
+                current = {f.path: f for f in project.files}
+                changed = [
+                    f for f in experiment.mutant.files if f != original.get(f.path)
+                ]
+                if not changed or any(
+                    not mutation_path(f.path)
+                    or current.get(f.path) != original.get(f.path)
+                    for f in changed
+                ):
+                    raise ConflictError(
+                        "The saved negative control no longer matches its source."
+                    )
+                mutant = apply_repair(project, ProjectRepair(replace_files=changed))
+                design = json.dumps(
+                    {
+                        "title": experiment.title,
+                        "expected_test_ids": experiment.expected_test_ids,
+                        "changes": {
+                            f.path: list(
+                                unified_diff(
+                                    original[f.path].content.splitlines(),
+                                    f.content.splitlines(),
+                                    lineterm="",
+                                )
+                            )
+                            for f in changed
+                        },
+                    },
+                    ensure_ascii=False,
+                )
+            else:
+                mutant = apply_repair(project, ProjectRepair(edits=experiment.edits))
+                design = experiment.model_dump_json()
             selected_names = {names[key] for key in experiment.expected_test_ids}
             all_names = set(names.values())
             selected_files = [
@@ -201,14 +360,33 @@ async def assess_verification(
                 )
                 + 1
             )
-            check = await runner.check(
-                mutant, selected_suite, attempt_root, run_index, negative_control=True
+            # A pre-upgrade survivor needs contract adjudication. Its original
+            # measurement suffices only when all checked bytes and runner inputs match.
+            check = (
+                experiment.check
+                if replay
+                and previous.checks[-1].project_sha256 == files_hash(project.files)
+                and experiment.check.verification_sha256 == files_hash(selected_files)
+                and experiment.check.image_id == getattr(runner, "image_id", None)
+                and experiment.check.executor_sha256 == executor_identity()
+                and previous.runtime == getattr(runner, "profile", None)
+                else await runner.check(
+                    mutant,
+                    selected_suite,
+                    attempt_root,
+                    run_index,
+                    negative_control=True,
+                )
             )
             trials.append(check)
-            save_snapshot(attempt_root / f"design-{run_index}.json", experiment)
+            if not replay:
+                save_snapshot(attempt_root / f"design-{run_index}.json", experiment)
             save_snapshot(attempt_root / f"trial-{run_index}.json", check)
             detected = (
-                not check.timed_out
+                check.exit_code != 0
+                and check.failures > 0
+                and check.tests_run > 0
+                and not check.timed_out
                 and check.errors == 0
                 and check.skipped == 0
                 and bool(selected_names & set(check.failed_test_names))
@@ -220,7 +398,20 @@ async def assess_verification(
                 or check.tests_run == 0
                 or (check.failures > 0 and not detected)
             )
-            if not detected and not inconclusive and revision == 0:
+            if (
+                replay
+                and not detected
+                and not inconclusive
+                and previous.project.files == project.files
+                and set(experiment.control_reviews[-1].case_quotes)
+                == set(experiment.expected_test_ids)
+                and all(
+                    quote and quote in approved_cases.get(key, "")
+                    for key, quote in experiment.control_reviews[-1].case_quotes.items()
+                )
+            ):
+                control_reviews.append(experiment.control_reviews[-1])
+            elif not detected and not inconclusive:
                 baseline_files = {file.path: file.content for file in project.files}
                 mutant_files = {file.path: file.content for file in mutant.files}
 
@@ -228,8 +419,20 @@ async def assess_verification(
                     value: VerificationControlReview,
                     baseline_files: dict[str, str] = baseline_files,
                     mutant_files: dict[str, str] = mutant_files,
+                    expected: frozenset[str] = frozenset(experiment.expected_test_ids),
                 ) -> None:
                     """Require source evidence for an equivalent controlled fault."""
+                    if value.verdict == "coverage_gap" and (
+                        set(value.case_quotes) != expected
+                        or any(
+                            not quote.strip()
+                            or quote not in approved_cases.get(key, "")
+                            for key, quote in value.case_quotes.items()
+                        )
+                    ):
+                        raise ValueError(
+                            "Quote each mapped case’s approved obligation verbatim."
+                        )
                     if value.verdict == "equivalent" and not value.evidence:
                         raise ValueError(
                             "Equivalence requires exact surviving source guards."
@@ -258,8 +461,15 @@ async def assess_verification(
                                 text=render_prompt(
                                     "build/verification_strength_messages",
                                     "baseline_source",
+                                    approved=json.dumps(
+                                        {
+                                            key: approved_cases.get(key)
+                                            for key in experiment.expected_test_ids
+                                        },
+                                        ensure_ascii=False,
+                                    ),
                                     source_json=source_json,
-                                    experiment_model_dump_json=experiment.model_dump_json(),
+                                    experiment_model_dump_json=design,
                                     selected_suite_model_dump_json=selected_suite.model_dump_json(),
                                     check_model_dump_json=check.model_dump_json(),
                                 ),
@@ -276,49 +486,71 @@ async def assess_verification(
             original_ids = set(experiment.expected_test_ids)
 
             def validate_redesign(
-                value: VerificationChallenges, original_ids: set[str] = original_ids
+                value: VerificationChallenges,
+                original_ids: set[str] = original_ids,
+                ineffective: str | None = files_hash(mutant.files)
+                if control_reviews and control_reviews[-1].verdict == "equivalent"
+                else None,
             ) -> None:
                 """Bind a redesigned fault to its original acceptance cases."""
                 validate(value, 1)
+                if (
+                    ineffective is not None
+                    and files_hash(
+                        apply_repair(
+                            project, ProjectRepair(edits=value.experiments[0].edits)
+                        ).files
+                    )
+                    == ineffective
+                ):
+                    raise ValueError(
+                        "The redesigned fault must change the equivalent mutation."
+                    )
                 if set(value.experiments[0].expected_test_ids) != original_ids:
                     raise ValueError(
                         "Redesign must preserve the same original test IDs."
                     )
 
-            revised = await generate_checked(
-                provider,
-                replace(
-                    request,
-                    response_schema=VerificationChallenges,
-                    system_instruction=render_prompt(
-                        "build/verification_strength_messages",
-                        "return_exactly_one_corrected_experiment_the_previous",
-                        agentpromptname_build_sensitivity=load_agent_prompt(
-                            AgentPromptName.BUILD_SENSITIVITY
+            redesign_path = attempt_root / "redesigned.json"
+            if redesign_path.is_file():
+                revised = VerificationChallenges.model_validate_json(
+                    redesign_path.read_bytes()
+                )
+                validate_redesign(revised)
+            else:
+                revised = await generate_checked(
+                    provider,
+                    replace(
+                        request,
+                        response_schema=VerificationChallenges,
+                        system_instruction=render_prompt(
+                            "build/verification_strength_messages",
+                            "return_exactly_one_corrected_experiment_the_previous",
+                            agentpromptname_build_sensitivity=load_agent_prompt(
+                                AgentPromptName.BUILD_SENSITIVITY
+                            ),
                         ),
-                    ),
-                    messages=(
-                        AIMessage(
-                            role="user",
-                            text=render_prompt(
-                                "build/verification_strength_messages",
-                                "baseline_source_2",
-                                source_json=source_json,
-                                suite_model_dump_json=suite.model_dump_json(),
-                                experiment_model_dump_json=experiment.model_dump_json(),
-                                check_model_dump_json=check.model_dump_json(),
-                                else_none=control_reviews[-1].model_dump_json()
-                                if control_reviews
-                                else "None",
+                        messages=(
+                            AIMessage(
+                                role="user",
+                                text=render_prompt(
+                                    "build/verification_strength_messages",
+                                    "baseline_source_2",
+                                    source_json=source_json,
+                                    suite_model_dump_json=suite.model_dump_json(),
+                                    experiment_model_dump_json=design,
+                                    check_model_dump_json=check.model_dump_json(),
+                                    else_none=control_reviews[-1].model_dump_json()
+                                    if control_reviews
+                                    else "None",
+                                ),
                             ),
                         ),
                     ),
-                ),
-                validate_redesign,
-            )
+                    validate_redesign,
+                )
+                save_snapshot(redesign_path, revised)
             experiment = revised.experiments[0]
-            plan.experiments[index] = experiment
-            save_snapshot(plan_path, plan)
         result = VerificationExperiment(
             title=experiment.title,
             expected_test_ids=experiment.expected_test_ids,

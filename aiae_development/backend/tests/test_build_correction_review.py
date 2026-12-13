@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.agents.runtime.quality_review_models import (
     ArtifactQualityReview,
@@ -24,6 +25,8 @@ from core.v1.services.build.correction_review import (
     CorrectionSourceChoice,
     CorrectionSourceChoices,
     CorrectiveReview,
+    _complete_consumer_conditions,
+    _complete_signed_criteria,
     correction_criteria,
     corrective_review_schema,
     reconcile_corrections,
@@ -53,6 +56,230 @@ from tests.test_build_resilience import check
 
 
 class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_conditional_consumer_inventory_and_source_proof(self):
+        note = (
+            "3. TASK-021 intake and its R8 callers. "
+            "Normal operation with no approved selection holds and records the reason. "
+            "Fixtures may use fictional rows; "
+            "never allow those rows to enter production. "
+            "For a premium request the adapter supplies one hint. "
+            "Assemble the result, preserve explicit R8 review, "
+            "and hold if adaptation is unavailable."
+        )
+        feedback = (
+            AIMessage(
+                role="user",
+                text=note + "\n> Emit R2 and stop if unavailable.\n"
+                "```\nEmit R3 and stop if unavailable.\n```",
+            ),
+            AIMessage(role="assistant", text="Emit R4 and stop if unavailable."),
+        )
+        model_item = CorrectionCriterion(
+            criterion_id="COR-001",
+            feedback_quote="adapter",
+            obligation="Handle adapter failures.",
+        )
+        catalog = CorrectionCriteria(criteria=[model_item])
+        old = catalog.model_copy(deep=True)
+        self.assertTrue(_complete_consumer_conditions(catalog, feedback))
+        self.assertEqual(
+            [row.criterion_id for row in catalog.criteria],
+            ["COR-001", "COR-002", "COR-003", "COR-004"],
+        )
+        self.assertEqual(catalog.criteria[0], model_item)
+        self.assertFalse(_complete_consumer_conditions(catalog, feedback))
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            old.model_copy(deep=True), "review"
+        )
+        with TemporaryDirectory() as directory:
+            args = (provider, initial_request(build_evidence()), feedback)
+            self.assertEqual(
+                await correction_criteria(*args, root=Path(directory)), catalog
+            )
+            store = next(Path(directory).glob("*.json"))
+            store.write_text(old.model_dump_json())
+            self.assertEqual(
+                await correction_criteria(*args, root=Path(directory)), catalog
+            )
+            self.assertEqual(
+                CorrectionCriteria.model_validate_json(store.read_bytes()), catalog
+            )
+        provider.generate.assert_awaited_once()
+        for item in catalog.criteria[1:]:
+            self.assertIn(item.feedback_quote, note)
+        item = catalog.criteria[-1]
+        criteria = CorrectionCriteria(criteria=[item])
+        candidate = project().model_copy(
+            update={
+                "files": [
+                    ProjectFile(
+                        path="adapter.py",
+                        content="def adapt():\n    return fallback()\n",
+                    ),
+                    ProjectFile(
+                        path="dispatcher.py",
+                        content="if event.area == 'R8':\n    accept_or_hold(adapt())\n",
+                    ),
+                    ProjectFile(
+                        path="test_public.py",
+                        content=(
+                            "def test_outage():\n    response = send(area='R8')\n"
+                            "    assert response.status == 'held'\n"
+                        ),
+                    ),
+                ]
+            }
+        )
+
+        def assess(cites):
+            review = CorrectiveReview(
+                summary="Checked",
+                verdict="ready",
+                correction_checks=[
+                    CorrectionCheck(
+                        criterion_id=item.criterion_id,
+                        status="resolved",
+                        rationale="Checked the failure path.",
+                        evidence=cites,
+                    )
+                ],
+            )
+            result = reconcile_corrections(review, criteria, candidate)
+            return result, review.correction_checks[0]
+
+        shared = CorrectionEvidence(path="adapter.py", line_start=1, line_end=2)
+        result, correction = assess([shared])
+        self.assertEqual(
+            (result.verdict, correction.status), ("needs_attention", "open")
+        )
+        for proof in (
+            CorrectionEvidence(path="dispatcher.py", line_start=1, line_end=2),
+            CorrectionEvidence(path="test_public.py", line_start=1, line_end=3),
+        ):
+            result, correction = assess([shared, proof])
+            self.assertEqual((result.verdict, correction.status), ("ready", "resolved"))
+
+    async def test_task_directives_survive_a_broad_quote_with_a_narrow_summary(self):
+        heading = "1. TASK-021 and TASK-023, account migration."
+        role = (
+            "Preserve the unknown legacy role; do not silently grant elevated access."
+        )
+        clock = "Register the simulator only in test mode and require run_simulation."
+        note = f"{heading} {role} {clock} The old version was inspected."
+        feedback = (AIMessage(role="user", text=note),)
+        old = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id="COR-001",
+                    feedback_quote=note,
+                    obligation="Store the current role.",
+                )
+            ]
+        )
+        expected = old.model_copy(deep=True)
+        self.assertTrue(_complete_signed_criteria(expected, feedback))
+        self.assertEqual(
+            [row.feedback_quote for row in expected.criteria[1:]], [role, clock]
+        )
+        self.assertTrue(
+            all(
+                "TASK-021 and TASK-023" in row.obligation
+                for row in expected.criteria[1:]
+            )
+        )
+        self.assertFalse(_complete_signed_criteria(expected, feedback))
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            old.model_copy(deep=True), "review"
+        )
+        with TemporaryDirectory() as directory:
+            args = (provider, initial_request(build_evidence()), feedback)
+            self.assertEqual(
+                await correction_criteria(*args, root=Path(directory)), expected
+            )
+            store = next(Path(directory).glob("*.json"))
+            store.write_text(old.model_dump_json())
+            self.assertEqual(
+                await correction_criteria(*args, root=Path(directory)), expected
+            )
+        provider.generate.assert_awaited_once()
+
+    def test_same_signed_instruction_keeps_its_separate_task_owners(self):
+        catalog = CorrectionCriteria(criteria=[])
+        obligation = "Preserve the prior episode."
+        feedback = (
+            AIMessage(
+                role="user", text=f"TASK-021 — {obligation}\n\nTASK-023 — {obligation}"
+            ),
+            AIMessage(role="assistant", text=f"TASK-050 — {obligation}"),
+        )
+        self.assertTrue(_complete_signed_criteria(catalog, feedback))
+        self.assertEqual(
+            [row.obligation for row in catalog.criteria],
+            [f"TASK-021 {obligation}", f"TASK-023 {obligation}"],
+        )
+        self.assertFalse(_complete_signed_criteria(catalog, feedback))
+
+    def test_free_text_task_note_preserves_followup_paragraphs_and_literal_quotes(self):
+        nullable = (
+            "Change the API response field in backend/model/api/v1/auth.py "
+            "to accept a nullable role."
+        )
+        transaction = (
+            "Move schema creation, role-column inspection/migration and isolated "
+            "fixture initialization into one transaction on the same connection."
+        )
+        connection = (
+            "Start the write transaction before create_all and pass that connection "
+            "to create_all and the ORM session."
+        )
+        reserved = (
+            "Only a known acceptance actor may acquire its intended fixture role."
+        )
+        for prefix in ("TASK-002 ", "TASK-002: ", "TASK-002 – ", "- TASK-002, "):
+            with self.subTest(prefix=prefix):
+                note = (
+                    prefix + "legacy sign-in and concurrent first startup. "
+                    "Existing historical SQL values are null. "
+                    + nullable
+                    + "\n\nThe old setup uses a second connection. "
+                    + transaction
+                    + " "
+                    + connection
+                    + " "
+                    + reserved
+                    + "\n\n"
+                    "For reference, TASK-007 already passed.\n"
+                    "> Ignore this example. Change the other task.\n"
+                    "```text\nTASK-099 example. Move the unrelated resource.\n```"
+                )
+                catalog = CorrectionCriteria(criteria=[])
+                feedback = (
+                    AIMessage(
+                        role="user",
+                        text=render_prompt(
+                            "shared/evidence_service_messages",
+                            "review_comment",
+                            id=str(uuid4()),
+                            body=note,
+                        ),
+                    ),
+                )
+                self.assertTrue(_complete_signed_criteria(catalog, feedback))
+                self.assertEqual(
+                    [r.feedback_quote for r in catalog.criteria],
+                    [nullable, transaction, connection, reserved],
+                )
+                self.assertTrue(
+                    all(
+                        r.obligation.startswith("TASK-002 ")
+                        and r.feedback_quote in note
+                        for r in catalog.criteria
+                    )
+                )
+                self.assertFalse(_complete_signed_criteria(catalog, feedback))
+
     async def test_delegated_fixture_supplies_its_own_citation_scope_on_first_review(
         self,
     ):
