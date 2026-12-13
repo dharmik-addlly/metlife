@@ -49,6 +49,8 @@ from core.v1.services.build.schemas import (
     BuildBundle,
     BuildDiagnosis,
     BuildReview,
+    ReadinessAssessment,
+    ReadinessDecision,
     VerificationRevision,
 )
 from core.v1.services.build.task_scope import RequestedSourceChange, TaskBuildScope
@@ -1159,12 +1161,26 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         )
         fixture = suite.model_copy(deep=True)
         fixture.files[0].content += "\n# Retain the reviewed setup.\n"
+        decision = ReadinessDecision(
+            decision_id="DEC-001",
+            disposition="deferred",
+            rationale="The approved scope placed this control on hold.",
+        )
+        prior_readiness = ReadinessAssessment(decisions=[decision])
+        current_readiness = ReadinessAssessment(
+            decisions=[
+                decision.model_copy(
+                    update={"rationale": "The control remains on hold."}
+                )
+            ]
+        )
         failed = prior.model_copy(
             update={
                 "status": "checks_failed",
                 "project": saved,
                 "verification": fixture,
                 "verification_policy_sha256": "old-feedback-policy",
+                "readiness_assessment": prior_readiness,
             }
         )
         seed_id = str(uuid4())
@@ -1178,6 +1194,9 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         prefix = "core.v1.services.build.drafting."
         with (
             TemporaryDirectory() as temp,
+            patch(
+                prefix + "assess_readiness", AsyncMock(return_value=current_readiness)
+            ),
             patch(prefix + "image_identity", AsyncMock(return_value="sha256:test")),
             patch(
                 prefix + "_prepare_verification", AsyncMock(return_value=(fixture, []))

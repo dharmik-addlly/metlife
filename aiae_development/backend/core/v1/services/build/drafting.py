@@ -77,7 +77,7 @@ from core.v1.services.build.native_contract import (
 )
 from core.v1.services.build.prompt_context import prototype_context
 from core.v1.services.build.python_layout import normalize_python_layout
-from core.v1.services.build.readiness import assess_readiness
+from core.v1.services.build.readiness import assess_readiness, readiness_basis
 from core.v1.services.build.runner import DockerBuildRunner, image_identity
 from core.v1.services.build.runtime_seeds import (
     attach_runtime_seeds,
@@ -1066,7 +1066,8 @@ async def _draft_build(
     if revision_seed and (
         not previous
         or not same_runtime(revision_seed, profile)
-        or revision_seed.readiness_assessment != readiness
+        or readiness_basis(revision_seed.readiness_assessment)
+        != readiness_basis(readiness)
     ):
         revision_seed = None
         if task_metadata:

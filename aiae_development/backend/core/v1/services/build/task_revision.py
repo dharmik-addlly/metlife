@@ -28,6 +28,7 @@ from core.v1.services.agents.runtime.structured_response import StructuredRespon
 from core.v1.services.build.checkpoint import extends_reviewed_qa, save_snapshot
 from core.v1.services.build.correction_review import (
     CorrectionCriteria,
+    current_task_review,
     revision_catalog,
 )
 from core.v1.services.build.model_generation import generate_checked
@@ -320,6 +321,30 @@ async def revision_selection(
         )
         save_snapshot(path, selected)
 
+    named_review = current_task_review(evidence.review_messages)
+    assigned_by_reviewer = {}
+    if named_review and named_review[0] in {task.task_id for task in plan.plan.tasks}:
+        task_id, heading, prose = named_review
+        if task_id not in selected.task_ids:
+            selected = selected.model_copy(
+                update={
+                    "targets": [
+                        *selected.targets,
+                        AffectedTask(
+                            task_id=task_id,
+                            kind="verification_or_evidence",
+                            feedback_quote=heading,
+                        ),
+                    ]
+                }
+            )
+        normalized_prose = " ".join(prose.split())
+        assigned_by_reviewer = {
+            row.criterion_id: task_id
+            for row in catalog.criteria
+            if " ".join(row.feedback_quote.split()) in normalized_prose
+        }
+
     # The fixed shortlist owns current work. Historic obligations may belong to
     # final integration without reopening the task that originally delivered them.
     task_details = {
@@ -339,9 +364,14 @@ async def revision_selection(
         ensure_ascii=False,
     )
     groups = {key: [] for key in (*selected.task_ids, "integrated_review")}
+    for criterion_id, owner in assigned_by_reviewer.items():
+        groups[owner].append(criterion_id)
     # This bounds a single validation unit; the complete catalog has no size cap.
     catalog_digest = catalog.digest()
-    for batch in batched(catalog.criteria, 16, strict=False):
+    unassigned = (
+        row for row in catalog.criteria if row.criterion_id not in assigned_by_reviewer
+    )
+    for batch in batched(unassigned, 16, strict=False):
         rows = {
             row.criterion_id: row.model_dump(exclude={"criterion_id"}) for row in batch
         }

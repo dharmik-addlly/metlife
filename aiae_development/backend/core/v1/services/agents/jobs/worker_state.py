@@ -9,7 +9,7 @@ import logging
 from collections.abc import Mapping
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from core.v1.services.agents.jobs.build_runs import (
     is_build_execution,
@@ -17,7 +17,7 @@ from core.v1.services.agents.jobs.build_runs import (
 )
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
-from model.database.v1 import AgentRun, Approval
+from model.database.v1 import AgentRun, AgentRunEvent, Approval
 from utils.v1.connections import DatabaseManager
 from utils.v1.enum import ApprovalStatus, ContextDecision, LifecycleStage, ReviewGate
 from utils.v1.errors import (
@@ -271,19 +271,60 @@ class AgentRunWorkerState:
                 and run.conversation_id
                 and ((repair_key and candidate_key) or provider_retry)
             ):
-                await AgentRunStore.requeue(
-                    session,
-                    run,
-                    "build_retry_scheduled",
-                    "AIAE is continuing the build from the saved checks."
-                    if repair_key
-                    else "AIAE is retrying the build.",
-                    error_code=error_code,
-                    repair_key=repair_key,
-                    candidate_key=candidate_key,
+                repeated_failure = False
+                retry_history = select(AgentRunEvent).where(
+                    AgentRunEvent.run_id == run.id,
+                    AgentRunEvent.event_type == "build_retry_scheduled",
                 )
-                await session.commit()
-                return
+                if repair_key and candidate_key:
+                    refreshed_at = (
+                        select(AgentRunEvent.sequence)
+                        .where(
+                            AgentRunEvent.run_id == run.id,
+                            AgentRunEvent.event_type == "workflow_progress",
+                            AgentRunEvent.payload["step"].as_string()
+                            == "refresh_inputs",
+                        )
+                        .order_by(AgentRunEvent.sequence.desc())
+                        .limit(1)
+                    )
+                    # A new diagnosis or changed candidate can advance the build.
+                    repeated_failure = (
+                        await session.scalar(
+                            retry_history.where(
+                                AgentRunEvent.payload["repair_key"].as_string()
+                                == repair_key,
+                                AgentRunEvent.payload["candidate_key"].as_string()
+                                == candidate_key,
+                                AgentRunEvent.sequence
+                                > func.coalesce(refreshed_at.scalar_subquery(), 0),
+                            ).limit(1)
+                        )
+                        is not None
+                    )
+                elif error_code == "provider_quota":
+                    # Retrying immediately cannot resolve a continuing quota stop.
+                    prior_retry = await session.scalar(
+                        retry_history.order_by(AgentRunEvent.sequence.desc()).limit(1)
+                    )
+                    repeated_failure = (
+                        prior_retry is not None
+                        and prior_retry.payload.get("error_code") == "provider_quota"
+                    )
+                if not repeated_failure:
+                    await AgentRunStore.requeue(
+                        session,
+                        run,
+                        "build_retry_scheduled",
+                        "AIAE is continuing the build from the saved checks."
+                        if repair_key
+                        else "AIAE is retrying the build.",
+                        error_code=error_code,
+                        repair_key=repair_key,
+                        candidate_key=candidate_key,
+                    )
+                    await session.commit()
+                    return
             if (
                 not is_build
                 and run.conversation_id

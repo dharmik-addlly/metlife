@@ -173,6 +173,30 @@ def _feedback_prose(text: str) -> list[str]:
     return prose
 
 
+def current_task_review(feedback: tuple[AIMessage, ...]) -> tuple[str, str, str] | None:
+    """Return the explicit task heading and prose from the latest reviewer note."""
+    latest = next(
+        (message for message in reversed(feedback) if message.role == "user"), None
+    )
+    if latest is None:
+        return None
+    prose = _feedback_prose(latest.text)
+    heading = next((line.strip() for line in prose if line.strip()), "")
+    match = re.match(r"^(TASK-\d{3,})\b\s*(?:[:—–-]\s+|\s+)(.+)$", heading)
+    if match is None or not (
+        _DIRECTIVE.match(match[2]) or re.search(r"\b(?:must|shall)\b", heading, re.I)
+    ):
+        return None
+    # A note scoped to several distinct tasks needs normal ownership routing.
+    if any(
+        (scope := re.match(r"^\s*(?:\d+[.)]\s+)?(TASK-\d{3,})\b", line))
+        and scope[1] != match[1]
+        for line in prose
+    ):
+        return None
+    return match[1], heading, "\n".join(prose)
+
+
 # Only explicit imperatives with a named consumer and a conditional outcome
 # qualify for deterministic completion. Free-form statements stay model-reviewed.
 _DIRECTIVE = re.compile(

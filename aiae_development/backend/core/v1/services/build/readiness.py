@@ -136,6 +136,18 @@ async def assess_readiness(
     return ReadinessAssessment(decisions=decisions) if decisions else None
 
 
+def readiness_basis(assessment: ReadinessAssessment | None) -> dict[str, dict]:
+    """Identify implementation decisions without their rationale or order."""
+    return (
+        {
+            decision.decision_id: decision.model_dump(exclude={"rationale"})
+            for decision in assessment.decisions
+        }
+        if assessment
+        else {}
+    )
+
+
 async def _assess_catalog(
     provider: AIProvider,
     request: AIRequest,

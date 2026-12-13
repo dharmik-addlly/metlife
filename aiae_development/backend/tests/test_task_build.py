@@ -31,6 +31,69 @@ from utils.v1.errors import ConflictError
 
 
 class TaskRevisionSelectionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_latest_scoped_review_keeps_task_and_its_explicit_corrections(self):
+        from unittest.mock import AsyncMock, patch
+
+        from core.v1.services.agents.prompts import render_prompt
+
+        prior = "Fix the provider fallback."
+        directive = "Retain the two startup regressions in the developer suite."
+        heading = f"TASK-002 — {directive}"
+        note = render_prompt(
+            "shared/evidence_service_messages",
+            "review_comment",
+            id=str(uuid4()),
+            body=heading + "\n\n```python\n# TASK-003 is a fixture example\n```",
+        )
+        evidence = replace(
+            build_evidence(),
+            review_messages=(
+                AIMessage(role="user", text=prior),
+                AIMessage(role="user", text=note),
+            ),
+        )
+        plan, _ = source_contract(evidence)
+        planned = plan.plan.tasks[0]
+        plan.plan.tasks = [
+            planned.model_copy(update={"task_id": f"TASK-{index:03}"})
+            for index in range(1, 4)
+        ]
+        previous = SimpleNamespace(project=project(), verification=verification())
+        selected = TaskRevisionSelection(
+            targets=[
+                dict(
+                    task_id="TASK-001",
+                    kind="application_source",
+                    feedback_quote=prior,
+                )
+            ],
+            rationale="Task one owns the provider correction.",
+        )
+        catalog = CorrectionCriteria(
+            criteria=[
+                dict(
+                    criterion_id="COR-001",
+                    feedback_quote=directive,
+                    obligation=directive,
+                )
+            ]
+        )
+        provider = LifecycleProvider([_agent_result(selected, "selection")])
+        with (
+            TemporaryDirectory() as temp,
+            patch(
+                "core.v1.services.build.task_revision.revision_catalog",
+                AsyncMock(return_value=catalog),
+            ),
+        ):
+            args = (provider, evidence, previous, plan, Path(temp))
+            result, _ = await revision_selection(*args)
+            self.assertEqual(result.task_ids, ["TASK-001", "TASK-002"])
+            self.assertEqual(result.targets[1].feedback_quote, heading)
+            self.assertEqual(result.targets[1].correction_ids, ["COR-001"])
+            self.assertEqual((await revision_selection(*args))[0], result)
+            self.assertEqual(len(provider.requests), 1)
+
     async def test_typed_shortlist_requires_exact_authorized_quotes(self):
         feedback = "Correct the response and record its result."
         evidence = replace(

@@ -756,6 +756,26 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         self.assertEqual((run.status, run.attempt_count), ("waiting_human", 3))
         self.assertEqual(await self.alerts(), [])
 
+    async def test_identical_saved_failure_pauses_after_one_automatic_retry(self):
+        run = await self.submit()
+        self.draft.side_effect = [
+            BuildChecksFailedError(
+                "First diagnosis.", repair_key="same", candidate_key="same-source"
+            ),
+            BuildChecksFailedError(
+                "Rephrased diagnosis.", repair_key="same", candidate_key="same-source"
+            ),
+        ]
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "queued")
+        self.assertIsNone(run.lease_expires_at)
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual((run.status, run.attempt_count), ("failed", 2))
+        self.assertEqual(run.error_code, "build_checks_failed")
+        self.assertFalse(await self.worker.run_once())
+
     async def test_answer_arriving_before_worker_records_block_is_used(self):
         snapshot = (await self.client.get(self.decisions_url)).json()
         key = snapshot["decisions"][0]["id"]
