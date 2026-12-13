@@ -429,6 +429,39 @@ class DurableAgentRunTests(AgentLifecycleCase):
         second = await prepare()
         await second.aclose()
 
+    async def test_recovery_is_immediate_and_shares_the_worker_with_ready_jobs(
+        self,
+    ) -> None:
+        """An older retry yields its place once and ignores its old local delay."""
+        now = datetime.now(UTC)
+        runs = [
+            AgentRun(
+                system_id=self.system.id,
+                system_version_id=self.system.working_version_id,
+                created_by_id=self.principal.user_id,
+                action="start_context",
+                request_payload={},
+                request_hash="a" * 64,
+                correlation_id=uuid4(),
+                status="queued",
+                created_at=now - timedelta(minutes=age),
+                updated_at=now - timedelta(minutes=age),
+            )
+            for age in (3, 2)
+        ]
+        self.session.add_all(runs)
+        await self.session.flush()
+        retry, other = runs
+        retry.lease_expires_at = now + timedelta(hours=1)
+        retry.current_step = "stage_retry_scheduled"
+        retry.updated_at = now
+        await self.session.commit()
+        claimed = await AgentRunQueue.claim(self.session, "first", 120)
+        self.assertEqual(claimed.id, other.id)
+        claimed = await AgentRunQueue.claim(self.session, "second", 120)
+        self.assertEqual(claimed.id, retry.id)
+        self.assertIsNone(await AgentRunQueue.claim(self.session, "third", 120))
+
     async def test_expired_lease_is_recovered_without_duplicate_run(self) -> None:
         """Reclaim one abandoned run and preserve its ordered event history."""
         submitted = await AgentRunService.submit(

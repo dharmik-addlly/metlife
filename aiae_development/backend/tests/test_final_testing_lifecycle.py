@@ -1,7 +1,6 @@
 """Exercise executed final evidence, explicit QA review and artifact preview."""
 
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
@@ -97,8 +96,7 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
         stored = await self.session.get(AgentRun, run_id, populate_existing=True)
         self.assertEqual(stored.status, "queued")
         self.assertEqual(stored.current_step, "stage_retry_scheduled")
-        stored.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
-        await self.session.commit()
+        self.assertIsNone(stored.lease_expires_at)
 
         with patch.object(
             ArtifactDecisionService, "decide", wraps=ArtifactDecisionService.decide
@@ -138,8 +136,7 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
             await worker.run_once()
             stored = await self.session.get(AgentRun, run_id, populate_existing=True)
             self.assertEqual(stored.status, "queued")
-            stored.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
-            await self.session.commit()
+            self.assertIsNone(stored.lease_expires_at)
             await worker.run_once()
         await self.session.refresh(stored)
         self.assertEqual(stored.status, "failed")

@@ -1,7 +1,18 @@
-/** Present saved build evidence without treating an artifact as a passing check. */
+export const isTechnicalBuildPause = (run) => run?.status === "failed" && (
+  run.technical_pause ?? (run.error_code === "build_checks_failed")
+);
+
+export function buildTaskProgress(tasks) {
+  const selected = tasks.filter((task) => task.revision_selected === true);
+  const measured = selected.length ? selected : tasks;
+  const completed = measured.filter((task) => task.status === "completed").length;
+  const implemented = tasks.filter((task) => task.implementation_completed || task.last_merged_artifact_id || task.status === "completed").length;
+  return { implemented, completed, total: measured.length, revision: selected.length > 0,
+    percent: measured.length ? Math.round(completed / measured.length * 100) : 0 };
+}
+
 export function buildTaskPercent(tasks) {
-  if (!tasks) return null;
-  return tasks.length ? Math.round(tasks.filter((task) => task.status === "completed").length / tasks.length * 100) : 0;
+  return tasks ? buildTaskProgress(tasks).percent : null;
 }
 
 export function buildRunStatus(run, candidate, blockedTask, deliveryBlocked, allComplete) {
@@ -12,6 +23,7 @@ export function buildRunStatus(run, candidate, blockedTask, deliveryBlocked, all
   if (run?.status === "waiting_human" && run.error_code === "build_decision_required") {
     return { label: "Waiting for an answer", status: "blocked" };
   }
+  if (isTechnicalBuildPause(run)) return { label: "Paused for technical review", status: "blocked", tone: "warning" };
   if (run?.status === "cancelled") return { label: "Build stopped", status: "blocked" };
   if (deliveryBlocked) return { label: "Delivery blocked", status: "blocked", tone: "warning" };
   if (candidate?.status === "checks_failed") return { label: "Build checks failed", status: "failed" };
@@ -31,11 +43,14 @@ export function taskPresentation(task, result) {
   const checking = task.status === "in_progress" && /Running application and acceptance tests/i.test(messages[lastInvalidating] ?? "");
   const delivering = task.status === "in_progress" &&
     messages.findLastIndex((message) => /Checking delivery to the development repository/.test(message)) > lastInvalidating;
-  const checks = passed ? { label: "Passed", status: "passed" }
+  const outsideRevision = task.revision_selected === false && task.status === "completed";
+  const checks = outsideRevision ? { label: "Previously passed", status: "passed", tone: "neutral" }
+    : passed ? { label: "Passed", status: "passed" }
     : checking ? { label: "Running", status: "running" }
       : ["not_started", "pending", "in_progress", "waiting_for_answer"].includes(task.status) ? { label: "Not run", status: "not-started", tone: "neutral" }
         : { label: "Needs review", status: "needs-attention", tone: "warning" };
-  const delivery = merged ? { label: "Merged", status: "completed" }
+  const delivery = outsideRevision && task.last_merged_artifact_id ? { label: "Previously merged", status: "completed", tone: "neutral" }
+    : merged ? { label: "Merged", status: "completed" }
     : gitFree ? { label: "Not required", status: "not-started", tone: "neutral" }
       : deliveryBlocked ? { label: "Blocked", status: "blocked", tone: "warning" }
         : delivering ? { label: "In progress", status: "running", tone: "info" }

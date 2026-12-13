@@ -37,6 +37,7 @@ from core.v1.services.build.model_generation import (
     check_verification,
     generate_checked,
 )
+from core.v1.services.build.native_contract import cited_developer_test_names
 from core.v1.services.build.prompt_context import native_acceptance_instruction
 from core.v1.services.build.schemas import (
     BuildBundle,
@@ -427,6 +428,16 @@ async def revise_verification(
                 "test_" + case.test_id.lower().replace("-", "_") + "_",
             )
         }
+        declared = verification_case_citations(
+            suite, {case.test_id for case in suite.cases} if shared else target_ids
+        )
+        names.update(
+            cited_developer_test_names(
+                previous.checks[-1].test_reports,
+                profile.developer_reports,
+                [body for _, body in declared.values()],
+            )
+        )
         checked_developer_tests = [
             file.model_dump()
             for file in previous.project.files

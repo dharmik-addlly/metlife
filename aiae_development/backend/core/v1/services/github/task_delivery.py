@@ -11,7 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.build.reader import BuildReader
-from core.v1.services.build.schemas import BuildBundle, TaskBuildExecution
+from core.v1.services.build.schemas import (
+    BuildBundle,
+    TaskBuildExecution,
+    TaskBuildResult,
+)
 from core.v1.services.build.validation import deferred_acceptance_cases, files_hash
 from core.v1.services.github.access import access
 from core.v1.services.lifecycle.evidence_queries import (
@@ -25,6 +29,7 @@ from core.v1.services.system.version_lock_service import SystemVersionLockServic
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import Artifact, ArtifactObject, Execution, GitHubDelivery
+from model.database.v1.github import GitHubConnection
 from utils.v1.enum import ArtifactStorageStatus, LifecycleStage
 from utils.v1.errors import ConflictError
 
@@ -256,6 +261,110 @@ async def qualified_task_build(
             session, system_id, version_id, artifact_id, storage, task, completed
         )
     return bundle
+
+
+async def merged_revision_history(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    bound: GitHubConnection,
+    approved: BuildBundle,
+    storage: ArtifactStorage,
+) -> tuple[BuildBundle, list[TaskBuildResult]]:
+    """Restore checked task PRs merged after the last complete approved Build."""
+    anchor = approved.task_results[-1]
+    if (
+        anchor.status != "merged"
+        or not anchor.merge_sha
+        or anchor.merge_sha == bound.base_sha
+    ):
+        return approved, []
+    if (
+        bound.base_branch != "development"
+        or bound.repository_id not in bound.authorized_repository_ids
+    ):
+        raise ConflictError("The approved development destination has changed.")
+    cursor = bound.base_sha
+    seen = set()
+    additions = []
+    latest = None
+    while cursor != anchor.merge_sha:
+        if not cursor or cursor in seen:
+            raise ConflictError(
+                "Development is outside the approved task delivery chain."
+            )
+        seen.add(cursor)
+        rows = (
+            await session.scalars(
+                select(GitHubDelivery)
+                .join(Artifact, Artifact.id == GitHubDelivery.artifact_id)
+                .where(
+                    Artifact.introduced_in_version_id == version_id,
+                    Artifact.kind == "task_build_candidate",
+                    GitHubDelivery.system_id == system_id,
+                    GitHubDelivery.connection_id == bound.id,
+                    GitHubDelivery.repository_id == bound.repository_id,
+                    GitHubDelivery.receipt["merge_sha"].as_string() == cursor,
+                )
+            )
+        ).all()
+        if len(rows) != 1:
+            raise ConflictError(
+                "The current development head needs a verified task delivery receipt."
+            )
+        row = rows[0]
+        data = row.receipt
+        bundle = await task_bundle_under_lock(
+            session, system_id, version_id, row.artifact_id, storage
+        )
+        execution, check = bundle.task_execution, bundle.checks[-1]
+        digest = files_hash(bundle.project.files)
+        if (
+            bundle.inputs != approved.inputs
+            or bundle.status != "checks_passed"
+            or not execution
+            or execution.mode != "revision"
+            or set(execution.completed_task_ids)
+            != {t.task_id for t in approved.project.tasks}
+            or not check.passed
+            or check.purpose != "baseline"
+            or check.project_sha256 != digest
+            or check.verification_sha256 != files_hash(bundle.verification.files)
+            or data.get("status") != "merged"
+            or data.get("base_branch") != bound.base_branch
+            or data.get("base_sha") != execution.base_sha
+            or data.get("merge_sha") != cursor
+            or data.get("tests_gate_passed") is not True
+            or data.get("tests_gate_source_sha256") != digest
+            or row.source_sha256 != digest
+            or data.get("source_sha256") != digest
+        ):
+            raise ConflictError(
+                "The delivery receipt does not match the approved source and checks."
+            )
+        original = next(
+            (t for t in approved.task_results if t.task_id == execution.task_id), None
+        )
+        if original is None:
+            raise ConflictError(
+                "The development receipt refers to a task outside the approved plan."
+            )
+        additions.append(
+            original.model_copy(
+                update={
+                    "artifact_id": str(row.artifact_id),
+                    "source_sha256": digest,
+                    "status": "merged",
+                    "merge_sha": cursor,
+                    "pull_request_url": data.get("pull_request_url"),
+                }
+            )
+        )
+        if latest is None:
+            latest = bundle
+        cursor = data.get("base_sha")
+    assert latest is not None
+    return latest, list(reversed(additions))
 
 
 async def aggregate_task_receipts(

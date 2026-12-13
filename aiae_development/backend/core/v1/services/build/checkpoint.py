@@ -13,7 +13,7 @@ from contextlib import suppress
 from pathlib import Path
 from time import time
 from typing import Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
 
@@ -154,6 +154,7 @@ class BuildCheckpoint(BaseModel):
     """Retain an interrupted attempt without treating it as an approved deliverable."""
 
     workspace_key: str = Field(pattern=r"^[0-9a-f]{32}$")
+    agent_run_id: UUID | None = None
     attempt: int = 0
     phase: Literal["coding", "checks", "assessment"] = "coding"
     project: BuildProject | None = None
@@ -263,10 +264,17 @@ def recover_checkpoint(
     *,
     reviewed_qa: tuple[VerificationSuite, list[VerificationRevision]] | None = None,
     pending_review_matches: Callable[[BuildCheckpoint], bool] | None = None,
+    source_command_id: UUID | None = None,
 ) -> BuildCheckpoint | None:
     """Keep exact-input source across executor upgrades; require new execution."""
     if current.is_file():
-        return BuildCheckpoint.model_validate_json(current.read_text())
+        current_state = BuildCheckpoint.model_validate_json(current.read_text())
+        return (
+            current_state
+            if source_command_id is None
+            or current_state.agent_run_id == source_command_id
+            else None
+        )
     source_fallback = False
     if source_reference is not None and (
         previous_executor is None or not previous_executor.is_file()
@@ -290,6 +298,42 @@ def recover_checkpoint(
     previous_bytes = previous_executor.read_bytes()
     state = BuildCheckpoint.model_validate_json(previous_bytes)
     if source_fallback:
+        retain_qa = reviewed_qa is not None and extends_reviewed_qa(state, *reviewed_qa)
+        if source_command_id is not None:
+            check = state.checks[-1] if state.checks else None
+            if (
+                state.agent_run_id != source_command_id
+                or state.project is None
+                or state.verification is None
+                or check is None
+                or not check.passed
+                or check.purpose != "baseline"
+                or check.project_sha256 != files_hash(state.project.files)
+                or check.verification_sha256 != files_hash(state.verification.files)
+                or reviewed_qa is None
+                or (
+                    not retain_qa
+                    and (state.verification, state.verification_revisions)
+                    != reviewed_qa
+                )
+            ):
+                return None
+            # This command's measured source is just a draft under the new policy.
+            # No review decision, result, or mutation journal follows it.
+            return BuildCheckpoint(
+                workspace_key=uuid4().hex,
+                agent_run_id=source_command_id,
+                project=state.project,
+                phase="checks",
+                requires_fresh_check=True,
+                verification=state.verification if retain_qa else None,
+                verification_revisions=state.verification_revisions
+                if retain_qa
+                else [],
+                model_requests=state.model_requests,
+                elapsed_ms=state.elapsed_ms,
+                stage_timings_ms=state.stage_timings_ms,
+            )
         if pending_review_matches is not None and pending_review_matches(state):
             # Move the resumable identity without discarding the workspace's
             # source-bound browser evidence. Retire the old key only after both
@@ -305,7 +349,6 @@ def recover_checkpoint(
         # Leave that checkpoint intact for audit and exact-command recovery.
         # An independently revised fixture may survive as a candidate for fresh
         # review. The new workspace receives no prior QA policy or passing checks.
-        retain_qa = reviewed_qa is not None and extends_reviewed_qa(state, *reviewed_qa)
         state = BuildCheckpoint(
             workspace_key=uuid4().hex,
             project=state.project,

@@ -8,11 +8,13 @@ import json
 import re
 from dataclasses import dataclass
 from textwrap import dedent
+from uuid import UUID
 
 from core.v1.services.build.schemas import (
     BuildBundle,
     BuildProject,
     ProjectFile,
+    RevisionReviewScope,
     TaskBuildExecution,
     VerificationSuite,
 )
@@ -129,7 +131,36 @@ class TaskBuildScope:
     verification_seed: BuildBundle | None = None
     delivered_artifact_id: str | None = None
     revision_rationale: str | None = None
+    revision_review: RevisionReviewScope | None = None
     requested_source_change: RequestedSourceChange | None = None
+    revision_baseline_sha256: str | None = None
+    revision_seed: tuple[str, BuildBundle] | None = None
+    requalify_integrated_source: bool = False
+    agent_run_id: UUID | None = None
+
+    def revision_checkpoint_scope(
+        self, source_scope: dict[str, object], execution: TaskBuildExecution
+    ) -> dict[str, object]:
+        """Key interrupted revision drafts by command and execution inputs."""
+        assert self.agent_run_id is not None and self.revision_fingerprint
+        return {
+            **source_scope,
+            "version": "owned-task-revision-v1",
+            "command": str(self.agent_run_id),
+            "task": {
+                "id": execution.task_id,
+                "review": self.revision_fingerprint,
+                "correction_scope": execution.revision_review.model_dump(mode="json")
+                if execution.revision_review
+                else None,
+                "origin": self.revision_baseline_sha256,
+                "seed": execution.revision_seed_artifact_id,
+                "active": execution.active_test_ids,
+                "pending": execution.pending_test_ids,
+                "base_sha": execution.base_sha,
+                "predecessor": execution.previous_artifact_id,
+            },
+        }
 
     def constrain(
         self, plan: PlanningBundle, case_ids: set[str]
@@ -204,6 +235,11 @@ class TaskBuildScope:
             task_id=self.task.task_id,
             mode="revision" if self.revision_fingerprint else "implementation",
             revision_fingerprint=self.revision_fingerprint,
+            revision_review=self.revision_review,
+            revision_baseline_sha256=self.revision_baseline_sha256,
+            revision_seed_artifact_id=self.revision_seed[0]
+            if self.revision_seed
+            else None,
             title=self.task.title,
             requirement_ids=self.task.requirement_ids,
             completed_task_ids=list(self.completed_task_ids),

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildActivity, buildRunStatus, buildTaskPercent, logSeverity, reviewForCheck, taskPresentation } from "../src/Components/System/Build/buildPresentation.js";
+import { buildActivity, buildRunStatus, buildTaskPercent, buildTaskProgress, logSeverity, reviewForCheck, taskPresentation } from "../src/Components/System/Build/buildPresentation.js";
 
 test("the check drawer shows the last review for the displayed source and native attempt", () => {
   const check = { project_sha256: "source-two", attempt: 1 };
@@ -18,6 +18,17 @@ test("task progress counts completed work, not running, waiting or blocked work"
   const tasks = ["completed", "in_progress", "not_started", "needs_attention"].map((status) => ({ status }));
   assert.equal(buildTaskPercent(tasks), 25);
   assert.equal(buildTaskPercent([]), 0);
+});
+
+test("reopened tasks keep implementation credit and require current revision evidence", () => {
+  const selected = { status: "pending", last_merged_artifact_id: "original", revision_selected: true };
+  const jobs = [selected, { ...selected, status: "completed" },
+    { status: "completed", revision_selected: false, implementation_completed: true }];
+  assert.deepEqual(buildTaskProgress(jobs), {
+    implemented: 3, completed: 1, total: 2, revision: true, percent: 50,
+  });
+  assert.equal(buildTaskPercent(jobs), 50);
+  assert.equal(taskPresentation({ ...selected, logs: [] }).checks.label, "Not run");
 });
 
 test("a retried task shows checks running only after it starts testing", () => {

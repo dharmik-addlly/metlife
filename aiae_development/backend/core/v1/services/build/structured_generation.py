@@ -29,8 +29,6 @@ from core.v1.services.requirements.case_baseline import case_sections
 from utils.v1.atomic_files import write_text_atomic
 from utils.v1.errors import ProviderUnavailableError, SavedBuildRepairError
 
-DEFAULT_TOTAL_ATTEMPTS = 6
-
 
 async def generate_checked(
     provider: AIProvider,
@@ -41,7 +39,6 @@ async def generate_checked(
     retry_request: Callable[[Exception], AIRequest | None] | None = None,
     review: Callable[[BaseModel, AIRequest], Awaitable[None] | None] | None = None,
     max_attempts: int = 3,
-    max_total_attempts: int = DEFAULT_TOTAL_ATTEMPTS,
     resume_source_repair: bool = False,
 ) -> BaseModel:
     """Keep model output, validation and usage accounting consistent across roles."""
@@ -65,7 +62,7 @@ async def generate_checked(
                 "build/structured_generation_messages",
                 "controller_validation_corrections_all_still_apply",
                 request_system_instruction=request.system_instruction,
-                join_corrections="\n".join(corrections),
+                join_corrections="\n".join(dict.fromkeys(corrections)),
             ),
             messages=(
                 *request.messages,
@@ -79,7 +76,6 @@ async def generate_checked(
                 ),
             ),
         )
-    provider_failures = saved.get("provider_failures", 0) if saved else 0
     if saved and saved.get("provider_feedback"):
         current = replace(
             current,
@@ -88,16 +84,9 @@ async def generate_checked(
                 AIMessage(role="user", text=saved["provider_feedback"]),
             ),
         )
-    if max_attempts < 1 or max_total_attempts < max_attempts:
-        raise ValueError("Generation attempt limits must be positive and bounded.")
-    attempt_limit = (
-        min(max_attempts, max_total_attempts - len(corrections) - provider_failures)
-        if repair_checkpoint
-        else max_attempts
-    )
-    if attempt_limit <= 0:
-        raise ProviderUnavailableError("provider_invalid_response")
-    for attempt in range(attempt_limit):
+    if max_attempts < 1:
+        raise ValueError("A generation cycle needs at least one attempt.")
+    for attempt in range(max_attempts):
         try:
             result = await provider.generate(current)
         except ProviderUnavailableError as error:
@@ -111,16 +100,10 @@ async def generate_checked(
                 error_message=getattr(error, "detail", error.message),
             )
             if resume_source_repair and repair_checkpoint is not None:
-                provider_failures += 1
                 if saved and corrections:
-                    saved.update(
-                        provider_failures=provider_failures, provider_feedback=feedback
-                    )
+                    saved["provider_feedback"] = feedback
                     write_text_atomic(repair_checkpoint, json.dumps(saved))
-                    if (
-                        attempt == attempt_limit - 1
-                        and len(corrections) + provider_failures < max_total_attempts
-                    ):
+                    if attempt == max_attempts - 1:
                         # A malformed reply supplies no replacement for the previous
                         # source proposal. Only a typed, saved candidate can resume.
                         with suppress(ValueError):
@@ -129,7 +112,7 @@ async def generate_checked(
                                 "provider_invalid_response",
                                 message="The source repair and feedback are saved.",
                             ) from error
-            if attempt == attempt_limit - 1:
+            if attempt == max_attempts - 1:
                 raise
             current = replace(
                 current,
@@ -161,19 +144,20 @@ async def generate_checked(
             )
             unchanged_rejection = identity in rejected
             rejected.add(identity)
+            # Keep the last two occurrences for the line-anchor fallback. A
+            # repeated verdict must not grow the resumed prompt on every claim.
+            if corrections.count(detail) >= 2:
+                corrections = [item for item in corrections if item != detail] + [
+                    detail
+                ]
             corrections.append(detail)
             if repair_checkpoint:
                 saved = {
                     "candidate": result.output.model_dump(mode="json"),
                     "corrections": corrections,
-                    **(
-                        {"provider_failures": provider_failures}
-                        if provider_failures
-                        else {}
-                    ),
                 }
                 write_text_atomic(repair_checkpoint, json.dumps(saved))
-            if unchanged_rejection or attempt == attempt_limit - 1:
+            if unchanged_rejection or attempt == max_attempts - 1:
                 if isinstance(error, QualityReviewError):
                     raise
                 if (
@@ -181,7 +165,6 @@ async def generate_checked(
                     and repair_checkpoint is not None
                     and output is not None
                     and not unchanged_rejection
-                    and len(corrections) + provider_failures < max_total_attempts
                 ):
                     raise SavedBuildRepairError(
                         "provider_invalid_response",
@@ -200,7 +183,7 @@ async def generate_checked(
                     "build/structured_generation_messages",
                     "controller_validation_corrections_all_still_apply",
                     request_system_instruction=request.system_instruction,
-                    join_corrections="\n".join(corrections),
+                    join_corrections="\n".join(dict.fromkeys(corrections)),
                 ),
                 messages=(
                     *request.messages,

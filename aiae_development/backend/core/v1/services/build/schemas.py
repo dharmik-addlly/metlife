@@ -4,6 +4,7 @@ Models select the business implementation and file structure. These contracts co
 file access and preserve task, requirement and test identities without using Git.
 """
 
+import hashlib
 import re
 from pathlib import PurePosixPath
 from typing import Literal
@@ -184,6 +185,9 @@ class BuildReview(BuildModel):
     attempt: int
     project_sha256: str
     assessment: CodeReviewAssessment
+    revision_contract_sha256: str | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     correction_checks: list[dict] = Field(default_factory=list)
 
 
@@ -279,6 +283,41 @@ class ReadinessAssessment(BuildModel):
     decisions: list[ReadinessDecision] = Field(min_length=1)
 
 
+class RevisionReviewScope(BuildModel):
+    """Keep ownership and outstanding work tied to the complete revision catalog."""
+
+    catalog_sha256: str
+    owners: dict[str, str | None]
+    pending_task_ids: list[str]
+
+    def pending(self, criterion_id: str) -> bool:
+        """Defer integrated coverage until all selected changes are present."""
+        owner = self.owners[criterion_id]
+        return bool(self.pending_task_ids) and (
+            owner is None or owner in self.pending_task_ids
+        )
+
+    def receipt_identity(self, verification_sha256: str) -> str:
+        """Bind the review to this inventory, ownership, schedule and frozen checks."""
+        return hashlib.sha256(
+            (self.model_dump_json() + verification_sha256).encode()
+        ).hexdigest()
+
+    def covers(self, checks: list[dict]) -> bool:
+        """Require one accountable result per correction on this task's source."""
+        if len(checks) != len(self.owners):
+            return False
+        actual = {
+            row.get("criterion_id"): (row.get("owner_task_id"), row.get("status"))
+            for row in checks
+            if "owner_task_id" in row
+        }
+        return actual == {
+            key: (owner, "pending" if self.pending(key) else "resolved")
+            for key, owner in self.owners.items()
+        }
+
+
 class TaskBuildExecution(BuildModel):
     """Host-owned scope for one independently tested implementation task."""
 
@@ -287,6 +326,15 @@ class TaskBuildExecution(BuildModel):
     requirement_ids: list[str]
     mode: Literal["implementation", "revision"] = "implementation"
     revision_fingerprint: str | None = None
+    revision_review: RevisionReviewScope | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    revision_baseline_sha256: str | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    revision_seed_artifact_id: str | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     completed_task_ids: list[str]
     active_test_ids: list[str]
     pending_test_ids: list[str]

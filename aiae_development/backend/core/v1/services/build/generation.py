@@ -19,7 +19,10 @@ from core.v1.services.build.checkpoint import retire_workspace
 from core.v1.services.build.decisions import build_decision_answers, prior_owner_replies
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.schemas import BuildBundle
-from core.v1.services.build.task_generation import draft_task_series
+from core.v1.services.build.task_generation import (
+    draft_task_series,
+    saved_build_failure,
+)
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable
 from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
@@ -56,6 +59,7 @@ class BuildGenerationService:
         *,
         progress: ProgressReporter | None = None,
         approved_plan_id: UUID | None = None,
+        agent_run_id: UUID | None = None,
     ) -> RequirementsArtifactResponse:
         """Save source, immutable acceptance tests and real check/repair evidence."""
         settings = BuildConfig()
@@ -126,6 +130,7 @@ class BuildGenerationService:
                     settings,
                     progress,
                     after_plan_approval=approved_plan_id is not None,
+                    agent_run_id=agent_run_id,
                 )
                 if settings.AIAE_BUILD_TASK_EXECUTION_ENABLED
                 else await draft_build(provider, evidence, settings, progress)
@@ -158,7 +163,7 @@ class BuildGenerationService:
                 + (
                     "checks passed; review required."
                     if passed
-                    else "further fixes required; inspect saved evidence."
+                    else "checks still need attention. The latest work is saved."
                 ),
             ),
             staged,
@@ -175,6 +180,12 @@ class BuildGenerationService:
             file_extension=".json",
         )
         await asyncio.to_thread(retire_workspace, settings.AIAE_BUILD_ROOT, bundle)
+        if not passed:
+            # Whole-project builds also have a durable candidate. Route repairable
+            # findings through the same queue policy as individually delivered tasks.
+            failure = saved_build_failure(None, persisted.artifact_id, bundle, settings)
+            if failure.repair_key:
+                raise failure
         return persisted
 
     @staticmethod

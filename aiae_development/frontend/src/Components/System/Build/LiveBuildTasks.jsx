@@ -5,14 +5,14 @@ import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircleIcon, ClockIcon, CodeBracketIcon, ExclamationCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
-import { buildActivity, buildRunStatus, buildTaskPercent, checkOutcome, latestBaseline, logSeverity, reviewForCheck, taskPresentation } from "./buildPresentation";
+import { buildActivity, isTechnicalBuildPause, buildRunStatus, buildTaskProgress, checkOutcome, latestBaseline, logSeverity, reviewForCheck, taskPresentation } from "./buildPresentation";
 import "./LiveBuildTasks.css";
 import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../../../features/context/contextApi";
 import Drawer from "../../../util/Drawer";
 import StatusIndicator from "../../../util/StatusIndicator";
 import { LoaderStatus, Spinner } from "../../../util/Loader";
 import CodeReview from "./CodeReview";
-import { isActiveRun } from "../Lifecycle/stages";
+import { describeRun, isActiveRun } from "../Lifecycle/stages";
 
 const statuses = {
   not_started: { label: "Not started" },
@@ -63,19 +63,21 @@ export function CheckLogOutput({ check }) {
   </pre>;
 }
 
-function BuildTaskDetail({ systemId, task, onClose }) {
-  const evidence = useGetBuildTaskEvidenceQuery({ systemId, artifactId: task.artifact_id }, {
-    skip: !task.artifact_id,
+function BuildTaskDetail({ systemId, task, artifactId = task.artifact_id, onClose }) {
+  const evidence = useGetBuildTaskEvidenceQuery({ systemId, artifactId }, {
+    skip: !artifactId,
   });
   const checks = evidence.currentData?.checks ?? [];
   const review = reviewForCheck(evidence.currentData?.reviews, latestBaseline(checks));
   const openCorrections = review?.correction_checks?.filter((item) => item.status === "open") ?? [];
   const state = statuses[task.status];
+  const priorDelivery = task.revision_selected != null && artifactId === task.last_merged_artifact_id &&
+    (task.status !== "completed" || !task.revision_selected);
   return <Drawer title={task.title} description={`${task.task_id} · ${state.label}`} onClose={onClose}>
     <p className="type-paragraph whitespace-pre-wrap">{task.description}</p>
     {review && <details className="mt-4 rounded-ctl border border-line p-3 text-sm">
       <summary className="cursor-pointer font-semibold">
-        Latest saved code review · {review.assessment.verdict === "ready" ? "Passed" :
+        {priorDelivery ? "Previously delivered code review" : "Saved code review"} · {review.assessment.verdict === "ready" ? "Passed" :
           openCorrections.length ? `${openCorrections.length} open ${openCorrections.length === 1 ? "correction" : "corrections"}` : "Changes required"}
       </summary>
       {openCorrections.length ? <ul className="mt-2 list-disc space-y-1 pl-5">
@@ -129,7 +131,7 @@ function SourceBrowser({ systemId, source, onClose }) {
   </Drawer>;
 }
 
-function BuildActivityTimeline({ events, onViewTasks }) {
+function BuildActivityTimeline({ events, onViewTasks, onInspect }) {
   const viewport = useRef(null);
   const [viewingOlder, setViewingOlder] = useState(false);
   const last = events.at(-1);
@@ -169,6 +171,7 @@ function BuildActivityTimeline({ events, onViewTasks }) {
               <span className="build-timeline__context">{event.taskId ?? "Build"}{event.earlier_attempt && " · Earlier attempt"}</span>
               <LogLabel severity={severity} />
               <p className="build-timeline__message build-log-message" data-severity={severity}>{event.message}</p>
+              {onInspect && event.taskId && event.artifact_id && <button type="button" className="link text-sm" onClick={() => onInspect(event.taskId, event.artifact_id)}>View saved checks</button>}
             </div>
           </li>;
         })}
@@ -177,12 +180,14 @@ function BuildActivityTimeline({ events, onViewTasks }) {
   </section>;
 }
 
-export default function LiveBuildTasks({ systemId, run, candidate, showActivity = false, onViewChange, failureMessage, retryAction }) {
-  const [taskId, setTaskId] = useState(null);
+export default function LiveBuildTasks({ systemId, run, candidate, showActivity = false, onViewChange, failureMessage, retryAction, mayInspectBuild }) {
+  const [detail, setDetail] = useState(null);
+  const showTask = (id, artifactId) => setDetail({ id, artifactId });
   const [source, setSource] = useState(null);
   const runId = run?.id;
   const runStatus = run?.status;
   const running = Boolean(run && isActiveRun(run));
+  const technicalPause = isTechnicalBuildPause(run);
   const activity = useGetBuildTaskActivityQuery(systemId, {
     pollingInterval: running ? 2500 : 0,
     skipPollingIfUnfocused: true,
@@ -195,7 +200,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
     if (runId && !running) void refetch();
   }, [refetch, runId, runStatus, running]);
   if (!activity.currentData) {
-    return <>{failureMessage && <p role="alert" className="type-subtitle mb-3 text-danger-700">{failureMessage}</p>}<div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3"><h3 className="type-section-title">Implementation tasks</h3><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions />{retryAction}</div></div>{activity.isError ? <p role="alert" className="card p-5 text-sm">
+    return <>{failureMessage && <p role={technicalPause ? "status" : "alert"} className={`type-subtitle mb-3 ${technicalPause ? "text-ink-2" : "text-danger-700"}`}>{failureMessage}</p>}<div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3"><h3 className="type-section-title">Implementation tasks</h3><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions />{retryAction}</div></div>{activity.isError ? <p role="alert" className="card p-5 text-sm">
       Could not load task activity. <button type="button" className="link" onClick={activity.refetch}>Retry</button>
     </p> : <LoaderStatus title="Loading build tasks…" />}</>;
   }
@@ -208,41 +213,43 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
       ? { ...task, status: "completed", artifact_id: result?.artifact_id ?? task.artifact_id }
       : task;
   });
-  const completed = tasks.filter((task) => task.status === "completed").length;
-  const percent = buildTaskPercent(tasks);
-  const selected = tasks.find((task) => task.task_id === taskId);
+  const progress = buildTaskProgress(tasks);
+  const selected = tasks.find((task) => task.task_id === detail?.id);
   const latestSnapshot = tasks.findLast((task) => task.artifact_id)?.artifact_id;
   const hasSource = Boolean(candidate?.project?.files?.length || latestSnapshot);
   const attention = !running && tasks.find((task) => ["needs_attention", "stopped"].includes(task.status));
   const attentionState = attention && taskPresentation(attention, results.get(attention.task_id));
-  const allComplete = tasks.length > 0 && completed === tasks.length;
+  const allComplete = progress.total > 0 && progress.completed === progress.total;
   const buildStatus = buildRunStatus(run, currentCandidate, attention, attentionState?.deliveryBlocked, allComplete);
   const events = buildActivity(tasks, activity.currentData.logs ?? []);
   return <section className={`build-workspace ${showActivity ? "flex min-h-0 flex-1 flex-col" : ""}`} aria-label="Code build">
-    {!attention && failureMessage && <p role="alert" className="card mt-4 px-4 py-3 text-ui text-danger-700 [overflow-wrap:anywhere]">{failureMessage}</p>}
+    {(!attention || technicalPause) && failureMessage && <p role={technicalPause ? "status" : "alert"} className={`card mt-4 px-4 py-3 text-ui [overflow-wrap:anywhere] ${technicalPause ? "text-ink-2" : "text-danger-700"}`}>{failureMessage}</p>}
     {!showActivity && <div className="min-w-0">
     <div className="card overflow-hidden">
       <header className={`build-workspace__overview${attention ? " build-workspace__overview--attention" : ""}`}>
         <div>
           <h3 id="live-build-title" className="build-workspace__eyebrow">Implementation tasks</h3>
-          <p className="build-workspace__count"><strong>{completed} / {tasks.length}</strong><span>tasks completed</span></p>
+          <p className="build-workspace__count"><strong>{progress.implemented} / {tasks.length}</strong><span>tasks implemented</span></p>
+          {progress.revision && <p className="text-ui text-ink-2">Current revision · {progress.completed} / {progress.total} selected tasks revalidated</p>}
           <div className="build-workspace__completion">
-            <progress className="build-workspace__progress" max={tasks.length || 1} value={completed} aria-label="Completed build tasks" />
-            <span className="build-workspace__percent">{percent}%</span>
+            <progress className="build-workspace__progress" max={progress.total || 1} value={progress.completed} aria-label={progress.revision ? "Current revision progress" : "Completed build tasks"} />
+            <span className="build-workspace__percent">{progress.percent}%</span>
           </div>
         </div>
-        {attention && <div aria-label="Task requiring attention" className="build-workspace__attention">
+        {attention && (!technicalPause || mayInspectBuild) && <div aria-label="Task requiring attention" className="build-workspace__attention">
           <div className="min-w-0 space-y-1">
             <p className="text-ui text-ink-2"><strong className="text-ink">{attention.task_id}</strong>{" "}
               {attentionState.deliveryBlocked ? "passed checks, but delivery did not finish."
                 : attention.status === "stopped" ? "stopped before it finished."
                   : "did not complete."}</p>
-            {failureMessage && <p role="alert" className="text-ui text-danger-700 [overflow-wrap:anywhere]">{failureMessage}</p>}
+            {failureMessage && !technicalPause && <p role="alert" className="text-ui text-danger-700 [overflow-wrap:anywhere]">{failureMessage}</p>}
           </div>
-          <button type="button" className="link shrink-0 text-ui" onClick={() => setTaskId(attention.task_id)}>View task details</button>
+          <button type="button" className="link shrink-0 text-ui" onClick={() => showTask(attention.task_id)}>View task details</button>
         </div>}
         <div className="build-workspace__actions">
           <span role="status"><StatusIndicator {...buildStatus} /></span>
+          {runStatus === "queued" && run?.current_step === "build_retry_scheduled" && run.retry_eligible_at &&
+            <p className="text-xs text-ink-3">{describeRun(run)}</p>}
           <div className="flex flex-wrap items-center justify-end gap-2">
           <LifecycleActions />
           {retryAction}
@@ -261,6 +268,8 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
         <thead><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Checks</th><th scope="col">Delivery</th><th scope="col">Actions</th></tr></thead>
         <tbody>{tasks.map((task) => {
           const presentation = taskPresentation(task, results.get(task.task_id));
+          const rowArtifact = task.revision_selected === false && task.status === "completed"
+            ? task.last_merged_artifact_id ?? task.artifact_id : task.artifact_id;
           return <tr key={task.task_id} data-task-status={task.status}>
             <td>
               <span className="build-task-table__id">{task.task_id}</span>
@@ -275,11 +284,11 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
             <td><span className="build-task-table__label">Checks</span><StatusIndicator {...presentation.checks} /></td>
             <td><span className="build-task-table__label">Delivery</span><StatusIndicator {...presentation.delivery} /></td>
             <td><div className="build-task-table__actions">
-              {task.artifact_id && <button type="button" className="icon-btn" aria-label={`View code for ${task.task_id}`} title={`View code for ${task.task_id}`}
-                onClick={(event) => setSource({ artifactId: task.artifact_id, taskId: task.task_id, trigger: event.currentTarget })}>
+              {rowArtifact && <button type="button" className="icon-btn" aria-label={`View code for ${task.task_id}`} title={`View code for ${task.task_id}`}
+                onClick={(event) => setSource({ artifactId: rowArtifact, taskId: task.task_id, trigger: event.currentTarget })}>
                 <CodeBracketIcon className="h-4 w-4" aria-hidden="true" />
               </button>}
-              <PreviewButton label="View checks" name={task.task_id} onClick={() => setTaskId(task.task_id)} />
+              <PreviewButton label="View checks" name={task.task_id} onClick={() => showTask(task.task_id, rowArtifact)} />
             </div></td>
           </tr>;
         })}</tbody>
@@ -289,9 +298,9 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
     {showActivity && <div className="flex min-h-0 flex-1 flex-col">
       {activity.isError && <p className="hint mb-3" role="status">Live updates are unavailable. Showing the last saved activity.</p>}
       {retryAction && <div className="mb-3 flex shrink-0 justify-end">{retryAction}</div>}
-      <BuildActivityTimeline events={events} onViewTasks={() => onViewChange("tasks")} />
+      <BuildActivityTimeline events={events} onInspect={mayInspectBuild ? showTask : undefined} onViewTasks={() => onViewChange("tasks")} />
     </div>}
-    {selected && <BuildTaskDetail key={selected.task_id} systemId={systemId} task={selected} onClose={() => setTaskId(null)} />}
+    {selected && <BuildTaskDetail key={selected.task_id} systemId={systemId} task={selected} artifactId={detail.artifactId} onClose={() => setDetail(null)} />}
     {source && <SourceBrowser systemId={systemId} source={source} onClose={() => setSource(null)} />}
   </section>;
 }

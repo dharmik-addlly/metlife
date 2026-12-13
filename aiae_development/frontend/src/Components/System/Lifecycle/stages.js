@@ -108,6 +108,12 @@ export function dataDesignStepActivity(activity, step) {
 }
 
 export function describeRun(run) {
+  if (run.status === "queued" && run.current_step === "build_retry_scheduled") {
+    const eligible = new Date(run.retry_eligible_at);
+    return run.retry_eligible_at && eligible.getTime() > Date.now()
+      ? `Automatic retry eligible from ${eligible.toLocaleString()}.`
+      : "An automatic Build retry is queued.";
+  }
   if (!run) return "";
   if (run.message === "Model request started" || run.message === "Model request measured") {
     return "AIAE is preparing the next deliverable.";

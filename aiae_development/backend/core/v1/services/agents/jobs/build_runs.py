@@ -10,7 +10,7 @@ from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
-from model.database.v1 import AgentRun, Approval, AuditEvent
+from model.database.v1 import AgentRun, Approval, AuditEvent, Conversation, System
 from utils.v1.constant import EVENT_REQUIREMENTS_DECISION_RECORDED
 from utils.v1.enum import ApprovalStatus, ContextDecision, ReviewGate
 
@@ -57,8 +57,35 @@ async def recorded_build_revision(session: AsyncSession, run: AgentRun) -> UUID 
 def build_runs(
     system_id: UUID | InstrumentedAttribute[UUID],
     version_id: UUID | InstrumentedAttribute[UUID | None],
+    *,
+    include_unstaged: bool = False,
 ) -> Select[tuple[AgentRun]]:
     """Select generation commands belonging to one project version."""
+    stage = AgentRun.current_stage == "build"
+    if include_unstaged:
+        # Read legacy pending requests only in the current version's Build thread.
+        thread = (
+            select(Conversation.id)
+            .join(System, System.id == Conversation.system_id)
+            .where(
+                Conversation.id == AgentRun.conversation_id,
+                Conversation.view_key == "build",
+                Conversation.system_id == AgentRun.system_id,
+                Conversation.system_version_id == AgentRun.system_version_id,
+                System.working_version_id == AgentRun.system_version_id,
+                System.current_stage == "build",
+            )
+            .correlate(AgentRun)
+            .exists()
+        )
+        stage = or_(
+            stage,
+            and_(
+                AgentRun.current_stage.is_(None),
+                AgentRun.status.in_(("queued", "running")),
+                thread,
+            ),
+        )
     return select(AgentRun).where(
         AgentRun.system_id == system_id,
         AgentRun.system_version_id == version_id,
@@ -70,8 +97,7 @@ def build_runs(
                 == ContextDecision.REQUEST_CHANGES,
                 AgentRun.request_payload["revise_after_request"].as_boolean().is_(True),
             ),
-            (AgentRun.action == "retry_current_step")
-            & (AgentRun.current_stage == "build"),
+            (AgentRun.action == "retry_current_step") & stage,
         ),
     )
 
@@ -79,10 +105,12 @@ def build_runs(
 def latest_build_run(
     system_id: UUID | InstrumentedAttribute[UUID],
     version_id: UUID | InstrumentedAttribute[UUID | None],
+    *,
+    include_unstaged: bool = False,
 ) -> Select[tuple[AgentRun]]:
     """Build a scoped query suitable for locking or correlating against projects."""
     return (
-        build_runs(system_id, version_id)
+        build_runs(system_id, version_id, include_unstaged=include_unstaged)
         .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
         .limit(1)
     )

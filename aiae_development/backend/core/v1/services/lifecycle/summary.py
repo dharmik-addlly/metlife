@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.agents.jobs.build_runs import is_build_execution
+from core.v1.services.agents.jobs.build_runs import build_runs, is_build_execution
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from model.database.v1 import (
     AgentRun,
@@ -21,7 +21,7 @@ from model.database.v1 import (
     Message,
 )
 from utils.v1.enum import MessageKind
-from utils.v1.errors import NotFoundError
+from utils.v1.errors import NotFoundError, public_build_pause, public_review_message
 
 REVIEWED_KINDS = (
     "understanding",
@@ -233,21 +233,58 @@ async def _recent_runs(
         .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
         .limit(30)
     )
+    runs = list(runs)
+    build_ids = {run.id for run in runs if is_build_execution(run)}
+    unstaged = [
+        run.id
+        for run in runs
+        if run.action == "retry_current_step"
+        and run.current_stage is None
+        and run.status in {"queued", "running"}
+    ]
+    if unstaged and current_stage == "build":
+        build_ids.update(
+            await session.scalars(
+                build_runs(system_id, version_id, include_unstaged=True)
+                .where(AgentRun.id.in_(unstaged))
+                .with_only_columns(AgentRun.id)
+            )
+        )
+    current_build = next((run.id for run in runs if run.id in build_ids), None)
     return [
         {
             "id": run.id,
             "action": run.action,
-            "is_build_execution": is_build_execution(run),
+            "is_build_execution": run.id in build_ids,
             "conversation_id": run.conversation_id,
             "status": run.status,
             "current_stage": run.current_stage,
             "current_step": run.current_step,
             **(
+                {"retry_eligible_at": run.lease_expires_at}
+                if run.status == "queued"
+                and run.current_step == "build_retry_scheduled"
+                and run.lease_expires_at
+                else {}
+            ),
+            **(
                 {"data_design_step": run.request_payload.get("step")}
                 if run.action in {"decide_data_design", "revise_data_design"}
                 else {}
             ),
-            "message": run.current_message,
+            "message": (
+                public_build_pause(run.error_code, earlier=run.id != current_build)
+                if run.id in build_ids and run.status == "failed"
+                else None
+            )
+            or (
+                public_review_message(run.current_message)
+                if run.current_message
+                else None
+            ),
+            "technical_pause": run.id == current_build
+            and run.status == "failed"
+            and public_build_pause(run.error_code) is not None,
             "error_code": run.error_code,
             **(
                 {

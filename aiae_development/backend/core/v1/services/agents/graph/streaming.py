@@ -24,7 +24,11 @@ from core.v1.services.agents.graph.validation import (
     require_initial_scope,
     require_phase,
 )
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    BuildRetryOrigin,
+    ContextAgentState,
+)
 from core.v1.services.lifecycle.evidence_queries import approved_input
 from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import (
@@ -223,6 +227,7 @@ class AgentGraphStreaming:
         recovery_checkpoint_id: str | None = None,
         resume_interrupted_build: bool = False,
         revision_approval_id: UUID | None = None,
+        build_retry_origin: BuildRetryOrigin | None = None,
     ) -> AsyncIterator[dict[str, object]]:
         """Resume failed work or replay the current approval/completion state."""
 
@@ -232,17 +237,40 @@ class AgentGraphStreaming:
         snapshot = await graph.aget_state(config)
         checkpoint_command = (snapshot.metadata or {}).get(_RECOVERY_COMMAND)
         command_id = str(runtime_context.correlation_id)
-        if (
-            recovery_checkpoint_id
-            and (
-                snapshot.config["configurable"].get("checkpoint_id")
-                != recovery_checkpoint_id
-                or checkpoint_command not in {None, command_id}
-            )
-        ) or (
-            resume_interrupted_build and checkpoint_command not in {None, command_id}
+        failed_tasks = [task for task in snapshot.tasks if task.error is not None]
+        checkpoint_id = (
+            (snapshot.config or {}).get("configurable", {}).get("checkpoint_id")
+            if build_retry_origin or recovery_checkpoint_id
+            else None
+        )
+        if recovery_checkpoint_id and (
+            checkpoint_id != recovery_checkpoint_id
+            or checkpoint_command not in {None, command_id}
         ):
             raise ConflictError("A newer workflow has superseded this recovery.")
+        if resume_interrupted_build and checkpoint_command != command_id:
+            if build_retry_origin:
+                # LangGraph retains the original failure while its retry is running.
+                # Legacy commands can prove only the immediately preceding failure.
+                valid = (
+                    len(failed_tasks) == 1
+                    and not snapshot.interrupts
+                    and (
+                        bool(
+                            build_retry_origin.checkpoint_id
+                            and build_retry_origin.checkpoint_id == checkpoint_id
+                        )
+                        or bool(
+                            build_retry_origin.prior_command
+                            and build_retry_origin.prior_command == checkpoint_command
+                            and failed_tasks[0].name == "build_agent"
+                        )
+                    )
+                )
+            else:
+                valid = checkpoint_command is None
+            if not valid:
+                raise ConflictError("A newer workflow has superseded this recovery.")
         if revision_approval_id is not None:
             revision_generation = (
                 len(snapshot.tasks) == 1
@@ -289,7 +317,6 @@ class AgentGraphStreaming:
             runtime_context,
             allow_actor_change=actor_changed,
         )
-        failed_tasks = [task for task in snapshot.tasks if task.error is not None]
         if snapshot.interrupts and not failed_tasks:
             return _checkpoint_update({"__interrupt__": snapshot.interrupts})
         if not snapshot.tasks and snapshot.values.get("phase") == "completed":
@@ -302,6 +329,8 @@ class AgentGraphStreaming:
         )
         if snapshot.interrupts or (not interrupted_build and len(failed_tasks) != 1):
             raise ConflictError("The workflow has no failed agent step to retry.")
+        if build_retry_origin and not build_retry_origin.checkpoint_id and failed_tasks:
+            build_retry_origin.checkpoint_id = checkpoint_id
         return self._updates(graph, None, config, runtime_context)
 
     async def prepare_requirements_decision_stream(
@@ -387,7 +416,7 @@ class AgentGraphStreaming:
                     elif mode == "custom" and isinstance(value, Mapping):
                         yield {"__progress__": dict(value)}
             except ProviderUnavailableError as error:
-                if error.recoverable:
+                if error.retryable_generation:
                     try:
                         snapshot = await graph.aget_state(config)
                         if (

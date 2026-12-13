@@ -1,7 +1,6 @@
 """Verify durable recovery through a real lifecycle graph with a scripted provider."""
 
 from contextlib import asynccontextmanager, nullcontext
-from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID, uuid4
@@ -9,7 +8,6 @@ from uuid import UUID, uuid4
 from sqlalchemy import event, select
 from sqlalchemy.orm import with_loader_criteria
 
-from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.jobs.worker import AgentRunWorker
 from core.v1.services.agents.runtime.quality_review import InvalidReviewResponseError
@@ -91,10 +89,6 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         )
         return await self.session.get(AgentRun, result.id)
 
-    async def elapse_backoff(self, run):
-        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
-        await self.session.commit()
-
     async def execute(self, run):
         await self.worker.run_once()
         await self.session.refresh(run)
@@ -113,9 +107,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(run.current_step, "stage_retry_scheduled")
         self.assertEqual(run.current_stage, "context")
         self.assertTrue(run.request_payload["_recovery_checkpoint_id"])
-        self.assertGreater(run.lease_expires_at, datetime.now(UTC))
-        self.assertIsNone(await AgentRunQueue.claim(self.session, "early", 120))
-        await self.elapse_backoff(run)
+        self.assertIsNone(run.lease_expires_at)
         await self.execute(run)
         self.assertEqual(run.status, "waiting_human")
         self.assertEqual(run.attempt_count, 2)
@@ -127,19 +119,23 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(events.count("stage_retry_scheduled"), 1)
         self.assertEqual(self.progress_events.count("waiting_for_answers"), 1)
 
-    async def test_unusable_verdict_stops_after_one_durable_recovery(self):
+    async def test_unusable_verdict_keeps_retrying_its_checkpoint_then_recovers(self):
         run = await self.submit()
         with patch.object(
             self.provider, "generate", side_effect=InvalidReviewResponseError()
         ):
-            await self.execute(run)
-            self.assertEqual(run.status, "queued")
-            await self.elapse_backoff(run)
-            await self.execute(run)
-        self.assertEqual(run.status, "failed")
-        self.assertEqual(run.attempt_count, 2)
+            for attempt in range(1, 8):
+                await self.execute(run)
+                self.assertEqual(run.status, "queued")
+                self.assertTrue(run.request_payload["_recovery_checkpoint_id"])
+                self.assertEqual(run.attempt_count, attempt)
+                self.assertIsNone(run.lease_expires_at)
+        await self.execute(run)
+        self.assertEqual(run.status, "waiting_human")
+        self.assertEqual(run.attempt_count, 8)
+        self.assertEqual(self.progress_events.count("waiting_for_answers"), 1)
 
-    async def test_provider_outage_gets_a_longer_second_backoff(self):
+    async def test_provider_outage_retries_again_immediately(self):
         run = await self.submit()
         with patch.object(
             self.provider,
@@ -148,15 +144,10 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         ):
             await self.execute(run)
             self.assertEqual(run.status, "queued")
-            await self.elapse_backoff(run)
             await self.execute(run)
         self.assertEqual(run.status, "queued")
         self.assertEqual(run.attempt_count, 2)
-        self.assertGreater(
-            run.lease_expires_at, datetime.now(UTC) + timedelta(seconds=50)
-        )
-        self.assertIsNone(await AgentRunQueue.claim(self.session, "early", 120))
-        await self.elapse_backoff(run)
+        self.assertIsNone(run.lease_expires_at)
         await self.execute(run)
         self.assertEqual(run.status, "waiting_human")
         self.assertEqual(run.attempt_count, 3)
@@ -239,12 +230,11 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             await self.execute(run)
         self.assertEqual(run.status, "queued", run.error_code)
         self.provider.results = [requirements_result(package_id)]
-        await self.elapse_backoff(run)
         await self.execute(run)
         self.assertEqual(run.status, "waiting_human", run.error_code)
         self.assertEqual(self.progress_events.count("context_approval_recorded"), 1)
 
-    async def test_invalid_business_output_does_not_restart_generation(self):
+    async def test_malformed_first_reply_retries_the_original_generation_node(self):
         run = await self.submit()
         with patch.object(
             self.provider,
@@ -252,8 +242,12 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             side_effect=ProviderUnavailableError("provider_invalid_response"),
         ):
             await self.execute(run)
-        self.assertEqual(run.status, "failed")
-        self.assertEqual(run.attempt_count, 1)
+        self.assertEqual(run.status, "queued")
+        self.assertTrue(run.request_payload["_recovery_checkpoint_id"])
+        await self.execute(run)
+        self.assertEqual(run.status, "waiting_human")
+        self.assertEqual(run.attempt_count, 2)
+        self.assertEqual(self.progress_events.count("waiting_for_answers"), 1)
 
     async def test_revoked_original_section_authority_prevents_automatic_recovery(self):
         run = await self.submit()
@@ -272,13 +266,13 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             )
         )
         assignment.status = AssignmentStatus.REVOKED
-        await self.elapse_backoff(run)
+        await self.session.commit()
         with patch.object(self.provider, "generate") as generate:
             await self.execute(run)
         self.assertEqual((run.status, run.error_code), ("failed", "section_read_only"))
         generate.assert_not_called()
 
-    async def test_checkpoint_change_during_delay_prevents_generating_again(self):
+    async def test_checkpoint_change_before_retry_prevents_generating_again(self):
         run = await self.submit()
         with patch.object(
             self.provider,
@@ -291,7 +285,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             **run.request_payload,
             "_recovery_checkpoint_id": str(uuid4()),
         }
-        await self.elapse_backoff(run)
+        await self.session.commit()
         with patch.object(self.provider, "generate") as generate:
             await self.execute(run)
         self.assertEqual(run.status, "failed")

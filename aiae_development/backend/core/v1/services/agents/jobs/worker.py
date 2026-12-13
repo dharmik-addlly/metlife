@@ -26,6 +26,7 @@ from core.v1.services.agents.jobs.worker_state import (
     AgentRunWorkerState,
 )
 from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.runtime.state import BuildRetryOrigin
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.auth.auth_service import AuthService
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -193,6 +194,12 @@ class AgentRunWorker(AgentRunWorkerState):
         approved_plan_id = payload.pop("_approved_plan_id", None)
         approved_handoff_id = payload.pop("_approved_handoff_id", None)
         recovery_checkpoint_id = payload.pop("_recovery_checkpoint_id", None)
+        admitted_checkpoint = payload.pop("_build_retry_checkpoint_id", None)
+        origin = (
+            BuildRetryOrigin(admitted_checkpoint)
+            if run.action == "retry_current_step" and is_build_execution(run)
+            else None
+        )
         request = _REQUEST_ADAPTER.validate_python(payload)
         if approved_handoff_id is not None:
             from core.v1.services.lifecycle.artifact_decision_service import (
@@ -235,6 +242,22 @@ class AgentRunWorker(AgentRunWorkerState):
                     action="retry_current_step", conversation_id=run.conversation_id
                 )
                 resume_interrupted_build = True
+            elif origin and run.current_step in {
+                "build_retry_scheduled",
+                "build_resumed",
+            }:
+                resume_interrupted_build = True
+                if not admitted_checkpoint:
+                    # Older retries have no admission pointer. Only their immediate
+                    # failed predecessor on the same thread can stand in for it.
+                    previous = await session.scalar(
+                        latest_build_run(run.system_id, run.system_version_id).where(
+                            AgentRun.created_at < run.created_at,
+                            AgentRun.conversation_id == run.conversation_id,
+                        )
+                    )
+                    if previous and previous.status == "failed":
+                        origin.prior_command = str(previous.correlation_id)
             # Resume the failed graph node with its original feedback and inputs.
             elif (
                 run.action != "decide_build"
@@ -268,6 +291,7 @@ class AgentRunWorker(AgentRunWorkerState):
             storage=self._storage,
             graph=self._graph,
             correlation_id=run.correlation_id,
+            agent_run_id=run.id,
             conversation_resolved=bind_conversation,
             approved_plan_id=UUID(approved_plan_id) if approved_plan_id else None,
             **(
@@ -276,10 +300,17 @@ class AgentRunWorker(AgentRunWorkerState):
                 else {}
             ),
             recovery_checkpoint_id=recovery_checkpoint_id,
+            **({"build_retry_origin": origin} if origin else {}),
             resume_interrupted_build=resume_interrupted_build,
         )
         waiting = False
         try:
+            if origin and origin.checkpoint_id and not admitted_checkpoint:
+                run.request_payload = {
+                    **run.request_payload,
+                    "_build_retry_checkpoint_id": origin.checkpoint_id,
+                }
+                await session.commit()
             async for event in prepared.events:
                 await self._record_event(run_id, event.name, event.data)
                 waiting = waiting or event.name in _WAITING_EVENTS

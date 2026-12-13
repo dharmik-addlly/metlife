@@ -32,6 +32,22 @@ ENGINEERING_PROVIDER_ERRORS = frozenset(
 )
 
 
+def public_build_pause(error_code: str | None, *, earlier: bool = False) -> str | None:
+    """Describe a technical Build stop without exposing internal repair instructions."""
+    if (
+        error_code != "build_checks_failed"
+        and error_code not in ENGINEERING_PROVIDER_ERRORS
+    ):
+        return None
+    if earlier:
+        if error_code == "provider_invalid_response":
+            return "The generated output did not pass validation in this attempt."
+        if error_code == "build_checks_failed":
+            return "The build checks or review did not pass in this attempt."
+        return "This Build attempt ended because of a technical issue."
+    return "Build is paused for technical review."
+
+
 def public_review_message(message: str) -> str:
     """Translate historical review messages that embedded private findings."""
     if message.startswith("Generated output failed quality review:"):
@@ -110,11 +126,15 @@ class BuildChecksFailedError(DomainError):
         self,
         message: str,
         *,
+        task_id: str | None = None,
+        artifact_id: str | None = None,
         repair_key: str | None = None,
         candidate_key: str | None = None,
     ) -> None:
         """Bind a saved repair without exposing code or private findings."""
         super().__init__(message)
+        self.task_id = task_id
+        self.artifact_id = artifact_id
         self.repair_key = repair_key
         self.candidate_key = candidate_key
 
@@ -163,6 +183,15 @@ class ProviderUnavailableError(DomainError):
             "provider_rate_limit",
             "provider_quota",
         }
+
+    @property
+    def retryable_generation(self) -> bool:
+        """Allow a fresh reply for transport or response-format failures."""
+        return self.recoverable or (
+            type(self) is ProviderUnavailableError
+            and self.error_code
+            in {"provider_invalid_response", "provider_output_truncated"}
+        )
 
     def __init__(self, error_code: str, *, message: str | None = None) -> None:
         """Keep a stable operational code and a safe message for the project."""

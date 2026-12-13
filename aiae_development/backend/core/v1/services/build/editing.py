@@ -338,7 +338,6 @@ async def repair_project(
 ) -> BuildProject:
     """Let the model choose repairs; validate the assembled complete project."""
     from core.v1.services.build.coding_contracts import SourceLineEdit
-    from core.v1.services.build.structured_generation import DEFAULT_TOTAL_ATTEMPTS
     from core.v1.services.build.verification_generation import prototype_context
 
     def assemble(
@@ -371,13 +370,6 @@ async def repair_project(
         except OSError, KeyError, ValueError:
             return None
         else:
-            return None
-        remaining = (
-            DEFAULT_TOTAL_ATTEMPTS
-            - len(corrections)
-            - saved.get("provider_failures", 0)
-        )
-        if remaining <= 0:
             return None
         fingerprint = hashlib.sha256(
             (project.model_dump_json() + "\n" + proposal.model_dump_json()).encode()
@@ -416,8 +408,6 @@ async def repair_project(
             repair_checkpoint=repair_checkpoint.with_suffix(
                 f".line-{fingerprint}.json"
             ),
-            max_attempts=remaining,
-            max_total_attempts=remaining,
         )
         revised = assemble(proposal, (index, line))
         repair_checkpoint.unlink(missing_ok=True)

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIMessage
+from core.v1.services.build.correction_review import CorrectionCriteria
 from core.v1.services.build.editing import ProjectRepair, apply_repair
 from core.v1.services.build.runtime_seeds import attach_runtime_seeds, prompt_project
 from core.v1.services.build.schemas import ProjectFile
@@ -25,18 +26,18 @@ from core.v1.services.build.validation import source_contract
 from core.v1.services.github.delivery_naming import commit_message, delivery_names
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.build_fixture import build_evidence
-from tests.test_build import project
+from tests.test_build import project, verification
 from utils.v1.errors import ConflictError
 
 
 class TaskRevisionSelectionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_legacy_or_unquoted_assignments_are_reclassified(self):
+    async def test_typed_shortlist_requires_exact_authorized_quotes(self):
         feedback = "Correct the response and record its result."
         evidence = replace(
             build_evidence(), review_messages=(AIMessage(role="user", text=feedback),)
         )
         plan, _ = source_contract(evidence)
-        previous = SimpleNamespace(project=project())
+        previous = SimpleNamespace(project=project(), verification=verification())
         selected = TaskRevisionSelection(
             targets=[
                 dict(
@@ -49,24 +50,136 @@ class TaskRevisionSelectionTests(unittest.IsolatedAsyncioTestCase):
         )
         invalid = selected.model_copy(deep=True)
         invalid.targets[0].feedback_quote = "invented instruction"
+        catalog = CorrectionCriteria(criteria=[])
         provider = LifecycleProvider(
             [
                 _agent_result(value, "selection")
-                for value in (invalid, selected, selected)
+                for value in (catalog, invalid, selected, selected)
             ]
         )
         with TemporaryDirectory() as temp:
             args = (provider, evidence, previous, plan, Path(temp))
-            self.assertEqual(await revision_selection(*args), selected)
-            self.assertEqual(len(provider.requests), 2)
-            self.assertEqual(await revision_selection(*args), selected)
-            self.assertEqual(len(provider.requests), 2)
+            first, _ = await revision_selection(*args)
+            self.assertEqual(first.task_ids, selected.task_ids)
+            self.assertEqual(len(provider.requests), 3)
+            self.assertEqual((await revision_selection(*args))[0], first)
+            self.assertEqual(len(provider.requests), 3)
             cache = next((Path(temp) / "task-revisions").glob("*.json"))
             cache.write_text(
                 json.dumps(dict(task_ids=["TASK-001"], rationale="Old text"))
             )
-            self.assertEqual(await revision_selection(*args), selected)
-            self.assertEqual(len(provider.requests), 3)
+            self.assertEqual((await revision_selection(*args))[0], first)
+            self.assertEqual(len(provider.requests), 4)
+
+    async def test_historical_inventory_cannot_reopen_unselected_tasks(self):
+        from unittest.mock import AsyncMock, patch
+
+        from core.v1.services.agents.runtime.structured_response import parse_response
+        from utils.v1.errors import ProviderUnavailableError
+
+        feedback = "Correct the response on the current screen."
+        evidence = replace(
+            build_evidence(), review_messages=(AIMessage(role="user", text=feedback),)
+        )
+        plan, _ = source_contract(evidence)
+        task = plan.plan.tasks[0]
+        plan.plan.tasks = [
+            task.model_copy(update={"task_id": f"TASK-{i:03}"}) for i in range(1, 13)
+        ]
+        previous = SimpleNamespace(project=project(), verification=verification())
+        selected = TaskRevisionSelection(
+            targets=[
+                dict(
+                    task_id=f"TASK-{i:03}",
+                    kind="application_source",
+                    feedback_quote=feedback,
+                )
+                for i in range(1, 6)
+            ],
+            rationale="Only the five affected tasks require work.",
+        )
+        inventory = CorrectionCriteria(
+            criteria=[
+                dict(
+                    criterion_id=f"COR-{i:03}",
+                    feedback_quote=feedback,
+                    obligation=f"Preserve earlier observed behavior {i}.",
+                )
+                for i in range(1, 63)
+            ]
+        )
+        calls = []
+        interrupted = True
+
+        async def respond(request):
+            if request.response_schema is TaskRevisionSelection:
+                calls.append("select")
+                return _agent_result(selected, "selection")
+            group = list(request.response_schema.model_fields)
+            self.assertLessEqual(len(group), 16)
+            self.assertFalse(request.sources)
+            self.assertNotIn("TASK-012", request.messages[0].text)
+            calls.append(group[0])
+            owners = {key: "integrated_review" for key in group}
+            if group[0] == "COR-001":
+                owners[group[0]] = "TASK-002"
+            if interrupted and group[0] == "COR-017":
+                # Ordinary validation must reject both an unknown task and a missing ID.
+                owners[group[0]] = "TASK-012"
+                del owners[group[1]]
+                parse_response(json.dumps(owners), request.response_schema)
+            return _agent_result(
+                request.response_schema.model_validate(owners), "owners"
+            )
+
+        provider = AsyncMock()
+        provider.generate.side_effect = respond
+        with (
+            TemporaryDirectory() as temp,
+            patch(
+                "core.v1.services.build.task_revision.revision_catalog",
+                AsyncMock(return_value=inventory),
+            ),
+        ):
+            args = (provider, evidence, previous, plan, Path(temp))
+            with (
+                self.assertLogs(
+                    "core.v1.services.build.task_revision", level="WARNING"
+                ) as log,
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                await revision_selection(*args)
+            self.assertEqual(
+                calls, ["select", "COR-001", "COR-017", "COR-017", "COR-017"]
+            )
+            detail = log.output[-1]
+            self.assertIn("literal_error", detail)
+            self.assertIn("missing", detail)
+            self.assertIn("COR-017", detail)
+            self.assertIn("COR-018", detail)
+            calls.clear()
+            interrupted = False
+            result, _ = await revision_selection(*args)
+            self.assertEqual(calls, ["COR-017", "COR-033", "COR-049"])
+            self.assertEqual(result.task_ids, selected.task_ids)
+            self.assertEqual(result.targets[1].correction_ids, ["COR-001"])
+            self.assertEqual(
+                result.integrated_correction_ids, [f"COR-{i:03}" for i in range(2, 63)]
+            )
+            calls.clear()
+            self.assertEqual((await revision_selection(*args))[0], result)
+            self.assertEqual(calls, [])
+            # Changed approved inputs invalidate both the scope and its allocation.
+            await revision_selection(
+                provider,
+                replace(evidence, fingerprint="changed"),
+                previous,
+                plan,
+                Path(temp),
+            )
+            self.assertEqual(
+                calls, ["select", "COR-001", "COR-017", "COR-033", "COR-049"]
+            )
 
 
 class TaskScopeTests(unittest.TestCase):

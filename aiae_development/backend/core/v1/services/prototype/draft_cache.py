@@ -39,7 +39,15 @@ from core.v1.services.delivery_stages.fixture_repair import (
     apply_fixture_revision,
     fixture_revision_request,
 )
-from core.v1.services.delivery_stages.schemas import SyntheticDataset
+from core.v1.services.delivery_stages.schemas import (
+    ArchitectureDesign,
+    SyntheticDataset,
+)
+from core.v1.services.planning.schemas import (
+    PlanningObligations,
+    TaskPlan,
+    TestPrerequisites,
+)
 from core.v1.services.prototype.application_revision import (
     InvalidApplicationRevisionError,
     PrototypeApplicationRevision,
@@ -81,6 +89,13 @@ def _actionable_stage_review(
             and isinstance(candidate, (PrototypeApplication, PrototypePlan))
         )
         or (stage == "synthetic_data" and isinstance(candidate, SyntheticDataset))
+        or (stage == "architecture" and isinstance(candidate, ArchitectureDesign))
+        or (
+            stage == "planning"
+            and isinstance(
+                candidate, (PlanningObligations, TaskPlan, TestPrerequisites)
+            )
+        )
     ):
         return False
     review = ArtifactQualityReview.model_validate_json(error.detail)
@@ -553,6 +568,9 @@ async def reviewed_draft(
             if not pending_review:
                 rejected += 1
                 if not replace_document:
+                    feedback_history = [
+                        note for note in feedback_history if note != detail
+                    ]
                     feedback_history.append(detail)
             saved_repair = None
             if storage is not None and repair_candidate is not None:
@@ -585,7 +603,7 @@ async def reviewed_draft(
                         == saved_repair
                     ):
                         # The graph binds this draft to the failed command.
-                        # The worker permits one invalid-response recovery.
+                        # Only a saved, readable candidate can resume here.
                         exc.recoverable_response = True
                     raise
                 attempt_limit += 1

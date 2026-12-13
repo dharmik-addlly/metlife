@@ -202,6 +202,40 @@ def failed_acceptance_names(records: dict[str, str]) -> list[str]:
     return names
 
 
+def cited_developer_test_names(
+    reports: dict[str, str], allowed_reports: list[str], case_bodies: list[str]
+) -> set[str]:
+    """Find exact passing report entries named in the frozen case evidence."""
+    names = set()
+    for report in allowed_reports:
+        bodies = [
+            body
+            for body in case_bodies
+            if repr(report) in body or f'"{report}"' in body
+        ]
+        if not bodies or not (raw := reports.get("developer/" + report)):
+            continue
+        try:
+            cases = list(fromstring(raw).iter("testcase"))
+        except ParseError, DefusedXmlException:
+            continue
+        by_name = {}
+        for case in cases:
+            name = case.get("name")
+            passed = all(
+                case.find(tag) is None for tag in ("failure", "error", "skipped")
+            )
+            by_name[name] = name not in by_name and passed
+        names.update(
+            name
+            for name, passed in by_name.items()
+            if name
+            and passed
+            and any(repr(name) in body or f'"{name}"' in body for body in bodies)
+        )
+    return names
+
+
 def executed_acceptance_names(records: dict[str, str]) -> set[str]:
     """Count actual native cases, excluding absent or skipped acceptance checks."""
     names = set()

@@ -9,7 +9,7 @@ const dist = fileURLToPath(new URL("../dist", import.meta.url));
 const id = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
 const base = `/systems/${id}`;
 
-async function mockBuild(page, runs, taskActivity = () => ({ tasks: [] })) {
+async function mockBuild(page, runs, taskActivity = () => ({ tasks: [] }), admin = true) {
   const artifact = { artifact_id: "plan", revision: 1,
     approvals: [{ role: "technical_owner", approver_id: "reviewer", status: "approved" }] };
   const artifacts = Object.fromEntries([
@@ -31,7 +31,7 @@ async function mockBuild(page, runs, taskActivity = () => ({ tasks: [] })) {
     const api = url.pathname.slice("/api/v1".length);
     const json = (value) => route.fulfill({ json: value });
     if (api === "/auth/me") return json({ principal: {
-      id: "reviewer", user_id: "reviewer", name: "Project Owner", is_workspace_admin: true,
+      id: "reviewer", user_id: "reviewer", name: "Project Owner", is_workspace_admin: admin,
     } });
     if (api === base) return json({ id, display_name: "Decision review", status: "active",
       current_stage: "build", working_version_id: "working",
@@ -106,18 +106,36 @@ test("a compound Build revision polls task activity and preserves earlier delive
     const previous = { at: "2026-12-13T08:00:00Z", run_id: "previous", sequence: 1,
       earlier_attempt: true, message: "The generated output did not pass validation in this attempt." };
     const task = { task_id: "TASK-001", title: "Intake", depends_on: [], requirement_ids: [],
-      status: "in_progress", artifact_id: "earlier", last_merged_artifact_id: "earlier", logs: [previous] };
+      status: "in_progress", artifact_id: "earlier", last_merged_artifact_id: "earlier", logs: [previous],
+      implementation_completed: true, revision_selected: true };
+    const tasks = Array.from({ length: 12 }, (_, i) => i === 0 ? task : ({
+      ...task, task_id: `TASK-${String(i + 1).padStart(3, "0")}`, title: `Feature ${i + 1}`,
+      status: i < 5 ? "pending" : "completed", revision_selected: i < 5, logs: [],
+      artifact_id: "discarded-draft", last_merged_artifact_id: "verified-delivery",
+    }));
     await mockBuild(page, [
       { id: "decision", action: "decide_build", status: "completed", current_stage: "build", is_build_execution: false },
       { id: "correction", action: "decide_build", status: "running", current_stage: "build", is_build_execution: true },
       { id: "previous", action: "start_build", status: "completed", current_stage: "build", is_build_execution: true },
-    ], () => ({ tasks: [task], logs: nextStep ? [{
+    ], () => ({ tasks, logs: nextStep ? [{
       at: "2026-12-13T08:03:00Z", run_id: "correction", sequence: 2, message: "Rechecking the corrected intake",
     }] : [] }));
     await page.goto(`${origin}${base}/build/tasks`);
     const workspace = page.getByRole("region", { name: "Code build" });
     await workspace.getByText("Build in progress", { exact: true }).waitFor();
     await workspace.getByRole("row", { name: /TASK-001/ }).getByText("Previously merged", { exact: true }).waitFor();
+    await workspace.getByText("12 / 12", { exact: true }).waitFor();
+    await workspace.getByText("tasks implemented", { exact: true }).waitFor();
+    await workspace.getByText("Current revision · 0 / 5 selected tasks revalidated", { exact: true }).waitFor();
+    const revision = workspace.getByRole("progressbar", { name: "Current revision progress" });
+    assert.equal(await revision.getAttribute("max"), "5");
+    assert.equal(await revision.getAttribute("value"), "0");
+    const earlierTask = workspace.getByRole("row", { name: /TASK-006/ });
+    await earlierTask.getByText("Previously passed", { exact: true }).waitFor();
+    const evidenceRequest = page.waitForRequest((request) => request.url().includes("/build-tasks/"));
+    await earlierTask.getByRole("button", { name: "View checks TASK-006" }).click();
+    assert.ok((await evidenceRequest).url().endsWith("/build-tasks/verified-delivery"));
+    await page.getByRole("button", { name: "Close", exact: true }).click();
     await page.getByRole("tab", { name: "Build activity" }).click();
     const timeline = page.getByRole("region", { name: "Build activity" });
     const history = timeline.getByRole("listitem").filter({ hasText: "did not pass validation" });
@@ -125,6 +143,66 @@ test("a compound Build revision polls task activity and preserves earlier delive
     assert.equal(await history.locator(".build-timeline__message").getAttribute("data-severity"), "neutral");
     nextStep = true;
     await timeline.getByText("Rechecking the corrected intake", { exact: true }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test("technical Build pauses give business users status and administrators scoped check evidence", async () => {
+  const browser = await chromium.launch();
+  try {
+    const savedId = "3c481bad-f1f7-482b-9879-9766c8b7d024";
+    for (const admin of [false, true]) {
+      const page = await browser.newPage();
+      const run = { id: "stopped", action: "start_build", status: "failed", current_stage: "build",
+        error_code: "build_checks_failed", is_build_execution: true, technical_pause: true,
+        message: `TASK-002 did not pass its checks or review. Inspect /build-tasks/${savedId}` };
+      const log = { at: "2026-12-13T08:00:00Z", sequence: 2, run_id: run.id,
+        message: "Build is paused for technical review.", artifact_id: savedId };
+      const task = { task_id: "TASK-002", title: "Validation", status: "needs_attention",
+        artifact_id: "newer-snapshot", requirement_ids: [], depends_on: [], logs: [log] };
+      await mockBuild(page, [run], () => ({ tasks: [task], logs: [] }), admin);
+      await page.goto(`${origin}${base}/build/tasks`);
+      const workspace = page.getByRole("region", { name: "Code build" });
+      await workspace.getByText("Build is paused for technical review.", { exact: true }).waitFor();
+      assert.equal(await workspace.getByText(/Inspect \/build-tasks/).count(), 0);
+      assert.equal(await workspace.getByRole("button", { name: "View task details" }).count(), Number(admin));
+      if (!admin) assert.equal(await page.getByRole("button", { name: "Retry Build" }).count(), 0);
+      await page.getByRole("tab", { name: "Build activity" }).click();
+      const timeline = page.getByRole("region", { name: "Build activity" });
+      await timeline.getByText("Build is paused for technical review.", { exact: true }).waitFor();
+      const savedChecks = timeline.getByRole("button", { name: "View saved checks" });
+      assert.equal(await savedChecks.count(), Number(admin));
+      if (admin) {
+        const received = page.waitForRequest((r) => r.url().includes(`/build-tasks/${savedId}`));
+        await savedChecks.click();
+        await received;
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a scheduled Build retry shows its eligibility time and supersedes a prior technical pause", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const previous = { id: "stopped", action: "start_build", status: "failed", current_stage: "build",
+      error_code: "build_checks_failed", is_build_execution: true, technical_pause: true,
+      message: "TASK-002 did not pass its checks or review. Inspect /build-tasks/old" };
+    const retry = { id: "retry", action: "retry_current_step", status: "queued", current_stage: null,
+      current_step: "build_retry_scheduled", retry_eligible_at: "2099-01-01T00:00:00Z", is_build_execution: true };
+    const task = { task_id: "TASK-002", title: "Validation", status: "pending", requirement_ids: [], depends_on: [], logs: [] };
+    await mockBuild(page, [retry, previous], () => ({ tasks: [task], logs: [] }), false);
+    await page.goto(`${origin}${base}/build/tasks`);
+    const workspace = page.getByRole("region", { name: "Code build" });
+    await workspace.getByText("Retry scheduled", { exact: true }).waitFor();
+    await workspace.getByText(/^Automatic retry eligible from /).waitFor();
+    assert.equal(await workspace.getByText(/paused for technical review|Inspect \/build-tasks/i).count(), 0);
+    assert.equal(await workspace.getByRole("button", { name: "View task details" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Retry Build" }).count(), 0);
   } finally {
     await browser.close();
   }

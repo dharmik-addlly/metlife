@@ -376,7 +376,6 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             replace(initial_request(build_evidence()), response_schema=type(candidate)),
             review,
             max_attempts=5,
-            max_total_attempts=12,
         )
         self.assertEqual(result, candidate)
         self.assertEqual(provider.generate.await_count, 5)
@@ -519,7 +518,9 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             saved.write_bytes(original)
             self.assertTrue(discard_completed_workspace(Path(tmp), result.output))
 
-    async def test_test_or_environment_failures_stop_without_editing_application(self):
+    async def test_disabled_fixture_repair_and_environment_defects_leave_application_intact(
+        self,
+    ):
         for kind in ("verification", "environment", "unknown"):
             provider = ProfiledBuildProvider(
                 [
@@ -558,6 +559,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                         _env_file=None,
                         AIAE_BUILD_PROFILES=[build_test_profile()],
                         AIAE_BUILD_AGENT_ENABLED=False,
+                        AIAE_BUILD_QA_REPAIR_ENABLED=False,
                         AIAE_BUILD_ROOT=Path(tmp),
                         AIAE_BUILD_VERIFICATION_PROBES=0,
                     ),

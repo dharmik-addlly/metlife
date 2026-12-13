@@ -156,6 +156,38 @@ class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(repeated.exception.recoverable)
             self.assertEqual(provider.generate.await_count, 2)
 
+    async def test_old_exhausted_checkpoint_can_still_receive_a_valid_repair(self):
+        candidate = project()
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=SimpleNamespace(output=candidate))
+        )
+        request = replace(
+            initial_request(build_evidence()), response_schema=type(candidate)
+        )
+        with TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "source.repair.json"
+            checkpoint.write_text(
+                json.dumps(
+                    {
+                        "candidate": candidate.model_dump(),
+                        "corrections": ["Check approved scope"] * 12,
+                        "provider_failures": 40,
+                        "provider_feedback": "Use the requested response format",
+                    }
+                )
+            )
+            result = await generate_checked(
+                provider, request, lambda _: None, repair_checkpoint=checkpoint
+            )
+            self.assertEqual(result, candidate)
+            self.assertFalse(checkpoint.exists())
+            resumed = provider.generate.call_args.args[0]
+            self.assertEqual(
+                resumed.system_instruction.count("Check approved scope"), 1
+            )
+            self.assertIn("requested response format", resumed.messages[-1].text)
+            provider.generate.assert_awaited_once()
+
     async def test_interrupted_legacy_write_can_resume_and_validate_a_new_reply(self):
         candidate = project()
         provider = SimpleNamespace(

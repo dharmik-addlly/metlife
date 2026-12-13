@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.build.native_contract import cited_developer_test_names
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import (
     BuildDiagnosis,
@@ -38,6 +39,28 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
         "        actual = key.upper()\n"
         "        assert actual == result\n"
     )
+
+    def test_delegated_result_requires_an_unambiguous_pass_in_the_cited_report(self):
+        body = ['check("proof.xml", "test_expected")']
+
+        def references(content, report="proof.xml"):
+            return cited_developer_test_names(
+                {"developer/" + report: "<testsuite>" + content + "</testsuite>"},
+                ["proof.xml"],
+                body,
+            )
+
+        passed = '<testcase name="test_expected"/>'
+        self.assertEqual(references(passed), {"test_expected"})
+        for content in (
+            passed + passed,
+            '<testcase name="test_elsewhere"/>',
+            '<testcase name="test_expected"><failure/></testcase>',
+            '<testcase name="test_expected"><skipped/></testcase>',
+            "broken <xml",
+        ):
+            self.assertEqual(references(content), set())
+        self.assertEqual(references(passed, "other.xml"), set())
 
     def test_repair_preserves_previously_compared_mapping_values(self):
         previous = self.table_case
@@ -174,10 +197,15 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_repair_review_can_compare_source_bound_alternative_proof(self):
         previous, provider = self.fixture()
+        previous.verification.files[
+            0
+        ].content += (
+            '  assert_developer_result("internal.xml", "test_controlled_response")\n'
+        )
         test = ProjectFile(
             path="tests/test_private.py",
             content=(
-                "def test_tc_001_controlled_response():\n"
+                "def test_controlled_response():\n"
                 "    assert receipt.value == expected\n"
             ),
         )
@@ -185,9 +213,7 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
             path="tests/test_other.py", content="def test_extra(): pass"
         )
         previous.project.files.extend([test, unrelated])
-        report = (
-            '<testsuite><testcase name="test_tc_001_controlled_response"/></testsuite>'
-        )
+        report = '<testsuite><testcase name="test_controlled_response"/></testsuite>'
         completed = check(passed=False).model_copy(
             update={
                 "project_sha256": files_hash(previous.project.files),

@@ -1,3 +1,4 @@
+import { isTechnicalBuildPause } from "./Build/buildPresentation";
 import { Link } from "react-router-dom";
 import {
   ArrowRightIcon,
@@ -62,6 +63,7 @@ export default function SystemOverview({
   const next = nextConversationStep(state, currentModule.id);
   const currentRun = state.runs.find(isActiveRun);
   const failed = !currentRun && state.runs[0]?.status === "failed";
+  const technicalPause = failed && isTechnicalBuildPause(state.runs[0]);
   const section = sectionForModule(currentModule.id);
   const currentIndex = lifecycleSections.indexOf(section) + 1;
   const artifacts = artifactEntries.filter(([, view]) => state.artifacts[view.kind]);
@@ -92,11 +94,11 @@ export default function SystemOverview({
             <span className="mt-0.5 shrink-0"><Spinner size={14} /></span>
             <p className="text-ui text-ink-2 [overflow-wrap:anywhere]">{describeRun(currentRun)}</p>
           </div>}
-          {failed && <div role="alert" className="flex min-w-0 items-start gap-2 border-t border-line pt-3 @min-[960px]/overview:border-t-0 @min-[960px]/overview:border-l @min-[960px]/overview:pt-0 @min-[960px]/overview:pl-5">
-            <ExclamationCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-danger-700" aria-hidden="true" strokeWidth={1.75} />
+          {failed && <div role={technicalPause ? "status" : "alert"} className="flex min-w-0 items-start gap-2 border-t border-line pt-3 @min-[960px]/overview:border-t-0 @min-[960px]/overview:border-l @min-[960px]/overview:pt-0 @min-[960px]/overview:pl-5">
+            <ExclamationCircleIcon className={`mt-0.5 h-4 w-4 shrink-0 ${technicalPause ? "text-ink-3" : "text-danger-700"}`} aria-hidden="true" strokeWidth={1.75} />
             <div className="min-w-0">
-              <p className="text-ui font-semibold text-ink">Last action needs attention</p>
-              <p className="text-ui mt-1 text-ink-2 [overflow-wrap:anywhere]">{state.runs[0].message || "Open the current stage for details."}</p>
+              <p className="text-ui font-semibold text-ink">{technicalPause ? "Build paused" : "Last action needs attention"}</p>
+              <p className="text-ui mt-1 text-ink-2 [overflow-wrap:anywhere]">{technicalPause ? "Build is paused for technical review." : state.runs[0].message || "Open the current stage for details."}</p>
             </div>
           </div>}
           {next && <Link className="btn btn--primary justify-self-start @min-[960px]/overview:justify-self-end" to={`${base}/${next.path}`}>

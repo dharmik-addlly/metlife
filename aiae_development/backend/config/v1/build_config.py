@@ -47,8 +47,13 @@ class BuildConfig(BaseSettingsWrapper):
     AIAE_BUILD_TIMEOUT_SECONDS: int = Field(default=60, ge=1, le=3600)
     AIAE_BUILD_REPAIRS: int = Field(default=2, ge=0, le=3)
     AIAE_BUILD_VERIFICATION_PROBES: int = Field(default=1, ge=0, le=3)
-    AIAE_BUILD_QA_REPAIR_ENABLED: bool = False
-    AIAE_BUILD_QA_REPAIR_LIMIT: int = Field(default=3, ge=0, le=10)
+    AIAE_BUILD_QA_REPAIR_ENABLED: bool = True
+    AIAE_BUILD_QA_REPAIR_LIMIT: int = Field(
+        default=3,
+        ge=0,
+        le=10,
+        description="Corrections per fixture per worker cycle; zero disables repair.",
+    )
 
     @model_validator(mode="after")
     def load_profiles_file(self) -> BuildConfig:

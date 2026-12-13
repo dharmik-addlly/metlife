@@ -106,7 +106,13 @@ class AgentRunService:
             attempt_count=0,
             correlation_id=correlation_id,
         )
-        if run.action == "decide_build" and is_build_execution(run):
+        if (run.action == "decide_build" and is_build_execution(run)) or (
+            run.action == "retry_current_step"
+            and scope.system.current_stage == "build"
+            and scope.system.working_version_id == run.system_version_id
+            and scope.conversation is not None
+            and scope.conversation.view_key == "build"
+        ):
             run.current_stage = "build"
         session.add(run)
         try:

@@ -6,6 +6,7 @@ Build reviewers.
 
 import re
 from collections.abc import Iterable
+from contextlib import suppress
 from uuid import UUID
 
 from sqlalchemy import select
@@ -19,7 +20,7 @@ from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import AgentRun, AgentRunEvent, Execution, GitHubDelivery
-from utils.v1.errors import QUALITY_REVIEW_PAUSE, NotFoundError, public_review_message
+from utils.v1.errors import NotFoundError, public_build_pause
 
 _ACTIVE = {"queued", "running"}
 
@@ -57,6 +58,8 @@ async def _version_task_activity(
             "status": "not_started",
             "artifact_id": None,
             "last_merged_artifact_id": None,
+            "implementation_completed": False,
+            "revision_selected": None,
             "logs": [],
         }
         for task in bundle.plan.tasks
@@ -65,7 +68,7 @@ async def _version_task_activity(
         reversed(
             list(
                 await session.scalars(
-                    build_runs(system_id, version_id)
+                    build_runs(system_id, version_id, include_unstaged=True)
                     .where(AgentRun.created_at >= plan.uploaded_at)
                     .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
                     .limit(20)
@@ -89,7 +92,6 @@ async def _version_task_activity(
         )
         .order_by(AgentRunEvent.run_id, AgentRunEvent.sequence)
     )
-    project_logs = project_task_events(task_rows, runs, activity)
 
     merged = (
         select(GitHubDelivery.id)
@@ -117,26 +119,17 @@ async def _version_task_activity(
         task["artifact_id"] = artifact_id
         if was_merged:
             task["last_merged_artifact_id"] = artifact_id
+            task["implementation_completed"] = True
+    project_logs = project_task_events(task_rows, runs, activity)
     for task in task_rows.values():
         if (
             task["status"] == "not_started"
+            and not task["revision_selected"]
             and task["artifact_id"]
             and task["artifact_id"] == task["last_merged_artifact_id"]
         ):
             task["status"] = "completed"
     return {"tasks": list(task_rows.values()), "logs": project_logs}
-
-
-def _validation_message(message: str, *, terminal: bool) -> str:
-    """Explain a validation event without exposing model output."""
-    if not terminal:
-        return "The generated output did not pass validation in this attempt."
-    message = public_review_message(message)
-    if message == QUALITY_REVIEW_PAUSE or message.startswith(
-        "The AI quality review could not be validated."
-    ):
-        return message
-    return "Build stopped because the AI output could not be validated."
 
 
 def project_task_events(
@@ -160,6 +153,16 @@ def project_task_events(
             ),
             default=0,
         )
+        scopes = {
+            event.sequence: {
+                item for item in ids if isinstance(item, str) and item in task_rows
+            }
+            for event in events
+            if event.event_type == "workflow_progress"
+            and event.payload.get("step") == "task_revision_scope"
+            and isinstance(ids := event.payload.get("revision_task_ids"), list)
+        }
+        latest_scope = max((seq for seq, ids in scopes.items() if ids), default=0)
         open_tasks: set[str] = set()
         for event in events:
             payload = event.payload
@@ -169,15 +172,22 @@ def project_task_events(
             kind, step = event.event_type, payload.get("step")
             earlier = (
                 run is not latest_run
-                or event.sequence < last_retry
+                or event.sequence < max(last_retry, latest_scope)
                 or (kind == "workflow_failed" and run.status != "failed")
             )
-            if kind == "workflow_progress" and step == "task_revision_scope":
-                selected = payload.get("revision_task_ids")
-                if isinstance(selected, list):
-                    for key in selected:
-                        if isinstance(key, str) and key in task_rows:
-                            task_rows[key]["status"] = "pending"
+            if event.sequence == latest_scope and run is latest_run:
+                # A reclaimed command can select a different subset on the same run.
+                open_tasks.clear()
+                for key, row in task_rows.items():
+                    row["revision_selected"] = key in scopes[latest_scope]
+                    row["status"] = (
+                        "pending"
+                        if row["revision_selected"]
+                        else "completed"
+                        if row.get("implementation_completed")
+                        or row["status"] == "completed"
+                        else "not_started"
+                    )
             task_id = payload.get("task_id")
             task_start = step in {"task_implementation", "task_delivery"}
             task_step = task_start or step in {"task_completed", "task_needs_repair"}
@@ -197,12 +207,33 @@ def project_task_events(
             elif task_id is None and len(open_tasks) == 1:
                 task_id = next(iter(open_tasks))
             task = task_rows.get(task_id)
+            outside_scope = bool(
+                task is not None
+                and run is latest_run
+                and latest_scope
+                and event.sequence > latest_scope
+                and task_id not in scopes[latest_scope]
+            )
+            earlier = earlier or outside_scope
+            artifact_id = None
             if (
-                payload.get("error_code") == "provider_invalid_response"
-                and kind != "build_retry_scheduled"
+                kind == "workflow_failed"
+                and payload.get("error_code") == "build_checks_failed"
             ):
-                message = _validation_message(
-                    message, terminal=kind == "workflow_failed" and not earlier
+                stored = payload.get("artifact_id")
+                if stored is None and (
+                    match := re.search(
+                        r"\bInspect /build-tasks/([\da-fA-F-]{36})\b", message
+                    )
+                ):
+                    stored = match[1]
+                if isinstance(stored, str):
+                    with suppress(ValueError):
+                        artifact_id = str(UUID(stored))
+            if kind == "workflow_failed":
+                message = (
+                    public_build_pause(payload.get("error_code"), earlier=earlier)
+                    or message
                 )
             log = {
                 "sequence": event.sequence,
@@ -210,6 +241,7 @@ def project_task_events(
                 "message": message,
                 "run_id": run.id,
                 "earlier_attempt": earlier,
+                **({"artifact_id": artifact_id} if artifact_id else {}),
             }
             if task is None:
                 if (
@@ -225,7 +257,12 @@ def project_task_events(
                 ):
                     project_logs.append(log)
                 continue
+            if outside_scope:
+                task["logs"].append(log)
+                open_tasks.discard(task_id)
+                continue
             if step == "task_completed":
+                task["implementation_completed"] = True
                 task["status"] = "completed"
                 open_tasks.discard(task_id)
             elif earlier:

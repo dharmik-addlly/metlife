@@ -61,7 +61,9 @@ class WorkspaceService:
     ) -> list[WorkflowAlert]:
         """List outstanding machine failures for the latest current-version work."""
         latest_build = (
-            latest_build_run(System.id, System.working_version_id)
+            latest_build_run(
+                System.id, System.working_version_id, include_unstaged=True
+            )
             .with_only_columns(AgentRun.id)
             .correlate(System)
             .scalar_subquery()

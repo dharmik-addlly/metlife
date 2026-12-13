@@ -92,3 +92,20 @@ for any prior finding you close. Earlier reviewer observations are evidence to
 check, and do not add scope.
 {open_review}
 <!-- /prompt -->
+
+## Scheduled revision corrections
+
+<!-- Purpose: Places previously reported corrections in the accountable task's review. -->
+<!-- prompt: pending_revision_corrections -->
+This is an intermediate task in a multi-task revision. The controller has assigned
+the following recorded corrections to pending tasks or to final integrated regression
+review (null owner_task_id):
+{pending}
+
+Keep these corrections pending for their owners. Do not repeat the same existing
+defect as an open criterion, missing outcome or separate blocking source finding in
+this task. Continue to check every supplied outcome and the active task's own
+corrections. A new regression, an unsafe change, or a separate defect affecting
+current behavior still blocks. The final integrated revision will assess every
+original correction on its final application and frozen tests.
+<!-- /prompt -->

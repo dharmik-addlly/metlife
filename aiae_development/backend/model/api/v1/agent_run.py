@@ -5,10 +5,10 @@ and event responses expose enough state for polling, SSE replay, and recovery sc
 """
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 
 from model.api.v1.build import (
     DecideBuildAction,
@@ -58,7 +58,7 @@ from model.api.v1.requirements import (
     StartRequirementsAction,
     StartTestCasesAction,
 )
-from utils.v1.errors import public_review_message
+from utils.v1.errors import public_build_pause, public_review_message
 
 DurableAgentRequest = Annotated[
     StartArchitectureAction
@@ -126,6 +126,19 @@ class AgentRunResponse(StrictResponse):
         """Keep historical reviewer reports out of polling and run summaries."""
         return public_review_message(value) if value else value
 
+    @model_validator(mode="after")
+    def describe_build_stop(self) -> Self:
+        """Expose a technical pause only for an actually failed Build."""
+        if self.status == "failed" and (
+            self.current_stage == "build"
+            or self.action in {"start_build", "revise_build"}
+            or self.error_code == "build_checks_failed"
+        ):
+            self.current_message = (
+                public_build_pause(self.error_code) or self.current_message
+            )
+        return self
+
 
 class AgentRunSubmissionResponse(AgentRunResponse):
     """Return a submitted run and whether an idempotency key reused it."""
@@ -144,8 +157,21 @@ class AgentRunEventResponse(StrictResponse):
 
     @field_validator("payload")
     @classmethod
-    def public_event(cls, value: dict[str, object]) -> dict[str, object]:
+    def public_event(
+        cls, value: dict[str, object], info: ValidationInfo
+    ) -> dict[str, object]:
         """Apply the same public message during durable event replay."""
+        code = value.get("error_code")
+        if (
+            info.data.get("event_type") == "workflow_failed"
+            and (
+                code == "build_checks_failed"
+                or value.get("stage") == "build"
+                or (info.context or {}).get("build")
+            )
+            and isinstance(code, str)
+        ) and (safe := public_build_pause(code, earlier=True)):
+            return {**value, "message": safe}
         if value.get("error_code") == "provider_invalid_response":
             message = value.get("message")
             if isinstance(message, str):

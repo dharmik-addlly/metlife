@@ -132,18 +132,21 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
         )
         result = await self.failure_activity(message, "provider_invalid_response")
         public = result["tasks"][0]["logs"][-1]["message"]
-        self.assertIn("Retry this step", public)
+        self.assertEqual(public, "Build is paused for technical review.")
         self.assertNotIn("TC-031", public)
         self.assertNotIn("Correction:", public)
         self.assertEqual(result["tasks"][0]["status"], "needs_attention")
 
-    async def test_invalid_reviewer_response_keeps_its_explanation(self):
+    async def test_reviewer_retry_instruction_is_not_a_business_task(self):
         message = (
             "The AI quality review could not be validated. "
             "Retry the review; no passing result was recorded."
         )
         result = await self.failure_activity(message, "provider_invalid_response")
-        self.assertEqual(result["tasks"][0]["logs"][-1]["message"], message)
+        self.assertEqual(
+            result["tasks"][0]["logs"][-1]["message"],
+            "Build is paused for technical review.",
+        )
 
     async def test_raw_validation_error_is_still_hidden(self):
         result = await self.failure_activity(
@@ -152,8 +155,31 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["tasks"][0]["logs"][-1]["earlier_attempt"])
         self.assertEqual(
             result["tasks"][0]["logs"][-1]["message"],
-            "Build stopped because the AI output could not be validated.",
+            "Build is paused for technical review.",
         )
+
+    async def test_old_saved_checks_route_becomes_scoped_evidence_after_retry(self):
+        artifact = uuid4()
+        raw = (
+            "TASK-001 did not pass its checks or review. "
+            f"Inspect /build-tasks/{artifact}"
+        )
+        for newer_status in (None, "queued"):
+            result = await self.failure_activity(
+                raw, "build_checks_failed", newer_status=newer_status
+            )
+            task = result["tasks"][0]
+            log = task["logs"][-1]
+            self.assertEqual(log["artifact_id"], str(artifact))
+            self.assertNotIn("/build-tasks/", log["message"])
+            self.assertEqual(log["earlier_attempt"], newer_status is not None)
+            self.assertEqual(
+                task["status"], "pending" if newer_status else "needs_attention"
+            )
+            self.assertIn(
+                "in this attempt" if newer_status else "paused for technical review",
+                log["message"],
+            )
 
     async def test_older_failure_is_history_while_new_build_is_running(self):
         result = await self.failure_activity(
@@ -254,6 +280,55 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
             ["in_progress", "pending", "completed"],
         )
         self.assertEqual([row["sequence"] for row in logs], [1])
+
+    def test_narrower_revision_retires_earlier_task_activity_on_the_same_command(self):
+        tasks = {
+            f"TASK-{i:03}": {
+                "status": "not_started",
+                "implementation_completed": True,
+                "logs": [],
+            }
+            for i in range(2, 14)
+        }
+        selected = ["TASK-002", "TASK-004", "TASK-005", "TASK-007", "TASK-013"]
+        run = SimpleNamespace(id=uuid4(), status="running")
+        payloads = [
+            {"step": "task_revision_scope", "revision_task_ids": list(tasks)},
+            {"step": "task_completed", "task_id": "TASK-004"},
+            {"step": "task_implementation", "task_id": "TASK-003"},
+            {"step": "task_revision_scope", "revision_task_ids": selected},
+            {"step": "task_implementation", "task_id": "TASK-002"},
+            {"step": "task_delivery", "task_id": "TASK-003"},
+            {"step": "checking"},
+        ]
+        events = [
+            SimpleNamespace(
+                run_id=run.id,
+                sequence=i,
+                created_at=datetime.now(UTC),
+                event_type="workflow_progress",
+                payload={**payload, "message": "Activity"},
+            )
+            for i, payload in enumerate(payloads, 1)
+        ]
+        project_task_events(tasks, [run], events)
+        self.assertEqual(
+            sum(task["implementation_completed"] for task in tasks.values()), 12
+        )
+        self.assertEqual(
+            [k for k, v in tasks.items() if v["revision_selected"]], selected
+        )
+        self.assertTrue(
+            all(
+                v["status"] == "completed"
+                for v in tasks.values()
+                if not v["revision_selected"]
+            )
+        )
+        self.assertEqual(tasks["TASK-002"]["status"], "in_progress")
+        self.assertEqual(tasks["TASK-004"]["status"], "pending")
+        self.assertTrue(all(v["earlier_attempt"] for v in tasks["TASK-003"]["logs"]))
+        self.assertEqual(tasks["TASK-002"]["logs"][-1]["sequence"], 7)
 
     async def test_later_saved_revision_keeps_original_merge_receipt(self):
         previous, current = uuid4(), uuid4()

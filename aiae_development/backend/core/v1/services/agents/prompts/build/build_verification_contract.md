@@ -100,6 +100,11 @@ mode flag or a test-mode exception to weaken that requirement. Future task
 cases must be collectible without importing future private feature modules.
 
 Only explicitly provisioned controller capabilities may cover matching platform cases, including operational Git or handover evidence when the runtime lists it. For isolated HTTP verification, do not require candidate-private files. Use the configured developer-result channel for an original case requiring private proof.
+For a provider integration, identify which process has the configured transport for
+each positive or failure scenario. A controlled-transport developer test can
+exercise the actual public application path and report the resulting state. An
+isolated server without that transport exercises the unavailable-provider path.
+An explicitly required live-provider result needs its own configured environment.
 Retain exact original TC/REQ IDs. Do not defer native UI, API, database, cryptography,
 configuration or developer-test behavior to a Git capability. An operational
 capability proves only its declared fact, not every step of an unrelated workflow.

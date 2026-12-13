@@ -6,11 +6,16 @@ Cache only matching inputs and prevent expansion beyond the approved task set.
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
+from contextlib import suppress
 from dataclasses import replace
+from itertools import batched
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, create_model
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
@@ -19,16 +24,23 @@ from core.v1.services.agents.prompts import (
     render_prompt,
 )
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider
-from core.v1.services.build.checkpoint import save_snapshot
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.build.checkpoint import extends_reviewed_qa, save_snapshot
+from core.v1.services.build.correction_review import (
+    CorrectionCriteria,
+    revision_catalog,
+)
 from core.v1.services.build.model_generation import generate_checked
 from core.v1.services.build.runtime_seeds import prompt_project
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildBundle, BuildModel
+from core.v1.services.build.validation import files_hash, input_manifest
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
+from model.database.v1 import GitHubConnection
 
 
-class TaskRevisionTarget(BuildModel):
+class AffectedTask(BuildModel):
     """Identify the kind of work the original reviewer requested for one task."""
 
     task_id: str = Field(pattern=r"^TASK-[0-9]{3,}$")
@@ -39,7 +51,7 @@ class TaskRevisionTarget(BuildModel):
 class TaskRevisionSelection(BuildModel):
     """Select affected approved tasks with an explicit, evidence-bound repair kind."""
 
-    targets: list[TaskRevisionTarget] = Field(min_length=1)
+    targets: list[AffectedTask] = Field(min_length=1)
     rationale: str = Field(min_length=1)
 
     @property
@@ -48,19 +60,130 @@ class TaskRevisionSelection(BuildModel):
         return [target.task_id for target in self.targets]
 
 
+class TaskRevisionTarget(AffectedTask):
+    """Attach the current changes owned by an already selected task."""
+
+    correction_ids: list[str]
+
+
+class AllocatedTaskRevision(TaskRevisionSelection):
+    """Schedule current task fixes and preserve regression checks for final review."""
+
+    targets: list[TaskRevisionTarget] = Field(min_length=1)
+    integrated_correction_ids: list[str] = Field(default_factory=list)
+
+
+def revision_baseline_digest(
+    evidence: ApprovedEvidence,
+    integrated: BuildBundle,
+    ancestor_id: str,
+    destination: GitHubConnection | None,
+    task_id: str,
+) -> str | None:
+    """Bind a revision to its approved inputs, integrated head and destination."""
+    if evidence.prior is None:
+        return None
+    repository = None
+    if destination is not None:
+        if not all(
+            (
+                destination.id,
+                destination.repository_id,
+                destination.base_branch,
+                destination.base_sha,
+            )
+        ):
+            return None
+        repository = [
+            str(destination.id),
+            destination.repository_id,
+            destination.base_branch,
+            destination.base_sha,
+        ]
+    identity = {
+        "version": str(evidence.system_version_id),
+        "inputs": [row.model_dump(mode="json") for row in input_manifest(evidence)],
+        "prior": [str(evidence.prior.artifact_id), evidence.prior.checksum_sha256],
+        "task": task_id,
+        "ancestor": ancestor_id,
+        "project": files_hash(integrated.project.files),
+        "suite": integrated.verification.model_dump(mode="json"),
+        "revisions": [
+            row.model_dump(mode="json") for row in integrated.verification_revisions
+        ],
+        "repository": repository,
+        "answers": evidence.build_decision_answers,
+        "decisions": [
+            (message.role, message.text) for message in evidence.decision_messages
+        ],
+    }
+    encoded = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def failed_revision_seed(
+    saved: tuple[UUID, BuildBundle] | None,
+    baseline: str | None,
+    fingerprint: str,
+    task_id: str,
+    integrated: BuildBundle,
+) -> tuple[str, BuildBundle] | None:
+    """Select measured failed bytes with an identical recorded starting scope."""
+    if not baseline or saved is None:
+        return None
+    artifact_id, candidate = saved
+    metadata = candidate.task_execution
+    if (
+        candidate.status != "checks_failed"
+        or not metadata
+        or metadata.mode != "revision"
+        or metadata.task_id != task_id
+        or not metadata.revision_fingerprint
+        or metadata.revision_fingerprint == fingerprint
+        or metadata.revision_baseline_sha256 != baseline
+        or candidate.inputs != integrated.inputs
+        or set(metadata.completed_task_ids)
+        != {row.task_id for row in integrated.project.tasks}
+    ):
+        return None
+    checked = candidate.checks[-1]
+    if (
+        checked.purpose != "baseline"
+        or checked.project_sha256 != files_hash(candidate.project.files)
+        or checked.verification_sha256 != files_hash(candidate.verification.files)
+        or (
+            (
+                candidate.verification != integrated.verification
+                or candidate.verification_revisions != integrated.verification_revisions
+            )
+            and not extends_reviewed_qa(
+                candidate, integrated.verification, integrated.verification_revisions
+            )
+        )
+    ):
+        return None
+    return str(artifact_id), candidate
+
+
 async def revision_selection(
     provider: AIProvider,
     evidence: ApprovedEvidence,
     previous: BuildBundle,
     plan: PlanningBundle,
     root: Path,
-) -> TaskRevisionSelection:
+) -> tuple[AllocatedTaskRevision, CorrectionCriteria]:
     """Cache only the exact source, feedback, model and instruction combination."""
-    from core.v1.services.build.validation import files_hash
     from core.v1.services.build.verification_generation import prototype_context
 
     instruction = load_agent_prompt(AgentPromptName.BUILD_TASK_REVISION)
     request = prototype_context(initial_request(evidence))
+    catalog = await revision_catalog(
+        provider,
+        request,
+        evidence.review_messages,
+        {c.test_id for c in previous.verification.cases},
+        root / "correction-criteria",
+    )
     digest = hashlib.sha256(
         (
             evidence.fingerprint
@@ -87,41 +210,123 @@ async def revision_selection(
                     f"{target.task_id} needs an exact quote from the review."
                 )
 
+    selected = None
     if path.exists():
         try:
             selected = TaskRevisionSelection.model_validate_json(path.read_text())
             validate(selected)
-            return selected
         except ValueError:
             # Legacy task IDs and prose cannot establish application vs fixture work.
-            pass
-    selected = await generate_checked(
-        provider,
-        replace(
-            request,
-            system_instruction=instruction,
-            response_schema=TaskRevisionSelection,
-            prompt_version="build-task-revision-v2",
-            thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
-            sources=tuple(
-                source
-                for source in request.sources
-                if source.category
-                in {"requirement_baseline", "implementation_plan", "test_case_baseline"}
-            ),
-            messages=(
-                *evidence.generation_messages,
-                AIMessage(
-                    role="user",
-                    text=render_prompt(
-                        "build/task_revision_messages",
-                        "select_existing_feature_tasks_requiring_correction_current",
-                        previous_project=prompt_project(previous.project),
+            selected = None
+    if selected is None:
+        selected = await generate_checked(
+            provider,
+            replace(
+                request,
+                system_instruction=instruction,
+                response_schema=TaskRevisionSelection,
+                prompt_version="build-task-revision-v2",
+                thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
+                sources=tuple(
+                    source
+                    for source in request.sources
+                    if source.category
+                    in {
+                        "requirement_baseline",
+                        "implementation_plan",
+                        "test_case_baseline",
+                    }
+                ),
+                messages=(
+                    *evidence.generation_messages,
+                    AIMessage(
+                        role="user",
+                        text=render_prompt(
+                            "build/task_revision_messages",
+                            "select_existing_feature_tasks_requiring_correction_current",
+                            previous_project=prompt_project(previous.project),
+                        ),
                     ),
                 ),
             ),
-        ),
-        validate,
+            validate,
+            repair_checkpoint=path.with_suffix(".pending.json"),
+        )
+        save_snapshot(path, selected)
+
+    # The fixed shortlist owns current work. Historic obligations may belong to
+    # final integration without reopening the task that originally delivered them.
+    task_details = {
+        task.task_id: task.model_dump(
+            include={"title", "acceptance_criteria", "test_ids"}
+        )
+        for task in plan.plan.tasks
+        if task.task_id in selected.task_ids
+    }
+    routing = render_prompt("build/task_revision_messages", "assign_correction_owners")
+    context = json.dumps(
+        [
+            dict(**target.model_dump(), **task_details[target.task_id])
+            for target in selected.targets
+        ],
+        sort_keys=True,
+        ensure_ascii=False,
     )
-    save_snapshot(path, selected)
-    return selected
+    groups = {key: [] for key in (*selected.task_ids, "integrated_review")}
+    # This bounds a single validation unit; the complete catalog has no size cap.
+    catalog_digest = catalog.digest()
+    for batch in batched(catalog.criteria, 16, strict=False):
+        rows = {
+            row.criterion_id: row.model_dump(exclude={"criterion_id"}) for row in batch
+        }
+        message = context + "\n" + json.dumps(rows, sort_keys=True, ensure_ascii=False)
+        group_digest = hashlib.sha256(
+            json.dumps([digest, catalog_digest, routing, message]).encode()
+        ).hexdigest()
+        group_path = path.parent / "ownership" / (group_digest + ".json")
+        owner_type = Literal[*groups]
+        schema = create_model(
+            "RevisionCorrectionOwners",
+            __base__=BuildModel,
+            **{key: (owner_type, ...) for key in rows},
+        )
+        assigned = None
+        if group_path.exists():
+            with suppress(ValueError):
+                assigned = schema.model_validate_json(group_path.read_bytes())
+        if assigned is None:
+            try:
+                assigned = await generate_checked(
+                    provider,
+                    replace(
+                        request,
+                        system_instruction=routing,
+                        response_schema=schema,
+                        prompt_version="build-correction-owners-v1",
+                        thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
+                        sources=(),
+                        messages=(AIMessage(role="user", text=message),),
+                    ),
+                    lambda result: None,
+                    repair_checkpoint=group_path.with_suffix(".pending.json"),
+                )
+            except StructuredResponseError as exc:
+                logging.getLogger(__name__).warning(
+                    "Build correction ownership rejected for %s: %s",
+                    tuple(rows),
+                    exc.diagnostics,
+                )
+                raise
+            save_snapshot(group_path, assigned)
+        for key, owner in assigned.model_dump().items():
+            groups[owner].append(key)
+    return AllocatedTaskRevision(
+        targets=[
+            TaskRevisionTarget(
+                **target.model_dump(), correction_ids=groups[target.task_id]
+            )
+            for target in selected.targets
+        ],
+        rationale=selected.rationale,
+        integrated_correction_ids=groups["integrated_review"],
+    ), catalog

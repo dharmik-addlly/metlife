@@ -31,7 +31,7 @@ class AgentRunQueue:
         now = datetime.now(UTC)
         candidates = (
             select(AgentRun)
-            .order_by(AgentRun.created_at, AgentRun.id)
+            .order_by(AgentRun.updated_at, AgentRun.created_at, AgentRun.id)
             .with_for_update(skip_locked=True)
             .limit(1)
         )
@@ -96,6 +96,16 @@ class AgentRunQueue:
                         & or_(
                             AgentRun.lease_expires_at.is_(None),
                             AgentRun.lease_expires_at <= now,
+                            # Older workers stored their local recovery delay in
+                            # the lease column after releasing ownership.
+                            AgentRun.lease_owner.is_(None)
+                            & AgentRun.current_step.in_(
+                                (
+                                    "build_retry_scheduled",
+                                    "stage_retry_scheduled",
+                                    "build_resumed",
+                                )
+                            ),
                         )
                     ),
                     (

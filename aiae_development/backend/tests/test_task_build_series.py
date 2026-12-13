@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
+from core.v1.services.build.correction_review import CorrectionCriteria
 from core.v1.services.build.schemas import (
     BuildBundle,
     BuildCheck,
@@ -16,12 +17,17 @@ from core.v1.services.build.schemas import (
     BuildReview,
     ProjectFile,
     TaskBuildExecution,
+    TaskBuildResult,
     VerificationRevision,
 )
 from core.v1.services.build.task_generation import (
     _can_retry_source_failure,
-    _saved_task_failure,
     draft_task_series,
+    saved_build_failure,
+)
+from core.v1.services.build.task_revision import (
+    failed_revision_seed,
+    revision_baseline_digest,
 )
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.validation import files_hash, input_manifest
@@ -30,7 +36,7 @@ from core.v1.services.planning.schemas import PlanningBundle
 from model.api.v1.code_change import CodeReviewAssessment, CodeReviewFinding
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
-from tests.test_build import project, verification
+from tests.test_build import project, reviewed_outcome, verification
 from tests.test_build_resilience import check
 from utils.v1.errors import BuildChecksFailedError, ConflictError
 
@@ -366,6 +372,264 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ConflictError, "The preceding task has not merged"):
             await require()
 
+    async def test_changed_review_reuses_only_measured_drafts_on_the_same_base(
+        self,
+    ):
+        evidence = build_evidence()
+        evidence = replace(evidence, prior=evidence.additional[0])
+        plan = PlanningBundle.model_validate_json(
+            evidence.additional[-1].source.content
+        )
+        task = plan.plan.tasks[0]
+        key = task.task_id
+        source, suite = project(), verification()
+        native = check().model_copy(
+            update={
+                "project_sha256": files_hash(source.files),
+                "verification_sha256": files_hash(suite.files),
+            }
+        )
+        head = BuildBundle(
+            prompt_version="test",
+            inputs=input_manifest(evidence),
+            status="checks_passed",
+            project=source,
+            verification=suite,
+            checks=[native],
+            model_calls=0,
+            latency_ms=0,
+            workspace_key=uuid4().hex,
+        )
+        destination = SimpleNamespace(
+            id=uuid4(),
+            repository_id=15,
+            repository_full_name="example/project",
+            base_branch="development",
+            base_sha="a" * 40,
+        )
+        ancestor = str(evidence.prior.artifact_id)
+        digest = revision_baseline_digest(evidence, head, ancestor, destination, key)
+        self.assertTrue(digest)
+        new_note = replace(
+            evidence,
+            fingerprint="second",
+            review_messages=(
+                AIMessage(role="user", text="Correct the QA precondition."),
+            ),
+        )
+        self.assertEqual(
+            revision_baseline_digest(new_note, head, ancestor, destination, key), digest
+        )
+        for args in (
+            (
+                replace(evidence, system_version_id=uuid4()),
+                head,
+                ancestor,
+                destination,
+                key,
+            ),
+            (
+                replace(evidence, prior=evidence.additional[1]),
+                head,
+                ancestor,
+                destination,
+                key,
+            ),
+            (
+                replace(evidence, build_decision_answers=(("DEC-1", "changed"),)),
+                head,
+                ancestor,
+                destination,
+                key,
+            ),
+            (
+                evidence,
+                head.model_copy(update={"project": project(500)}),
+                ancestor,
+                destination,
+                key,
+            ),
+            (evidence, head, str(uuid4()), destination, key),
+            (evidence, head, ancestor, None, key),
+            (evidence, head, ancestor, destination, "TASK-099"),
+        ):
+            self.assertNotEqual(revision_baseline_digest(*args), digest)
+        for field, value in (
+            ("repository_id", 12),
+            ("base_branch", "release"),
+            ("base_sha", "b" * 40),
+            ("id", uuid4()),
+        ):
+            other = SimpleNamespace(**{**vars(destination), field: value})
+            self.assertNotEqual(
+                revision_baseline_digest(evidence, head, ancestor, other, key), digest
+            )
+        scope = TaskBuildScope(
+            task,
+            (key,),
+            previous=head,
+            revision_fingerprint="first",
+            revision_baseline_sha256=digest,
+        )
+        _, metadata = scope.constrain(plan, {case.test_id for case in suite.cases})
+        owned = replace(scope, agent_run_id=uuid4())
+        source_context = {
+            "inputs": head.inputs,
+            "previous_source": native.project_sha256,
+        }
+        checkpoint_scope = owned.revision_checkpoint_scope(source_context, metadata)
+        legacy_metadata = metadata.model_copy(update={"revision_baseline_sha256": None})
+        self.assertEqual(
+            owned.revision_checkpoint_scope(source_context, legacy_metadata),
+            checkpoint_scope,
+        )
+        for different in (
+            replace(owned, agent_run_id=uuid4()),
+            replace(owned, revision_baseline_sha256="another-head"),
+            replace(owned, revision_fingerprint="different-feedback"),
+        ):
+            self.assertNotEqual(
+                different.revision_checkpoint_scope(source_context, metadata),
+                checkpoint_scope,
+            )
+        revised = suite.model_copy(deep=True)
+        revised.files[0].content += "\n# Correct the fixture precondition.\n"
+        revised_sha = files_hash(revised.files)
+        entry = VerificationRevision(
+            previous_sha256=native.verification_sha256,
+            revised_sha256=revised_sha,
+            changed_paths=[revised.files[0].path],
+            explanation="Fixture setup corrected.",
+        )
+        candidate = head.model_copy(
+            update={
+                "status": "checks_failed",
+                "task_execution": metadata,
+                "verification": revised,
+                "verification_revisions": [entry],
+                "checks": [
+                    native.model_copy(update={"verification_sha256": revised_sha})
+                ],
+            }
+        )
+        artifact_id = uuid4()
+
+        def lookup(value):
+            return failed_revision_seed(
+                (artifact_id, value), digest, "second", key, head
+            )
+
+        self.assertEqual(lookup(candidate), (str(artifact_id), candidate))
+        for invalid in (
+            candidate.model_copy(update={"status": "checks_passed"}),
+            candidate.model_copy(update={"checks": [native]}),
+            candidate.model_copy(update={"verification_revisions": []}),
+            candidate.model_copy(update={"inputs": []}),
+            candidate.model_copy(
+                update={
+                    "task_execution": metadata.model_copy(
+                        update={"revision_baseline_sha256": None}
+                    )
+                }
+            ),
+            candidate.model_copy(
+                update={
+                    "task_execution": metadata.model_copy(
+                        update={"revision_fingerprint": "second"}
+                    )
+                }
+            ),
+        ):
+            self.assertIsNone(lookup(invalid))
+        self.assertNotIn(
+            "revision_baseline_sha256",
+            metadata.model_copy(update={"revision_baseline_sha256": None}).model_dump(),
+        )
+
+        head.task_results = [
+            TaskBuildResult(
+                task_id=key,
+                title=task.title,
+                requirement_ids=task.requirement_ids,
+                test_ids=task.test_ids,
+                artifact_id=ancestor,
+                source_sha256=native.project_sha256,
+                status="merged",
+                merge_sha=destination.base_sha,
+            )
+        ]
+        new_note = replace(
+            new_note,
+            prior=replace(
+                evidence.prior,
+                source=replace(evidence.prior.source, content=head.model_dump_json()),
+            ),
+        )
+        target = SimpleNamespace(
+            correction_ids=[],
+            task_id=key,
+            kind="verification_or_evidence",
+            feedback_quote=new_note.review_messages[0].text,
+        )
+        session = SimpleNamespace(
+            scalar=AsyncMock(return_value=destination), refresh=AsyncMock()
+        )
+        prefix = "core.v1.services.build.task_generation."
+        with (
+            patch(
+                prefix + "GitHubConfig",
+                return_value=SimpleNamespace(
+                    GITHUB_AUTO_DELIVERY=True, GITHUB_HTTP_TIMEOUT_SECONDS=1
+                ),
+            ),
+            patch(
+                prefix + "_load_task_history",
+                AsyncMock(return_value=(None, {key: (artifact_id, candidate)})),
+            ),
+            patch(prefix + "task_prior", AsyncMock(return_value=(None, None))),
+            patch(
+                prefix + "revision_selection",
+                AsyncMock(
+                    return_value=(
+                        SimpleNamespace(
+                            task_ids=[key],
+                            integrated_correction_ids=[],
+                            targets=[target],
+                            rationale=target.feedback_quote,
+                        ),
+                        CorrectionCriteria(criteria=[]),
+                    )
+                ),
+            ),
+            patch(prefix + "ExecutionService.start", new_callable=AsyncMock),
+            patch(
+                prefix + "draft_build",
+                AsyncMock(return_value=_agent_result(candidate, "draft")),
+            ) as draft,
+            patch(
+                prefix + "persist_task",
+                AsyncMock(return_value=SimpleNamespace(artifact_id=uuid4())),
+            ),
+            patch(prefix + "retire_workspace"),
+            patch(prefix + "retire_task_handoff"),
+            self.assertRaises(BuildChecksFailedError),
+        ):
+            await draft_task_series(
+                session,
+                None,
+                uuid4(),
+                uuid4(),
+                None,
+                None,
+                uuid4(),
+                new_note,
+                BuildConfig(_env_file=None),
+            )
+        submitted = draft.await_args.kwargs["task_scope"]
+        self.assertEqual(submitted.revision_seed, (str(artifact_id), candidate))
+        self.assertEqual(submitted.previous, head)
+        self.assertEqual(submitted.revision_baseline_sha256, digest)
+
     def test_auto_retry_requires_changed_source_and_a_diagnosed_failed_check(self):
         old = check(passed=False)
         updated = old.model_copy(update={"project_sha256": "updated"})
@@ -437,10 +701,14 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         settings = BuildConfig(_env_file=None, AIAE_BUILD_REPAIRS=2)
 
         def failure():
-            return _saved_task_failure("TASK-001", uuid4(), bundle, settings)
+            return saved_build_failure("TASK-001", uuid4(), bundle, settings)
 
         first = failure()
         self.assertTrue(first.repair_key)
+        self.assertEqual(first.task_id, "TASK-001")
+        self.assertTrue(first.artifact_id)
+        self.assertNotIn(first.artifact_id, first.message)
+        self.assertNotIn("/build-tasks/", first.message)
         review.assessment.findings[0].recommendation = "The same defect, reworded."
         self.assertEqual(failure().repair_key, first.repair_key)
         bundle.project.files[0].content += "\n# Unchecked source\n"
@@ -461,6 +729,32 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(repaired.repair_key)
         self.assertNotEqual(repaired.candidate_key, first.candidate_key)
         bundle.diagnoses[0].category = "environment"
+        self.assertIsNone(failure().repair_key)
+        bundle.diagnoses[0].category = "transient"
+        measured.timed_out = True
+        self.assertTrue(failure().repair_key)
+        measured.timed_out = False
+        bundle.diagnoses[0].category = "verification"
+        self.assertIsNone(
+            failure().repair_key
+        )  # Application file is outside the QA tree.
+        target = suite.files[0].path
+        bundle.diagnoses[0].affected_paths = ["verification/" + target]
+        previous = VerificationRevision(
+            task_id="TASK-001",
+            changed_paths=[target],
+            previous_sha256="before",
+            revised_sha256="after",
+            explanation="Prior independently reviewed fixture edit",
+        )
+        bundle.verification_revisions = [previous] * (
+            settings.AIAE_BUILD_QA_REPAIR_LIMIT + 1
+        )
+        self.assertTrue(failure().repair_key)
+        measured.timed_out = True
+        self.assertIsNone(failure().repair_key)
+        measured.timed_out = False
+        measured.verification_sha256 = "different bytes"
         self.assertIsNone(failure().repair_key)
 
     async def test_blocked_merge_stops_next_task_and_resume_keeps_completed_evidence(
@@ -489,7 +783,12 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         bound = SimpleNamespace(
-            base_sha="a" * 40, repository_full_name="example/project"
+            id=uuid4(),
+            repository_id=15,
+            authorized_repository_ids=[15],
+            base_branch="development",
+            base_sha="a" * 40,
+            repository_full_name="example/project",
         )
         session = SimpleNamespace(
             scalar=AsyncMock(return_value=bound), refresh=AsyncMock()
@@ -557,6 +856,32 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                 latency_ms=1,
                 executed_test_ids=meta.active_test_ids,
             )
+            reviews = []
+            if allocation := meta.revision_review:
+                reviews.append(
+                    BuildReview(
+                        attempt=check.attempt,
+                        project_sha256=check.project_sha256,
+                        revision_contract_sha256=allocation.receipt_identity(
+                            check.verification_sha256
+                        ),
+                        assessment=CodeReviewAssessment(
+                            summary="Receipt fixture",
+                            verdict="ready",
+                            outcome_checks=[reviewed_outcome()],
+                        ),
+                        correction_checks=[
+                            {
+                                "criterion_id": key,
+                                "owner_task_id": owner,
+                                "status": "pending"
+                                if owner in allocation.pending_task_ids
+                                else "resolved",
+                            }
+                            for key, owner in allocation.owners.items()
+                        ],
+                    )
+                )
             return _agent_result(
                 BuildBundle(
                     prompt_version="unit",
@@ -565,6 +890,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                     project=source,
                     verification=suite,
                     checks=[check],
+                    reviews=reviews,
                     model_calls=1,
                     latency_ms=1,
                     workspace_key=uuid4().hex,
@@ -587,6 +913,11 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             bound.base_sha = merge
             receipts[artifact] = dict(
                 status="merged",
+                base_branch="development",
+                base_sha=bundle.task_execution.base_sha,
+                source_sha256=files_hash(bundle.project.files),
+                tests_gate_source_sha256=files_hash(bundle.project.files),
+                tests_gate_passed=True,
                 merge_sha=merge,
                 pull_request_url="https://github.com/example/project/pull/"
                 + str(len(receipts) + 1),
@@ -596,6 +927,18 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         async def read(session, principal, system_id, artifact, storage):
             return history[artifact]
 
+        async def receipt_rows(query):
+            values = query.compile().params.values()
+            rows = [
+                SimpleNamespace(
+                    artifact_id=key, source_sha256=row["source_sha256"], receipt=row
+                )
+                for key, row in receipts.items()
+                if row["merge_sha"] in values
+            ]
+            return SimpleNamespace(all=lambda: rows)
+
+        session.scalars = receipt_rows
         path = "core.v1.services.build.task_generation."
         with (
             patch(
@@ -609,6 +952,11 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             patch(path + "persist_task", side_effect=persist),
             patch(path + "draft_build", side_effect=draft) as generated,
             patch(path + "delivery_status", side_effect=status),
+            patch(path + "require_development_head", new_callable=AsyncMock),
+            patch(
+                "core.v1.services.github.task_delivery.task_bundle_under_lock",
+                side_effect=read,
+            ),
             patch(path + "deliver_build", side_effect=deliver),
             patch(path + "ExecutionService.start", new_callable=AsyncMock),
             patch(
@@ -637,8 +985,12 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             original = result
             feedback = replace(
                 evidence,
-                prior=SimpleNamespace(
-                    source=SimpleNamespace(content=result.output.model_dump_json())
+                prior=replace(
+                    evidence.additional[0],
+                    source=replace(
+                        evidence.additional[0].source,
+                        content=result.output.model_dump_json(),
+                    ),
                 ),
                 review_messages=(
                     AIMessage(
@@ -650,21 +1002,40 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             with patch(
                 path + "revision_selection",
                 new_callable=AsyncMock,
-                return_value=SimpleNamespace(
-                    task_ids=["TASK-001", "TASK-002"],
-                    targets=[
-                        SimpleNamespace(
-                            task_id="TASK-001",
-                            kind="application_source",
-                            feedback_quote="Correct signup",
-                        ),
-                        SimpleNamespace(
-                            task_id="TASK-002",
-                            kind="verification_or_evidence",
-                            feedback_quote="preserving signin",
-                        ),
-                    ],
-                    rationale="Correct signup while preserving signin.",
+                return_value=(
+                    SimpleNamespace(
+                        task_ids=["TASK-001", "TASK-002"],
+                        integrated_correction_ids=[],
+                        targets=[
+                            SimpleNamespace(
+                                task_id="TASK-001",
+                                kind="application_source",
+                                correction_ids=["COR-001"],
+                                feedback_quote="Correct signup",
+                            ),
+                            SimpleNamespace(
+                                task_id="TASK-002",
+                                kind="verification_or_evidence",
+                                correction_ids=["COR-002"],
+                                feedback_quote="preserving signin",
+                            ),
+                        ],
+                        rationale="Correct signup while preserving signin.",
+                    ),
+                    CorrectionCriteria(
+                        criteria=[
+                            dict(
+                                criterion_id="COR-001",
+                                feedback_quote="Correct signup",
+                                obligation="Repair the signup response.",
+                            ),
+                            dict(
+                                criterion_id="COR-002",
+                                feedback_quote="preserving signin",
+                                obligation="Verify the signin fixture.",
+                            ),
+                        ]
+                    ),
                 ),
             ):
                 # A pre-upgrade task could publish a green fixture-only repair
@@ -712,13 +1083,64 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                     [["TASK-001", "TASK-002"]],
                 )
                 repeated = await draft_task_series(*args[:-2], feedback, settings)
-            self.assertEqual(generated.await_count, 5)
-            for call in generated.await_args_list[-2:]:
-                self.assertEqual(
-                    call.kwargs["task_scope"].revision_rationale,
-                    "Correct signup while preserving signin.",
+                # An old task review can expire while its real merge remains valid.
+                self.assertEqual(generated.await_count, 5)
+                merged_id = next(reversed(receipts))
+                head_bundle = history[merged_id]
+                self.assertNotEqual(
+                    head_bundle.project.files, original.output.project.files
                 )
+                history[merged_id] = head_bundle.model_copy(update={"reviews": []})
+                change_requested_source = False
+                requalified = await draft_task_series(*args[:-2], feedback, settings)
+                recovered_scope = generated.await_args.kwargs["task_scope"]
+                self.assertTrue(recovered_scope.requalify_integrated_source)
+                self.assertEqual(
+                    recovered_scope.previous.project.files, head_bundle.project.files
+                )
+                self.assertEqual(
+                    requalified.output.project.files, head_bundle.project.files
+                )
+                self.assertEqual(
+                    requalified.output.task_results, revised.output.task_results
+                )
+                self.assertEqual(len(receipts), 3)
+                # Refuse to seed or code from an unrelated head or mismatched receipt.
+                with (
+                    patch.object(bound, "base_sha", "e" * 40),
+                    self.assertRaisesRegex(
+                        ConflictError, "verified task delivery receipt"
+                    ),
+                ):
+                    await draft_task_series(*args[:-2], feedback, settings)
+                with (
+                    patch.dict(receipts[merged_id], tests_gate_source_sha256="wrong"),
+                    self.assertRaisesRegex(ConflictError, "approved source and checks"),
+                ):
+                    await draft_task_series(*args[:-2], feedback, settings)
+            self.assertEqual(generated.await_count, 6)
+            for call in generated.await_args_list[-3:-1]:
+                scope = call.kwargs["task_scope"]
+                self.assertIn(
+                    "Correct signup while preserving signin.", scope.revision_rationale
+                )
+                expected = (
+                    "Repair the signup response."
+                    if scope.task.task_id == "TASK-001"
+                    else "Verify the signin fixture."
+                )
+                self.assertIn(expected, scope.revision_rationale)
             self.assertEqual(revised.output.project, repeated.output.project)
+            self.assertEqual(
+                {
+                    c["criterion_id"]: (c["status"], c["owner_task_id"])
+                    for c in revised.output.reviews[-1].correction_checks
+                },
+                {
+                    "COR-001": ("resolved", "TASK-001"),
+                    "COR-002": ("resolved", "TASK-002"),
+                },
+            )
             self.assertEqual(len(revised.output.task_results), 3)
             self.assertEqual(len(receipts), 3)
             self.assertEqual(
@@ -727,9 +1149,10 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                     ("implement", "TASK-001"),
                     ("deliver", "TASK-001"),
                     ("implement", "TASK-002"),
+                    ("implement", "TASK-001"),
                 ],
             )
-            fixed = list(history.values())[-2]
+            fixed = head_bundle
             self.assertEqual(fixed.task_execution.mode, "revision")
             self.assertEqual(fixed.task_execution.commit_type, "fix")
             self.assertEqual(

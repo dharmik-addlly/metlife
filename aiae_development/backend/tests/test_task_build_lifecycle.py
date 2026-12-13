@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 from core.v1.services.agents.runtime.quality_review import InvalidReviewResponseError
+from core.v1.services.build.correction_review import CorrectionCriteria
 from core.v1.services.build.schemas import BuildReview, ProjectFile
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.validation import (
@@ -418,16 +419,21 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
             patch(
                 "core.v1.services.build.task_generation.revision_selection",
                 new_callable=AsyncMock,
-                return_value=SimpleNamespace(
-                    task_ids=["TASK-001"],
-                    targets=[
-                        SimpleNamespace(
-                            task_id="TASK-001",
-                            kind="application_source",
-                            feedback_quote="Correct setup instructions",
-                        )
-                    ],
-                    rationale="Correct setup instructions.",
+                return_value=(
+                    SimpleNamespace(
+                        task_ids=["TASK-001"],
+                        integrated_correction_ids=[],
+                        targets=[
+                            SimpleNamespace(
+                                task_id="TASK-001",
+                                kind="application_source",
+                                correction_ids=[],
+                                feedback_quote="Correct setup instructions",
+                            )
+                        ],
+                        rationale="Correct setup instructions.",
+                    ),
+                    CorrectionCriteria(criteria=[]),
                 ),
             ),
         ):

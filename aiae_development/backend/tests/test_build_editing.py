@@ -27,7 +27,7 @@ from utils.v1.errors import ProviderUnavailableError, SavedBuildRepairError
 
 
 class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
-    async def test_malformed_reply_after_source_proposal_resumes_within_original_budget(
+    async def test_malformed_replies_keep_the_exact_source_proposal_across_cycles(
         self,
     ):
         app = project()
@@ -61,7 +61,7 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
                 )
                 validate.assert_not_awaited()
                 provider.generate.side_effect = (
-                    [_agent_result(good, "g")] if corrected else [invalid] * 3
+                    [_agent_result(good, "g")] if corrected else [invalid] * 6
                 )
                 if corrected:
                     result = await repair_project(
@@ -72,13 +72,18 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(path.exists())
                 else:
                     for _ in range(2):
-                        with self.assertRaises(ProviderUnavailableError) as failure:
+                        with self.assertRaises(SavedBuildRepairError):
                             await repair_project(
                                 provider, request, app, validate, repair_checkpoint=path
                             )
-                        self.assertFalse(failure.exception.recoverable)
-                    self.assertEqual(provider.generate.await_count, 6)
+                    self.assertEqual(provider.generate.await_count, 9)
                     validate.assert_not_awaited()
+                    provider.generate.side_effect = [_agent_result(good, "late")]
+                    result = await repair_project(
+                        provider, request, app, validate, repair_checkpoint=path
+                    )
+                    validate.assert_awaited_once_with(result)
+                    self.assertFalse(path.exists())
                 resumed = provider.generate.call_args_list[3].args[0]
                 self.assertIn("absent/file.py", resumed.system_instruction)
                 self.assertIn("Malformed JSON reply", str(resumed.messages))
@@ -152,8 +157,7 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([f.content for f in app.files[-5:]], [original] * 5)
             validate.assert_not_awaited()
 
-            # Wrong path and stale expected snapshot are both rejected within the
-            # same original budget. No other part of the approved patch is reauthored.
+            # Reject the wrong path and stale snapshot before applying the patch.
             provider.reset_mock()
             provider.generate.side_effect = [
                 _agent_result(line.model_copy(update={"path": "api.py"}), "wrong-path"),
@@ -189,8 +193,7 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(data["proposed_edit"], edits[1].model_dump())
             self.assertEqual(data["sha256"], line.sha256)
             self.assertIn("1: const run = hook(() => value);", data["source"])
-            # A retry after the last budgeted correction cannot start a new
-            # series of model calls for the same saved patch and source.
+            # Repeated stale replies yield promptly and keep the other edits intact.
             stored["corrections"] = [stored["corrections"][-1]] * 5
             checkpoint.write_text(json.dumps(stored))
             rejected = AsyncMock()
@@ -202,7 +205,13 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
                     await repair_project(
                         rejected, request, app, validate, repair_checkpoint=checkpoint
                     )
-            rejected.generate.assert_awaited_once()
+            self.assertEqual(rejected.generate.await_count, 3)
+            self.assertTrue(
+                all(
+                    call.args[0].response_schema is SourceLineEdit
+                    for call in rejected.generate.await_args_list
+                )
+            )
             self.assertEqual(
                 ProjectRepair.model_validate(
                     json.loads(checkpoint.read_text())["candidate"]

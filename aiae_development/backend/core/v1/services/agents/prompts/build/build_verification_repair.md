@@ -37,22 +37,28 @@ AIAE_VERIFICATION_DIR identifies the protected test root. In isolated HTTP
 verification, use AIAE_ACCEPTANCE_URL for application requests. The verifier has
 no direct candidate filesystem or AIAE_PROJECT_DIR. Use test controls explicitly
 provided by the selected runtime for the behaviors they support. Where the original
-case requires a developer storage or internal integration check not available through
-those controls, retain the real HTTP assertions
-and call the isolated pytest fixture assert_developer_result(report, name) with
+case requires a developer storage or internal integration check unavailable through
+those controls, keep each observable outcome in the process where its prerequisites
+are available. Call the isolated pytest fixture assert_developer_result(report, name) with
 the agreed JUnit report and exact developer test name. The fixture requires one
 passing entry in the controller's results.json. Select the original
 acceptance function name or test_tc_<digits>_<outcome> with the original TC digits.
 Use the actual JUnit evidence to identify an existing matching test. A missing
 report or mapped test fails the case. That test must exercise the real operation and
 verify the original internal outcome under the developer runner. Never claim an
-HTTP status verifies storage.
+HTTP status verifies storage. When a developer test already exercises the actual
+public application operation with a controlled provider transport, verify its
+returned value and resulting side effects using that exact receipt. Keep a separate
+HTTP check on a server without provider credentials for the specified unavailable
+behavior. Repeating the success call there cannot reproduce the controlled transport.
+Keep any explicitly required live-provider verification as a separate obligation.
 For a quality-negative experiment, only use disposable copies where the selected verification runtime explicitly exposes candidate files;
 never mutate protected tests or the original source. Use the exact frozen public URLs
 and supported locator APIs: a CSS selector list cannot contain a text-selector branch.
 
 Do not edit application source, public contracts, case ownership, metadata or runtime
-policy. Never change expected values, remove assertions, skip cases, catch assertion
+policy. Preserve every required assertion and expected value when moving evidence to
+the process that actually exercises the behavior. Never skip cases, catch assertion
 failures, fabricate reports or replace real behavior with a stub. A failing application
 must remain failing. Refuse to disguise an application defect as a test correction.
 Return complete corrected bytes for affected files and explain the exact defect and

@@ -1,5 +1,6 @@
 """Exercise durable build recovery, owner decisions, and engineering visibility."""
 
+import asyncio
 from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -18,10 +19,13 @@ from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.agents.jobs.worker import AgentRunWorker
+from core.v1.services.agents.runtime.state import lifecycle_thread_id
 from core.v1.services.agents.workflow.conversation_lock import ConversationExecutionLock
+from core.v1.services.build.schemas import BuildDiagnosis
 from core.v1.services.telemetry.metrics import workflow_metrics
 from core.v1.services.workspace.workspace_service import WorkspaceService
 from model.api.v1.build import DecideBuildAction, ReviseBuildAction, StartBuildAction
+from model.api.v1.context import RetryCurrentStepAction
 from model.database.v1 import AgentRun, AgentRunEvent, AuditEvent, Message
 from tests.build_lifecycle_fixture import BuildLifecycleCase
 from utils.v1.constant import EVENT_REQUIREMENTS_DECISION_RECORDED
@@ -56,6 +60,72 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
             lease_seconds=120,
             poll_seconds=1,
         )
+
+    async def test_queued_build_retry_supersedes_the_saved_technical_failure(self):
+        from core.v1.services.lifecycle.summary import _recent_runs
+        from model.api.v1.context import RetryCurrentStepAction
+
+        self.conversation.view_key = "build"
+        prior = await self.submit()
+        artifact = uuid4()
+        raw = (
+            "TASK-002 did not pass its checks or review. "
+            f"Inspect /build-tasks/{artifact}"
+        )
+        prior.status, prior.current_stage, prior.error_code = (
+            "failed",
+            "build",
+            "build_checks_failed",
+        )
+        await AgentRunStore.append(
+            self.session,
+            prior,
+            "workflow_failed",
+            {
+                "error_code": prior.error_code,
+                "message": raw,
+            },
+        )
+        await self.session.commit()
+        summary = await _recent_runs(
+            self.session, self.system.id, prior.system_version_id, "build"
+        )
+        self.assertTrue(summary[0]["technical_pause"])
+        self.assertNotIn("/build-tasks/", summary[0]["message"])
+        response = await AgentRunService.read(
+            self.session, self.principal, self.system.id, prior.id
+        )
+        self.assertEqual(
+            response.current_message, "Build is paused for technical review."
+        )
+        events = await AgentRunService.events(
+            self.session, self.principal, self.system.id, prior.id, after=0
+        )
+        self.assertNotIn("/build-tasks/", events[-1].payload["message"])
+        retry = await self.submit(
+            RetryCurrentStepAction(
+                action="retry_current_step", conversation_id=self.conversation.id
+            )
+        )
+        self.assertEqual(retry.current_stage, "build")
+        retry.current_stage = (
+            None  # legacy queued command awaiting its first progress event
+        )
+        await self.session.commit()
+        summary = await _recent_runs(
+            self.session, self.system.id, retry.system_version_id, "build"
+        )
+        self.assertTrue(summary[0]["is_build_execution"])
+        self.assertFalse(summary[1]["technical_pause"])
+        self.assertIn("in this attempt", summary[1]["message"])
+        self.assertEqual(await self.alerts(), [])
+        self.conversation.view_key = "requirements"
+        await self.session.commit()
+        summary = await _recent_runs(
+            self.session, self.system.id, retry.system_version_id, "build"
+        )
+        self.assertFalse(summary[0]["is_build_execution"])
+        self.assertTrue(summary[1]["technical_pause"])
 
     async def submit_build_revision(self):
         _, artifact_id = await self.start_build()
@@ -118,7 +188,7 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         await self.worker.run_once()
         await self.session.refresh(run)
         self.assertEqual(run.status, "queued")
-        self.assertGreater(run.lease_expires_at, datetime.now(UTC))
+        self.assertIsNone(run.lease_expires_at)
         self.assertEqual(await self.alerts(), [])
         run.status = "running"
         run.current_stage = (
@@ -155,6 +225,128 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         )
         self.assertIsNotNone(stopped.cancel_requested_at)
         self.assertEqual(self.draft.await_count, 2)
+
+    async def interrupted_plain_build_retry(self):
+        original = await self.submit()
+        self.draft.side_effect = BuildChecksFailedError(
+            "Original Build attempt failed."
+        )
+        await self.worker.run_once()
+        await self.session.refresh(original)
+        self.assertEqual(original.status, "failed")
+        retry = await self.submit(
+            RetryCurrentStepAction(
+                action="retry_current_step", conversation_id=original.conversation_id
+            )
+        )
+        entered = asyncio.Event()
+
+        async def hold_generation(*args, **kwargs):
+            entered.set()
+            await asyncio.Future()
+
+        self.draft.side_effect = hold_generation
+        claim = asyncio.create_task(self.worker.run_once())
+        try:
+            await asyncio.wait_for(entered.wait(), 5)
+        finally:
+            claim.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await claim
+        await self.session.refresh(retry)
+        config = {
+            "configurable": {"thread_id": lifecycle_thread_id(retry.conversation_id)}
+        }
+        graph = self.graph._require_graph()
+        snapshot = await graph.aget_state(config)
+        self.assertEqual(
+            retry.request_payload["_build_retry_checkpoint_id"],
+            snapshot.config["configurable"]["checkpoint_id"],
+        )
+        self.assertEqual(
+            snapshot.metadata["aiae_workflow_correlation_id"],
+            str(original.correlation_id),
+        )
+        start = await self.session.scalar(
+            select(AgentRunEvent.id).where(
+                AgentRunEvent.run_id == retry.id,
+                AgentRunEvent.event_type.in_(
+                    ("build_started", "build_revision_started")
+                ),
+            )
+        )
+        self.assertIsNone(start)
+        retry.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+        self.draft.side_effect = None
+        return retry, graph, config
+
+    async def test_reclaimed_plain_retry_honors_the_admitted_failed_checkpoint(self):
+        retry, _, _ = await self.interrupted_plain_build_retry()
+        await self.worker.run_once()
+        await self.session.refresh(retry)
+        self.assertEqual((retry.status, retry.attempt_count), ("waiting_human", 2))
+
+    async def test_unbound_legacy_retry_can_resume_its_failed_predecessor(self):
+        retry, _, _ = await self.interrupted_plain_build_retry()
+        retry.request_payload = {
+            key: value
+            for key, value in retry.request_payload.items()
+            if key != "_build_retry_checkpoint_id"
+        }
+        await self.session.commit()
+        await self.worker.run_once()
+        await self.session.refresh(retry)
+        self.assertEqual((retry.status, retry.attempt_count), ("waiting_human", 2))
+
+    async def replace_pending_build_checkpoint(self, retry, graph, config, owner):
+        await graph.aupdate_state(
+            {**config, "metadata": {"aiae_workflow_correlation_id": str(owner)}},
+            {"phase": "revision_started"},
+            as_node="build_decision_gate",
+        )
+        pending = await graph.aget_state(config)
+        self.assertEqual(pending.metadata["aiae_workflow_correlation_id"], str(owner))
+        self.assertEqual(
+            [(task.name, task.error) for task in pending.tasks], [("build_agent", None)]
+        )
+        self.assertNotEqual(
+            pending.config["configurable"]["checkpoint_id"],
+            retry.request_payload["_build_retry_checkpoint_id"],
+        )
+
+    async def test_reclaimed_plain_retry_resumes_its_own_clean_build_node(self):
+        retry, graph, config = await self.interrupted_plain_build_retry()
+        await self.replace_pending_build_checkpoint(
+            retry, graph, config, retry.correlation_id
+        )
+        await self.worker.run_once()
+        await self.session.refresh(retry)
+        self.assertEqual((retry.status, retry.attempt_count), ("waiting_human", 2))
+
+    async def test_reclaimed_task_build_receives_its_durable_run_id(self):
+        retry, graph, config = await self.interrupted_plain_build_retry()
+        await self.replace_pending_build_checkpoint(
+            retry, graph, config, retry.correlation_id
+        )
+        self.settings.AIAE_BUILD_TASK_EXECUTION_ENABLED = True
+        with patch(
+            "core.v1.services.build.generation.draft_task_series",
+            AsyncMock(return_value=self.draft.return_value),
+        ) as series:
+            await self.worker.run_once()
+        await self.session.refresh(retry)
+        self.assertEqual(retry.status, "waiting_human")
+        self.assertEqual(series.await_args.kwargs["agent_run_id"], retry.id)
+
+    async def test_reclaimed_plain_retry_rejects_another_commands_build_node(self):
+        retry, graph, config = await self.interrupted_plain_build_retry()
+        await self.replace_pending_build_checkpoint(retry, graph, config, uuid4())
+        calls = self.draft.await_count
+        await self.worker.run_once()
+        await self.session.refresh(retry)
+        self.assertEqual(retry.status, "failed")
+        self.assertEqual(self.draft.await_count, calls)
 
     async def test_lease_recovery_uses_the_decision_audit_if_progress_events_were_lost(
         self,
@@ -316,12 +508,8 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         await self.session.refresh(run)
         self.assertEqual(run.status, "queued")
         self.assertEqual(run.current_step, "build_retry_scheduled")
-        self.assertGreater(run.lease_expires_at, datetime.now(UTC))
+        self.assertIsNone(run.lease_expires_at)
         self.assertEqual(await self.alerts(), [])
-        self.assertIsNone(await AgentRunQueue.claim(self.session, "early", 120))
-        await self.session.refresh(run)
-        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
-        await self.session.commit()
         self.draft.side_effect = None
         await self.worker.run_once()
         await self.session.refresh(run)
@@ -345,8 +533,6 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
             (run.status, run.current_step), ("queued", "build_retry_scheduled")
         )
         self.assertEqual(await self.alerts(), [])
-        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
-        await self.session.commit()
         self.draft.side_effect = None
         await self.worker.run_once()
         await self.session.refresh(run)
@@ -371,14 +557,12 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
             await self.worker.run_once()
             await self.session.refresh(run)
             self.assertEqual(run.status, "queued")
-            self.assertGreater(run.lease_expires_at, datetime.now(UTC))
+            self.assertIsNone(run.lease_expires_at)
             self.assertEqual(self.draft.await_count, 1)
             self.assertEqual(await self.alerts(), [])
         finally:
             await lock.release()
 
-        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
-        await self.session.commit()
         self.draft.side_effect = None
         await self.worker.run_once()
         await self.session.refresh(run)
@@ -389,52 +573,26 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         )
         self.assertEqual(len(list(messages)), 1)
 
-    async def test_newly_completed_task_restores_retries_but_replayed_task_does_not(
-        self,
-    ):
+    async def test_repeated_provider_failures_are_immediately_eligible_until_stop(self):
         run = await self.submit()
-        completed = {"stage": "build", "step": "task_completed", "task_id": "TASK-001"}
-        for event, payload in (
-            ("build_retry_scheduled", {}),
-            ("workflow_progress", completed),
-            ("build_retry_scheduled", {}),
-            ("workflow_progress", completed),
-        ):
-            await AgentRunStore.append(self.session, run, event, payload)
-        await self.session.commit()
-        self.draft.side_effect = ProviderUnavailableError("provider_timeout")
-        await self.worker.run_once()
-        await self.session.refresh(run)
-        self.assertEqual(run.status, "queued")
-        self.assertGreater(
-            run.lease_expires_at, datetime.now(UTC) + timedelta(seconds=45)
+        system_id, run_id = run.system_id, run.id
+        categories = (
+            "provider_quota",
+            "provider_invalid_response",
+            "provider_output_truncated",
         )
-        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
-        await self.session.commit()
-        await self.worker.run_once()
-        await self.session.refresh(run)
-        self.assertEqual(run.status, "failed")
-
-    async def test_exhausted_provider_retries_alert_only_engineering(self):
-        run = await self.submit()
-        self.draft.side_effect = ProviderUnavailableError("provider_quota")
-        for attempt in range(1, 4):
+        for index, category in enumerate(categories * 2):
+            self.draft.side_effect = ProviderUnavailableError(category)
             await self.worker.run_once()
             await self.session.refresh(run)
-            self.assertEqual(run.attempt_count, attempt)
-            if attempt < 3:
-                self.assertEqual(run.status, "queued")
-                run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
-                await self.session.commit()
-        self.assertEqual(run.status, "failed")
-        self.assertEqual([a.run_id for a in await self.alerts()], [run.id])
-        outsider = self.principal.model_copy(
-            update={"user_id": uuid4(), "is_workspace_admin": False}
-        )
-        self.assertEqual(await self.alerts(outsider), [])
-        result = await self.reliability()
-        self.assertEqual(result["engineering_intervention_rate"], 1.0)
-        self.assertEqual(result["automatic_recovery_rate"], 0.0)
+            self.assertEqual(run.status, "queued")
+            self.assertIsNone(run.lease_expires_at)
+            self.assertEqual(run.attempt_count, index + 1)
+        await AgentRunService.cancel(self.session, self.principal, system_id, run_id)
+        self.assertFalse(await self.worker.run_once())
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "cancelled")
+        self.assertEqual(await self.alerts(), [])
 
     async def test_business_answer_resumes_once_and_reaches_generation(self):
         data = (await self.client.get(self.decisions_url)).json()
@@ -486,8 +644,7 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         await self.worker.run_once()
         await self.session.refresh(revision)
         self.assertEqual(revision.status, "queued")
-        revision.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
-        await self.session.commit()
+        self.assertIsNone(revision.lease_expires_at)
         self.output.status = "checks_passed"
         self.output.checks[0].exit_code = 0
         self.draft.side_effect = None
@@ -502,10 +659,41 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         self.assertEqual(result["automatic_recovery_rate"], 1.0)
         self.assertEqual(result["engineering_intervention_rate"], 0.5)
 
+    async def test_whole_project_failure_resumes_from_the_saved_candidate(self):
+        run = await self.submit()
+        check = self.output.checks[-1]
+        self.output.status = "checks_failed"
+        check.exit_code = 1
+        check.failed_test_names = ["test_result"]
+        self.output.diagnoses = [
+            BuildDiagnosis(
+                category="application",
+                explanation="The observed result differs from the required result.",
+                evidence="test_result failed",
+                affected_paths=[self.output.project.files[0].path],
+            )
+        ]
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "queued")
+        self.assertEqual(run.current_step, "build_retry_scheduled")
+        self.output.status = "checks_passed"
+        check.exit_code = 0
+        check.failed_test_names = []
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual((run.status, run.attempt_count), ("waiting_human", 2))
+        saved = self.draft.await_args.args[1].prior
+        self.assertIsNotNone(saved)
+        self.assertIn("test_result failed", saved.source.content)
+
     async def test_exhausted_task_checks_have_a_distinct_failure_code(self):
         run = await self.submit()
+        artifact_id = str(uuid4())
         self.draft.side_effect = BuildChecksFailedError(
-            "TASK-001 did not pass its checks or review."
+            "Build is paused for technical review. Your work is saved.",
+            task_id="TASK-001",
+            artifact_id=artifact_id,
         )
 
         await self.worker.run_once()
@@ -513,6 +701,16 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
 
         self.assertEqual(run.status, "failed")
         self.assertEqual(run.error_code, "build_checks_failed")
+        failure = await self.session.scalar(
+            select(AgentRunEvent.payload).where(
+                AgentRunEvent.run_id == run.id,
+                AgentRunEvent.event_type == "workflow_failed",
+            )
+        )
+        self.assertEqual(
+            (failure["task_id"], failure["artifact_id"]), ("TASK-001", artifact_id)
+        )
+        self.assertNotIn(artifact_id, failure["message"])
 
     async def test_saved_task_defects_continue_the_original_command_to_approval(self):
         run = await self.submit()
@@ -537,7 +735,7 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         self.assertEqual((run.status, run.attempt_count), ("waiting_human", 3))
         self.assertEqual((await self.reliability())["automatic_recovery_rate"], 1.0)
 
-    async def test_rephrased_or_repeated_task_defects_do_not_loop(self):
+    async def test_repeated_defects_resume_immediately_then_reach_review(self):
         run = await self.submit()
         self.draft.side_effect = [
             BuildChecksFailedError(
@@ -546,12 +744,17 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
             BuildChecksFailedError(
                 "Rephrased.", repair_key="same", candidate_key="second"
             ),
+            DEFAULT,
         ]
         await self.worker.run_once()
         await self.worker.run_once()
         await self.session.refresh(run)
-        self.assertEqual((run.status, run.attempt_count), ("failed", 2))
-        self.assertEqual([alert.run_id for alert in await self.alerts()], [run.id])
+        self.assertEqual((run.status, run.attempt_count), ("queued", 2))
+        self.assertIsNone(run.lease_expires_at)
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual((run.status, run.attempt_count), ("waiting_human", 3))
+        self.assertEqual(await self.alerts(), [])
 
     async def test_answer_arriving_before_worker_records_block_is_used(self):
         snapshot = (await self.client.get(self.decisions_url)).json()

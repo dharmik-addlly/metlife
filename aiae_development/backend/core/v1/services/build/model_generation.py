@@ -318,25 +318,69 @@ async def review_candidate(
 
     correction_checks = []
     criteria = None
+    allocation = None
+    revision_guidance = ""
     if correction_messages:
         from core.v1.services.build.correction_review import (
             CorrectiveReview,
             correction_criteria,
             corrective_review_schema,
             reconcile_corrections,
+            revision_catalog,
         )
 
-        criteria = await correction_criteria(
-            provider,
-            review_request,
-            correction_messages,
-            root=cache_root / "correction-criteria" if cache_root else None,
-            native_case_ids={
-                case.test_id
-                for case in verification.cases
-                if active_cases is None or case.test_id in active_cases
-            },
-        )
+        native_ids = {
+            case.test_id
+            for case in verification.cases
+            if active_cases is None or case.test_id in active_cases
+        }
+        root = cache_root / "correction-criteria" if cache_root else None
+        allocation = scope.revision_review if scope else None
+        if allocation:
+            criteria = await revision_catalog(
+                provider, review_request, correction_messages, native_ids, root
+            )
+            if hashlib.sha256(
+                criteria.model_dump_json().encode()
+            ).hexdigest() != allocation.catalog_sha256 or {
+                c.criterion_id for c in criteria.criteria
+            } != set(allocation.owners):
+                raise ValueError("The revision's assigned correction catalog changed.")
+            pending = [
+                c for c in criteria.criteria if allocation.pending(c.criterion_id)
+            ]
+            correction_checks = [
+                {
+                    "criterion_id": c.criterion_id,
+                    "owner_task_id": allocation.owners[c.criterion_id],
+                    "status": "pending",
+                    "obligation": c.obligation,
+                }
+                for c in pending
+            ]
+            criteria = criteria.model_copy(
+                update={"criteria": [c for c in criteria.criteria if c not in pending]}
+            )
+            if pending:
+                revision_guidance = render_prompt(
+                    "build/model_generation_messages",
+                    "pending_revision_corrections",
+                    pending=json.dumps(correction_checks, ensure_ascii=False),
+                )
+                review_request = replace(
+                    review_request,
+                    system_instruction=review_request.system_instruction
+                    + "\n\n"
+                    + revision_guidance,
+                )
+        else:
+            criteria = await correction_criteria(
+                provider,
+                review_request,
+                correction_messages,
+                root=root,
+                native_case_ids=native_ids,
+            )
     if criteria and (
         fixture_items := [
             item for item in criteria.criteria if item.verification_case_id
@@ -351,7 +395,7 @@ async def review_candidate(
             raise ValueError(
                 "Fixture corrections require the exact executed native suite."
             )
-        correction_checks = await review_fixture_corrections(
+        fixture_checks = await review_fixture_corrections(
             provider,
             request,
             verification,
@@ -359,6 +403,15 @@ async def review_candidate(
             correction_messages,
             profile,
             root=cache_root,
+        )
+        correction_checks.extend(
+            item
+            | (
+                {"owner_task_id": allocation.owners[item["criterion_id"]]}
+                if allocation
+                else {}
+            )
+            for item in fixture_checks
         )
         criteria = criteria.model_copy(
             update={
@@ -369,7 +422,11 @@ async def review_candidate(
         )
     if criteria is not None and (
         criteria.criteria
-        or (not correction_checks and (not scope or scope.mode == "revision"))
+        or (
+            not correction_checks
+            and allocation is None
+            and (not scope or scope.mode == "revision")
+        )
     ):
         correction_request = replace(
             review_request,
@@ -379,7 +436,8 @@ async def review_candidate(
                 AgentPromptName.BUILD_CORRECTION_REVIEW
             )
             + "\n\n"
-            + runtime_instruction(profile),
+            + runtime_instruction(profile)
+            + ("\n\n" + revision_guidance if revision_guidance else ""),
             sources=tuple(
                 source
                 for source in review_request.sources
@@ -427,7 +485,13 @@ async def review_candidate(
             provider, correction_request, check_corrections
         )
         correction_checks.extend(
-            item.model_dump() for item in correction.correction_checks
+            item.model_dump()
+            | (
+                {"owner_task_id": allocation.owners[item.criterion_id]}
+                if allocation
+                else {}
+            )
+            for item in correction.correction_checks
         )
         if correction.verdict != "ready":
             return BuildReview(
@@ -437,6 +501,11 @@ async def review_candidate(
                     correction.model_dump(exclude={"correction_checks"})
                 ),
                 correction_checks=correction_checks,
+                revision_contract_sha256=allocation.receipt_identity(
+                    result.verification_sha256
+                )
+                if allocation
+                else None,
             ), False
 
     assessment = await review_build_outcomes(
@@ -454,6 +523,9 @@ async def review_candidate(
         project_sha256=result.project_sha256,
         assessment=assessment,
         correction_checks=correction_checks,
+        revision_contract_sha256=allocation.receipt_identity(result.verification_sha256)
+        if allocation
+        else None,
     ), ready
 
 

@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.jobs.build_runs import is_build_execution
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from model.api.v1.agent_run import AgentRunEventResponse
 from model.api.v1.auth import CurrentPrincipal
@@ -105,7 +106,12 @@ class AgentRunStore:
             )
         ).all()
         return (
-            [AgentRunEventResponse.model_validate(row) for row in rows],
+            [
+                AgentRunEventResponse.model_validate(
+                    row, context={"build": is_build_execution(run)}
+                )
+                for row in rows
+            ],
             status,
             sequence,
         )

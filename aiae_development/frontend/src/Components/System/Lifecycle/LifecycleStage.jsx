@@ -1,3 +1,4 @@
+import { isTechnicalBuildPause } from "../Build/buildPresentation";
 import { useSelector } from "react-redux";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -176,8 +177,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   };
   const waitingForDecision = isBuild && !historical && latest?.error_code === "build_decision_required" && latest?.status === "waiting_human";
   const buildNeedsDecision = waitingForDecision || isBuild && failedHere && latest.message?.startsWith("Build needs a decision");
-  const buildFailureMessage = showBuildTasks && failedHere && !buildNeedsDecision
-    ? latest.message || "Build stopped. See build activity for details." : undefined;
+  const technicalBuildPause = isBuild && isTechnicalBuildPause(latest);
+  const mayInspectBuild = Boolean(user?.is_workspace_admin);
+  const buildStopMessage = technicalBuildPause ? "Build is paused for technical review." : latest?.message || "Build stopped.";
+  const buildFailureMessage = showBuildTasks && failedHere && !buildNeedsDecision ? buildStopMessage : undefined;
   const centeredFailure = failedHere && !artifact && !isDataSources && !isHandover && !showBuildTasks;
   const showFailureBanner = waitingForDecision || failedHere && !buildFailureMessage && !centeredFailure;
   const isApplicationTesting = view.kind === "final_test_report" && !isHandover;
@@ -496,7 +499,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   }
 
   const buildingHere = isBuild && !historical && activeInView && isActiveRun(latest);
-  const retryBuildAction = editable && isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled") &&
+  const retryBuildAction = editable && (!technicalBuildPause || mayInspectBuild) && isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled") &&
     <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry Build</button>;
   const pageActions = (buildingHere ||
           (isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled")) ||
@@ -539,10 +542,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           children={(showFailureBanner || error) && <>
           {showFailureBanner && (
             <div className="mt-2 text-[13px]">
-              <p role={waitingForDecision ? "status" : "alert"} className={waitingForDecision ? "text-ink" : "text-danger-700"}>
+              <p role={waitingForDecision || technicalBuildPause ? "status" : "alert"} className={waitingForDecision || technicalBuildPause ? "text-ink" : "text-danger-700"}>
                 {retryCaseRevision ? `The revision couldn’t be validated. Version ${artifact.revision} is still available.`
                   : buildNeedsDecision ? <>A project decision is needed. <button type="button" className="link" onClick={onOpenBuildDecisions}>View question</button></>
-                  : isBuild ? latest.message || "Build stopped. See build activity for details."
+                  : isBuild ? buildStopMessage
                   : latest.message?.startsWith("Coding agent stalled") ? "Build stopped after repeated attempts without progress. The work so far is saved."
                     : "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained."}
               </p>
@@ -618,7 +621,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         <EmptyState icon={ExclamationTriangleIcon} size="sm" className="w-full max-w-xl"
           title={`${view.title} could not be completed`}
           description="AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained."
-          action={editable && retryCommand && !repositoryNeeded ? <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry</button> : undefined} />
+          action={editable && (!technicalBuildPause || mayInspectBuild) && retryCommand && !repositoryNeeded ? <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry</button> : undefined} />
       </div>}
       {!isDataSources && !isHandover && !historical && !artifact && !workingHere && !failedHere && !repositoryNeeded && !showBuildTasks && (
         <div className="flex min-h-full items-center justify-center px-4 py-6">
@@ -639,7 +642,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               error={saved?.error} historical={historical} revision={artifact?.revision} running={workingHere} />
           </div> : showBuildTasks ? <LiveBuildTasks systemId={system.id} run={state.runs.find(isBuildExecution)} candidate={saved?.data}
             showActivity={buildDetail === "activity"} failureMessage={buildFailureMessage}
-            retryAction={retryBuildAction} onViewChange={changeBuildTab} /> : output}
+            mayInspectBuild={mayInspectBuild} retryAction={retryBuildAction} onViewChange={changeBuildTab} /> : output}
         </div>
       </> : output}
 

@@ -323,6 +323,15 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         corrected = historical.model_copy(update={"changed_paths": [target]})
         previous = SimpleNamespace(
             status="checks_failed",
+            project=project(),
+            checks=[
+                check(passed=False).model_copy(
+                    update={
+                        "project_sha256": files_hash(project().files),
+                        "verification_sha256": files_hash(suite.files),
+                    }
+                )
+            ],
             verification=suite,
             verification_policy_sha256=verification_policy(request, suite, profile),
             verification_revisions=[historical],
@@ -357,12 +366,13 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(history[:-1], [historical])
             self.assertEqual(history[-1].previous_artifact_id, "previous-id")
             previous.verification_revisions = history
-            retained, history_again = await _prepare_verification(
-                *args, task_id="active"
-            )
+            _, history_again = await _prepare_verification(*args, task_id="active")
+            self.assertEqual(history_again[:-1], history)
+            self.assertEqual(repair.await_count, 2)
+            previous.project.files[0].content += "# after failed check"
+            retained, _ = await _prepare_verification(*args, task_id="active")
             self.assertIs(retained, suite)
-            self.assertEqual(history_again, history)
-            repair.assert_awaited_once()
+            self.assertEqual(repair.await_count, 2)
 
     async def test_inherited_review_repairs_the_reported_test_file(self):
         evidence = build_evidence()
@@ -1118,6 +1128,92 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             coder.assert_not_awaited()
             runner.assert_not_awaited()
             self.assertIsNone(recovered.verification_policy_sha256)
+
+    async def test_changed_review_starts_from_failed_draft_and_requalifies_it(self):
+        evidence = replace(
+            build_evidence(),
+            review_messages=(
+                AIMessage(
+                    role="user",
+                    text="Correct the test setup, preserving the application.",
+                ),
+            ),
+        )
+        plan, _ = source_contract(evidence)
+        task = plan.plan.tasks[0]
+        profile = build_test_profile()
+        delivered = reuse_approved_preview(profiled_project(500), evidence)
+        saved = reuse_approved_preview(profiled_project(), evidence)
+        suite = verification()
+        prior = BuildBundle(
+            prompt_version="unit",
+            inputs=input_manifest(evidence),
+            status="checks_passed",
+            project=delivered,
+            verification=suite,
+            checks=[check()],
+            model_calls=0,
+            latency_ms=0,
+            workspace_key=uuid4().hex,
+            runtime=profile,
+        )
+        fixture = suite.model_copy(deep=True)
+        fixture.files[0].content += "\n# Retain the reviewed setup.\n"
+        failed = prior.model_copy(
+            update={
+                "status": "checks_failed",
+                "project": saved,
+                "verification": fixture,
+                "verification_policy_sha256": "old-feedback-policy",
+            }
+        )
+        seed_id = str(uuid4())
+        scope = TaskBuildScope(
+            task,
+            (task.task_id,),
+            previous=prior,
+            revision_fingerprint="updated",
+            revision_seed=(seed_id, failed),
+        )
+        prefix = "core.v1.services.build.drafting."
+        with (
+            TemporaryDirectory() as temp,
+            patch(prefix + "image_identity", AsyncMock(return_value="sha256:test")),
+            patch(
+                prefix + "_prepare_verification", AsyncMock(return_value=(fixture, []))
+            ) as prepare,
+            patch(prefix + "code_with_tools", AsyncMock(return_value=saved)) as coder,
+            patch(
+                prefix + "DockerBuildRunner.check", AsyncMock(return_value=check())
+            ) as native,
+            patch(
+                prefix + "_review_build_attempt", AsyncMock(return_value=True)
+            ) as reviewer,
+        ):
+            result = await draft_build(
+                ProfiledBuildProvider([]),
+                evidence,
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[profile],
+                    AIAE_BUILD_ROOT=Path(temp),
+                    AIAE_BUILD_AGENT_ENABLED=True,
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+                task_scope=scope,
+            )
+        self.assertEqual(prepare.await_args.args[3].verification, fixture)
+        self.assertIsNone(prepare.await_args.args[3].verification_policy_sha256)
+        coder.assert_not_awaited()
+        native.assert_awaited_once()
+        self.assertEqual(result.output.project.files, saved.files)
+        self.assertEqual(result.output.verification.files, fixture.files)
+        reviewer.assert_awaited_once()
+        self.assertEqual(reviewer.await_args.args[5], evidence.review_messages)
+        self.assertEqual(
+            result.output.task_execution.revision_seed_artifact_id, seed_id
+        )
+        self.assertEqual(result.output.status, "checks_passed")
 
     async def test_finished_source_revision_cannot_pass_on_original_frozen_product(
         self,

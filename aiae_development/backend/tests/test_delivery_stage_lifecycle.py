@@ -1,7 +1,7 @@
 """Rollback-isolated API tests for architecture, data import, review and metrics."""
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -858,15 +858,13 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
                 (run.status, run.current_step), ("queued", "stage_retry_scheduled")
             )
             self.assertTrue(run.request_payload["_recovery_checkpoint_id"])
-            self.assertGreater(run.lease_expires_at, datetime.now(UTC))
+            self.assertIsNone(run.lease_expires_at)
             first_drafts = len(requested_drafts)
-            run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
-            await self.session.commit()
             await worker.run_once()
         await self.session.refresh(run)
         self.assertEqual(
             (run.status, run.error_code, run.attempt_count),
-            ("failed", "provider_invalid_response", 2),
+            ("queued", None, 2),
         )
         self.assertEqual(
             sum(req.response_schema is SyntheticDataset for req in requested_drafts), 1
@@ -880,7 +878,7 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
                 select(AgentRunEvent.event_type).where(AgentRunEvent.run_id == run.id)
             )
         )
-        self.assertEqual(events.count("stage_retry_scheduled"), 1)
+        self.assertEqual(events.count("stage_retry_scheduled"), 2)
         self.assertNotIn("synthetic_data_completed", progress)
         self.assertFalse(
             any(

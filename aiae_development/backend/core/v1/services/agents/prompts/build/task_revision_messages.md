@@ -9,3 +9,17 @@
 Select existing feature tasks only for corrections still evidenced in the current source. Use approved task ownership and treat prior test status as evidence for its own run:
 {previous_project}
 <!-- /prompt -->
+
+## Assign correction owners
+
+<!-- Purpose: Allocates a subset of recorded obligations without expanding the selected development scope. -->
+<!-- prompt: assign_correction_owners -->
+For each listed correction property, select an owner from the supplied current task
+assignments or integrated_review. Use the exact reviewer quotation, task outcomes
+and native case links. Assign a task only when its evidenced current change addresses
+that correction. For a shared change choose the selected task that can establish the
+complete result after its prerequisites. Use integrated_review for earlier findings
+retained as regression coverage or when the supplied assignments do not establish a
+current task owner. The final integrated build must verify every listed correction on
+its actual source and protected suite, including every integrated_review row.
+<!-- /prompt -->

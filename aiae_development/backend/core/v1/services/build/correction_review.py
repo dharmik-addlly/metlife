@@ -122,6 +122,10 @@ class CorrectionCriteria(BuildModel):
 
     criteria: list[CorrectionCriterion]
 
+    def digest(self) -> str:
+        """Bind review assignments to exactly this ordered obligation inventory."""
+        return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
+
 
 class _MissingFixtureCases(ValueError):
     """A directly requested native fixture has no independent review assignment."""
@@ -360,6 +364,29 @@ def corrective_review_schema(criteria: CorrectionCriteria) -> type[CorrectiveRev
         __base__=CorrectiveReview,
         __config__=ConfigDict(from_attributes=True),
         correction_checks=(list[check_type], ...),
+    )
+
+
+async def revision_catalog(
+    provider: AIProvider,
+    request: AIRequest,
+    feedback: tuple[AIMessage, ...],
+    case_ids: set[str],
+    root: Path | None,
+) -> CorrectionCriteria:
+    """Use one whole-application inventory for routing and integrated review."""
+    return await correction_criteria(
+        provider,
+        replace(
+            request,
+            model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
+            sources=tuple(
+                s for s in request.sources if s.category != "build_task_scope"
+            ),
+        ),
+        feedback,
+        native_case_ids=case_ids,
+        root=root,
     )
 
 

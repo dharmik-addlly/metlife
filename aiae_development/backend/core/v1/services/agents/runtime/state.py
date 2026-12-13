@@ -136,6 +136,14 @@ class ContextAgentState(TypedDict, total=False):
 ResultT = TypeVar("ResultT")
 
 
+@dataclass
+class BuildRetryOrigin:
+    """Bind a plain retry to the failed graph state it was authorized to resume."""
+
+    checkpoint_id: str | None = None
+    prior_command: str | None = None
+
+
 @dataclass(slots=True)
 class AgentResultSink:
     """Hold response objects for one request without checkpointing them."""
@@ -168,6 +176,7 @@ class AgentRuntimeContext:
     correlation_id: UUID
     results: AgentResultSink
     approved_plan_id: UUID | None = None
+    agent_run_id: UUID | None = None
 
 
 def create_context_state(

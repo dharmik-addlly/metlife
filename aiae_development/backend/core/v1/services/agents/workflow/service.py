@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.graph import AgentGraphManager
 from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.runtime.state import BuildRetryOrigin
 from core.v1.services.agents.workflow.code_commands import CodeCommandPreparer
 from core.v1.services.agents.workflow.code_stream import CodeStreamPreparer
 from core.v1.services.agents.workflow.context import ContextInvocation
@@ -76,9 +77,11 @@ class AgentWorkflowService(
         correlation_id: UUID,
         conversation_resolved: Callable[[UUID], None] | None = None,
         approved_plan_id: UUID | None = None,
+        agent_run_id: UUID | None = None,
         recovery_checkpoint_id: str | None = None,
         resume_interrupted_build: bool = False,
         revision_approval_id: UUID | None = None,
+        build_retry_origin: BuildRetryOrigin | None = None,
     ) -> PreparedAgentStream:
         """Prepare stream for the next backend operation."""
         if isinstance(
@@ -207,6 +210,8 @@ class AgentWorkflowService(
                 request_message_id=accepted_message_id,
             )
             runtime = invocation.runtime
+            if agent_run_id is not None:
+                runtime = replace(runtime, agent_run_id=agent_run_id)
             if isinstance(payload, ChatAction):
                 invocation.state["review_intent"] = payload.review_intent
                 invocation.state["review_section_kind"] = payload.section_kind
@@ -265,6 +270,11 @@ class AgentWorkflowService(
                     invocation.state,
                     runtime,
                     recovery_checkpoint_id=recovery_checkpoint_id,
+                    **(
+                        {"build_retry_origin": build_retry_origin}
+                        if build_retry_origin
+                        else {}
+                    ),
                     **(
                         {"revision_approval_id": revision_approval_id}
                         if revision_approval_id

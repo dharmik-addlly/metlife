@@ -40,6 +40,10 @@ def build_review_scope(
         if scope
         else {t.task_id for t in plan.tasks}
     )
+    if scope and scope.revision_review:
+        # Scheduled sibling outcomes are assessed at their own checkpoint and
+        # again on the integrated source. The native regression suite stays full.
+        active.difference_update(scope.revision_review.pending_task_ids)
     outcomes = {
         f"{task.task_id}-OUT-{index:03d}": Outcome(
             criterion=text, paths=paths.get(task.task_id, [])

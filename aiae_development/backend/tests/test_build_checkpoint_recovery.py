@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
@@ -383,6 +384,92 @@ class BuildCheckpointRecoveryTests(unittest.TestCase):
                     )
                     save_snapshot(prior, candidate)
                     self.assertIsNone(recover().verification)
+
+    def test_command_reclaim_rechecks_its_measured_source_and_revised_fixture(self):
+        owner = uuid4()
+        request = initial_request(build_evidence())
+        source, baseline, runtime = project(), verification(), build_test_profile()
+        revised = baseline.model_copy(deep=True)
+        revised.files[0].content += "\n# Independently revised setup.\n"
+        change = VerificationRevision(
+            previous_sha256=files_hash(baseline.files),
+            revised_sha256=files_hash(revised.files),
+            changed_paths=[revised.files[0].path],
+            explanation="Use the configured fixture.",
+        )
+        measured = check().model_copy(
+            update={
+                "project_sha256": files_hash(source.files),
+                "verification_sha256": change.revised_sha256,
+            }
+        )
+        original = BuildCheckpoint(
+            workspace_key=uuid4().hex,
+            agent_run_id=owner,
+            phase="assessment",
+            project=source,
+            verification=revised,
+            verification_revisions=[change],
+            checks=[measured],
+            verification_policy_sha256="previous-policy",
+        )
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            config = BuildConfig(_env_file=None, AIAE_BUILD_ROOT=root)
+            reference = source_reference_path(
+                root,
+                {"version": "v1", "command": str(owner), "origin": "approved-head"},
+            )
+
+            def lookup(instructions, run_id):
+                return _recover_build_attempt(
+                    replace(request, system_instruction=instructions),
+                    runtime,
+                    config,
+                    measured.image_id,
+                    None,
+                    reference,
+                    (baseline, []),
+                    {"TC-001"},
+                    agent_run_id=run_id,
+                )
+
+            prior, _, _ = lookup("old policy", owner)
+            save_snapshot(prior, original)
+            save_source_reference(reference, prior)
+            current, state, _ = lookup("updated policy", owner)
+            self.assertNotEqual(prior, current)
+            self.assertEqual(state.agent_run_id, owner)
+            self.assertEqual(
+                (state.project, state.verification, state.verification_revisions),
+                (source, revised, [change]),
+            )
+            self.assertEqual(state.phase, "checks")
+            self.assertTrue(state.requires_fresh_check)
+            self.assertNotEqual(state.workspace_key, original.workspace_key)
+            self.assertEqual(
+                (state.checks, state.reviews, state.diagnoses), ([], [], [])
+            )
+            self.assertIsNone(state.verification_policy_sha256)
+            self.assertIsNone(state.native_receipt_origin)
+            self.assertTrue(prior.exists())
+            other, missing, _ = lookup("updated policy", uuid4())
+            self.assertNotEqual(current, other)
+            self.assertIsNone(missing)
+            for ineligible in (
+                original.model_copy(update={"agent_run_id": None}),
+                original.model_copy(update={"checks": []}),
+                original.model_copy(
+                    update={
+                        "checks": [
+                            measured.model_copy(update={"project_sha256": "different"})
+                        ]
+                    }
+                ),
+                original.model_copy(update={"verification_revisions": []}),
+            ):
+                save_snapshot(prior, ineligible)
+                self.assertIsNone(lookup("updated policy", owner)[1])
 
     def test_exact_current_checkpoint_takes_priority(self):
         with TemporaryDirectory() as directory:

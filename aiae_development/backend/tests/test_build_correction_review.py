@@ -1,5 +1,6 @@
 """Reject correction closure without complete, current-source evidence."""
 
+import hashlib
 import json
 import unittest
 from dataclasses import replace
@@ -33,6 +34,7 @@ from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import (
     BuildProject,
     ProjectFile,
+    RevisionReviewScope,
     TaskBuildExecution,
     VerificationFileRepair,
 )
@@ -374,6 +376,199 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
             proof[0]["evidence"],
             [{"path": "verification/test_http.py", "quote": after}],
         )
+
+    async def test_revision_assigns_corrections_without_closing_the_integrated_gate(
+        self,
+    ):
+        evidence = build_evidence(
+            requirements={"REQ-001": "Read records", "REQ-002": "Export records"},
+            cases={"TC-001": "REQ-001: Read", "TC-002": "REQ-002: Export"},
+        )
+        request = initial_request(evidence)
+        candidate, suite = project(), verification()
+        candidate.tasks.append(
+            candidate.tasks[0].model_copy(
+                update={"task_id": "TASK-002", "requirement_ids": ["REQ-002"]}
+            )
+        )
+        result = check().model_copy(
+            update={
+                "project_sha256": files_hash(candidate.files),
+                "verification_sha256": files_hash(suite.files),
+            }
+        )
+        feedback = (
+            AIMessage(role="user", text="Correct record reading and missing export."),
+        )
+        catalog = CorrectionCriteria(
+            criteria=[
+                CorrectionCriterion(
+                    criterion_id="COR-001",
+                    feedback_quote="record reading",
+                    obligation="Read a record.",
+                ),
+                CorrectionCriterion(
+                    criterion_id="COR-002",
+                    feedback_quote="missing export",
+                    obligation="Export the records.",
+                ),
+                CorrectionCriterion(
+                    criterion_id="COR-003",
+                    feedback_quote="record",
+                    obligation="Keep an earlier regression covered.",
+                ),
+            ]
+        )
+        allocation = RevisionReviewScope(
+            catalog_sha256=hashlib.sha256(
+                catalog.model_dump_json().encode()
+            ).hexdigest(),
+            owners={"COR-001": "TASK-001", "COR-002": "TASK-002", "COR-003": None},
+            pending_task_ids=["TASK-002"],
+        )
+        for final, fixed, new_regression in [
+            (False, False, False),
+            (False, False, True),
+            (True, False, False),
+            (True, True, False),
+        ]:
+            with self.subTest(final=final, fixed=fixed, regression=new_regression):
+                scope = allocation.model_copy(
+                    update={"pending_task_ids": [] if final else ["TASK-002"]}
+                )
+                task = TaskBuildExecution(
+                    task_id="TASK-002" if final else "TASK-001",
+                    title="Revision",
+                    requirement_ids=["REQ-001", "REQ-002"],
+                    mode="revision",
+                    completed_task_ids=["TASK-001", "TASK-002"],
+                    active_test_ids=["TC-001", "TC-002"],
+                    pending_test_ids=[],
+                    revision_review=scope,
+                )
+                current = replace(
+                    request,
+                    sources=(
+                        *request.sources,
+                        replace(
+                            request.sources[0],
+                            category="build_task_scope",
+                            content=task.model_dump_json(),
+                        ),
+                    ),
+                )
+
+                async def respond(
+                    operation, final=final, fixed=fixed, new_regression=new_regression
+                ):
+                    if issubclass(operation.response_schema, CorrectiveReview):
+                        assigned = [
+                            item
+                            for item in catalog.criteria
+                            if item.criterion_id == "COR-001" or final
+                        ]
+                        data = operation.messages[-1].text
+                        for item in catalog.criteria:
+                            self.assertEqual(
+                                item.criterion_id in data, item in assigned
+                            )
+                        self.assertEqual(
+                            "Export the records." in operation.system_instruction,
+                            not final,
+                        )
+                        response = CorrectiveReview(
+                            verdict="ready",
+                            summary="Evidence checked.",
+                            correction_checks=[
+                                CorrectionCheck(
+                                    criterion_id=item.criterion_id,
+                                    status="open"
+                                    if item.criterion_id == "COR-003" and not fixed
+                                    else "resolved",
+                                    rationale="Checked the public behavior.",
+                                    evidence=[
+                                        CorrectionEvidence(
+                                            path="app.py",
+                                            quote=reviewed_outcome().quote,
+                                        )
+                                    ],
+                                )
+                                for item in assigned
+                            ],
+                        )
+                    else:
+                        self.assertEqual(
+                            "Export the records." in operation.system_instruction,
+                            not final,
+                        )
+                        response = CodeReviewAssessment(
+                            verdict="needs_attention" if new_regression else "ready",
+                            summary="Reviewed current changes.",
+                            findings=[
+                                dict(
+                                    path="app.py",
+                                    severity="high",
+                                    evidence="New failure on the active route",
+                                    recommendation="Restore route",
+                                )
+                            ]
+                            if new_regression
+                            else [],
+                            outcome_checks=[
+                                reviewed_outcome(),
+                                *(
+                                    [
+                                        reviewed_outcome().model_copy(
+                                            update={"outcome_id": "TASK-002-OUT-001"}
+                                        )
+                                    ]
+                                    if final
+                                    else []
+                                ),
+                            ],
+                        )
+                    return _agent_result(response, "independent-review")
+
+                provider = AsyncMock()
+                provider.generate.side_effect = respond
+                with patch(
+                    "core.v1.services.build.correction_review.revision_catalog",
+                    AsyncMock(return_value=catalog),
+                ):
+                    review, accepted = await review_candidate(
+                        provider,
+                        current,
+                        candidate,
+                        result,
+                        suite,
+                        review_messages=feedback,
+                    )
+                self.assertEqual(accepted, (not final or fixed) and not new_regression)
+                rows = {row["criterion_id"]: row for row in review.correction_checks}
+                self.assertEqual(rows["COR-002"]["owner_task_id"], "TASK-002")
+                self.assertEqual(
+                    rows["COR-003"]["status"],
+                    "resolved" if fixed else "open" if final else "pending",
+                )
+                self.assertEqual(
+                    review.revision_contract_sha256,
+                    scope.receipt_identity(result.verification_sha256),
+                )
+                if final and fixed:
+                    self.assertTrue(scope.covers(review.correction_checks))
+                    self.assertIsNone(rows["COR-003"]["owner_task_id"])
+                    missing_owner = [dict(row) for row in review.correction_checks]
+                    next(
+                        row for row in missing_owner if row["criterion_id"] == "COR-003"
+                    ).pop("owner_task_id")
+                    self.assertFalse(scope.covers(missing_owner))
+                if not final:
+                    integrated = scope.model_copy(update={"pending_task_ids": []})
+                    self.assertFalse(integrated.covers(review.correction_checks))
+                    self.assertNotEqual(
+                        review.revision_contract_sha256,
+                        integrated.receipt_identity(result.verification_sha256),
+                    )
 
     async def test_initial_task_reconciles_only_corrections_assigned_to_it(self):
         request = initial_request(build_evidence())

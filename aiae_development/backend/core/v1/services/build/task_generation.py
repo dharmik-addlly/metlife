@@ -23,11 +23,19 @@ from core.v1.integrations.github.client import GitHubClient
 from core.v1.services.agents.runtime.contracts import AIProvider, AIResult, AISource
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.build.checkpoint import retire_workspace
-from core.v1.services.build.drafting import can_repair_verification, draft_build
+from core.v1.services.build.drafting import can_repair_saved_verification, draft_build
 from core.v1.services.build.parallel_tasks import IndependentTasks
-from core.v1.services.build.schemas import BuildBundle, TaskBuildResult
+from core.v1.services.build.schemas import (
+    BuildBundle,
+    RevisionReviewScope,
+    TaskBuildResult,
+)
 from core.v1.services.build.task_handoff import retire_task_handoff
-from core.v1.services.build.task_revision import revision_selection
+from core.v1.services.build.task_revision import (
+    failed_revision_seed,
+    revision_baseline_digest,
+    revision_selection,
+)
 from core.v1.services.build.task_scope import RequestedSourceChange, TaskBuildScope
 from core.v1.services.build.validation import (
     files_hash,
@@ -38,7 +46,11 @@ from core.v1.services.build.validation import (
     task_is_runnable,
 )
 from core.v1.services.github.delivery import deliver_build, delivery_status
-from core.v1.services.github.source_snapshot import bound_source
+from core.v1.services.github.source_snapshot import (
+    bound_source,
+    require_development_head,
+)
+from core.v1.services.github.task_delivery import merged_revision_history
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable
 from core.v1.services.lifecycle.evidence_queries import latest_artifact_object
 from core.v1.services.lifecycle.evidence_service import (
@@ -214,25 +226,37 @@ def _can_retry_source_failure(bundle: BuildBundle) -> bool:
     )
 
 
-def _saved_task_failure(
-    task_id: str, artifact_id: UUID, bundle: BuildBundle, settings: BuildConfig
+def saved_build_failure(
+    task_id: str | None, artifact_id: UUID, bundle: BuildBundle, settings: BuildConfig
 ) -> BuildChecksFailedError:
-    """Let the worker resume an actionable saved defect once per distinct outcome."""
-    message = (
-        f"{task_id} did not pass its checks or review. Inspect /build-tasks/"
-        f"{artifact_id}"
+    """Identify a source-bound repair and stable evidence for worker backoff."""
+    failure = BuildChecksFailedError(
+        "Build is paused for technical review. Your work is saved.",
+        task_id=task_id,
+        artifact_id=str(artifact_id),
     )
     check = bundle.checks[-1]
     if (
-        not settings.AIAE_BUILD_REPAIRS
-        or bundle.status != "checks_failed"
+        bundle.status != "checks_failed"
         or check.purpose != "baseline"
-        or check.timed_out
         or check.project_sha256 != files_hash(bundle.project.files)
         or check.verification_sha256 != files_hash(bundle.verification.files)
     ):
-        return BuildChecksFailedError(message)
-    if check.passed:
+        return failure
+    diagnosis = bundle.diagnoses[-1] if bundle.diagnoses else None
+    if not check.passed and diagnosis and diagnosis.category == "transient":
+        # Recheck a temporary runner failure on the same isolated source. This
+        # consumes no application edit and remains eligible when edits are disabled.
+        category = "transient"
+        targets = {check.runtime_id}
+    elif check.timed_out or not settings.AIAE_BUILD_REPAIRS:
+        return failure
+    elif can_repair_saved_verification(bundle, settings):
+        category = "verification"
+        targets = set(check.failed_test_names) | set(
+            bundle.diagnoses[-1].affected_paths
+        )
+    elif check.passed:
         review = bundle.reviews[-1] if bundle.reviews else None
         if (
             review is None
@@ -240,7 +264,7 @@ def _saved_task_failure(
             or review.attempt != check.attempt
             or review.assessment.verdict != "needs_attention"
         ):
-            return BuildChecksFailedError(message)
+            return failure
         category = "review"
         targets = (
             {
@@ -261,34 +285,45 @@ def _saved_task_failure(
             }
         )
     else:
-        diagnosis = bundle.diagnoses[-1] if bundle.diagnoses else None
-        if diagnosis is None or not (
-            diagnosis.category == "application"
-            or (
-                diagnosis.category == "verification"
-                and can_repair_verification(
-                    bundle.verification_revisions,
-                    task_id,
-                    settings,
-                    diagnosis.affected_paths,
-                )
-            )
-        ):
-            return BuildChecksFailedError(message)
+        if diagnosis is None or diagnosis.category != "application":
+            return failure
         category = diagnosis.category
         targets = set(check.failed_test_names) | set(diagnosis.affected_paths)
     if not targets:
-        return BuildChecksFailedError(message)
+        return failure
     # Exclude provider wording, attempt and artifact IDs so replay or a new
-    # description cannot turn the same defect into an unlimited repair loop.
+    # description cannot bypass backoff for the same defect.
     repair_key = hashlib.sha256(
         json.dumps([task_id, category, sorted(targets)]).encode()
     ).hexdigest()
     candidate_key = hashlib.sha256(
         f"{task_id}:{check.project_sha256}:{check.verification_sha256}".encode()
     ).hexdigest()
-    return BuildChecksFailedError(
-        message, repair_key=repair_key, candidate_key=candidate_key
+    failure.repair_key = repair_key
+    failure.candidate_key = candidate_key
+    return failure
+
+
+def _reviewed_revision(bundle: BuildBundle, scope: RevisionReviewScope) -> bool:
+    """Require assigned results on the current checked source before delivery."""
+    if not scope.owners:
+        return True
+    return bool(
+        bundle.reviews
+        and bundle.checks[-1].passed
+        and bundle.reviews[-1].assessment.verdict == "ready"
+        and bundle.reviews[-1].assessment.outcome_checks
+        and not any(
+            item.severity in {"medium", "high"}
+            for item in bundle.reviews[-1].assessment.findings
+        )
+        and bundle.reviews[-1].project_sha256 == files_hash(bundle.project.files)
+        and bundle.checks[-1].verification_sha256
+        == files_hash(bundle.verification.files)
+        and bundle.reviews[-1].attempt == bundle.checks[-1].attempt
+        and bundle.reviews[-1].revision_contract_sha256
+        == scope.receipt_identity(bundle.checks[-1].verification_sha256)
+        and scope.covers(bundle.reviews[-1].correction_checks)
     )
 
 
@@ -305,6 +340,7 @@ async def draft_task_series(
     progress: ProgressReporter | None = None,
     *,
     after_plan_approval: bool = False,
+    agent_run_id: UUID | None = None,
 ) -> AIResult[BuildBundle]:
     """Integrate checked tasks and resume independent work around failed checks."""
     started = perf_counter()
@@ -375,13 +411,21 @@ async def draft_task_series(
                     task_id=planned.task_id,
                 )
         return result
+    revision_history = records
     rejected_sha = None
     source_changes = {}
     if full_prior and evidence.review_messages and full_prior.task_results:
         revision = True
-        selection = await revision_selection(
+        selection, catalog = await revision_selection(
             provider, evidence, full_prior, plan, settings.AIAE_BUILD_ROOT
         )
+        catalog_sha = catalog.digest()
+        owners = {
+            cid: target.task_id
+            for target in selection.targets
+            for cid in target.correction_ids
+        }
+        owners.update(dict.fromkeys(selection.integrated_correction_ids))
         rejected_sha = files_hash(full_prior.project.files)
         source_changes = {
             target.task_id: RequestedSourceChange(rejected_sha, target.feedback_quote)
@@ -426,6 +470,15 @@ async def draft_task_series(
         ) as independent,
     ):
         client = GitHubClient(git_settings, http)
+        restored_head = None
+        if revision and use_git and previous and summaries:
+            previous, merged = await merged_revision_history(
+                session, system_id, evidence.system_version_id, bound, previous, storage
+            )
+            if merged:
+                restored_head = merged[-1].merge_sha
+                await require_development_head(client, bound, restored_head)
+                summaries.extend(merged)
         baseline_files = ()
         first_record = records.get(scheduled[0].task_id) if scheduled else None
         if (
@@ -481,16 +534,50 @@ async def draft_task_series(
                 raise ConflictError("No dependency-ready approved task is available.")
             if bound is not None:
                 await session.refresh(bound)
+            if restored_head and bound.base_sha != summaries[-1].merge_sha:
+                raise ConflictError("Development changed during the Build revision.")
             existing = records.get(ready.task_id)
             source_change = source_changes.get(ready.task_id)
+            revision_review = (
+                RevisionReviewScope(
+                    catalog_sha256=catalog_sha,
+                    owners=owners,
+                    pending_task_ids=[
+                        t.task_id
+                        for t in scheduled
+                        if t.task_id != ready.task_id and t.task_id not in delivered
+                    ],
+                )
+                if revision
+                else None
+            )
             protect_source = source_change is not None or any(
                 key in source_changes for key in delivered
             )
             stale_pass = (
                 existing is not None
                 and existing[1].status == "checks_passed"
-                and protect_source
-                and files_hash(existing[1].project.files) == rejected_sha
+                and (
+                    (
+                        restored_head
+                        and previous
+                        and existing[1].task_execution.base_sha != bound.base_sha
+                        and files_hash(existing[1].project.files)
+                        != files_hash(previous.project.files)
+                    )
+                    or (
+                        protect_source
+                        and files_hash(existing[1].project.files) == rejected_sha
+                    )
+                    or (
+                        revision_review
+                        and (
+                            existing[1].task_execution.revision_review
+                            != revision_review
+                            or not _reviewed_revision(existing[1], revision_review)
+                        )
+                    )
+                )
             )
             if existing and existing[1].status == "checks_passed" and not stale_pass:
                 artifact_id, bundle = existing
@@ -511,6 +598,56 @@ async def draft_task_series(
                     and metadata.completed_task_ids == completed
                     and (bound is None or metadata.base_sha == bound.base_sha)
                 }
+                baseline_digest = None
+                seed = None
+                if revision and evidence.prior and previous:
+                    ancestor = (
+                        previous_id
+                        if delivered
+                        else summaries[-1].artifact_id
+                        if restored_head
+                        else str(evidence.prior.artifact_id)
+                    )
+                    assert ancestor is not None
+                    baseline_digest = revision_baseline_digest(
+                        evidence,
+                        previous,
+                        ancestor,
+                        bound if use_git else None,
+                        ready.task_id,
+                    )
+                    if ready.task_id in saved_retries:
+                        # A same-feedback legacy retry may continue as before; its
+                        # original branch and integrated baseline remain unknown.
+                        metadata = saved_retries[ready.task_id].task_execution
+                        assert metadata is not None
+                        if (
+                            metadata.revision_baseline_sha256 is None
+                            and not restored_head
+                        ):
+                            baseline_digest = None
+                        elif metadata.revision_baseline_sha256 != baseline_digest:
+                            del saved_retries[ready.task_id]
+                    if existing is None:
+                        seed = failed_revision_seed(
+                            revision_history.get(ready.task_id),
+                            baseline_digest,
+                            evidence.fingerprint,
+                            ready.task_id,
+                            previous,
+                        )
+                rationale = selection.rationale if revision else None
+                if revision_review and catalog.criteria:
+                    assigned = [
+                        item.obligation
+                        for item in catalog.criteria
+                        if owners[item.criterion_id] == ready.task_id
+                    ]
+                    if assigned:
+                        rationale += (
+                            "\nCorrections assigned to this task:\n"
+                            + "\n".join(assigned)
+                        )
                 scope = TaskBuildScope(
                     task=ready,
                     completed_task_ids=tuple(completed),
@@ -520,8 +657,15 @@ async def draft_task_series(
                     else previous_id,
                     base_sha=bound.base_sha if bound is not None else None,
                     revision_fingerprint=evidence.fingerprint if revision else None,
-                    revision_rationale=selection.rationale if revision else None,
+                    revision_rationale=rationale,
                     requested_source_change=source_change,
+                    revision_review=revision_review,
+                    revision_baseline_sha256=baseline_digest,
+                    revision_seed=seed,
+                    requalify_integrated_source=bool(
+                        restored_head and (not delivered or stale_pass)
+                    ),
+                    agent_run_id=agent_run_id,
                     verification_seed=existing[1]
                     if stale_pass
                     and previous is not None
@@ -593,6 +737,21 @@ async def draft_task_series(
                         raise BuildChecksFailedError(
                             "Source correction left the rejected application unchanged."
                         )
+                    if (
+                        revision_review
+                        and result.output.status == "checks_passed"
+                        and not _reviewed_revision(result.output, revision_review)
+                    ):
+                        raise BuildChecksFailedError(
+                            "The revision is missing its assigned correction review.",
+                            task_id=ready.task_id,
+                            repair_key=hashlib.sha256(
+                                f"{ready.task_id}:{revision_review.catalog_sha256}:review".encode()
+                            ).hexdigest(),
+                            candidate_key=hashlib.sha256(
+                                f"{ready.task_id}:{files_hash(result.output.project.files)}:{files_hash(result.output.verification.files)}".encode()
+                            ).hexdigest(),
+                        )
                 except BaseException as error:
                     if revision or not _task_response_error(error):
                         await fail_provider(session, handle, error)
@@ -643,7 +802,7 @@ async def draft_task_series(
                         task_id=ready.task_id,
                     )
                     continue
-                failure = _saved_task_failure(
+                failure = saved_build_failure(
                     ready.task_id, artifact_id, bundle, settings
                 )
                 if revision:
@@ -668,6 +827,8 @@ async def draft_task_series(
                 and last_delivery.source_sha256 == files_hash(bundle.project.files)
             ):
                 # The checked source already has a delivery receipt on this head.
+                if restored_head and last_delivery.merge_sha == restored_head:
+                    await require_development_head(client, bound, restored_head)
                 delivered.append(ready.task_id)
                 bundles.append(bundle)
                 previous, previous_id = bundle, str(artifact_id)

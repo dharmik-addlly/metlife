@@ -7,10 +7,9 @@ cannot commit, roll back, or otherwise interfere with long-running business work
 import asyncio
 import logging
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from core.v1.services.agents.jobs.build_runs import (
     is_build_execution,
@@ -18,7 +17,7 @@ from core.v1.services.agents.jobs.build_runs import (
 )
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
-from model.database.v1 import AgentRun, AgentRunEvent, Approval
+from model.database.v1 import AgentRun, Approval
 from utils.v1.connections import DatabaseManager
 from utils.v1.enum import ApprovalStatus, ContextDecision, LifecycleStage, ReviewGate
 from utils.v1.errors import (
@@ -28,7 +27,6 @@ from utils.v1.errors import (
     ConversationBusyError,
     DomainError,
     ProviderUnavailableError,
-    SavedBuildRepairError,
     error_path,
 )
 
@@ -203,7 +201,6 @@ class AgentRunWorkerState:
                     run,
                     "stage_retry_scheduled",
                     "Trying to save your approval again. No action is needed.",
-                    eligible_at=datetime.now(UTC) + timedelta(seconds=2),
                 )
                 await session.commit()
                 return
@@ -217,7 +214,6 @@ class AgentRunWorkerState:
                     run,
                     "build_resumed",
                     "Waiting for the previous worker to release the build.",
-                    eligible_at=datetime.now(UTC) + timedelta(seconds=15),
                 )
                 await session.commit()
                 return
@@ -262,111 +258,52 @@ class AgentRunWorkerState:
                     session, run, "waiting_human", error_code="build_decision_required"
                 )
                 return
+            repair_key = candidate_key = None
+            if isinstance(error, BuildChecksFailedError):
+                repair_key, candidate_key = error.repair_key, error.candidate_key
+            provider_retry = isinstance(error, ProviderUnavailableError) and (
+                error.recoverable
+                or error.error_code
+                in {"provider_invalid_response", "provider_output_truncated"}
+            )
             if (
                 is_build
                 and run.conversation_id
-                and isinstance(error, BuildChecksFailedError)
-                and error.repair_key
-                and error.candidate_key
+                and ((repair_key and candidate_key) or provider_retry)
             ):
-                prior_attempt = await session.scalar(
-                    select(AgentRunEvent.id)
-                    .where(
-                        AgentRunEvent.run_id == run.id,
-                        AgentRunEvent.event_type == "build_retry_scheduled",
-                        (
-                            AgentRunEvent.payload["repair_key"].as_string()
-                            == error.repair_key
-                        )
-                        | (
-                            AgentRunEvent.payload["candidate_key"].as_string()
-                            == error.candidate_key
-                        ),
-                    )
-                    .limit(1)
+                await AgentRunStore.requeue(
+                    session,
+                    run,
+                    "build_retry_scheduled",
+                    "AIAE is continuing the build from the saved checks."
+                    if repair_key
+                    else "AIAE is retrying the build.",
+                    error_code=error_code,
+                    repair_key=repair_key,
+                    candidate_key=candidate_key,
                 )
-                if prior_attempt is None:
-                    await AgentRunStore.requeue(
-                        session,
-                        run,
-                        "build_retry_scheduled",
-                        "AIAE is continuing the build from the saved checks.",
-                        error_code=error.error_code,
-                        repair_key=error.repair_key,
-                        candidate_key=error.candidate_key,
-                    )
-                    await session.commit()
-                    return
-            if isinstance(error, ProviderUnavailableError) and error.recoverable:
-                checkpoint = (
-                    error.recovery_checkpoint_id
-                    if run.conversation_id and not is_build
-                    else None
+                await session.commit()
+                return
+            if (
+                not is_build
+                and run.conversation_id
+                and isinstance(error, ProviderUnavailableError)
+                and error.retryable_generation
+                and (checkpoint := error.recovery_checkpoint_id)
+            ):
+                run.request_payload = {
+                    **run.request_payload,
+                    "_recovery_checkpoint_id": checkpoint,
+                }
+                await AgentRunStore.requeue(
+                    session,
+                    run,
+                    "stage_retry_scheduled",
+                    "AIAE is preparing to resume this step automatically.",
+                    error_code=error_code,
                 )
-                build_retry = is_build and (
-                    not error.recoverable_response
-                    or isinstance(error, SavedBuildRepairError)
-                )
-                if checkpoint or build_retry:
-                    event = (
-                        "build_retry_scheduled"
-                        if build_retry
-                        else "stage_retry_scheduled"
-                    )
-                    # A second, longer cooldown helps temporary provider outages.
-                    # Invalid model verdicts keep the smaller recovery budget.
-                    delays = (15,) if error.recoverable_response else (15, 60)
-                    retry_count = (
-                        select(func.count())
-                        .select_from(AgentRunEvent)
-                        .where(
-                            AgentRunEvent.run_id == run.id,
-                            AgentRunEvent.event_type == event,
-                            AgentRunEvent.payload["repair_key"].as_string().is_(None),
-                        )
-                    )
-                    if build_retry:
-                        # A resumed graph may replay an earlier task's completion.
-                        # Only its first completion advances durable build progress.
-                        task_id = AgentRunEvent.payload["task_id"].as_string()
-                        first_completion = func.min(AgentRunEvent.sequence)
-                        last_progress = await session.scalar(
-                            select(first_completion)
-                            .where(
-                                AgentRunEvent.run_id == run.id,
-                                AgentRunEvent.event_type == "workflow_progress",
-                                AgentRunEvent.payload["step"].as_string()
-                                == "task_completed",
-                                task_id.is_not(None),
-                                task_id != "",
-                            )
-                            .group_by(task_id)
-                            .order_by(first_completion.desc())
-                            .limit(1)
-                        )
-                        retry_count = retry_count.where(
-                            AgentRunEvent.sequence > (last_progress or 0)
-                        )
-                    retries = await session.scalar(retry_count)
-                    if retries < len(delays):
-                        delay = delays[retries]
-                        if checkpoint:
-                            run.request_payload = {
-                                **run.request_payload,
-                                "_recovery_checkpoint_id": checkpoint,
-                            }
-                        await AgentRunStore.requeue(
-                            session,
-                            run,
-                            event,
-                            f"Retrying the build in {delay} seconds."
-                            if build_retry
-                            else "AIAE is preparing to resume this step automatically.",
-                            eligible_at=datetime.now(UTC) + timedelta(seconds=delay),
-                            error_code=error_code,
-                        )
-                        await session.commit()
-                        return
+                await session.commit()
+                return
             await AgentRunStore.append(
                 session,
                 run,
@@ -375,6 +312,13 @@ class AgentRunWorkerState:
                     "system_id": str(run.system_id),
                     "run_id": str(run.id),
                     "error_code": error_code,
+                    **(
+                        {"task_id": error.task_id, "artifact_id": error.artifact_id}
+                        if isinstance(error, BuildChecksFailedError)
+                        and error.task_id
+                        and error.artifact_id
+                        else {}
+                    ),
                     "message": (
                         error.message
                         if isinstance(error, DomainError)

@@ -34,6 +34,7 @@ async def build_agent(
         context.correlation_id,
         progress=runtime.stream_writer,
         approved_plan_id=context.approved_plan_id,
+        agent_run_id=context.agent_run_id,
     )
     try:
         response = await generate()
