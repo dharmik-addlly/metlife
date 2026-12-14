@@ -35,6 +35,21 @@ def build_review_scope(
         raise ValueError("Build review requires the approved implementation plan.")
     plan = PlanningBundle.model_validate_json(baseline).plan
     paths = {task.task_id: task.paths for task in project.tasks}
+    if scope and scope.mode == "implementation" and scope.task_id not in paths:
+        # The controller is reviewing inherited source before assigning its files
+        # to this task. Supported outcomes must cite the actual application files.
+        paths[scope.task_id] = [
+            file.path
+            for file in project.files
+            if file.path.rpartition(".")[2]
+            in {"py", "js", "jsx", "ts", "tsx", "css", "html", "sql"}
+            and file.path != "prototype.html"
+            and not file.path.rsplit("/", 1)[-1].startswith("test_")
+            and not any(marker in file.path for marker in (".test.", ".spec."))
+            and not any(
+                part in {"tests", "test", "__tests__"} for part in file.path.split("/")
+            )
+        ]
     active = (
         {scope.task_id, *scope.completed_task_ids}
         if scope

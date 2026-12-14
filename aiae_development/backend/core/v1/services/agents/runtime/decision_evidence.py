@@ -1,4 +1,8 @@
-"""Recognize a whole question repeated after a substantive project reply."""
+"""Recognize repeated questions that already have substantive project replies.
+
+Use host-provided question and reply links so punctuation changes do not reopen
+the same decision while different question scopes remain independent.
+"""
 
 from core.v1.services.agents.runtime.contracts import AIMessage
 

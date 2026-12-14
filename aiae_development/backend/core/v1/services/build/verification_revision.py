@@ -53,6 +53,7 @@ from core.v1.services.build.verification_generation import (
 )
 from core.v1.services.build.verification_integrity import (
     fixed_due_date_fixtures,
+    missing_browser_reloads,
     reject_duplicate_keys,
     reject_fixed_due_date_fixtures,
     validate_case_links,
@@ -228,22 +229,33 @@ async def review_fixture_corrections(
     return checks
 
 
-def check_inherited_fixtures(suite: VerificationSuite, request: AIRequest) -> None:
-    """Detect clock-dependent saved fixtures before an independent provider review."""
-    issues = fixed_due_date_fixtures(suite.files, request.sources)
+def check_inherited_fixtures(
+    suite: VerificationSuite, request: AIRequest, profile: BuildRuntimeProfile
+) -> None:
+    """Send saved timing and browser coverage defects through scoped repair."""
+    issues = (
+        {
+            path: ["Use clock-relative dates at " + ", ".join(locations)]
+            for path, locations in fixed_due_date_fixtures(
+                suite.files, request.sources
+            ).items()
+        }
+        if profile.id == "react-fastapi"
+        else {}
+    )
+    for path, entries in missing_browser_reloads(suite, request.sources).items():
+        issues.setdefault(path, []).extend(entries)
     if issues:
         raise QualityReviewError(
             ArtifactQualityReview(
                 coverage=[
                     CoverageCheck(
-                        evidence=("Fixed due-date values lack a calendar requirement."),
+                        evidence="The approved case needs executable setup and checks.",
                         candidate_location=path,
                         status="conflict",
-                        explanation=(
-                            "Use clock-relative dates at " + ", ".join(locations)
-                        ),
+                        explanation=" ".join(entries),
                     )
-                    for path, locations in issues.items()
+                    for path, entries in issues.items()
                 ],
                 decision_checks=[],
                 findings=[],

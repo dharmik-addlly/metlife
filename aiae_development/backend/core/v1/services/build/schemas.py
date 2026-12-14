@@ -265,6 +265,12 @@ class ReadinessDecision(BuildModel):
     """Explain a note's effect on implementation, with approved source evidence."""
 
     decision_id: str
+    canonical_decision_id: str | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    inferred_task_ids: list[str] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
     disposition: Literal[
         "blocking",
         "engineering_choice",

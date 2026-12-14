@@ -53,6 +53,7 @@ from core.v1.services.build.task_scope import coding_verification
 from core.v1.services.build.verification_integrity import (
     developer_report_sites,
     discarded_setup_calls,
+    missing_browser_reloads,
     validate_case_links,
     verification_case_citations,
     verification_case_references,
@@ -546,6 +547,14 @@ async def check_verification(
 
     validate_suite(suite, cases, requirements, profile)
     validate_case_links(suite, request.sources)
+    if profile and profile.id in {"react-fastapi", "python-browser"}:
+        issues = missing_browser_reloads(suite, request.sources)
+        if issues:
+            raise ValueError(
+                "\n".join(
+                    f"{path}: {' '.join(entries)}" for path, entries in issues.items()
+                )
+            )
     required_cases = (review_case_ids or set()) if partitions_reviewed else cases
     citations = verification_case_citations(suite, required_cases)
     report_sites = (

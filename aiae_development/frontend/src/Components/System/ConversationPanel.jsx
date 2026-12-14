@@ -166,9 +166,11 @@ export default function ConversationPanel({
   });
   const [answerDecision, savingAnswer] = useAnswerBuildDecisionMutation();
   const blockingIds = buildDecisions.currentData?.blocking_decision_ids ?? [];
+  const canReviewDraftDecisions = !waitingBuildRun && !workflowState?.artifacts?.build_candidate &&
+    (!latestBuildRun || ["failed", "cancelled"].includes(latestBuildRun.status));
   const decisions = (buildDecisions.currentData?.decisions ?? [])
     .map((item, index) => ({ ...item, number: index + 1 }))
-    .filter((item) => !blockingIds.length || blockingIds.includes(item.id));
+    .filter((item) => blockingIds.length ? blockingIds.includes(item.id) : canReviewDraftDecisions || Boolean(item.answer));
   const decision = decisions.find((item) => item.id === decisionId);
   const [submit, mutation] = useCreateAgentRunMutation();
   const [cancel, stopping] = useCancelAgentRunMutation();

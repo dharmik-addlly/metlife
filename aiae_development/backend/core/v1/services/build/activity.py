@@ -241,6 +241,7 @@ def project_task_events(
                 "message": message,
                 "run_id": run.id,
                 "earlier_attempt": earlier,
+                **({"step": step} if step else {}),
                 **({"artifact_id": artifact_id} if artifact_id else {}),
             }
             if task is None:

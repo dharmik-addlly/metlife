@@ -39,7 +39,10 @@ from core.v1.services.build.drafting import (
 )
 from core.v1.services.build.editing import DiagnosedSourceEdits, ProjectRepair
 from core.v1.services.build.model_generation import review_feedback
-from core.v1.services.build.native_contract import profile_hash
+from core.v1.services.build.native_contract import (
+    _fastapi_response_unions,
+    profile_hash,
+)
 from core.v1.services.build.prompt_context import (
     runtime_instruction,
     verification_context,
@@ -66,6 +69,7 @@ from core.v1.services.build.verification_generation import (
     verification_checkpoint,
     verification_policy,
 )
+from core.v1.services.planning.schemas import TestPrerequisite
 from model.api.v1.code_change import CodeReviewAssessment
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
@@ -88,6 +92,213 @@ def gate_failure():
 
 
 class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_retry_applies_saved_diagnosis_before_any_new_check(self):
+        evidence = build_evidence()
+        profile = build_test_profile()
+        before = reuse_approved_preview(profiled_project(500), evidence)
+        after = reuse_approved_preview(profiled_project(), evidence)
+        suite = verification()
+        failed = check(passed=False).model_copy(
+            update={
+                "project_sha256": files_hash(before.files),
+                "verification_sha256": files_hash(suite.files),
+                "runtime_sha256": profile_hash(profile),
+                "executor_sha256": "fixture-executor",
+                "log": "FastAPIError while constructing the route",
+            }
+        )
+        previous = BuildBundle(
+            prompt_version="unit",
+            inputs=input_manifest(evidence),
+            status="checks_failed",
+            project=before,
+            verification=suite,
+            checks=[failed],
+            runtime=profile,
+            diagnoses=[
+                BuildDiagnosis(
+                    category="application",
+                    explanation="Correct the route.",
+                    evidence="Startup failed.",
+                    affected_paths=["app.py"],
+                )
+            ],
+            model_calls=0,
+            latency_ms=0,
+            workspace_key=uuid4().hex,
+        )
+        drafting = "core.v1.services.build.drafting."
+        variants = ((before, "checks_failed"), (after, "checks_passed"))
+        for candidate, expected in variants:
+            with (
+                self.subTest(expected=expected),
+                TemporaryDirectory() as temp,
+                patch(drafting + "previous_build", return_value=previous),
+                patch(
+                    drafting + "image_identity", AsyncMock(return_value=failed.image_id)
+                ),
+                patch(
+                    drafting + "executor_identity", return_value=failed.executor_sha256
+                ),
+                patch(
+                    drafting + "_prepare_verification",
+                    AsyncMock(return_value=(suite, [])),
+                ),
+                patch(
+                    drafting + "code_with_tools", AsyncMock(return_value=candidate)
+                ) as coder,
+                patch(
+                    drafting + "DockerBuildRunner.check",
+                    AsyncMock(return_value=check()),
+                ) as native,
+                patch(drafting + "_review_build_attempt", AsyncMock(return_value=True)),
+            ):
+                result = await draft_build(
+                    ProfiledBuildProvider([]),
+                    evidence,
+                    BuildConfig(
+                        _env_file=None,
+                        AIAE_BUILD_PROFILES=[profile],
+                        AIAE_BUILD_ROOT=Path(temp),
+                        AIAE_BUILD_AGENT_ENABLED=True,
+                        AIAE_BUILD_VERIFICATION_PROBES=0,
+                    ),
+                )
+                coder.assert_awaited_once()
+                self.assertEqual(result.output.status, expected)
+                self.assertEqual(result.output.checks[0], failed)
+                if candidate is before:
+                    native.assert_not_awaited()
+                else:
+                    native.assert_awaited_once()
+                    self.assertEqual(native.await_args.args[0].files, after.files)
+
+    async def test_followup_task_checks_inherited_source_before_coding(self):
+        evidence = build_evidence(
+            requirements={"REQ-001": "Open a workspace.", "REQ-002": "List records."},
+            cases={
+                "TC-001": "REQ-001: Open the workspace.",
+                "TC-002": "REQ-002: List records.",
+            },
+        )
+        plan, _ = source_contract(evidence)
+        plan.plan.tasks[0].test_ids = ["TC-001"]
+        plan.plan.tasks[1].test_ids = ["TC-002"]
+        plan.plan.tasks[1].depends_on = ["TASK-001"]
+        plan.test_dependencies = [
+            TestPrerequisite(
+                test_id="TC-001",
+                test_quote="Open the workspace.",
+                required_task_ids=["TASK-001"],
+                reason="Workspace entry",
+            ),
+            TestPrerequisite(
+                test_id="TC-002",
+                test_quote="List records.",
+                required_task_ids=["TASK-001", "TASK-002"],
+                reason="Record list",
+            ),
+        ]
+        approved_plan = plan.model_dump_json()
+        evidence = replace(
+            evidence,
+            additional=tuple(
+                replace(
+                    row,
+                    source=replace(row.source, content=approved_plan),
+                    checksum_sha256=sha256(approved_plan.encode()).hexdigest(),
+                )
+                if row.source.category == "implementation_plan"
+                else row
+                for row in evidence.additional
+            ),
+        )
+        source = reuse_approved_preview(profiled_project(), evidence)
+        profile = build_test_profile()
+        suite = verification()
+        suite.files[0].content += "\ndef test_records():\n    assert len([1]) == 1\n"
+        suite.cases.append(
+            suite.cases[0].model_copy(
+                update={
+                    "test_id": "TC-002",
+                    "requirement_ids": ["REQ-002"],
+                    "test_name": "test_records",
+                }
+            )
+        )
+        _, first_task = TaskBuildScope(
+            task=plan.plan.tasks[0], completed_task_ids=()
+        ).constrain(plan, {"TC-001", "TC-002"})
+        previous = BuildBundle(
+            prompt_version="unit",
+            inputs=input_manifest(evidence),
+            status="checks_passed",
+            project=source,
+            verification=suite,
+            runtime=profile,
+            checks=[check().model_copy(update={"executed_test_ids": ["TC-001"]})],
+            model_calls=0,
+            latency_ms=0,
+            workspace_key=uuid4().hex,
+            task_execution=first_task,
+        )
+        scope = TaskBuildScope(
+            task=plan.plan.tasks[1], completed_task_ids=("TASK-001",), previous=previous
+        )
+
+        async def review(_provider, _request, state, *_args, **_kwargs):
+            state.reviews.append(
+                BuildReview(
+                    attempt=0,
+                    project_sha256=files_hash(state.project.files),
+                    assessment=CodeReviewAssessment(
+                        summary="Existing route verified",
+                        verdict="ready",
+                        outcome_checks=[
+                            reviewed_outcome().model_copy(
+                                update={"outcome_id": "TASK-002-OUT-001"}
+                            ),
+                        ],
+                    ),
+                )
+            )
+            return True
+
+        drafting = "core.v1.services.build.drafting."
+        with (
+            TemporaryDirectory() as temp,
+            patch(drafting + "image_identity", AsyncMock(return_value="sha256:test")),
+            patch(
+                drafting + "_prepare_verification", AsyncMock(return_value=(suite, []))
+            ),
+            patch(drafting + "code_with_tools", AsyncMock()) as coder,
+            patch(
+                drafting + "DockerBuildRunner.check", AsyncMock(return_value=check())
+            ) as native,
+            patch(drafting + "_review_build_attempt", side_effect=review),
+        ):
+            result = await draft_build(
+                ProfiledBuildProvider([]),
+                evidence,
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[profile],
+                    AIAE_BUILD_ROOT=Path(temp),
+                    AIAE_BUILD_AGENT_ENABLED=True,
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+                task_scope=scope,
+            )
+        coder.assert_not_awaited()
+        native.assert_awaited_once()
+        self.assertEqual(native.await_args.kwargs["case_ids"], {"TC-001", "TC-002"})
+        self.assertEqual(result.output.project.files, source.files)
+        self.assertEqual(result.output.project.tasks[-1].paths, ["app.py"])
+        self.assertEqual(result.output.project.tasks[-1].task_id, "TASK-002")
+        self.assertEqual(
+            [task.task_id for task in previous.project.tasks], ["TASK-001"]
+        )
+
     def test_browser_launch_crash_retries_only_without_application_failures(self):
         report = (
             '<testcase name="test_browser"><failure>'
@@ -1061,8 +1272,28 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             args = (prior, suite, profile, failed.image_id)
             self.assertIs(_reusable_build_check(*args, {"TC-001"}), failed)
             self.assertIsNone(_reusable_build_check(*args, {"TC-002"}))
+            failed.tests_run = 5
+            failed.errors = 6
+            failed.log = "FastAPIError: Invalid args for response field"
+            self.assertIs(_reusable_build_check(*args, {"TC-001"}), failed)
+            self.assertIsNone(_reusable_build_check(*args, {"TC-002"}))
             failed.timed_out = True
             self.assertIsNone(_reusable_build_check(*args, {"TC-001"}))
+
+    def test_fastapi_response_union_is_caught_without_starting_the_application(self):
+        source = (
+            "from fastapi.responses import FileResponse, JSONResponse\n"
+            "@app.get('/example')\n"
+            "def example() -> FileResponse | JSONResponse:\n"
+            "    return JSONResponse({})\n"
+        )
+        path = "backend/application.py"
+        self.assertIn("response_model=None", _fastapi_response_unions(path, source)[0])
+        self.assertFalse(
+            _fastapi_response_unions(
+                path, source.replace("'/example'", "'/example', response_model=None")
+            )
+        )
 
     def test_failed_build_review_retries_only_its_exact_checked_source(self):
         prior_check = check()

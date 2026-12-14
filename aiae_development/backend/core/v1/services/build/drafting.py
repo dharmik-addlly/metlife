@@ -283,7 +283,9 @@ def _reusable_build_check(
                 and set(previous.task_execution.active_test_ids) == active_case_ids
                 and previous.diagnoses
                 and previous.diagnoses[-1].category == "application"
-                and source_gate_failure(check)
+                and check.purpose == "baseline"
+                and check.exit_code > 0
+                and not check.timed_out
             )
         )
         and check.runtime_sha256 == (profile_hash(profile) if profile else None)
@@ -615,8 +617,8 @@ async def _prepare_verification(
                 )
             )
             try:
-                if profile and profile.id == "react-fastapi":
-                    check_inherited_fixtures(verification, request)
+                if profile and profile.id in {"react-fastapi", "python-browser"}:
+                    check_inherited_fixtures(verification, request, profile)
                 await check_verification(
                     provider,
                     request,
@@ -1311,6 +1313,25 @@ async def _draft_build(
         active_case_ids,
     )
     review_retry = _review_retry_feedback(previous, reusable_check)
+    saved_diagnosis = (
+        previous.diagnoses[-1]
+        if previous
+        and previous.diagnoses
+        and reusable_check
+        and not reusable_check.passed
+        and reusable_check.purpose == "baseline"
+        and reusable_check.exit_code > 0
+        and not reusable_check.timed_out
+        and previous.diagnoses[-1].category == "application"
+        else None
+    )
+    source_retry = (
+        review_feedback(reusable_check)
+        + "\nSaved application diagnosis:\n"
+        + saved_diagnosis.model_dump_json()
+        if reusable_check and saved_diagnosis
+        else ""
+    )
     resumed = recovered_state is not None
     revision_feedback = (
         task_instruction
@@ -1341,6 +1362,23 @@ async def _draft_build(
     if requalify_head or revision_seed and not source_change:
         # Evaluate a fixture-only correction directly against the saved source.
         revision_feedback = ""
+    may_check_inherited = bool(
+        previous
+        and previous.status == "checks_passed"
+        and previous.task_execution
+        and task_metadata
+        and task_metadata.mode == "implementation"
+        and previous.task_execution.task_id != task_metadata.task_id
+        and active_case_ids
+        and active_case_ids - set(previous.checks[-1].executed_test_ids or ())
+        and not evidence.review_messages
+        and not source_change
+        and not revision_seed
+    )
+    if may_check_inherited:
+        # Earlier tasks may already implement this behavior. The expanded suite
+        # and current task review must still approve it before delivery.
+        revision_feedback = ""
     state = (
         recovered_state
         if recovered_state is not None
@@ -1354,20 +1392,23 @@ async def _draft_build(
             requires_fresh_check=revision_seed is not None or requalify_head,
             agent_run_id=owner,
             phase="coding"
-            if review_retry or revision_feedback
+            if source_retry or review_retry or revision_feedback
             else "assessment"
             if reusable_check
             else "checks"
             if previous
             else "coding",
             checks=[reusable_check] if reusable_check else [],
-            feedback=review_retry or revision_feedback,
+            diagnoses=[saved_diagnosis] if saved_diagnosis else [],
+            feedback=source_retry or review_retry or revision_feedback,
         )
     )
     if resumed:
         report("recovery", f"Resuming the saved build at {state.phase}")
     elif revision_seed:
         report("recovery", "Continuing the saved task draft under the updated review")
+    elif source_retry:
+        report("repair", "Applying the saved failure diagnosis before checking again")
     elif review_retry:
         report("recovery", "Repairing the saved code review findings")
     elif reusable_check and state.phase == "assessment":
@@ -1467,12 +1508,34 @@ async def _draft_build(
         task.task_id: set(task.requirement_ids) for task in plan.plan.tasks
     }
     protected_paths = frozenset(file.path for file in seeds)
+    inherited_plan = plan
+    if (
+        may_check_inherited
+        and task_metadata
+        and state.project
+        and not any(
+            item.task_id == task_metadata.task_id for item in state.project.tasks
+        )
+    ):
+        inherited_plan = plan.model_copy(
+            update={
+                "plan": plan.plan.model_copy(
+                    update={
+                        "tasks": [
+                            item
+                            for item in plan.plan.tasks
+                            if item.task_id != task_metadata.task_id
+                        ]
+                    }
+                )
+            }
+        )
 
     try:
         if state.project is not None and state.phase in {"checks", "assessment"}:
             # A checkpoint can predate the current source validation rules.
             try:
-                validate_project(state.project, plan, profile)
+                validate_project(state.project, inherited_plan, profile)
                 if source_change and source_change.outstanding(state.project):
                     raise ValueError(source_guidance)
             except ValueError as error:
@@ -1482,6 +1545,7 @@ async def _draft_build(
                 save()
         while state.attempt <= settings.AIAE_BUILD_REPAIRS:
             if state.phase == "coding":
+                inherited_plan = plan
                 report(
                     "coding" if state.project is None else "repair",
                     "Generating application files"
@@ -1818,7 +1882,7 @@ async def _draft_build(
                         state.project = await format_project(
                             normalized, profile, image_id, settings.AIAE_BUILD_ROOT
                         )
-                        validate_project(state.project, plan, profile)
+                        validate_project(state.project, inherited_plan, profile)
                         save()
                 if verification_job is not None:
                     if not verification_job.done():
@@ -1831,6 +1895,32 @@ async def _draft_build(
                     verification_job = None
                     base_messages = coding_messages()
                     save()
+                if (
+                    state.checks
+                    and state.diagnoses
+                    and state.diagnoses[-1].category == "application"
+                ):
+                    failed = state.checks[-1]
+                    if (
+                        failed.purpose == "baseline"
+                        and failed.exit_code > 0
+                        and not failed.timed_out
+                        and failed.project_sha256 == files_hash(state.project.files)
+                        and failed.verification_sha256 == files_hash(verification.files)
+                        and failed.image_id == image_id
+                        and failed.executor_sha256 == executor_identity()
+                        and failed.runtime_sha256
+                        == (profile_hash(profile) if profile else None)
+                    ):
+                        blocking_reason = (
+                            "The repair returned the same source and tests "
+                            "as the diagnosed failure."
+                        )
+                        report(
+                            "recovery",
+                            "Retaining the failure evidence for the unchanged code",
+                        )
+                        break
                 passing_check = None
                 if (
                     not state.checks
@@ -1888,6 +1978,37 @@ async def _draft_build(
                 except FixtureCorrectionRequired as error:
                     fixture_diagnosis = error.diagnosis
                 if ready:
+                    if inherited_plan is not plan and task_metadata:
+                        assert state.reviews
+                        paths = sorted(
+                            {
+                                item.path
+                                for item in state.reviews[-1].assessment.outcome_checks
+                                if item.outcome_id.startswith(
+                                    task_metadata.task_id + "-OUT-"
+                                )
+                                and item.status == "supported"
+                                and item.path
+                            }
+                        )
+                        if not paths:
+                            raise ValueError(
+                                "The new task requires citations from inherited source."
+                            )
+                        mapping = TaskImplementation(
+                            task_id=task_metadata.task_id,
+                            requirement_ids=task_metadata.requirement_ids,
+                            paths=paths,
+                            explanation=(
+                                "Verified inherited source with expanded checks "
+                                "and independent review."
+                            ),
+                        )
+                        state.project = state.project.model_copy(
+                            update={"tasks": [*state.project.tasks, mapping]}
+                        )
+                        validate_project(state.project, plan, profile)
+                        save()
                     break
                 if (
                     fixture_diagnosis is None

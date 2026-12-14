@@ -310,7 +310,9 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
         suite = suite.model_copy(update={"files": [*suite.files, broken]})
         request = initial_request(build_evidence())
         with self.assertRaises(QualityReviewError) as failure:
-            check_inherited_fixtures(suite, request)
+            check_inherited_fixtures(
+                suite, request, SimpleNamespace(id="react-fastapi")
+            )
         diagnosis = inherited_test_diagnosis(suite, failure.exception)
         self.assertIsNotNone(diagnosis)
         self.assertEqual(

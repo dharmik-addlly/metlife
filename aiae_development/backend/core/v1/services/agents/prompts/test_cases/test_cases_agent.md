@@ -27,6 +27,8 @@
   session behavior at the evidenced identity boundary independently of downstream
   role journeys and unresolved provisioning policy. If denial is observable only at
   a downstream feature, give that denial its own case and state the prerequisite.
+  When a feature-specific case already proves denial at one route, choose a
+  different evidenced protected action for general session coverage when possible.
 - To verify an explicit identifier uniqueness rule, create multiple valid records
   in the same scope where IDs must be unique. Obtain each assigned ID and assert that
   all are distinct. Keep any unresolved ID format optional or conditional so the
@@ -89,6 +91,8 @@ decisions do not belong in this output.
   call APIs, inspect source, mock responses or simulate a server fault. Keep the
   complete automated steps and expectations separately. Technical cases have no
   business UAT view. A draft UAT view never claims business sign-off or execution.
+  If the approved case requires surviving a browser refresh, put the reload and
+  same-record observation in the executable steps as well as the business view.
 
 For evidenced restart or replay behavior, use the approved flow and ER recovery
 records to choose an interruption point, capture the business and workflow

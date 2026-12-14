@@ -97,6 +97,31 @@ test("Build chat records a pasted reply and keeps the unmatched part editable", 
   }
 });
 
+test("a running Build does not present unreviewed plan notes as open questions", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8000);
+    await mockBuild(page, [{ id: "build", action: "start_build", status: "running", current_stage: "build" }]);
+    await page.route(`**${base}/build/decisions`, (route) => route.fulfill({ json: {
+      scope_key: "scope", can_answer: true, blocking_decision_ids: [],
+      decisions: [
+        { id: "answered", question: "Who owns the report?", answer: "The reporting manager." },
+        { id: "draft", question: "Which date field should be reviewed?", answer: null },
+      ],
+    } }));
+
+    await page.goto(`${origin}${base}/build/tasks`);
+    await page.getByRole("button", { name: "Conversation", exact: true }).click();
+    const pane = page.getByRole("complementary", { name: "Conversation about Decision review" });
+    await pane.getByText("Build decisions", { exact: true }).click();
+    await pane.getByText("Who owns the report?").waitFor();
+    assert.equal(await pane.getByText("Which date field should be reviewed?").count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("a compound Build revision polls task activity and preserves earlier delivery receipts", async () => {
   const browser = await chromium.launch();
   try {

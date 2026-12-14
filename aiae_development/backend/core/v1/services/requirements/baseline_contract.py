@@ -128,6 +128,27 @@ def require_business_views(output: TestCaseBaselineOutput) -> None:
             + ", ".join(missing)
             + "."
         )
+    from core.v1.services.requirements.case_baseline import has_browser_reload
+
+    missing_reload = [
+        case.case_id
+        for case in output.cases
+        if has_browser_reload(
+            case.expected_result
+            + " "
+            + (
+                " ".join([*case.business_uat.steps, case.business_uat.expected_result])
+                if case.business_uat
+                else ""
+            )
+        )
+        and not any(has_browser_reload(step) for step in case.steps)
+    ]
+    if missing_reload:
+        _invalid(
+            "Include the required browser reload and same-record check "
+            "in the executable steps: " + ", ".join(missing_reload) + "."
+        )
 
 
 def historical_ids(rows: list[tuple[str, str | None]]) -> set[str]:

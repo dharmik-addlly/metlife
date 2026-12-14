@@ -187,10 +187,81 @@ class BuildReadinessTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(cumulative.decisions[-1].implementation_choice, answer)
         self.assertEqual(
-            [list(c["decisions"].values()) for c in seen], [[shared], [later], [later]]
+            [set(c["decisions"].values()) for c in seen], [{shared, later}] * 2
         )
-        self.assertEqual(list(seen[1]["task_ids_by_decision"].values()), [["TASK-002"]])
-        self.assertEqual(review.await_count, 3)
+        self.assertEqual(list(seen[0]["task_ids_by_decision"].values()), [["TASK-002"]])
+        self.assertEqual(review.await_count, 2)
+
+    async def test_equivalent_summary_uses_task_owner_and_one_saved_answer(self):
+        evidence = build_evidence(
+            requirements={"REQ-001": "Show reports.", "REQ-002": "Approve reports."}
+        )
+        plan, _ = source_contract(evidence)
+        note = "Choose the report approval owner."
+        summary = "The report approver is undecided."
+        key, alias = build_decision_id(note), build_decision_id(summary)
+        plan.plan.open_decisions = [summary]
+        plan.plan.tasks[1].open_decisions = [note]
+        evidence = replace(
+            evidence,
+            additional=tuple(
+                replace(row, source=replace(row.source, content=plan.model_dump_json()))
+                if row.source.category == "implementation_plan"
+                else row
+                for row in evidence.additional
+            ),
+        )
+
+        async def generate(request):
+            answers = json.loads(request.sources[-1].content)["owner_answers"]
+            return _agent_result(
+                ReadinessAssessment(
+                    decisions=[
+                        dict(
+                            decision_id=decision,
+                            canonical_decision_id=target,
+                            disposition="stakeholder_answer"
+                            if decision in answers
+                            else "blocking",
+                            rationale="Report decisions need an approval owner.",
+                            source_artifact_id=str(evidence.source.artifact_id),
+                            source_quote="Approve reports.",
+                        )
+                        for decision, target in ((alias, key), (key, None))
+                    ]
+                ),
+                "scope",
+            )
+
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.readiness.review_artifact",
+                new_callable=AsyncMock,
+            ),
+        ):
+            request = initial_request(evidence)
+            self.assertIsNone(
+                await assess_readiness(
+                    provider, request, evidence, Path(tmp), task=plan.plan.tasks[0]
+                )
+            )
+            with self.assertRaises(ConflictError) as failure:
+                await assess_readiness(
+                    provider, request, evidence, Path(tmp), task=plan.plan.tasks[1]
+                )
+            self.assertEqual(failure.exception.decision_ids, [key])
+            answered = replace(
+                evidence, build_decision_answers=((alias, "Use the report manager."),)
+            )
+            result = await assess_readiness(
+                provider, request, answered, Path(tmp), task=plan.plan.tasks[1]
+            )
+            self.assertEqual(len(result.decisions), 1)
+            self.assertEqual(
+                result.decisions[0].implementation_choice, "Use the report manager."
+            )
 
     async def test_reviewed_scope_note_is_reused_but_blocked_tasks_still_stop(self):
         evidence = build_evidence()

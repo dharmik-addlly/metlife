@@ -41,6 +41,11 @@ corresponding active session. A protected decision requires a verified identity
 and an allowed role. Validate the requested action against the current gate and
 item state before recording a decision. Show only applicable actions in the UI.
 Configure and close shared resources at the owning lifecycle boundary.
+For FastAPI, use a single backend package import root throughout application and
+developer tests, and annotate helper return types at strict type-check boundaries.
+For a route returning multiple concrete Starlette response classes directly,
+declare `response_model=None` or annotate the common `Response` base class. Verify
+the application factory can start before treating a candidate as complete.
 Serve compiled browser assets through the framework's bounded static-file handler.
 Any custom file response must resolve its path inside the designated public
 directory before opening it. Keep application code, configuration and data
@@ -51,6 +56,10 @@ navigation where supported, accessible forms, visible focus and feedback that re
 actual pending, error and success states. Preserve valid draft inputs on invalid
 submission. Check narrow and wide views, long content and isolated scrolling for
 wide tables. Keep motion brief and honor reduced motion.
+Use the approved shared shell on every applicable route, including signed-out
+screens. Compare the signed-out and signed-in views separately to the prototype.
+In TypeScript, keep asynchronous handlers explicit, narrow unknown API payloads
+before use, and follow the runtime's React component and hook export conventions.
 In a browser app with approved routes, initialize navigation from the current URL
 and exercise direct entry and refresh through the same session and role checks.
 Apply the required access-denied feedback at the requested route.

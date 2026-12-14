@@ -1,6 +1,8 @@
+import os
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -21,7 +23,8 @@ from utils.v1.enum import (
 
 class ArtifactStorageConfigTests(unittest.TestCase):
     def test_storage_defaults_are_filesystem_and_bounded(self) -> None:
-        config = ArtifactStorageConfig(_env_file=None)
+        with patch.dict(os.environ, clear=True):
+            config = ArtifactStorageConfig(_env_file=None)
 
         self.assertEqual(config.ARTIFACT_STORAGE_PROVIDER, "filesystem")
         self.assertEqual(
