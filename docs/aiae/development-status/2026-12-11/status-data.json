@@ -51,8 +51,8 @@
       "eta": "7\u201311 Dec 2026",
       "completed": "Lead Management Prototype completed during the week of 7\u201311 December.",
       "remaining": "Creation complete. Review with Agnisha is tracked separately.",
-      "document": "Add link",
-      "link": "https://example.com/documents/lead-management-prototype"
+      "document": "",
+      "link": ""
     },
     {
       "name": "Lead Management Prototype review",
@@ -71,8 +71,8 @@
       "eta": "7\u201311 Dec 2026",
       "completed": "Answers to Priscilla\u2019s questions prepared during the week of 7\u201311 December.",
       "remaining": "Any further clarification or follow-up needs confirmation.",
-      "document": "Add link",
-      "link": "https://example.com/documents/priscilla-responses"
+      "document": "",
+      "link": ""
     },
     {
       "name": "Market discovery questionnaire preparation",
@@ -99,8 +99,8 @@
       "status": "Pending",
       "pic": "Calvin / Bhagath / Pritesh / Yash",
       "eta": "04 Dec 2026",
-      "completed": "VDI setup completed; development environment ready. ARB sessions have been cancelled; approval depends on sessions resuming.",
-      "remaining": "CAF cloud infrastructure, MetIQ project API access and database/resource access depend on ARB approval. Remaining technical readiness needs confirmation.",
+      "completed": "VDI setup completed; development environment ready. Calvin has the ARB session scheduled for 16 December 2026; approval remains pending.",
+      "remaining": "CAF cloud infrastructure, MetIQ project API access and database/resource access depend on ARB approval. Approval and dependent delivery dates need confirmation after the session.",
       "document": "",
       "link": ""
     },

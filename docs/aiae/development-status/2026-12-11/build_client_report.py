@@ -45,6 +45,13 @@ for i,task in enumerate(weekly['new_tasks']):
 uat_rows = [r for r in rows if r['name'] in uat_names]
 dependencies = [list(v) for v in wb['Dependencies'].iter_rows(min_row=2,values_only=True) if v[3]]
 for r in dependencies:
+    if r[0]=='ARB approval':
+        r[1]='Session: 16 Dec 2026; approval: TBD'
+        r[2]='TBD'
+        r[3]='Pending'
+        r[4]='Calvin'
+        r[5]='Outcome of the ARB session on 16 December 2026.'
+        r[6]='Calvin has the ARB session scheduled for 16 December. Approval and dependent delivery dates need confirmation after the session.'
     if r[0]=='Platform deployment + hosting setup':
         r[6]='Installation and readiness checks remain pending; the 4 December baseline date has passed. Revised delivery date needs confirmation.'
 
@@ -162,7 +169,7 @@ for page,subset in enumerate([rows[:7],rows[7:14],rows[14:21],rows[21:]],3):
         link=f'<a href="{esc(r["link"])}">{esc(r["document"])}</a>' if r['link'] else esc(r['document'])
         p.append(f'<tr><td><b>{esc(r["name"])}</b><br><small>{r["status"]}</small></td><td>{esc(r["pic"])}</td><td>{esc(r["eta"])}</td><td>{esc(r["completed"])}</td><td>{esc(r["remaining"])}</td><td>{link}</td></tr>')
     p.append('</table><p class="note">Team PICs are shown where individual ownership needs confirmation. UI feedback, notifications, build testing and recovery validation continue. Past ETAs for unfinished work need confirmation.</p>'+footer(page))
-p.append('<section><div class="kicker">DEPENDENCIES AND READINESS</div><h1>MetLife dependencies and delivery dates</h1><p class="subtitle">Last recorded MetLife dependency statuses are carried forward; updated confirmation is pending. ARB approval awaits sessions resuming.</p><table class="deps"><tr><th style="width:18%">Activity</th><th style="width:13%">PIC</th><th style="width:16%">Window / required by</th><th style="width:10%">Status</th><th style="width:19%">Dependencies</th><th style="width:24%">Next step</th></tr>')
+p.append('<section><div class="kicker">DEPENDENCIES AND READINESS</div><h1>MetLife dependencies and delivery dates</h1><p class="subtitle">Calvin has the ARB session scheduled for 16 December 2026. Approval remains pending; dependent delivery dates need confirmation.</p><table class="deps"><tr><th style="width:18%">Activity</th><th style="width:13%">PIC</th><th style="width:16%">Window / required by</th><th style="width:10%">Status</th><th style="width:19%">Dependencies</th><th style="width:24%">Next step</th></tr>')
 for name,a,b,status,pic,dependency,next_step in dependencies:
     dates=period(a,b) if isinstance(a,datetime) else a
     if isinstance(b,datetime) and b<AS_OF and status not in ('Completed','Signed off'): dates+=' (revised date to confirm)'

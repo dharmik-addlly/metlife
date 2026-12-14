@@ -28,7 +28,7 @@
   function deliveryKey(final){return 'delivery-'+final.buildId+'-'+final.finishedAt;}
   function recorded(sys){
     var key=sys.deliveryFinal && deliveryKey(sys.deliveryFinal), rows=new Map();
-    if(!A.preview&&key)reports(sys).filter(function(report){return report.delivery.key===key;}).forEach(function(report){
+    if(!A.preview&&key)reports(sys).filter(function(report){return !report.sample&&report.delivery.key===key;}).forEach(function(report){
       report.entries.forEach(function(entry){rows.set(entry.id,entry);});
     });
     return rows;
@@ -69,12 +69,28 @@
     if(sheet['!fullref'])throw Error('Use a sheet with no more than 1,500 rows.');
     return X.utils.sheet_to_json(sheet,{header:1,raw:false,defval:''});
   }
-  function save(ctx,name,grid,basis){
+  function sampleGrid(rows){
+    var examples=[
+      ['Failed','The observed result differed from the expected behavior.','Review the discrepancy and retest after the fix.'],
+      ['Passed','The observed result matched the expected behavior.',''],
+      ['Blocked','The test data needed to complete this case was unavailable.','Prepare the test data and try again.']
+    ];
+    return [['testCase','result','actual','notes','tester']].concat(rows.slice(0,examples.length).map(function(row,index){
+      return [row.testCase].concat(examples[index],['Sample tester']);
+    }));
+  }
+  function save(ctx,name,grid,basis,options){
     if(!canWrite(ctx))throw Error('You need permission to record UAT responses for this project.');
     var current=source(ctx.sys);
     if(!current||current.key!==basis)throw Error('The delivery changed while the file was being uploaded. Check the Business UAT sheet and try again.');
+    if(options?.sample){
+      var existing=reports(ctx.sys).find(function(report){return report.sample&&report.delivery.key===current.key;});
+      if(existing)return existing;
+      grid=sampleGrid(current.rows);
+    }
     var report={id:U.uid('uat-response'),number:reports(ctx.sys).length+1,file:clean(name).slice(0,180),at:Date.now(),by:ctx.user.id,
       delivery:{key:current.key,at:current.at},entries:parse(grid,current.rows),requests:{}};
+    if(options?.sample)report.sample=true;
     (ctx.sys.uatResponses || (ctx.sys.uatResponses=[])).push(report);
     return report;
   }
@@ -87,12 +103,14 @@
     request=clean(request);expected=clean(expected);
     if(!request||!expected||request.length>1500||expected.length>1500)throw Error('Describe the requested work and expected result in up to 1,500 characters each.');
     var RM=A.requirementsModel, label=type==='bug'?'UAT bug':'UAT change request';
+    if(report.sample)label='Sample '+label;
     RM.ensureVersion(sys);
     A.lifecycle.invalidate(sys,'requirements',label+' from '+row.id);
     var draft=RM.ensure(sys), id=RM.nextId(sys), origin={reportId:report.id,number:report.number,caseId:row.id,type:type};
+    if(report.sample)origin.sample=true;
     draft.items.push({id:id,title:label+' · '+row.id,statement:request,acceptance:expected,flowStage:'uat',type:'Functional',priority:type==='bug'?'Must':'Should',
       status:'drafted',pendingReview:true,review:null,exclusions:[],dependencies:row.requirement?[row.requirement]:[],cites:[],notes:[],sourceRefs:[],ownerId:ctx.user.id,
-      origin:'uat-response',uatOrigin:origin,businessReason:'Reported in business UAT for '+row.id+' ('+row.result+').',
+      origin:'uat-response',uatOrigin:origin,businessReason:(report.sample?'Sample UAT result for ':'Reported in business UAT for ')+row.id+' ('+row.result+').',
     });
     var version=RM.saveVersion(sys,ctx.user.id,label+' from '+row.id,{refresh:true});
     RM.artifact(sys,{status:'draft',version:version.number,updatedAt:Date.now()});

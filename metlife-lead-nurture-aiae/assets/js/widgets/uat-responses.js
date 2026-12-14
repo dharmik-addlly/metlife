@@ -12,7 +12,7 @@
         ${!writable?h`<p>${A.preview?'Open your saved project to upload results.':A.prototypeApprovalsOpen?'Sign in with access to this project’s UAT responses to upload results.':'A business or product owner can upload responses and request follow-up work.'}</p>`:!input?h`<p>The Business UAT sheet will be available when the project has a handover pack with test cases.</p>`:h`<form data-form="uat-response-upload" data-delivery="${input.key}">
           <div class="uat-upload-controls"><div class="uat-upload-file"><label class="sr-only" for="uat-response-file">Completed UAT sheet (required)</label><input type="file" id="uat-response-file" name="file" accept=".xlsx,.xls,.csv" aria-describedby="uat-upload-help uat-upload-delivery" required>
             <p id="uat-upload-help">Keep the original file format and columns &middot; Up to 512 KB</p></div>
-          ${ui.button({label:'Upload results',type:'submit',variant:'primary',icon:'upload'})}</div>
+          <div class="uat-upload-actions">${ui.button({label:'Use sample',type:'button',variant:'secondary',action:'uat-response-sample'})}${ui.button({label:'Upload results',type:'submit',variant:'primary',icon:'upload'})}</div></div>
           <p data-uat-error role="alert" class="uat-response-error"></p>
           <p id="uat-upload-delivery" class="uat-upload-delivery">${ui.icon('file-text',{size:16})}<span>${input.at?h`For delivery recorded on ${U.fmtDateTime(input.at,ctx.sys.market)}.`:'Use the Business UAT sheet for this delivery.'} Fill in Result and any supporting details before uploading.</span></p>
         </form>`}
@@ -23,8 +23,8 @@
   function reportView(ctx,report,reports,writable){
     var ui=ctx.ui;
     return h`<section class="delivery-result-explorer uat-response-report" aria-labelledby="uat-response-heading">
-      <header><div><h2 id="uat-response-heading">Recorded responses</h2><p>${literal(report.file)} · Uploaded by ${literal(A.person(report.by)?.name || report.by)} · ${U.fmtDateTime(report.at,ctx.sys.market)}</p>${report.delivery.at?h`<p>Delivery recorded ${U.fmtDateTime(report.delivery.at,ctx.sys.market)}</p>`:''}</div>
-        ${reports.length>1?ui.select({name:'uat-response-history',label:'Upload',value:report.id,action:'uat-response-select',options:reports.slice().reverse().map(function(item){return {value:item.id,label:'Upload '+item.number+' · '+item.file};})}):''}
+      <header><div><h2 id="uat-response-heading">${report.sample?'Sample responses':'Recorded responses'}</h2><p>${literal(report.file)} · ${report.sample?'Loaded by':'Uploaded by'} ${literal(A.person(report.by)?.name || report.by)} · ${U.fmtDateTime(report.at,ctx.sys.market)}</p>${report.delivery.at?h`<p>Delivery recorded ${U.fmtDateTime(report.delivery.at,ctx.sys.market)}</p>`:''}</div>
+        ${reports.length>1?ui.select({name:'uat-response-history',label:'Response sheet',value:report.id,action:'uat-response-select',options:reports.slice().reverse().map(function(item){return {value:item.id,label:(item.sample?'Sample · ':'Upload '+item.number+' · ')+item.file};})}):''}
       </header>
       ${ui.table({caption:'Business UAT results',captionHidden:true,className:'uat-response-table',rows:report.entries,columns:[
         {label:'Test case',rowHeader:true,render:function(row){return h`<strong>${row.id}</strong><small>${row.scenario}${row.requirement?' · '+row.requirement:''}</small>`;}},
@@ -48,22 +48,36 @@
   }
   async function upload(ctx,form){
     if(form.dataset.busy||!M.canWrite(ctx))return;
-    var button=form.querySelector('button[type="submit"]'), message=form.querySelector('[data-uat-error]');
+    var buttons=form.querySelectorAll('button'), message=form.querySelector('[data-uat-error]');
     var file=form.elements.file.files[0];
-    form.dataset.busy='true';form.setAttribute('aria-busy','true');button.disabled=true;message.textContent='';
+    form.dataset.busy='true';form.setAttribute('aria-busy','true');buttons.forEach(function(button){button.disabled=true;});message.textContent='';
     try {
       var grid=await M.read(file), report=save(ctx,'Record business UAT responses',function(live){return M.save(live,file.name,grid,form.dataset.delivery);});
       form.reset();ctx.nav.setView('uat-responses',{uatReport:report.id});
       ctx.ui.toast({tone:'success',text:U.plural(report.entries.length,'UAT response')+' recorded.'});
     } catch(e) {message.textContent=e.message;}
-    finally {delete form.dataset.busy;form.removeAttribute('aria-busy');button.disabled=false;}
+    finally {delete form.dataset.busy;form.removeAttribute('aria-busy');buttons.forEach(function(button){button.disabled=false;});}
+  }
+  function useSample(ctx,button){
+    var form=button.form;
+    if(!form||form.dataset.busy||!M.canWrite(ctx))return;
+    var message=form.querySelector('[data-uat-error]');
+    message.textContent='';
+    try {
+      var report=save(ctx,'Load sample UAT responses',function(live){
+        return M.save(live,'business-uat-sample.csv',null,form.dataset.delivery,{sample:true});
+      });
+      form.reset();
+      ctx.nav.setView('uat-responses',{uatReport:report.id});
+      ctx.ui.toast({tone:'success',text:'Sample responses loaded.'});
+    } catch(e) {message.textContent=e.message;}
   }
   function followUp(ctx,el){
     var report=M.reports(ctx.sys).find(function(r){return r.id===el.dataset.report;}), row=report?.entries.find(function(r){return r.id===el.dataset.case;});
     if(!M.canWrite(ctx)||!row||row.result==='Not run'||report.requests[row.id])return;
     var ui=ctx.ui;
     ui.modal.open({title:'Create UAT follow-up',description:row.id+' · '+row.result,primary:'Create Requirements draft',secondary:'Cancel',body:h`<div class="uat-follow-up-form">
-      <p>Review the requested work in Requirements. The existing lifecycle handles the fix, testing and handover after approval.</p>
+      <p>${report.sample?'Creating this sample draft reopens Requirements review for this project.':'Review the requested work in Requirements. The existing lifecycle handles the fix, testing and handover after approval.'}</p>
       ${ui.dl([{label:'Expected in UAT',value:literal(row.expected)},{label:'Reported in UAT',value:literal([row.actual,row.notes].filter(Boolean).join(' · '))}])}
       ${ui.select({name:'kind',label:'Type',required:true,value:row.result==='Passed'?'change':'bug',options:[{value:'bug',label:'Bug'},{value:'change',label:'Change request'}]})}
       ${ui.textarea({name:'request',label:'Requested work',required:true,rows:3,maxLength:1500,placeholder:'e.g. Fix the duplicate lead created when a customer submits the same form twice'})}
@@ -76,6 +90,7 @@
     }});
   }
   A.uatResponsesView={render:responseView,forms:{'uat-response-upload':upload},actions:{
+    'uat-response-sample':useSample,
     'uat-response-select':function(ctx,el){ctx.nav.setView('uat-responses',{uatReport:el.value});},
     'uat-response-follow-up':followUp,
     'uat-response-template':function(ctx){var source=M.source(ctx.sys);if(source&&!A.preview)A.deliveryArtifacts.download('business-uat.csv',A.deliveryArtifacts.uatCSV(source.rows),'text/csv;charset=utf-8');}

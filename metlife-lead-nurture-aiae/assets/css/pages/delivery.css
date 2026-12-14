@@ -34,7 +34,7 @@ body:has(.delivery-preview-modal[open]) .s-tour{visibility:hidden}
 .uat-upload-file input::file-selector-button:hover { background: var(--blue-50); border-color: var(--primary); }
 .uat-upload-file input:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 .uat-upload-file p { margin-top: var(--sp-2); font-size: var(--fs-12); }
-.uat-upload-controls > .c-btn { flex-shrink: 0; }
+.uat-upload-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .uat-upload-delivery { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .uat-upload-delivery svg { flex-shrink: 0; margin-top: var(--sp-0-5); }
 .uat-responses-upload .uat-response-error, .uat-response-error { color: var(--danger-700); }
