@@ -8,7 +8,6 @@ import asyncio
 from dataclasses import replace
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.build_config import BuildConfig
@@ -23,6 +22,7 @@ from core.v1.services.build.task_generation import (
     draft_task_series,
     saved_build_failure,
 )
+from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable
 from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
@@ -39,9 +39,9 @@ from core.v1.services.lifecycle.recovery import saved_deliverable
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
-from model.database.v1 import AccessAssignment
-from utils.v1.enum import AssignmentStatus, RoleKey
-from utils.v1.errors import AuthorizationError, ConflictError
+from utils.v1.enum import RoleKey
+from utils.v1.errors import ConflictError
+from utils.v1.section_access import require_section_editor
 
 
 class BuildGenerationService:
@@ -194,18 +194,8 @@ class BuildGenerationService:
         principal: CurrentPrincipal,
         system_id: UUID,
     ) -> None:
-        """Require a Technical Owner or workspace administrator before execution."""
-        if principal.is_workspace_admin:
-            return
-        assigned = await session.scalar(
-            select(AccessAssignment.id).where(
-                AccessAssignment.user_id == principal.user_id,
-                AccessAssignment.system_id == system_id,
-                AccessAssignment.role_key == RoleKey.TECHNICAL_OWNER,
-                AccessAssignment.status == AssignmentStatus.ACTIVE,
-            )
+        """Use the project's Code build assignment for execution authority."""
+        scope = await ConversationScopeService.load_visible(
+            session, principal, system_id
         )
-        if assigned is None:
-            raise AuthorizationError(
-                "Technical Owner access is required to start Build."
-            )
+        require_section_editor(scope, principal, "build")

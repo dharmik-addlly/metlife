@@ -1,4 +1,8 @@
 import { isTechnicalBuildPause } from "./Build/buildPresentation";
+import { useSelector } from "react-redux";
+import { selectAuthUser } from "../../features/auth/authSlice";
+import { canEditSection } from "../../features/context/reviewAuthority";
+import { guidanceViews, isSectionComplete } from "./Lifecycle/lifecycleGuidance";
 import { Link } from "react-router-dom";
 import {
   ArrowRightIcon,
@@ -50,6 +54,7 @@ export default function SystemOverview({
   error,
 }) {
   const base = `/systems/${system.id}`;
+  const user = useSelector(selectAuthUser);
   if (error || !state) {
     return (
       <section className="card mx-auto max-w-[1500px] p-6">
@@ -61,6 +66,9 @@ export default function SystemOverview({
     );
   }
   const next = nextConversationStep(state, currentModule.id);
+  const nextView = guidanceViews[next?.path];
+  const nextDone = nextView && isSectionComplete(state, nextView);
+  const mayContinue = nextView && (nextDone || canEditSection(system, user, nextView.kind));
   const currentRun = state.runs.find(isActiveRun);
   const failed = !currentRun && state.runs[0]?.status === "failed";
   const technicalPause = failed && isTechnicalBuildPause(state.runs[0]);
@@ -101,8 +109,8 @@ export default function SystemOverview({
               <p className="text-ui mt-1 text-ink-2 [overflow-wrap:anywhere]">{technicalPause ? "Build is paused for technical review." : state.runs[0].message || "Open the current stage for details."}</p>
             </div>
           </div>}
-          {next && <Link className="btn btn--primary justify-self-start @min-[960px]/overview:justify-self-end" to={`${base}/${next.path}`}>
-            {next.label}<ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+          {next && mayContinue && <Link className="btn btn--primary justify-self-start @min-[960px]/overview:justify-self-end" to={`${base}/${next.path}`}>
+            {nextDone ? `View ${nextView.title}` : next.label}<ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
           </Link>}
         </div>
       </section>

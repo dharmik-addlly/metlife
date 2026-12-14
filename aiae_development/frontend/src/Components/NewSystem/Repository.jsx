@@ -12,6 +12,7 @@ export default function Repository({
   footer,
   formId,
   embedded = false,
+  readOnly = false,
 }) {
   const [repository, setRepository] = useState("");
   const [token, setToken] = useState("");
@@ -28,6 +29,7 @@ export default function Repository({
 
   const connect = async (event) => {
     event.preventDefault();
+    if (readOnly || disabled || authorizing) return;
     const credential = token.trim();
     const validation = validateRepository(repository.trim(), credential);
     setValidationErrors(validation);
@@ -49,7 +51,7 @@ export default function Repository({
             {connection?.connected ? "Connected" : "Not connected"}
           </span>
         </div>
-        {connection?.connected && !editing && !disabled && <button type="button" className="btn btn--secondary" disabled={authorizing}
+        {connection?.connected && !editing && !disabled && !readOnly && <button type="button" className="btn btn--secondary" disabled={authorizing}
           onClick={() => setConfirmChange(true)}>
           Change repository
         </button>}
@@ -70,7 +72,7 @@ export default function Repository({
         </div>
       </dl>}
 
-      {showForm && (disabled ? (
+      {readOnly ? <p className="hint mt-4">You have read-only access. The project owner, a Technical Owner assigned to this project, or a workspace administrator can connect or change the repository.</p> : showForm && (disabled ? (
         <p className="hint mt-4">This workspace has GitHub token connections disabled.</p>
       ) : (
         <form id={formId} className={`space-y-4 ${formId ? "" : "mt-4"}`} onSubmit={connect} noValidate>
@@ -125,7 +127,7 @@ export default function Repository({
           </div>}
         </form>
       ))}
-      {confirmChange && connection?.connected && <Dialog
+      {confirmChange && connection?.connected && !readOnly && <Dialog
         title="Change repository?"
         description={connection.repository_full_name}
         onClose={() => setConfirmChange(false)}

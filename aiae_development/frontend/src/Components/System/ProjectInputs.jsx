@@ -51,7 +51,7 @@ function CategoryUpload({ group, system, pickerRef, pending, onQueueChange }) {
   </div>;
 }
 
-export default function ProjectInputs({ system, files, loading, error, onRetry, onOpenFile, canContinue, analysisStarted, readOnly = false }) {
+export default function ProjectInputs({ system, files, loading, error, onRetry, onOpenFile, canContinue, analysisStarted, readOnly = false, guidance }) {
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
   const [queues, setQueues] = useState({});
@@ -191,14 +191,17 @@ export default function ProjectInputs({ system, files, loading, error, onRetry, 
     </div>
     <footer className="shrink-0 z-10 border-t border-line bg-surface px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-64">
         <p className="type-subtitle flex items-center gap-2" role="status">
           {ready > 0 && !uploading && !hasPending && <CheckCircleIcon className="h-4 w-4 shrink-0 text-success-700" aria-hidden="true" {...ICON} />}
           {uploading ? "Uploading documents…" : hasPending ? "Retry or dismiss files that did not upload." : ready > 0
-            ? `${ready} ${ready === 1 ? "document" : "documents"} ready for analysis` : "Upload at least one document to start clarification."}
+            ? `${ready} ${ready === 1 ? "document" : "documents"} ${analysisStarted ? "submitted for analysis" : "ready for analysis"}` : readOnly ? "No project documents have been submitted yet." : "Upload at least one document to start clarification."}
         </p>
-        {canContinue && !uploading && !hasPending ? <Link className="btn btn--primary" to={`/systems/${system.id}/context/clarification`}>
-          {analysisStarted ? "Open clarification questions" : "Continue to clarification"}<ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
-        </Link> : <button type="button" className="btn btn--primary" disabled>Continue to clarification</button>}
+          {readOnly && guidance?.message && <p className="hint mt-1.5 max-w-3xl">{guidance.message}</p>}
+        </div>
+        {(!readOnly || guidance?.canContinue) && (canContinue && !uploading && !hasPending ? <Link className="btn btn--primary" to={`/systems/${system.id}/context/clarification`}>
+          {readOnly ? guidance.label : analysisStarted ? "Open clarification questions" : "Continue to clarification"}<ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+        </Link> : !readOnly && <button type="button" className="btn btn--primary" disabled>Continue to clarification</button>)}
       </div>
     </footer>
   </section>;

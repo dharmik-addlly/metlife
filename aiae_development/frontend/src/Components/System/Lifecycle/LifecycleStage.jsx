@@ -1,4 +1,4 @@
-import { isTechnicalBuildPause } from "../Build/buildPresentation";
+import { buildRecoveryAction, isTechnicalBuildPause } from "../Build/buildPresentation";
 import { useSelector } from "react-redux";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -6,6 +6,7 @@ import { ArrowRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } f
 import axiosClient from "../../../app/api/axiosClient";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
 import { canEditSection, canApproveReview, canReview, namedReviewerIds } from "../../../features/context/reviewAuthority";
+import { lifecycleGuidance } from "./lifecycleGuidance";
 import { createUuid } from "../../../util/createUuid";
 import PageHeader from "../../Layout/PageHeader";
 import { LifecycleActionsContext } from "../../Layout/TabHeaderContext";
@@ -75,9 +76,11 @@ function SavedContent({ value }) {
   );
 }
 
-export default function LifecycleStage({ system, state, view, files, filesLoading, onOpenFile, onRequestChanges, onReviewNotes, onOpenReviewNotes, onOpenBuildDecisions, reviewAttachments = [], linkedRequirement, linkedTaskId, onRefreshWorkflow }) {
+export default function LifecycleStage({ system, state, view, files, filesLoading, onOpenFile, onRequestChanges, onReviewNotes, onOpenReviewNotes, onOpenBuildDecisions, reviewAttachments = [], linkedRequirement, linkedTaskId, onRefreshWorkflow, workflowRefreshFailed = false }) {
   const user = useSelector(selectAuthUser);
   const editable = canEditSection(system, user, view.kind);
+  const guidance = lifecycleGuidance(system, user, state, view);
+  const { canContinue } = guidance;
   const latestArtifact = state.artifacts[view.kind];
   const [params, setParams] = useSearchParams();
   const selectedVersion = params.get("version");
@@ -179,7 +182,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const buildNeedsDecision = waitingForDecision || isBuild && failedHere && latest.message?.startsWith("Build needs a decision");
   const technicalBuildPause = isBuild && isTechnicalBuildPause(latest);
   const mayInspectBuild = Boolean(user?.is_workspace_admin);
-  const buildStopMessage = technicalBuildPause ? "Build is paused for technical review." : latest?.message || "Build stopped.";
+  const buildStopMessage = latest?.message || (technicalBuildPause ? "Build is paused for technical review." : "Build stopped.");
   const buildFailureMessage = showBuildTasks && failedHere && !buildNeedsDecision ? buildStopMessage : undefined;
   const centeredFailure = failedHere && !artifact && !isDataSources && !isHandover && !showBuildTasks;
   const showFailureBanner = waitingForDecision || failedHere && !buildFailureMessage && !centeredFailure;
@@ -199,6 +202,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     skip: !isBuild || currentIndex !== stageIndex,
   });
   const repositoryNeeded = isBuild && currentIndex === stageIndex && unwrapApi(repositoryData)?.connected === false;
+  const buildRecovery = buildRecoveryAction(latest, {
+    editable, historical, current: isBuild && currentIndex === stageIndex, busy, repositoryNeeded,
+  });
   const {
     currentData: changeRequests = [],
     isError: requestsError,
@@ -254,10 +260,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   useEffect(() => {
     const nextStep = lifecycleViews[view.next]?.step;
     const movedToNext = nextStep && dataDesignRunStep(approvalRun) === nextStep && isActiveRun(approvalRun);
-    if (!historical && view.next && approvalRun && (approved || movedToNext)) {
+    if (!historical && canContinue && view.next && approvalRun && (approved || movedToNext)) {
       navigate(`${base}/${view.next}`);
     }
-  }, [approvalRun, approved, base, historical, navigate, view.next]);
+  }, [approvalRun, approved, base, canContinue, historical, navigate, view.next]);
 
   useEffect(() => {
     if (!artifactId || isHandover || isDataSources) return;
@@ -436,7 +442,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     onOpen={onOpenReviewNotes ? (group) => onOpenReviewNotes({ stage: view.stage, artifactId, group }) : undefined} />;
 
   let output;
-  if (isHandover) output = <LiveHandover base={base} buildId={build?.artifact_id} approved={approved} />;
+  if (isHandover) output = <LiveHandover base={base} buildId={build?.artifact_id} approved={approved} readOnly={!editable} />;
   else if (saved?.error) output = <div className="flex min-h-full items-center justify-center px-4 py-6">
     <EmptyState icon={ExclamationTriangleIcon} size="sm" className="w-full max-w-xl" title="Saved results could not be loaded" description={saved.error}
       action={{label:"Retry loading",onClick:()=>setContentAttempt((attempt)=>attempt+1)}} />
@@ -499,14 +505,11 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   }
 
   const buildingHere = isBuild && !historical && activeInView && isActiveRun(latest);
-  const retryBuildAction = editable && (!technicalBuildPause || mayInspectBuild) && isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled") &&
-    <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry Build</button>;
   const pageActions = (buildingHere ||
           (isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled")) ||
           (isHandover && approved && build) || latestArtifact) && <>
         {buildingHere && editable &&
           <button type="button" className="btn btn--secondary" disabled={cancellingRun.isLoading} onClick={stop}>Stop Build</button>}
-        {!showBuildTasks && retryBuildAction}
         {isHandover && approved && build && <a className="btn btn--primary"
           href={`${previewBase}${base}/builds/${build.artifact_id}/handover.zip`}>Download complete ZIP</a>}
         {latestArtifact && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
@@ -536,6 +539,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   return (
     <LifecycleActionsContext.Provider value={hasPrototypePreview && showPreview ? pageActions : null}>
     <section className={`mx-auto flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden ${view.kind !== "architecture_design" ? "max-w-[1500px]" : ""} ${isDataSources ? "bg-canvas" : "bg-surface"}`}>
+        {workflowRefreshFailed && <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3 text-[13px] text-ink-2">
+          <p>Updates are temporarily unavailable. Showing the last saved progress.</p>
+          <button type="button" className="link" onClick={() => { void onRefreshWorkflow?.().catch(() => {}); }}>Refresh status</button>
+        </div>}
         <PageHeader compact localControls actions={hasPrototypePreview && showPreview ? null : pageActions}
           title={view.title}
           subtitle={view.description}
@@ -613,27 +620,39 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         loading={filesLoading} initialIds={sourceInitialIds} historical={historical}
         canUpload={!historical && canEditSection(system, user, "context_package")}
         editable={sourceEditable} busy={sending} onOpenFile={onOpenFile} onStartMapping={startMapping}
-        mappingUrl={canOpenMapping ? `${base}/${view.next}` : null} />}
+        guidance={guidance}
+        mappingUrl={canOpenMapping && canContinue ? `${base}/${view.next}` : null} />}
       {historical && !artifact && !versionQuery.isFetching && <div className="flex min-h-full items-center justify-center px-4 py-6">
         <EmptyState icon={ClockIcon} size="sm" className="w-full max-w-xl" title="This section version is unavailable" description="Select another section version from the version history above." />
       </div>}
       {centeredFailure && <div className="flex min-h-full items-center justify-center px-4 py-6">
         <EmptyState icon={ExclamationTriangleIcon} size="sm" className="w-full max-w-xl"
           title={`${view.title} could not be completed`}
-          description="AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained."
-          action={editable && (!technicalBuildPause || mayInspectBuild) && retryCommand && !repositoryNeeded ? <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry</button> : undefined} />
+          description={editable ? "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained." : guidance.message}
+          action={editable && retryCommand && !repositoryNeeded ? <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry</button> : undefined} />
       </div>}
       {!isDataSources && !isHandover && !historical && !artifact && !workingHere && !failedHere && !repositoryNeeded && !showBuildTasks && (
         <div className="flex min-h-full items-center justify-center px-4 py-6">
           <EmptyState icon={ClockIcon} size="sm" className="w-full max-w-xl"
             title={currentIndex < stageIndex ? "Waiting for the previous section" : `No ${view.title.toLowerCase()} available yet`}
-            description={currentIndex < stageIndex ? "This section will become available when the preceding work and required approvals are complete."
-              : isMapping ? "Choose the source files to prepare field mapping." : "The results will appear here when this section has finished processing."}
+            description={guidance.message}
             action={isMapping && editable && currentIndex === stageIndex ? {to: `${base}/data/sources`, label: "Choose source files"} : undefined} />
         </div>
       )}
       {showLoader && !output && <div role="status"><p className="sr-only">{loaderTitle}</p><ContentLoadingSkeleton /></div>}
       {isBuild && (showBuildTasks || artifact) ? <>
+        {buildRecovery && <section className="card flex shrink-0 flex-wrap items-center justify-between gap-4 px-5 py-4" aria-label="Build recovery">
+          <div className="min-w-0 flex-1 basis-64">
+            <h3 className="text-sm font-semibold text-ink">Build stopped</h3>
+            <p className="mt-1 text-[13px] leading-5 text-ink-2">{buildRecovery.disabledReason ||
+              (latest.error_code === "section_read_only" ? "The previous attempt could not start because access was rejected. Retry using your current project permissions."
+                : latest.message || "Your saved work has been retained. Retry Build to continue.")}</p>
+          </div>
+          <span title={buildRecovery.disabledReason || undefined} className="inline-flex [&_button:disabled]:pointer-events-none">
+            <button type="button" className="btn btn--primary" disabled={Boolean(buildRecovery.disabledReason)}
+              onClick={() => command(buildRecovery.command)}>Retry Build</button>
+          </span>
+        </section>}
         <BuildViewTabs idPrefix={buildTabsId} view={buildDetail} onChange={changeBuildTab} showActivity={showBuildTasks} />
         <div id={`${buildTabsId}-panel-${buildDetail}`} role="tabpanel" aria-labelledby={`${buildTabsId}-tab-${buildDetail}`}
           tabIndex={-1} className={`min-w-0 ${["activity", "checks"].includes(buildDetail) ? "flex min-h-0 flex-1 flex-col" : ""}`}>
@@ -641,8 +660,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
             <BuildChecksReview key={artifactId ?? "pending"} value={saved?.data} loading={Boolean(artifact && !saved)}
               error={saved?.error} historical={historical} revision={artifact?.revision} running={workingHere} />
           </div> : showBuildTasks ? <LiveBuildTasks systemId={system.id} run={state.runs.find(isBuildExecution)} candidate={saved?.data}
-            showActivity={buildDetail === "activity"} failureMessage={buildFailureMessage}
-            mayInspectBuild={mayInspectBuild} retryAction={retryBuildAction} onViewChange={changeBuildTab} /> : output}
+            showActivity={buildDetail === "activity"} failureMessage={buildRecovery ? undefined : buildFailureMessage}
+            mayInspectBuild={mayInspectBuild} onViewChange={changeBuildTab} /> : output}
         </div>
       </> : output}
 
@@ -682,6 +701,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       {artifact && !isDataSources && !showWorkingDraft && (artifact.approvals.length > 0 || view.next || isHandover) && (
         <footer className="shrink-0 z-10 rounded-b-card border-t border-line bg-surface px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 basis-64">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
               <StatusIndicator status={approved ? "approved" : changes ? "changes-requested" : historical ? "draft" : (isBuild || isApplicationTesting) && !artifact.approvals.length ? "needs-attention" : "for-review"}
                 label={prerequisite ? "Waiting for an earlier stage" : approved ? (reviewWaived ? "Review not required" : "Approved") : changes ? "Changes requested" : historical ? "Previous draft" : (isBuild || isApplicationTesting) && !artifact.approvals.length ? (isBuild ? (saved?.data?.status === "checks_failed" ? "Build checks failed" : "Awaiting verification") : "Checks need attention") : "For review"} />
@@ -689,6 +709,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
                 <p className="hint">One approval required · {waitingOn}</p>
               )}
               {!isHandover && decisions.length === 1 && !reviewWaived && <p className="hint">{decisionAuthor(decisions[0])}</p>}
+            </div>
+              {!historical && guidance.message && <p className="hint mt-1.5 max-w-3xl">{guidance.message}</p>}
             </div>
             {!historical && <div className="ml-auto flex min-w-0 max-w-full flex-wrap justify-end gap-2 max-sm:[&>.btn]:px-2">
               {canRequestChanges && (isPrototype ? (!showPreview &&
@@ -704,13 +726,13 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {editable && changes && !isRequirements && view.action && view.action !== "final_tests" && artifact.conversation_id && (
                 <button type="button" className="btn btn--primary" disabled={busy} onClick={() => command(revisionCommand)}>{retryCaseRevision ? "Retry revision" : "Generate revision"}</button>
               )}
-              {view.action === "final_tests" && (changes || (!approved && artifact.approvals.length === 0)) && (
+              {editable && view.action === "final_tests" && (changes || (!approved && artifact.approvals.length === 0)) && (
                 <button type="button" className="btn btn--primary" disabled={busy || !editable} onClick={start}>Rerun final tests</button>
               )}
-              {approved && view.next && <Link className="btn btn--primary" to={`${base}/${view.next}${testVersionQuery}`}>
-                {view.kind === "context_package" ? "Open business requirements" : view.next === "test/handover" ? "Open handover pack" : isBuild ? "Application testing" : "Continue"}
+              {approved && view.next && canContinue && <Link className="btn btn--primary" to={`${base}/${view.next}${testVersionQuery}`}>
+                {guidance.label}
               </Link>}
-              {isHandover && approved && build && <>
+              {isHandover && approved && build && editable && <>
                 <button type="button" className="btn btn--secondary" disabled={busy} onClick={delivery}>Deliver to development</button>
               </>}
             </div>}

@@ -265,7 +265,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
       </header>
       {activity.isError && <p className="hint px-5 pb-4" role="status">Live updates are unavailable. Showing the last saved activity.</p>}
       {tasks.length ? <BoundedTable noun="tasks"><NumberedTable className="build-task-table" aria-label="Implementation tasks and delivery status">
-        <thead><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Checks</th><th scope="col">Delivery</th><th scope="col">Actions</th></tr></thead>
+        <thead style={{top: -1}}><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Checks</th><th scope="col">Delivery</th><th scope="col">Actions</th></tr></thead>
         <tbody>{tasks.map((task) => {
           const presentation = taskPresentation(task, results.get(task.task_id));
           const rowArtifact = task.revision_selected === false && task.status === "completed"

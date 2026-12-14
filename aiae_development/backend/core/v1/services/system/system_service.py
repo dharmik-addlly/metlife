@@ -450,15 +450,22 @@ class SystemService:
             await session.refresh(system, with_for_update=True)
             if system.status == SystemStatus.DELETED:
                 raise NotFoundError("System not found.")
-            await SystemService._require_system_manager(
-                session,
-                principal,
-                system.id,
-            )
+            if "review_gate_approvers" in request.model_fields_set:
+                await SystemService._require_project_owner(
+                    session,
+                    principal,
+                    system.id,
+                    operation="reassign section reviewers",
+                )
+            if request.model_fields_set != {"review_gate_approvers"}:
+                await SystemService._require_system_manager(
+                    session,
+                    principal,
+                    system.id,
+                )
             if not principal.is_workspace_admin:
                 if request.model_fields_set & {
                     "review_gates",
-                    "review_gate_approvers",
                     "require_human_reviews",
                 }:
                     raise AuthorizationError(
@@ -794,6 +801,8 @@ class SystemService:
         session: AsyncSession,
         principal: CurrentPrincipal,
         system_id: UUID,
+        *,
+        operation: str = "archive or delete projects",
     ) -> None:
         """Check whether the principal can manage this project as its owner."""
         if principal.is_workspace_admin:
@@ -807,8 +816,7 @@ class SystemService:
         )
         if owner_id is None:
             raise AuthorizationError(
-                "Only a workspace administrator or project owner "
-                "can archive or delete projects."
+                f"Only a workspace administrator or project owner can {operation}."
             )
 
     @staticmethod

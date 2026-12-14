@@ -396,6 +396,75 @@ class SystemServiceTests(
             (await self.session.get(System, project.id)).status, SystemStatus.DELETED
         )
 
+    async def test_only_project_owner_and_admin_can_reassign_stage_reviewers(self):
+        from core.v1.services.system import SystemService
+
+        for role in (
+            RoleKey.PROJECT_OWNER,
+            RoleKey.BUSINESS_OWNER,
+            RoleKey.TECHNICAL_OWNER,
+            RoleKey.DATA_OWNER,
+            RoleKey.QA_LEAD,
+            RoleKey.REVIEWER,
+        ):
+            with self.subTest(role=role):
+                member = await self._add_workspace_member(RoleKey.REVIEWER)
+                actor = self.principal.model_copy(
+                    update={
+                        "user_id": member.user_id,
+                        "email": member.email,
+                        "is_workspace_admin": False,
+                        "workspace_role": RoleKey.REVIEWER,
+                    }
+                )
+                project = await SystemService.create(
+                    self.session,
+                    self.principal,
+                    self._create_request(
+                        owners=[
+                            SystemOwnerInput(
+                                user_id=member.user_id,
+                                role_key=role,
+                                is_primary=role != RoleKey.PROJECT_OWNER,
+                            )
+                        ]
+                    ),
+                    uuid4(),
+                )
+                change = SystemUpdateRequest(
+                    review_gate_approvers={
+                        ReviewGate.CONTEXT: self.principal.user_id,
+                        ReviewGate.DATA_FLOW: member.user_id,
+                    }
+                )
+                if role == RoleKey.PROJECT_OWNER:
+                    updated = await SystemService.update(
+                        self.session, actor, project.id, change, uuid4()
+                    )
+                    self.assertEqual(
+                        updated.review_gate_approvers[ReviewGate.DATA_FLOW],
+                        [member.user_id],
+                    )
+                else:
+                    with self.assertRaisesRegex(AuthorizationError, "project owner"):
+                        await SystemService.update(
+                            self.session, actor, project.id, change, uuid4()
+                        )
+                    persisted = await SystemService.get_visible(
+                        self.session, self.principal, project.id
+                    )
+                    self.assertEqual(
+                        persisted.review_gate_approvers, project.review_gate_approvers
+                    )
+                # Workspace administrators retain reassignment access for every project.
+                updated = await SystemService.update(
+                    self.session, self.principal, project.id, change, uuid4()
+                )
+                self.assertEqual(
+                    updated.review_gate_approvers[ReviewGate.DATA_FLOW],
+                    [member.user_id],
+                )
+
     async def test_archived_access_and_reactivation_are_limited_to_owner_and_admin(
         self,
     ):

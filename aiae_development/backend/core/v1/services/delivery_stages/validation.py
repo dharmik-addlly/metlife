@@ -503,7 +503,7 @@ def validate_fixture_coverage(
             error = _fixture_count_error(
                 item.test_id,
                 check,
-                tables.get(check.entity_id),
+                table,
                 case_text,
                 selected_by_entity.get(check.entity_id, set())
                 if item.seed_mode == "isolated"

@@ -19,12 +19,14 @@ import {
   connectProjectRepository,
   useDeleteSystemMutation,
   useGetRepositoryConnectionQuery,
+  useGetProjectTokenUsageQuery,
   useGetWorkspaceMembersQuery,
   useUpdateSystemMutation,
 } from "../../features/systems/systemsApi";
 import { getErrorMessage, unwrapApi } from "../../features/auth/authUtils";
 import { mapSystemMember, workspaceReviewers } from "../../features/systems/systemMappers";
 import { selectAuthUser } from "../../features/auth/authSlice";
+import { canManageProjectRepository } from "../../features/systems/projectPermissions";
 import { useToast } from "../ToastNotifications";
 
 const ICON = { strokeWidth: 1.75 };
@@ -34,7 +36,7 @@ const settingsSections = [
   { id: "general", label: "General" },
   { id: "token-usage", label: "Token usage" },
   { id: "activity", label: "Activity", ownerOnly: true },
-  { id: "reviews", label: "Review policy", adminOnly: true },
+  { id: "reviews", label: "Review policy", ownerOnly: true },
   { id: "repository", label: "Code repository" },
   { id: "archive", label: "Archive and deletion", ownerOnly: true },
 ];
@@ -50,8 +52,14 @@ export default function SystemSettings({ system }) {
   const archiveAction = isArchived ? "Reactivate" : "Archive";
   const canManageProject = isAdmin || (system.raw?.owners ?? []).some(({ role_key, user_id, status }) =>
     role_key === "project_owner" && user_id === user?.user_id && status === "active");
+  const canManageRepository = canManageProjectRepository(system, user);
   const visibleSections = settingsSections.filter(({ adminOnly, ownerOnly }) => (!adminOnly || isAdmin) && (!ownerOnly || canManageProject));
   const active = visibleSections.find(({ id }) => hash === `#${sectionId(id)}`)?.id ?? "general";
+  const tokenUsageQuery = useGetProjectTokenUsageQuery(system.id, {
+    skip: active !== "token-usage", pollingInterval: 30000, refetchOnMountOrArgChange: true,
+  });
+  const hasTokenUsage = Boolean(tokenUsageQuery.currentData?.totals.requests);
+  const standaloneUsage = active === "token-usage" && !hasTokenUsage;
   const repositoryQuery = useGetRepositoryConnectionQuery(system.id);
   const connection = unwrapApi(repositoryQuery.data);
   const [connecting, setConnecting] = useState(false);
@@ -71,7 +79,7 @@ export default function SystemSettings({ system }) {
   const [deleteName, setDeleteName] = useState("");
   const [deleteProject, deleting] = useDeleteSystemMutation();
   const { notify } = useToast();
-  const canEditReviews = isAdmin;
+  const canEditReviews = canManageProject;
   const workspacePeopleQuery = useGetWorkspaceMembersQuery(undefined, { skip: active !== "reviews" || !canEditReviews });
   const [reviewError, setReviewError] = useState(null);
   const [reviewDraft, setReviewDraft] = useState(null);
@@ -131,7 +139,7 @@ export default function SystemSettings({ system }) {
     try {
       await saveGate({
         systemId: system.id,
-        review_gates: Object.fromEntries(reviewStages.map(([gate]) => [gate, true])),
+        ...(isAdmin && { review_gates: Object.fromEntries(reviewStages.map(([gate]) => [gate, true])) }),
         review_gate_approvers: Object.fromEntries(reviewStages.map(([gate]) => [gate, getStage(gate).reviewerId])),
       }).unwrap();
       setReviewDraft(null);
@@ -179,6 +187,7 @@ export default function SystemSettings({ system }) {
   };
 
   const connect = async (repository, token) => {
+    if (!canManageRepository) return false;
     setConnecting(true);
     setRepositoryError("");
     try {
@@ -241,9 +250,9 @@ export default function SystemSettings({ system }) {
           </ul>
         </nav>
 
-        <div key={active} className={`min-h-0 flex-1 px-5 sm:px-8 ${active === "activity" ? "flex flex-col overflow-hidden py-3" : active === "reviews" ? "overflow-y-auto py-3" : "overflow-y-auto py-5"}`}>
-        <div className={active === "activity" ? "flex min-h-0 min-w-0 flex-1 flex-col" : "grid min-w-0 items-start gap-5 @min-[1050px]/settings-shell:grid-cols-[minmax(0,1fr)_240px]"}>
-        <div className={`card min-w-0 p-4 ${active === "activity" ? "flex min-h-0 flex-1 flex-col sm:p-5" : active === "reviews" ? "" : "sm:p-5"}`}>
+        <div key={active} className={`min-h-0 flex-1 px-5 sm:px-8 ${standaloneUsage ? "flex flex-col overflow-y-auto py-3" : active === "activity" ? "flex flex-col overflow-hidden py-3" : active === "reviews" ? "overflow-y-auto py-3" : "overflow-y-auto py-5"}`}>
+        <div className={active === "activity" || standaloneUsage ? "flex min-h-0 min-w-0 flex-1 flex-col" : "grid min-w-0 items-start gap-5 @min-[1050px]/settings-shell:grid-cols-[minmax(0,1fr)_240px]"}>
+        <div className={standaloneUsage ? "flex min-h-0 min-w-0 flex-1 flex-col" : `card min-w-0 p-4 ${active === "activity" ? "flex min-h-0 flex-1 flex-col sm:p-5" : active === "reviews" ? "" : "sm:p-5"}`}>
           {active === "general" && <SettingsPanel id="general" title="Project details" description="Update the name and description shown to everyone on the project.">
             <form id="project-details-form" className="space-y-5" onSubmit={saveGeneral}>
               <Field id="system-name" label="Project name">
@@ -286,9 +295,10 @@ export default function SystemSettings({ system }) {
             <ProjectActivity key={system.id} systemId={system.id} />
           </SettingsPanel>}
 
-          {active === "token-usage" && <SettingsPanel id="token-usage" title="Token usage"
+          {standaloneUsage && <ProjectTokenUsage key={system.id} usageQuery={tokenUsageQuery} />}
+          {active === "token-usage" && hasTokenUsage && <SettingsPanel id="token-usage" title="Token usage"
             description="Recorded AI workflow requests across all versions of this project.">
-            <ProjectTokenUsage key={system.id} systemId={system.id} />
+            <ProjectTokenUsage key={system.id} usageQuery={tokenUsageQuery} />
           </SettingsPanel>}
 
           {active === "repository" && <SettingsPanel id="repository" title="Code repository"
@@ -297,6 +307,7 @@ export default function SystemSettings({ system }) {
               {repositoryQuery.isLoading && <p className="hint" role="status">Loading repository…</p>}
               {repositoryQuery.isError && <button type="button" className="btn btn--secondary" onClick={repositoryQuery.refetch}>Retry loading repository</button>}
               {connection && <Repository embedded error={repositoryError} connection={connection} disabled={!connection.pat_enabled}
+                readOnly={!canManageRepository}
                 authorizing={connecting} onConnect={connect} />}
             </div>
           </SettingsPanel>}
@@ -330,7 +341,7 @@ export default function SystemSettings({ system }) {
           </SettingsPanel>}
         </div>
 
-        {active !== "activity" && <aside aria-label="Project summary" className={`card min-w-0 p-4 sm:p-5 ${active === "reviews" ? "@min-[1050px]/settings-shell:sticky @min-[1050px]/settings-shell:top-0" : ""}`}>
+        {active !== "activity" && !standaloneUsage && <aside aria-label="Project summary" className={`card min-w-0 p-4 sm:p-5 ${active === "reviews" ? "@min-[1050px]/settings-shell:sticky @min-[1050px]/settings-shell:top-0" : ""}`}>
           <div>
             <h2 className="type-section-title">Project summary</h2>
             <dl className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3 @min-[1050px]/settings-shell:grid-cols-1">
@@ -364,7 +375,7 @@ export default function SystemSettings({ system }) {
             onClick={() => { setReviewError(null); setReviewConfirmOpen(true); }}>Save review policy</button>
         </div>
       </footer>}
-      {isAdmin && reviewConfirmOpen && <Dialog title="Confirm reviewer changes" description={system.name}
+      {canEditReviews && reviewConfirmOpen && <Dialog title="Confirm reviewer changes" description={system.name}
         onClose={() => { if (!savingGate.isLoading) setReviewConfirmOpen(false); }}
         footer={<>
           <button type="button" className="btn btn--secondary" disabled={savingGate.isLoading} onClick={() => setReviewConfirmOpen(false)}>Cancel</button>

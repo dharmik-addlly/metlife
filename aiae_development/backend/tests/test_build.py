@@ -407,17 +407,41 @@ class BuildContractTests(unittest.TestCase):
 
 
 class BuildAuthorizationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_read_access_alone_cannot_start_build_execution(self):
+    async def test_named_build_reviewer_can_execute_regardless_of_workspace_role(self):
         from types import SimpleNamespace
-        from unittest.mock import AsyncMock
+        from unittest.mock import AsyncMock, patch
 
         from core.v1.services.build import BuildGenerationService
+        from utils.v1.enum import RoleKey
         from utils.v1.errors import AuthorizationError
 
-        session = SimpleNamespace(scalar=AsyncMock(return_value=None))
-        principal = SimpleNamespace(is_workspace_admin=False, user_id=uuid4())
-        with self.assertRaises(AuthorizationError):
-            await BuildGenerationService.require_builder(session, principal, uuid4())
-        principal.is_workspace_admin = True
-        await BuildGenerationService.require_builder(session, principal, uuid4())
-        self.assertEqual(session.scalar.await_count, 1)
+        person_id = uuid4()
+        scope = SimpleNamespace(
+            system=SimpleNamespace(
+                status="active", review_gate_approvers={"build": [str(person_id)]}
+            ),
+            system_roles=frozenset({RoleKey.REVIEWER}),
+        )
+        with patch(
+            "core.v1.services.build.generation.ConversationScopeService.load_visible",
+            new_callable=AsyncMock,
+            return_value=scope,
+        ):
+            for role in RoleKey:
+                principal = SimpleNamespace(
+                    user_id=person_id, workspace_role=role, is_workspace_admin=False
+                )
+                await BuildGenerationService.require_builder(None, principal, uuid4())
+            # An owner or administrator who is not assigned still cannot execute.
+            for admin in (False, True):
+                principal = SimpleNamespace(user_id=uuid4(), is_workspace_admin=admin)
+                with self.assertRaises(AuthorizationError):
+                    await BuildGenerationService.require_builder(
+                        None, principal, uuid4()
+                    )
+            # Removing project membership also removes execution authority.
+            scope.system_roles = frozenset()
+            with self.assertRaises(AuthorizationError):
+                await BuildGenerationService.require_builder(
+                    None, SimpleNamespace(user_id=person_id), uuid4()
+                )

@@ -145,15 +145,15 @@ function HandoverPreview({ preview, url, download, onClose }) {
   </Panel>;
 }
 
-export default function LiveHandover({ base, buildId, approved }) {
+export default function LiveHandover({ base, buildId, approved, readOnly = false }) {
   if (!approved || !buildId) return <section className="card px-6 py-10 text-center">
     <h3 className="type-section-title">Approve application testing first</h3>
     <Link to={`${base}/test/final`} className="btn btn--secondary mt-4">Review application testing</Link>
   </section>;
-  return <HandoverPackage key={`${base}/builds/${buildId}`} base={base} buildId={buildId} />;
+  return <HandoverPackage key={`${base}/builds/${buildId}`} base={base} buildId={buildId} readOnly={readOnly} />;
 }
 
-function HandoverPackage({ base, buildId }) {
+function HandoverPackage({ base, buildId, readOnly }) {
   const [preview, setPreview] = useState(null);
   const [preparing, setPreparing] = useState(false);
   const [preparationError, setPreparationError] = useState("");
@@ -181,9 +181,9 @@ function HandoverPackage({ base, buildId }) {
       <h3 className="type-section-title">Prepare the business UAT sheet</h3>
       <p className="mt-2 text-sm text-ink-2">This test baseline doesn’t include business-facing steps. Prepare them once to finish the handover package. Business UAT will remain marked not run.</p>
       {preparationError && <p className="mt-3 text-sm text-danger" role="alert">{preparationError}</p>}
-      <button type="button" className="btn btn--primary mt-4" disabled={preparing || loading} onClick={prepare}>
+      {readOnly ? <p className="hint mt-4">The assigned Handover reviewer will arrange preparation of the business UAT sheet. No action is required from you.</p> : <button type="button" className="btn btn--primary mt-4" disabled={preparing || loading} onClick={prepare}>
         {preparing ? "Preparing UAT sheet…" : "Prepare UAT sheet"}
-      </button>
+      </button>}
     </section>;
   }
 

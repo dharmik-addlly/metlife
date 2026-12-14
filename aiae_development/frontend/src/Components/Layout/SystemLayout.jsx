@@ -1,5 +1,6 @@
 import { useSelector } from "react-redux";
 import { canEditSection } from "../../features/context/reviewAuthority";
+import { guidanceViews, lifecycleGuidance } from "../System/Lifecycle/lifecycleGuidance";
 import { RunProgressPanel } from "../../util/ContentLoader";
 import useRunProgress from "../../features/context/useRunProgress";
 import { selectAuthUser } from "../../features/auth/authSlice";
@@ -474,16 +475,18 @@ function SystemLayoutContent() {
   const body =
     onInputs ? (
       <ProjectInputs key={`${system.id}:${system.workingVersionId ?? ""}`} system={system} readOnly={!canInteract("context_package")} files={workingInputs} loading={filesLoading} error={filesError} onRetry={refetchFiles}
+        guidance={lifecycleGuidance(system, principal, liveState, guidanceViews["context/inputs"])}
         canContinue={analysisStarted || (!filesLoading && !filesError && intakeReady)} analysisStarted={analysisStarted}
         onOpenFile={(file) => setPanel({ kind: "preview", file, returnTo: null })} />
     ) : liveView ? (
-      workflow.isError ? (
+      workflow.isError && !liveState ? (
         <div className="card h-full p-5" role="alert">
           Could not load the saved workflow.
           <button type="button" className="btn btn--secondary ml-3" onClick={workflow.refetch}>Retry</button>
         </div>
       ) : liveState ? (
         <LifecycleStage key={`${system.id}:${viewId}`} system={system} state={liveState}
+          workflowRefreshFailed={workflow.isError}
           onRefreshWorkflow={() => workflow.refetch().unwrap()}
           view={liveView} files={inputFiles} filesLoading={filesLoading} onFiles={() => setPanel({ kind: "files" })}
           onOpenFile={(file) => setPanel({ kind: "preview", file, returnTo: null })}
@@ -508,6 +511,7 @@ function SystemLayoutContent() {
         <ClarificationQuestions
           system={system}
           inputFiles={workingInputs}
+          guidance={lifecycleGuidance(system, principal, liveState, guidanceViews["context/clarification"])}
           activeContextRun={contextRun}
           contextFailure={["failed", "cancelled"].includes(latestContextRun?.status) ? latestContextRun.message || "Context processing stopped before completion." : null}
           failedContextRun={["failed", "cancelled"].includes(latestContextRun?.status) ? latestContextRun : null}

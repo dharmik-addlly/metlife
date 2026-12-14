@@ -65,11 +65,14 @@ export default function NotificationBell({ systemId, userKey }) {
   const view = history ? "history" : "inbox";
   const args = { userKey, systemId: scopedId, unreadOnly, offset, view };
   const countQuery = useGetNotificationCountsQuery({ userKey, systemId: scopedId }, { skip: !userKey, pollingInterval: 30000, skipPollingIfUnfocused: true, refetchOnFocus: true, refetchOnReconnect: true });
+  const globalCountQuery = useGetNotificationCountsQuery({ userKey }, { skip: !userKey, pollingInterval: 30000, skipPollingIfUnfocused: true, refetchOnFocus: true, refetchOnReconnect: true });
   const query = useGetNotificationsQuery(args, { skip: !userKey || !open, pollingInterval: 30000, skipPollingIfUnfocused: true, refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true });
   const [getDetail, detailQuery] = useLazyGetNotificationQuery();
   const [markRead, markState] = useMarkNotificationReadMutation();
   const [markAll, allState] = useMarkNotificationsReadMutation();
-  const count = countQuery.currentData?.unread ?? 0;
+  const scopedUnread = countQuery.currentData?.unread ?? 0;
+  const count = globalCountQuery.currentData?.unread ?? scopedUnread;
+  const otherProjectsUnread = Boolean(scopedId && count > scopedUnread && countQuery.currentData);
   const data = query.currentData;
   const needsAction = countQuery.currentData?.needs_action ?? 0;
   const busy = markState.isLoading || allState.isLoading || detailQuery.isFetching;
@@ -197,6 +200,7 @@ export default function NotificationBell({ systemId, userKey }) {
     try {
       await Promise.allSettled([
         ...(!countQuery.isUninitialized ? [refreshCount()] : []),
+        ...(scopedId && !globalCountQuery.isUninitialized ? [globalCountQuery.refetch()] : []),
         ...(!query.isUninitialized ? [refreshList()] : []),
       ]);
     } finally {
@@ -209,9 +213,9 @@ export default function NotificationBell({ systemId, userKey }) {
     setCurrent(next);
     setError("");
   };
-  const updating = countQuery.isFetching || query.isFetching;
+  const updating = countQuery.isFetching || globalCountQuery.isFetching || query.isFetching;
   const initialLoading = Boolean(!data && !query.isError);
-  const hasUnread = count > 0 || data?.items.some((item) => !item.read_at);
+  const hasUnread = scopedUnread > 0 || data?.items.some((item) => !item.read_at);
   const content = <div hidden={showingDetail} className={showingDetail ? "hidden" : "flex min-h-0 flex-col"}>
     <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-line px-4">
       <div role="group" aria-label="Notification view" className="flex items-center gap-3 sm:gap-4">
@@ -224,7 +228,10 @@ export default function NotificationBell({ systemId, userKey }) {
         selected={scopedId ? "current" : "all"} onOpenChange={setScopeOpen}
         className="min-w-0 !w-auto !justify-start !px-1 !text-xs"
         items={[
-          { id: "all", label: "All my projects", onSelect: () => selectScope(false) },
+          { id: "all", label: <span className="inline-flex items-center gap-2">All my projects{otherProjectsUnread && <>
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
+            <span className="sr-only">Unread notifications in other projects</span>
+          </>}</span>, onSelect: () => selectScope(false) },
           { id: "current", label: "Current project", onSelect: () => selectScope(true) },
         ]} />}
     </div>
@@ -291,7 +298,7 @@ export default function NotificationBell({ systemId, userKey }) {
       <BellIcon className="h-5 w-5" aria-hidden="true" />
       {count > 0 && <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-semibold leading-4 text-white">{count > 99 ? "99+" : count}</span>}
     </button>
-    <span className="sr-only" aria-live="polite">{countQuery.currentData ? `${count} unread notifications` : ""}</span>
+    <span className="sr-only" aria-live="polite">{globalCountQuery.currentData ? `${count} unread notifications across all projects` : ""}</span>
     {open && <div role="dialog" aria-labelledby={headingId} className="fixed left-3 right-3 top-16 z-50 flex max-h-[min(590px,calc(100dvh-80px))] flex-col overflow-hidden rounded-card border border-line bg-surface text-ink shadow-lg sm:absolute sm:left-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[424px]">
       <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-2">
         {showingDetail ? <button ref={backButton} type="button" className="link -ml-1 flex min-h-9 items-center gap-2 px-1 text-ui font-medium" onClick={backToInbox}>

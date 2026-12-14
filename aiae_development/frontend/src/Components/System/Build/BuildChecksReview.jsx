@@ -1,4 +1,4 @@
-import { ClipboardDocumentCheckIcon } from "@heroicons/react/24/outline";
+import { ArrowRightIcon, ClipboardDocumentCheckIcon } from "@heroicons/react/24/outline";
 import EmptyState from "../../../util/EmptyState";
 import Drawer from "../../../util/Drawer";
 import PreviewButton from "../../../util/PreviewButton";
@@ -48,8 +48,70 @@ function CheckMetrics({ check }) {
       </dl>;
 }
 
+function ReviewStatus({ review }) {
+  return <StatusIndicator status={review.verdict === "ready" ? "ready" : "needs-attention"}
+    label={review.verdict === "ready" ? "Ready" : "Needs attention"} />;
+}
+
+function CodeReviewSummary({ review, onView }) {
+  const count = review.findings?.length ?? 0;
+  return <section aria-label="Code review summary" className="border-b border-line px-5 py-5">
+    <div className="flex items-start gap-3">
+      <span className="grid size-9 shrink-0 place-items-center rounded-ctl bg-blue-25 text-primary-ink">
+        <ClipboardDocumentCheckIcon className="size-5" strokeWidth={1.75} aria-hidden="true" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h3 className="type-section-title">Code review</h3>
+          <ReviewStatus review={review} />
+        </div>
+        <p className="type-caption mt-0.5">Latest assessment for this baseline</p>
+        <p className="mt-3 line-clamp-2 max-w-[88ch] break-words text-[13px] leading-5 text-ink-2">
+          {review.summary || "Open the review to see the recorded assessment."}
+        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="type-caption">{count ? `${count} ${count === 1 ? "finding" : "findings"} recorded` : "No findings recorded"}</p>
+          <button type="button" className="btn btn--secondary btn--sm" aria-haspopup="dialog" onClick={onView}>
+            View review <ArrowRightIcon className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>;
+}
+
+function CodeReviewDetails({ review, onClose }) {
+  const findings = review.findings ?? [];
+  return <Drawer title="Code review" description="Latest baseline assessment" width={560} onClose={onClose}
+    footer={<button type="button" className="btn btn--secondary" onClick={onClose}>Close</button>}>
+    <div className="space-y-6">
+      <section aria-label="Review assessment">
+        <ReviewStatus review={review} />
+        <h3 className="type-section-title mt-4">Review summary</h3>
+        <p className="mt-2 whitespace-pre-line break-words text-[13px] leading-6 text-ink-2">{review.summary || "No summary was recorded for this review."}</p>
+      </section>
+      <section aria-label="Review findings" className="border-t border-line pt-5">
+        <h3 className="type-section-title">Findings <span className="font-normal text-ink-3">({findings.length})</span></h3>
+        {!findings.length ? <p className="type-subtitle mt-2">No findings were recorded in this assessment.</p>
+          : <ol className="mt-3 list-none space-y-4 p-0">{findings.map((finding, index) => <li key={index} className="rounded-ctl border border-line p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <h4 className="text-[13px] font-semibold text-ink">Finding {index + 1}</h4>
+              <span className="tag capitalize">{finding.severity}</span>
+            </div>
+            {finding.path && <p className="mt-2 break-all font-mono text-xs text-ink-3">{finding.path}</p>}
+            <dl className="mt-3 space-y-3 text-[13px] leading-5">
+              <div><dt className="font-medium text-ink">Evidence</dt><dd className="mt-1 whitespace-pre-line break-words text-ink-2">{finding.evidence}</dd></div>
+              <div><dt className="font-medium text-ink">Recommendation</dt><dd className="mt-1 whitespace-pre-line break-words text-ink-2">{finding.recommendation}</dd></div>
+            </dl>
+          </li>)}</ol>}
+      </section>
+    </div>
+  </Drawer>;
+}
+
 export default function BuildChecksReview({ value, loading, error, historical = false, revision, running = false }) {
   const [selected, setSelected] = useState(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
   if (error) return <p className="card p-5 text-sm text-danger-700" role="alert">{error}</p>;
   if (loading) return <LoaderStatus title="Loading saved build checks…" />;
   const checks = value?.checks ?? [];
@@ -70,17 +132,7 @@ export default function BuildChecksReview({ value, loading, error, historical = 
       </div>
       {current && <CheckMetrics check={current} />}
     </header>
-    {latestReview && <details open className="border-b border-line px-5 py-4">
-      <summary className="w-fit cursor-pointer text-sm font-semibold">Code review · {latestReview.verdict === "ready" ? "Ready" : "Needs attention"}</summary>
-      <p className="mt-2 break-words text-sm text-ink-2">{latestReview.summary}</p>
-      {latestReview.findings?.length > 0 && <ul className="mt-2 divide-y divide-line">
-        {latestReview.findings.map((finding, index) => <li key={index} className="space-y-1 py-2 text-sm">
-          <p className="break-all font-medium text-ink">{finding.path} <span className="text-ink-3">· {finding.severity}</span></p>
-          <p className="break-words text-ink-2">{finding.evidence}</p>
-          <p className="break-words text-ink-2">{finding.recommendation}</p>
-        </li>)}
-      </ul>}
-    </details>}
+    {latestReview && <CodeReviewSummary review={latestReview} onView={() => setReviewOpen(true)} />}
     <div className="build-checks__history-heading"><div><h3>Check history</h3><p>{checks.length} recorded {checks.length === 1 ? "run" : "runs"} · Latest first{historical ? ` · Version ${revision}` : ""}</p></div><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions /></div></div>
     <BoundedTable noun="runs" fitToViewport={false} resetKey={checks.map((check) => `${check.project_sha256}:${check.attempt}`).join("|")}><NumberedTable className="build-checks__table" aria-label="Saved check runs">
       <thead><tr><th scope="col">Run</th><th scope="col">Result</th><th scope="col">Tests</th><th scope="col">Findings</th><th scope="col">Duration</th><th scope="col">Actions</th></tr></thead>
@@ -91,6 +143,7 @@ export default function BuildChecksReview({ value, loading, error, historical = 
         return <CheckRun key={key} check={check} index={index} owner={owner} result={result} onView={() => setSelected({ check, index, owner })} />;
       })}</tbody>
     </NumberedTable></BoundedTable>
+    {reviewOpen && latestReview && <CodeReviewDetails review={latestReview} onClose={() => setReviewOpen(false)} />}
     {selected && <Drawer title={`Validation run ${selected.index + 1}`}
       description={`Attempt ${Number.isInteger(selected.check.attempt) ? selected.check.attempt + 1 : "—"} · ${selected.check.purpose === "negative_control" ? "Negative control" : selected.check.purpose === "baseline" ? "Baseline" : "Purpose not recorded"}`}
       width={600} onClose={() => setSelected(null)}>

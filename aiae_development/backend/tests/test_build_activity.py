@@ -137,6 +137,16 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Correction:", public)
         self.assertEqual(result["tasks"][0]["status"], "needs_attention")
 
+    async def test_build_authentication_failure_explains_recovery_safely(self):
+        result = await self.failure_activity(
+            "PRIVATE_CREDENTIAL_DETAIL", "provider_authentication"
+        )
+        public = result["tasks"][0]["logs"][-1]["message"]
+        self.assertIn("AI service could not sign in", public)
+        self.assertIn("workspace administrator", public)
+        self.assertIn("retry", public)
+        self.assertNotIn("PRIVATE_CREDENTIAL_DETAIL", public)
+
     async def test_reviewer_retry_instruction_is_not_a_business_task(self):
         message = (
             "The AI quality review could not be validated. "

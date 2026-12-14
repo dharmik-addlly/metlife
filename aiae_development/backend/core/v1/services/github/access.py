@@ -1,7 +1,7 @@
 """Shared project authorization, tenant context and GitHub audit records.
 
-All browser mutations reuse the existing Technical Owner/workspace administrator
-boundary. Database isolation follows the deployment's fixed regional workspace key.
+Repository management is limited to workspace administrators, project owners and
+Technical Owners with project membership. Regional isolation remains unchanged.
 """
 
 from uuid import UUID, uuid4
@@ -33,14 +33,18 @@ async def access(
     scope = await ConversationScopeService.load_visible(
         session, principal, system_id, for_update=lock
     )
-    if (
-        write
-        and not principal.is_workspace_admin
-        and RoleKey.TECHNICAL_OWNER not in scope.system_roles
-    ):
+    may_manage = (
+        principal.is_workspace_admin
+        or bool({RoleKey.TECHNICAL_OWNER, RoleKey.PROJECT_OWNER} & scope.system_roles)
+        or (
+            principal.workspace_role == RoleKey.TECHNICAL_OWNER
+            and bool(scope.system_roles)
+        )
+    )
+    if write and not may_manage:
         raise AuthorizationError(
-            "A Technical Owner or workspace administrator must manage "
-            "GitHub connections."
+            "A project owner, Technical Owner or workspace administrator "
+            "must manage GitHub connections."
         )
     return scope
 

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useGetProjectTokenUsageQuery } from "../../features/systems/systemsApi";
+import { ClockIcon } from "@heroicons/react/24/outline";
+import EmptyState from "../../util/EmptyState";
 
 const phaseOrder = ["Requirements", "Design", "Validation", "Build", "Handover", "Conversation", "Other activity"];
 const stepLabels = {
@@ -75,15 +76,20 @@ function StageRows({ phase, usage, fields, projectTotal }) {
   </>;
 }
 
-export default function ProjectTokenUsage({ systemId }) {
-  const { currentData: data, isError, isFetching, refetch } = useGetProjectTokenUsageQuery(systemId, {
-    pollingInterval: 30000, refetchOnMountOrArgChange: true,
-  });
+export default function ProjectTokenUsage({ usageQuery }) {
+  const { currentData: data, isError, isFetching, refetch } = usageQuery;
   const totals = data?.totals;
   const hasCacheCount = totals?.cached_input_tokens != null;
   const fields = ["input_tokens", ...(hasCacheCount ? ["cached_input_tokens"] : []), "output_tokens", "total"];
   const hasPartialCounts = ["input_tokens", "output_tokens", "cached_input_tokens"].some(
     field => totals?.[field] != null && totals[`${field}_reports`] < totals.requests
+  );
+  if (data?.totals.requests === 0 && !isError) return (
+    <div className="flex min-h-0 flex-1 items-center justify-center py-6">
+      <EmptyState icon={ClockIcon} size="sm" className="w-full max-w-xl"
+        title="No token usage recorded yet"
+        description="Token usage will appear here after the first recorded AI request finishes." />
+    </div>
   );
   return (
     <div>
@@ -92,7 +98,7 @@ export default function ProjectTokenUsage({ systemId }) {
         <button type="button" className="font-semibold underline" disabled={isFetching} onClick={refetch}>Retry</button>
       </p>}
       {!data && !isError && <p role="status" className="hint">Loading token usage…</p>}
-      {data && (data.totals.requests === 0 ? <p className="hint">Usage will appear after the first recorded AI request finishes.</p> : <>
+      {data && data.totals.requests > 0 && <>
         <dl aria-label="Project token totals" className="grid grid-cols-2 gap-px overflow-hidden rounded-ctl border border-line bg-line @min-[590px]/settings-shell:grid-cols-4">
           {Object.entries(measures).map(([field, label]) => <div key={field} className="bg-panel px-4 py-3">
             <dt className="type-caption">{field === "total" ? "Project total" : label}</dt>
@@ -121,7 +127,7 @@ export default function ProjectTokenUsage({ systemId }) {
           Bars show each stage’s share of recorded tokens.{hasCacheCount && " Input includes cached tokens."}
           {hasPartialCounts && " * Partial count."}
         </p>
-      </>)}
+      </>}
     </div>
   );
 }

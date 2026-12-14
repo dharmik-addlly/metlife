@@ -433,243 +433,195 @@ const currentUser = {
    Copy for the three help panels. Content, not API payload — kept here so the
    app bar carries no prose and this stays the one place to edit wording. */
 
-/** "Getting started" checklist. Each step names where in the app it is done. */
+/** Help content describes the live workflow, not a user's completion status. */
 const gettingStarted = {
-  done: 6,
-  total: 6,
-  intro: "Each step links to where you do it.",
+  intro: "Follow your project from approved inputs to a tested application. The actions available to you depend on your project role, section assignment and the current work status.",
   steps: [
-    ["Sign in with MetLife SSO", "Your MetLife account. No separate password."],
     [
-      "Open your assigned region",
-      "Fixed by this deployment and your Entra ID group.",
+      "Sign in and open a project",
+      "Use your workspace email or username and password. Open a project from All projects or the project switcher. Contact your workspace administrator if you need an account or project access.",
     ],
     [
-      "Create your first lead nurturing system",
-      "Pick a type, add what you have and connect the repository.",
+      "Set up the project and reviewers",
+      "A workspace administrator creates the project and adds its team. In Project settings → Review policy, the project owner or workspace administrator can choose one reviewer or assign reviewers by stage. Being an administrator does not automatically make you the reviewer for every section.",
     ],
     [
-      "Check what AIAE understood from your documents",
-      "Source-linked facts, conflicts and what is still missing.",
+      "Requirements: submit the inputs",
+      "The person assigned to Context review uploads the project documents in Inputs. Use business requirements, meeting notes, business rules and permitted sample data. Check that files are accepted before starting analysis.",
     ],
     [
-      "Answer AIAE's questions",
-      "One question at a time; skip anything you are unsure about.",
+      "Requirements: clarify and approve",
+      "Answer required Clarification questions when requested. If no clarification is needed, continue to Context review. Review the source-linked context and Business requirements, and record the required approvals before Design proceeds.",
     ],
     [
-      "Get your first approval",
-      "A named person approves required gates in the decision bar.",
+      "Design: review the proposed solution",
+      "Confirm the Data sources, then review Field mapping, Data flow, ER diagram and Architecture in order. Each assigned reviewer checks the available result and approves it or requests changes. Future sections remain locked until the required earlier work is complete.",
+    ],
+    [
+      "Validation: check behaviour before the build",
+      "Review Test cases, explore the Interactive prototype and check the Synthetic test data. Synthetic data is created for testing; it is not live customer data. Complete the required approvals before Build begins.",
+    ],
+    [
+      "Build: approve the plan and follow delivery",
+      "Review the Implementation plan and its tasks. The responsible person connects the code repository where required and starts or continues Code build when available. Follow Tasks, Build activity and Validation results to see progress and checks.",
+    ],
+    [
+      "Handover: review testing and collect the deliverables",
+      "The assigned reviewer checks Application testing. Once approved, Handover provides the available application source, project documents, approved test data, test evidence, prototype and business UAT materials. Review these before completing the available delivery action.",
+    ],
+    [
+      "Work within your assigned responsibility",
+      "Only eligible, assigned reviewers receive the section's editing and approval actions. Other project members can view available results and progress. The footer shows the section status and who is responsible for the next work. Reading a result does not approve it.",
+    ],
+    [
+      "Follow progress and recover from a failure",
+      "The progress panel shows completed steps and the work currently running. Its list scrolls as more updates arrive, and you can browse other available sections. If a process fails, the assigned person can use Retry where offered; submitted documents and saved work are retained.",
+    ],
+    [
+      "Use notifications and Conversation",
+      "The bell shows assignments, review requests, responsibility changes and workflow issues. Choose Current project or All my projects, and use Inbox, Unread or History. Open a notification for details or an available section link. Use Conversation for section questions and feedback when your assignment allows it.",
+    ],
+    [
+      "Find information and manage the project",
+      "Search the current project's documents and available sections from the header. Files opens available project documents. Use the version selector to view saved versions. Project settings contains General, Token usage, Activity, Review policy, Code repository, and Archive and deletion; tabs and changes depend on your permissions. Token usage appears after AI requests are recorded.",
     ],
   ],
 };
 
-/** "Glossary", grouped exactly as the prototype groups it. */
+/** Terms use the current navigation labels and avoid promises about future features. */
 const glossarySections = [
   {
-    title: "Basics",
+    title: "Projects and people",
     terms: [
-      [
-        "AIAE",
-        "AI-first Agentic Engineering. MetLife\u2019s workspace for creating, changing and monitoring lead nurturing systems. AI agents do the groundwork and assigned reviewers approve key delivery stages.",
-      ],
-      [
-        "Lead nurturing system",
-        "An application that captures interested customers, checks they agreed to be contacted, follows up with helpful messages and passes ready ones to an advisor.",
-      ],
-      [
-        "Lead",
-        "A person who has shown interest, for example by signing up for a newsletter or asking for a consultation.",
-      ],
-      [
-        "Workspace",
-        "A department\u2019s area that groups its systems, documents and people within one region.",
-      ],
-      [
-        "Region / instance",
-        "Japan or India. Each has its own separate copy of AIAE, so data, rules and approvals never cross.",
-      ],
-      [
-        "POC",
-        "POC: a proof that it works on synthetic data in a development environment. MetLife leads SIT, QA and UAT on the candidate.",
-      ],
-      ["SSO", "Signing in with your MetLife company account."],
-      [
-        "Development data",
-        "Non-production records used for building and testing. Nothing connects to MetLife systems or customers.",
-      ],
-      [
-        "Version",
-        "A numbered state of your system, such as Version 1. Approvals always apply to one version.",
-      ],
+      ["AIAE", "AI-first Agentic Engineering. A workspace that helps teams turn project documents into reviewed requirements, designs, test materials, application code and handover deliverables."],
+      ["Workspace", "The area containing your projects, people and workspace settings. Your account and permissions determine what you can access."],
+      ["Project", "A piece of work with its own documents, team, review policy, versions and lifecycle progress. Older links or records may refer to a project as a system."],
+      ["Project owner", "The person responsible for the project. The project owner can manage reviewer assignments and permitted project settings; ownership alone does not grant every section's approval rights."],
+      ["Workspace administrator", "A person who manages the workspace, accounts and project administration. Lifecycle editing and approval still follow the project's review assignments."],
+      ["Project roles", "Responsibilities such as Business Owner, Technical Owner, Data Owner, QA Lead and Reviewer. Role eligibility and the project's assignments determine who can act on a section."],
+      ["Assigned reviewer", "The named, eligible person responsible for reviewing a particular section and recording its approval or requesting changes."],
+      ["Review policy", "The project settings that identify reviewers. Use one reviewer assigns one person across required review sections; Assign by stage allows separate assignments. The project owner or workspace administrator can update these assignments."],
+      ["Read-only access", "Permission to view available results, documents or progress without changing the section or recording an approval."],
     ],
   },
   {
-    title: "Lead nurturing",
+    title: "Requirements",
     terms: [
-      [
-        "Consent",
-        "The customer\u2019s permission to be contacted on a specific channel, such as email or SMS.",
-      ],
-      [
-        "Opt-out / do-not-contact",
-        "The customer has said stop, or is on a list of people who must not be contacted.",
-      ],
-      [
-        "Contact window (quiet hours)",
-        "The hours when contacting customers is allowed.",
-      ],
-      [
-        "Journey",
-        "The path a type of lead follows, for example young professional, life event or dormant revival.",
-      ],
-      [
-        "Segment",
-        "A group of leads that get the same messages and follow-ups.",
-      ],
-      [
-        "Priority score (rule-based)",
-        "A number showing how ready a lead is to talk to an advisor, worked out from agreed rules. Above the agreed threshold, the lead is handed off.",
-      ],
-      [
-        "Handoff",
-        "Passing a ready lead, with their history, to sales or an advisor.",
-      ],
-      [
-        "Dormant revival",
-        "Trying again with leads who have gone quiet for a long time.",
-      ],
-      ["Web-to-call", "A lead who asks online to be called back."],
-      ["Baseline", "The results before a change, used for comparison."],
+      ["Inputs", "The project documents submitted for analysis, such as business requirements, meeting notes, business rules and permitted sample data."],
+      ["Clarification questions", "Questions about missing or unclear input information. Required answers must be provided before the workflow can proceed. Some projects need no clarification."],
+      ["Context review", "The review of AIAE's understanding of the project's goals, scope, journeys, rules and open items, with links to supporting sources where available."],
+      ["Business requirements", "The agreed application behaviour, written as requirements and user stories with acceptance criteria that can be checked."],
+      ["Source reference", "A link to the document or evidence supporting a statement. It helps the reviewer check where the information came from."],
+      ["Acceptance criteria", "The conditions a requirement must meet to be accepted. They guide test cases and the review of completed work."],
     ],
   },
   {
-    title: "Building a system",
+    title: "Design",
     terms: [
-      [
-        "Context package",
-        "The approved documents and data that describe what to build.",
-      ],
-      [
-        "System memory",
-        "What AIAE remembers about your system: conversations, approved requirements and progress so far.",
-      ],
-      [
-        "Requirement",
-        "A rule the system must follow, written so someone can check it works.",
-      ],
-      [
-        "Data source",
-        "A system or file that holds lead information, for example a web form, Adobe Campaign or Salesforce.",
-      ],
-      [
-        "Data mapping",
-        "Which field in each source feeds which field in the new system, and how it is converted.",
-      ],
-      ["Prototype", "Clickable screens to review before anything is built."],
-      [
-        "Architecture",
-        "A diagram of the system\u2019s parts and how they talk to each other.",
-      ],
-      [
-        "Build plan",
-        "The ordered list of work, risks and tests, approved before any code is written.",
-      ],
-      ["Test scenario", "A situation to try, with the result we expect."],
-      [
-        "Development environment",
-        "A safe, separate copy where the system is built and tested with non-production records.",
-      ],
-      [
-        "User testing (UAT)",
-        "Business users try the tested version and confirm it works as agreed.",
-      ],
-      [
-        "Test report",
-        "Saved test results linked to the exact version tested.",
-      ],
-      [
-        "Feature branch",
-        "A separate copy of the code where AIAE makes changes before they are reviewed and merged.",
-      ],
-      [
-        "Code review",
-        "A named reviewer checks and approves code changes before they join the main version.",
-      ],
-      [
-        "Release record",
-        "The record linking a release to its code, tests and approvals.",
-      ],
+      ["Data sources", "The input documents selected as evidence for the data design. This step confirms the files used for Field mapping."],
+      ["Field mapping", "A description of the application's data fields, their sources and any conversion or validation rules."],
+      ["Data flow", "A diagram showing how information moves through the application's steps and decisions."],
+      ["ER diagram", "An entity relationship diagram showing the main data entities, their fields and how they relate to one another."],
+      ["Architecture", "The proposed application components, their responsibilities and the connections between them."],
     ],
   },
   {
-    title: "Decisions",
+    title: "Validation",
     terms: [
-      [
-        "Approval",
-        "A step where a named person must approve before work continues. AI agents never approve their own work.",
-      ],
-      [
-        "Request changes",
-        "The approver asks AIAE to revise something. AIAE prepares a revised draft to check.",
-      ],
-      [
-        "Needs redo",
-        "An earlier step changed, so a later approval no longer applies and must be checked again.",
-      ],
-      ["Guardrail", "An automatic safety check that every agent must pass."],
+      ["Test cases", "Checks based on the requirements, including the situation to test, the steps and the expected result."],
+      ["Interactive prototype", "A preview of proposed screens and interactions for review before the application build. It is not the delivered application."],
+      ["Synthetic test data", "Artificial records prepared to test the agreed scenarios without relying on live customer data."],
+      ["Test setup", "The records and conditions needed to run a test case. Different scenarios may need separate starting data."],
     ],
   },
   {
-    title: "Monitoring and change",
+    title: "Build and handover",
     terms: [
-      [
-        "Monitoring",
-        "Checking how the system runs and how leads move once it is in use.",
-      ],
-      [
-        "Suggestion",
-        "An improvement AIAE proposes from monitoring, with its evidence. Nothing changes until the Business Owner approves.",
-      ],
-      [
-        "Improvement backlog",
-        "Suggestions from monitoring waiting for the Business Owner\u2019s decision.",
-      ],
-      [
-        "Inconclusive",
-        "There is not enough evidence to say whether a change helped.",
-      ],
-      [
-        "Change",
-        "A controlled update to a system in use. The current version keeps running while AIAE builds and tests the next one.",
-      ],
+      ["Implementation plan", "The tasks, requirements and dependencies that guide how the approved application will be built."],
+      ["Code repository", "The connected location where application source code is stored. Repository setup must be ready before building where required."],
+      ["Code build", "The work that implements approved tasks and records the associated checks and delivery results."],
+      ["Build activity", "The timeline of build updates, including task progress, checks and delivery events as they become available."],
+      ["Validation results", "The checks recorded for the build, including test totals, failures, errors, skipped tests and duration where available. This tab belongs to Code build; it is separate from the Validation lifecycle group."],
+      ["Code review", "The review of generated code changes and any findings recorded during the build. Check its status separately from the test results."],
+      ["Application testing", "The final application testing section, where available execution results and evidence are reviewed before Handover."],
+      ["Handover", "The available delivery materials, including source code, project documents, approved test data, test evidence, prototype and business UAT materials."],
+      ["UAT", "User acceptance testing. Business users check that the application supports the agreed needs and record their acceptance results."],
     ],
   },
   {
-    title: "AI",
+    title: "Work status and decisions",
     terms: [
-      [
-        "Agent",
-        "An AI helper that does one job, such as asking discovery questions or writing tests.",
-      ],
-      ["MetIQ", "MetLife\u2019s gateway to approved AI models."],
+      ["Lifecycle", "The five delivery groups: Requirements, Design, Validation, Build and Handover. Each contains its own working and review sections."],
+      ["Locked section", "A section that is not yet available because required earlier work or approval is incomplete. Being assigned to a future section does not unlock it early."],
+      ["Working", "AIAE is preparing or checking the section. Progress can be viewed, but the result is not yet ready for approval."],
+      ["For review", "A saved result is ready for the required reviewer decisions. Only an eligible assigned person can record the applicable decision."],
+      ["Approved", "The required approval for that result has been recorded. Approval of one section does not mean the entire project is complete."],
+      ["Request changes", "Feedback asking for a result to be revised. The updated result must be checked and any required approval recorded again."],
+      ["Retry", "An action offered after a failed process to attempt that work again. It is available only when the operation and your section authority allow it."],
+      ["Version", "A saved numbered revision of project work. Viewing an earlier version does not let you approve or edit it as the current result."],
+      ["Project progress", "A summary of completed lifecycle work. The percentage alone does not confirm that every deliverable has been prepared or accepted."],
     ],
   },
   {
-    title: "India",
-    terms: [["PMLI", "PNB MetLife India Insurance Company Limited."]],
+    title: "Notifications, tools and settings",
+    terms: [
+      ["Assignment notification", "A notice explaining which sections a person is responsible for. It can combine several assignments and does not unlock future work."],
+      ["Review notification", "A request to review a section that is ready for the recipient. Its details show the current status and an available section link where permitted."],
+      ["Notification Inbox and History", "Inbox holds current notices, with Unread as a separate filter. Older read notices without an outstanding action move to History after one day; active requests can remain in Inbox. Earlier workflow issues may also appear in History."],
+      ["Read notification", "A notice you have opened or marked as read. Reading is separate from approving a section or resolving the requested action."],
+      ["All my projects", "The notification view covering projects available to you. The bell's unread count includes other projects even when Current project is selected; a blue dot highlights unread notices outside the selected project."],
+      ["Toast message", "A brief confirmation or error message after an action. It does not replace the saved status or notification details."],
+      ["Conversation", "The section's discussion with AIAE, including questions, feedback and available decisions. Viewing a conversation does not grant permission to send messages or change the section."],
+      ["Files", "The documents and previews available for the project. Uploading files follows the relevant project and section permissions."],
+      ["Project search", "Search within the selected project's documents and available sections. Search does not unlock a restricted section."],
+      ["Token usage", "Recorded AI request and token measurements for the project. Usage appears after requests are recorded; missing measurements are not treated as zero."],
+      ["Activity", "Recorded project events available to the project owner and workspace administrator in Project settings."],
+      ["Archived project", "A project removed from normal active work while retaining its saved history. Viewing and reactivation depend on project permissions."],
+    ],
   },
 ];
 
-/** "Keyboard shortcuts". `keys` renders as separate chips, "+" and "or" as text. */
+/** Only controls implemented by the application or native focused controls. */
 const keyboardShortcuts = [
-  { label: "Search", keys: ["Ctrl", "+", "K", "or", "/"] },
-  { label: "Close a menu, drawer or dialog", keys: ["Esc"] },
-  { label: "Show keyboard shortcuts", keys: ["?"] },
-  { label: "Move to the next field", keys: ["Tab"] },
+  {
+    title: "Across the application",
+    items: [
+      { label: "Open or close the Help menu", keys: ["?"] },
+      { label: "Move to the next control", keys: ["Tab"] },
+      { label: "Move to the previous control", keys: ["Shift", "+", "Tab"] },
+      { label: "Activate a focused button", keys: ["Enter", "or", "Space"] },
+      { label: "Follow a focused link", keys: ["Enter"] },
+      { label: "Close an open menu, search, drawer or supported dialog", keys: ["Esc"] },
+    ],
+  },
+  {
+    title: "Project search and dropdowns",
+    items: [
+      { label: "Move through search results or dropdown options", keys: ["↑", "or", "↓"] },
+      { label: "Open the selected search result or choose a focused option", keys: ["Enter"] },
+      { label: "Move to the first or last dropdown option", keys: ["Home", "or", "End"] },
+    ],
+  },
+  {
+    title: "Conversation · when you can send messages",
+    items: [
+      { label: "Send the message", keys: ["Enter"] },
+      { label: "Add a new line", keys: ["Shift", "+", "Enter"] },
+    ],
+  },
+  {
+    title: "Source code viewer · when open",
+    items: [
+      { label: "Focus the file search", keys: ["Ctrl/Cmd", "+", "P"] },
+      { label: "Increase code text size", keys: ["Ctrl/Cmd", "+", "+"] },
+      { label: "Decrease code text size", keys: ["Ctrl/Cmd", "+", "−"] },
+      { label: "Reset code text size", keys: ["Ctrl/Cmd", "+", "0"] },
+    ],
+  },
 ];
 
 const shortcutsNote =
-  "Shortcuts are ignored while you are typing in a field.";
+  "Focus the search field or dropdown before using its controls. The ? shortcut is ignored while typing in an input, text area or editable field. Esc closes the active supported panel; it does not stop a running workflow. Ctrl is used on Windows and Linux, and Cmd on macOS. Code-viewer shortcuts apply while that viewer is open. To search a project, select it and use the header search field.";
 
 /** Filter options for the registry toolbar. */
 const systemFilters = [

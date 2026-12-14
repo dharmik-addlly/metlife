@@ -474,6 +474,16 @@
   }
 
   /* Long placeholders and values end in an ellipsis, never mid-glyph. */
+  /* Browsing page text must not resemble an editable field. Keep selection and
+     keyboard focus available, and restore the typing caret in actual editors. */
+  body {
+    caret-color: transparent;
+  }
+
+  :where(input, textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]) {
+    caret-color: auto;
+  }
+
   input,
   textarea {
     text-overflow: ellipsis;

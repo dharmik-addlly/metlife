@@ -38,7 +38,7 @@ function Table({ label, resetKey = label, columns, rows, noun = "rows", fillView
   );
 }
 
-export function SourceSelection({ system, files, loading, initialIds, historical, canUpload, editable, busy, onOpenFile, onStartMapping, mappingUrl }) {
+export function SourceSelection({ system, files, loading, initialIds, historical, canUpload, editable, busy, onOpenFile, onStartMapping, mappingUrl, guidance }) {
   const picker = useRef(null);
   const [selection, setSelection] = useState(null);
   const [queue, setQueue] = useState({ count: 0, uploading: false });
@@ -98,20 +98,20 @@ export function SourceSelection({ system, files, loading, initialIds, historical
         </section>
       </div>
       <footer className="z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-4 py-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-ui text-ink-2">
+        <div className="flex min-w-0 flex-1 basis-64 flex-col items-start gap-1.5 text-ui text-ink-2">
           <span className="inline-flex items-center gap-1.5">
             <SummaryIcon className={`h-4 w-4 shrink-0 ${allReady ? "text-success-600" : "text-primary-ink"}`} aria-hidden="true" />
-            {editable ? "Choose files for field mapping" : "Source files for field mapping"}
+            {editable ? "Choose files for field mapping" : guidance?.completed ? "Source selection confirmed" : "Source files for field mapping"}
           </span>
           <p className="type-caption" aria-live="polite">{loading ? "Loading source files…" : editable
             ? `${selectedIds.length} ${selectedIds.length === 1 ? "file" : "files"} selected. Only available files can be used for field mapping.`
-            : "Review the input documents used for field mapping."}</p>
+            : historical ? "View the source files recorded for this version." : guidance?.message ?? "Review the input documents used for field mapping."}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {editable ? <button type="button" className="btn btn--primary"
             disabled={loading || busy || queue.count > 0 || waitingForFiles || !selectedIds.length}
             onClick={() => onStartMapping(selectedIds)}>{busy ? "Starting…" : "Start field mapping"}</button>
-            : mappingUrl && <Link className="btn btn--primary" to={mappingUrl}>Open field mapping</Link>}
+            : mappingUrl && <Link className="btn btn--primary" to={mappingUrl}>{guidance?.label ?? "Open field mapping"}</Link>}
           <LifecycleActions />
         </div>
       </footer>

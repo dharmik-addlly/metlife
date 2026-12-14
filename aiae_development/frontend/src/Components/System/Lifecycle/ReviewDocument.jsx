@@ -1,7 +1,7 @@
 import PreviewButton from "../../../util/PreviewButton";
 import { detailKey, reviewDetailTabs } from "../../../util/reviewWorkspace";
 import { showDockPane } from "../../../util/dockedPanels";
-import { useCallback, useContext, useEffect, useId, useState } from "react";
+import { useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { BookOpenIcon, DocumentTextIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import RequirementEditor from "./RequirementEditor";
@@ -180,6 +180,8 @@ function ReplyBlock({ block }) {
 
 export function ContextReviewDocument({ value, files = [], onOpenFile, understandingId, understandingPath }) {
   const anchor = useId();
+  const documentRef = useRef(null);
+  const [activeId, setActiveId] = useState(null);
   const openable = new Set(files.filter((file) => file.href || onOpenFile).map((file) => file.id));
   if (understandingId && understandingPath) openable.add(understandingId);
   const blocks = value.split(/^##\s+/m).slice(1);
@@ -194,21 +196,88 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
       })).filter((row) => row.text || row.references.length > 0),
     };
   }).filter(({ statements }) => statements.length > 0);
+  const sectionKey = sections.map(({ id }) => id).join("|");
+  useEffect(() => {
+    const content = documentRef.current;
+    if (!content) return undefined;
+    const nodes = [...content.querySelectorAll("[data-review-section]")];
+    if (!nodes.length) return undefined;
+    const ancestors = [];
+    for (let parent = content.parentElement; parent; parent = parent.parentElement) {
+      ancestors.push(parent);
+    }
+    let frame;
+    const update = () => {
+      frame = undefined;
+      let top = 0;
+      let bottom = window.innerHeight;
+      let scrollElement;
+      for (const parent of ancestors) {
+        const overflow = getComputedStyle(parent).overflowY;
+        if (!/^(auto|scroll|hidden|clip|overlay)$/.test(overflow)) continue;
+        const bounds = parent.getBoundingClientRect();
+        top = Math.max(top, bounds.top + parent.clientTop);
+        bottom = Math.min(bottom, bounds.top + parent.clientTop + parent.clientHeight);
+        if (!scrollElement && /^(auto|scroll|overlay)$/.test(overflow) && parent.scrollHeight > parent.clientHeight) {
+          scrollElement = parent;
+        }
+      }
+      if (bottom <= top) return;
+      scrollElement ??= document.scrollingElement;
+      const atBottom = scrollElement.scrollHeight > scrollElement.clientHeight &&
+        scrollElement.scrollTop + scrollElement.clientHeight >= scrollElement.scrollHeight - 2;
+      // A small visible tail of the previous card should not outweigh the
+      // section occupying the reading area, whichever direction we scroll.
+      let current = nodes[0];
+      let mostVisible = 0;
+      for (const node of nodes) {
+        const bounds = node.getBoundingClientRect();
+        const visible = Math.max(0, Math.min(bounds.bottom, bottom) - Math.max(bounds.top, top));
+        if (visible > mostVisible) {
+          mostVisible = visible;
+          current = node;
+        }
+      }
+      if (atBottom) current = nodes.at(-1);
+      setActiveId(current.id);
+    };
+    const schedule = () => {
+      if (frame === undefined) frame = requestAnimationFrame(update);
+    };
+    // Scroll events do not bubble. Capture also catches the surrounding page
+    // when layout changes move scrolling outside the document's own wrapper.
+    document.addEventListener("scroll", schedule, { passive: true, capture: true });
+    window.addEventListener("resize", schedule);
+    const observer = new ResizeObserver(schedule);
+    observer.observe(content);
+    for (const node of [...ancestors, ...nodes]) observer.observe(node);
+    schedule();
+    return () => {
+      document.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", schedule);
+      observer.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [sectionKey, value]);
   if (!blocks.length) {
     return <section className="card p-6"><ReviewDocument value={value} /></section>;
   }
   if (!sections.length) return null;
   const evidenceProps = { files, onOpenFile, understandingId, understandingPath };
+  const currentSection = sections.some(({ id }) => id === activeId) ? activeId : sections[0]?.id;
 
   return (
-    <div className="@container min-w-0">
+    <div ref={documentRef} className="@container min-w-0">
       <div className="grid min-w-0 items-start gap-4 @min-[48rem]:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
         <nav aria-label="On this page" className="card min-w-0 p-4 @min-[48rem]:sticky @min-[48rem]:top-0 @min-[48rem]:max-h-[calc(100dvh-180px)] @min-[48rem]:overflow-y-auto">
           <p className="eyebrow">On this page</p>
           <ul className="mt-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 @min-[48rem]:flex-col @min-[48rem]:gap-1">
             {sections.map(({ id, heading }) => (
               <li key={id} className="min-w-0 max-w-full">
-                <a href={`#${id}`} className="block rounded-ctl px-2 py-1.5 text-[13px] leading-5 text-ink-2 [overflow-wrap:anywhere] hover:bg-blue-25 hover:text-primary-ink">
+                <a href={`#${id}`} aria-current={currentSection === id ? "location" : undefined}
+                  onClick={() => setActiveId(id)}
+                  className={`block rounded-ctl px-2 py-1.5 text-[13px] leading-5 [overflow-wrap:anywhere] ${currentSection === id
+                    ? "bg-blue-25 font-medium text-primary-ink" : "text-ink-2 hover:bg-blue-25 hover:text-primary-ink"}`}>
                   {heading === "Source register" ? "Sources" : heading}
                 </a>
               </li>
@@ -221,10 +290,9 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
             const evidence = [...new Map(statements.flatMap((item) => item.references).map((item) => [item.id, item])).values()];
             const rows = statements.filter((item) => item.text);
             const sourceRegister = heading === "Source register";
-            const sharedEvidence = evidence.length === 1;
             return (
-              <section key={id} id={id} aria-labelledby={`${id}-title`}
-                className="card scroll-mt-3 p-4 target:border-blue-300">
+              <section key={id} id={id} aria-labelledby={`${id}-title`} data-review-section
+                className={`card scroll-mt-3 p-4 ${currentSection === id ? "border-blue-300" : ""}`}>
                 <h3 id={`${id}-title`} className="type-section-title [overflow-wrap:anywhere]">
                   {sourceRegister ? "Sources" : heading}
                 </h3>
@@ -234,12 +302,6 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
                       <li key={index} className="py-3 first:pt-0 last:pb-0">
                         {row.badge && <span className="tag mb-1.5" data-tone={row.badge.tone}>{row.badge.label}</span>}
                         <p className="max-w-[80ch] break-words type-paragraph">{bold(row.text)}</p>
-                        {!sharedEvidence && row.references.length > 0 && !sourceRegister && (
-                          <details className="mt-1.5 text-[12px] text-ink-3">
-                            <summary className="cursor-pointer">Sources for this point</summary>
-                            <EvidenceList evidence={row.references} {...evidenceProps} />
-                          </details>
-                        )}
                       </li>
                     ))}
                   </ul>

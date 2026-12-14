@@ -128,6 +128,7 @@ function ClarificationQuestionsContent({
   editable = false,
   answerEditFailure,
   contextReviewAction,
+  guidance,
   canStart = false,
   onReopen,
   onContinue,
@@ -293,12 +294,12 @@ function ClarificationQuestionsContent({
 
   const preparingPackage = isContextReviewRun(activeContextRun);
   useEffect(() => {
-    if (advanceAfterRun.current !== undefined && (preparingPackage ||
+    if (editable && advanceAfterRun.current !== undefined && (preparingPackage ||
       (contextDraftId && contextDraftId !== advanceAfterRun.current))) {
       advanceAfterRun.current = undefined;
       onContinue?.();
     }
-  }, [onContinue, contextDraftId, preparingPackage]);
+  }, [onContinue, contextDraftId, editable, preparingPackage]);
 
   const pollRun = useCallback(
     async (id) => {
@@ -527,7 +528,7 @@ function ClarificationQuestionsContent({
         {!noQuestions && batch && (
           <div className="shrink-0 border-b border-line bg-panel px-4 py-3">
             <p className="type-subtitle">
-              {reviewing ? "Your saved answers informed the Context review." : editing ?
+              {reviewing ? batch?.answered ? "The saved answers informed the Context review." : "Clarification answers are awaiting submission by the assigned reviewer." : editing ?
                 "Change only the answers you need to update. Saving creates a new Context Package for approval. To withdraw an answer, write “Not sure”." : <>
                 {requiredCount > 0
                   ? `Answer the ${requiredCount} required ${requiredCount === 1 ? "question" : "questions"} (*).`
@@ -618,27 +619,34 @@ function ClarificationQuestionsContent({
         </div>
         </div>
         {noQuestions && (
-          <footer className="z-10 flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-line bg-surface px-4 py-3">
-            <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
-              {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
-            </button>
+          <footer className="z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-4 py-3">
+            <div className="min-w-0 flex-1 basis-64">
+              <p className="inline-flex items-center gap-1.5 text-ui text-success-700"><CheckCircleIcon className="h-4 w-4 shrink-0" aria-hidden="true" />No clarification required</p>
+              {!editable && guidance?.message && <p className="hint mt-1.5 max-w-3xl">{guidance.message}</p>}
+            </div>
+            {(editable || guidance?.canContinue) && <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled} onClick={onContinue}>
+              {!editable ? guidance.label : contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+            </button>}
           </footer>
         )}
         {(batch || reviewing) && !noQuestions && (
           <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-4 py-3">
+            <div className="min-w-0 flex-1 basis-64">
             <p aria-live="polite" className="flex flex-wrap items-center gap-3 text-[13px] text-ink-2">
-              {reviewing && batch && <span className="inline-flex items-center gap-1.5">
+              {reviewing && batch?.answered && <span className="inline-flex items-center gap-1.5">
                 <CheckCircleIcon className="h-4 w-4 text-success-600" aria-hidden="true" {...ICON} />
                 Answers saved
               </span>}
               {batch && <span>{answeredCount} of {requiredCount} required answered</span>}
             </p>
+              {!editable && guidance?.message && <p className="hint mt-1.5 max-w-3xl">{guidance.message}</p>}
+            </div>
             <div className="flex flex-wrap gap-2">
               {reviewing ? <>
                 {canEdit && <button type="button" className="btn btn--secondary" disabled={busy} onClick={startEditing}>Edit answers</button>}
-                <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled || Boolean(canEdit && answerEditFailure)} onClick={onContinue}>
-                  {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
-                </button>
+                {(editable || guidance?.canContinue) && <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled || Boolean(canEdit && answerEditFailure)} onClick={onContinue}>
+                  {!editable ? guidance.label : contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+                </button>}
               </> : <>
                 {editing && <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => { setEditing(false); setError(""); }}>Cancel</button>}
                 <button type="button" className="btn btn--primary" disabled={busy || sourcesChanged || (editing && (!canEdit || (!edits.length && !unanswered.length)))} onClick={() => submitAnswers()}>

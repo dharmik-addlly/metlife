@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   ArrowPathIcon, ArrowsPointingOutIcon, BoltIcon, CircleStackIcon, CloudIcon, CubeIcon,
-  CodeBracketIcon, ComputerDesktopIcon, CpuChipIcon, EnvelopeIcon,
+  CheckCircleIcon, CodeBracketIcon, ComputerDesktopIcon, CpuChipIcon, EnvelopeIcon,
   GlobeAltIcon, KeyIcon, QueueListIcon, ServerStackIcon, ShieldCheckIcon, SignalIcon, UserGroupIcon,
 } from "@heroicons/react/24/outline";
 import {
@@ -12,6 +12,7 @@ import "@xyflow/react/dist/style.css";
 import { titleizeKey } from "../../../features/systems/systemMappers";
 import { azureDeploymentGroups, azureStackPurpose, infrastructureLabel, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "./infrastructureStack";
 import Drawer from "../../../util/Drawer";
+import EmptyState from "../../../util/EmptyState";
 import Dropdown from "../../../util/Dropdown";
 import InfoButton from "../../../util/InfoButton";
 import NumberedTable from "../../../util/NumberedTable";
@@ -336,8 +337,8 @@ function architectureName(view) {
   return "AI architecture";
 }
 
-function ArchitectureEvidenceList({ items = [] }) {
-  return <ul className="ml-5 mt-2 list-disc space-y-1 break-words text-sm leading-6 text-ink-2">
+function ArchitectureEvidenceList({ items = [], className = "text-sm leading-6" }) {
+  return <ul className={`ml-5 mt-2 list-disc space-y-1 break-words text-ink-2 ${className}`}>
     {items.map((item, index) => <li key={index}>
       {typeof item === "string" ? item : item.quote ?? item.reference_id}
     </li>)}
@@ -455,17 +456,17 @@ export function ArchitectureDiagram({ value }) {
     {tabs.filter((item) => item.id !== activeKind).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
     <div ref={panelRef} id={`${tabsId}-panel-${activeKind}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${activeKind}`} tabIndex={-1}
       className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]">
-      {aiExplanation ? <section className="card flex items-start gap-4 p-5 sm:p-6">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700"><CpuChipIcon className="h-5 w-5" aria-hidden="true" /></span>
-        <div className="min-w-0">
-          <h3 className="type-section-title">AI not required</h3>
-          <p className="type-paragraph mt-1">{aiExplanation.reason}</p>
-          {aiExplanation.evidence?.length > 0 && <details className="mt-3 text-sm text-ink-2">
-            <summary className="cursor-pointer font-medium">Supporting evidence</summary>
-            <ArchitectureEvidenceList items={aiExplanation.evidence} />
-          </details>}
-        </div>
-      </section> : infrastructure ? <figure className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-ctl border border-line bg-surface" aria-label="Infrastructure diagram">
+      {aiExplanation ? <div className="flex min-h-full flex-1 flex-col px-4 py-6">
+        <EmptyState icon={CheckCircleIcon} tone="positive" size="sm" className="my-auto w-full max-w-xl self-center"
+          title="AI not required"
+          action={<div className="w-full max-w-[440px] text-left text-[13px] leading-6 text-ink-2">
+            <p className="break-words text-[13px] leading-6">{aiExplanation.reason}</p>
+            {aiExplanation.evidence?.length > 0 && <section className="mt-5 border-t border-line pt-4" aria-label="Supporting evidence">
+              <h4 className="font-semibold text-ink">Supporting evidence</h4>
+              <ArchitectureEvidenceList items={aiExplanation.evidence} className="text-[13px] leading-6" />
+            </section>}
+          </div>} />
+      </div> : infrastructure ? <figure className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-ctl border border-line bg-surface" aria-label="Infrastructure diagram">
         <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-5 gap-y-2 px-4 py-3 sm:px-5">
           <div>
             <h3 className="type-section-title">Infrastructure map</h3>

@@ -69,7 +69,7 @@ export default function GlobalSearch({ project, autoFocus = false, fullWidth = f
           placeholder={available ? "Search documents and sections" : "Select a project to search"}
           className="min-w-0 flex-1 bg-transparent text-sm text-chrome-text outline-none placeholder:text-chrome-text-2 disabled:cursor-default max-lg:text-base" />
         {open && available && <button type="button" aria-label="Close search" title="Close search"
-          onPointerDown={(event) => event.preventDefault()} onClick={() => { close(); inputRef.current?.blur(); }}
+          onPointerDown={(event) => event.preventDefault()} onClick={() => { setQuery(""); close(); inputRef.current?.blur(); }}
           className="grid size-8 shrink-0 place-items-center rounded-ctl text-chrome-text-2 hover:bg-chrome-fill-hover">
           <XMarkIcon className="size-4" aria-hidden="true" />
         </button>}

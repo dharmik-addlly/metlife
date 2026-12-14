@@ -45,6 +45,16 @@ def public_build_pause(error_code: str | None, *, earlier: bool = False) -> str 
         if error_code == "build_checks_failed":
             return "The build checks or review did not pass in this attempt."
         return "This Build attempt ended because of a technical issue."
+    if error_code == "provider_authentication":
+        return (
+            "Build could not continue because the AI service could not sign in. "
+            "Ask your workspace administrator to restore access, then retry."
+        )
+    if error_code in {"provider_not_configured", "provider_disabled"}:
+        return (
+            "Build could not continue because the AI service is not ready. "
+            "Ask your workspace administrator to check its setup, then retry."
+        )
     return "Build is paused for technical review."
 
 

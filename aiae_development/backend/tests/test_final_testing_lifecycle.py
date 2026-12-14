@@ -33,7 +33,7 @@ from tests.build_lifecycle_fixture import BuildLifecycleCase
 from utils.v1.connections import database
 from utils.v1.constant import EVENT_REQUIREMENTS_DECISION_RECORDED
 from utils.v1.enum import ApprovalStatus, AssignmentStatus, ReviewGate, RoleKey
-from utils.v1.errors import AuthorizationError, ConflictError
+from utils.v1.errors import ConflictError
 
 
 class FinalTestingLifecycleTests(BuildLifecycleCase):
@@ -193,10 +193,9 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
                 "is_workspace_admin": False,
             }
         )
-        with self.assertRaises(AuthorizationError):
-            await BuildGenerationService.require_builder(
-                self.session, self.principal, self.system.id
-            )
+        await BuildGenerationService.require_builder(
+            self.session, self.principal, self.system.id
+        )
         plan = next(
             item for item in self.input_artifacts if item.kind == "implementation_plan"
         )

@@ -2,6 +2,18 @@ export const isTechnicalBuildPause = (run) => run?.status === "failed" && (
   run.technical_pause ?? (run.error_code === "build_checks_failed")
 );
 
+/** A rejected attempt must not erase the assigned reviewer's recovery action. */
+export function buildRecoveryAction(run, { editable, historical, current, busy, repositoryNeeded }) {
+  if (!editable || historical || !current || !["failed", "cancelled"].includes(run?.status)) return null;
+  const disabledReason = busy ? "Wait for the current workflow to finish before retrying."
+    : repositoryNeeded ? "Connect the project repository before retrying Build."
+      : null;
+  return {
+    command: run.conversation_id ? { action: "retry_current_step", conversation_id: run.conversation_id } : { action: "start_build" },
+    disabledReason,
+  };
+}
+
 export function buildTaskProgress(tasks) {
   const selected = tasks.filter((task) => task.revision_selected === true);
   const measured = selected.length ? selected : tasks;

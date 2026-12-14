@@ -5,7 +5,6 @@ import {
   ArrowRightOnRectangleIcon,
   Bars3Icon,
   BookOpenIcon,
-  CheckIcon,
   CommandLineIcon,
   ClipboardDocumentCheckIcon,
   Cog6ToothIcon,
@@ -61,7 +60,6 @@ const helpItems = [
     id: "keyboard-shortcuts",
     label: "Keyboard shortcuts",
     icon: CommandLineIcon,
-    hint: "?",
   },
 ];
 
@@ -158,38 +156,18 @@ function DialogHead({ title, onClose }) {
 
 
 function GettingStarted() {
-  const pct = Math.round((gettingStarted.done / gettingStarted.total) * 100);
-
   return (
     <>
-      <p className="type-subtitle">
-        <span className="font-semibold text-ink">
-          {gettingStarted.done} of {gettingStarted.total} done.
-        </span>{" "}
-        {gettingStarted.intro}
-      </p>
-
-      <div
-        role="progressbar"
-        aria-valuenow={gettingStarted.done}
-        aria-valuemin={0}
-        aria-valuemax={gettingStarted.total}
-        className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-n-100"
-      >
-        <div
-          className="h-full rounded-full bg-success-600"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
+      <p className="type-subtitle">{gettingStarted.intro}</p>
 
       <ol className="mt-4 flex list-none flex-col p-0">
-        {gettingStarted.steps.map(([title, note]) => (
+        {gettingStarted.steps.map(([title, note], index) => (
           <li
             key={title}
             className="flex items-start gap-3 border-b border-line py-3 last:border-0"
           >
-            <span className="mt-0.5 grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-solid-success text-on-solid">
-              <CheckIcon className="h-3 w-3" aria-hidden="true" {...ICON} />
+            <span aria-hidden="true" className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-blue-25 text-xs font-semibold text-primary-ink">
+              {index + 1}
             </span>
             <div className="min-w-0">
               <p className="text-sm leading-5 font-semibold text-ink">
@@ -234,22 +212,24 @@ function Glossary() {
 function Shortcuts() {
   return (
     <>
-      <ul className="flex list-none flex-col p-0">
-        {keyboardShortcuts.map(({ label, keys }) => (
+      {keyboardShortcuts.map(({ title, items }) => <section key={title} className="mb-6 last:mb-0">
+        <h3 className="eyebrow">{title}</h3>
+        <ul className="mt-2 flex list-none flex-col p-0">
+        {items.map(({ label, keys }) => (
           <li
             key={label}
-            className="flex items-center justify-between gap-4 border-b border-line py-3 first:pt-0 last:border-0"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line py-3 last:border-0"
           >
-            <span className="text-[13px] leading-5 text-ink-2">{label}</span>
+            <span className="min-w-0 flex-1 basis-40 text-[13px] leading-5 text-ink-2">{label}</span>
             <span className="flex shrink-0 items-center gap-1">
-              {keys.map((k) =>
-                k === "+" || k === "or" ? (
-                  <span key={k} className="px-0.5 text-xs text-ink-3">
+              {keys.map((k, index) =>
+                (k === "+" && index === 1) || k === "or" ? (
+                  <span key={index} className="px-0.5 text-xs text-ink-3">
                     {k}
                   </span>
                 ) : (
                   <kbd
-                    key={k}
+                    key={index}
                     className="kbd border-line-input bg-n-50 px-2 leading-6 text-ink"
                   >
                     {k}
@@ -259,7 +239,8 @@ function Shortcuts() {
             </span>
           </li>
         ))}
-      </ul>
+        </ul>
+      </section>)}
 
       <p className="mt-5 text-xs leading-5 text-ink-3">{shortcutsNote}</p>
     </>
@@ -454,8 +435,8 @@ export default function TopNav({ navOpen = false, onMenuClick, projectSearch }) 
               className="icon-btn icon-btn--chrome"
               icon={(props) => <QuestionMarkCircleIcon className="h-5 w-5" aria-hidden="true" {...props} />}
               header={<p className="px-3 py-2 text-xs leading-4 font-semibold text-ink-2">AIAE · AI-first Agentic Engineering</p>}
-              items={helpItems.map(({ id, label, icon, hint }) => ({
-                id, label, icon, detail: hint, onSelect: () => setPanel(id),
+              items={helpItems.map(({ id, label, icon }) => ({
+                id, label, icon, onSelect: () => setPanel(id),
               }))} />
           </div>
 
