@@ -340,6 +340,7 @@ async def review_build_outcomes(
     full_request = prompt(outcomes)
 
     def reusable(assessment: CodeReviewAssessment) -> bool:
+        """Cache passing reviews with supported outcomes and no blocking findings."""
         return (
             assessment.verdict == "ready"
             and all(item.severity == "low" for item in assessment.findings)

@@ -20,7 +20,11 @@ from core.v1.services.build.verification_integrity import (
 )
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
-from tests.native_build_fixture import native_profile, native_project, native_verification
+from tests.native_build_fixture import (
+    native_profile,
+    native_project,
+    native_verification,
+)
 from tests.test_build import verification
 from utils.v1.errors import ProviderUnavailableError
 
@@ -35,7 +39,9 @@ class NativeReviewEvidenceTests(unittest.IsolatedAsyncioTestCase):
 
     def test_isolated_suite_cannot_read_the_application_checkout(self):
         profile = native_profile("python")
-        isolated = profile.model_copy(update={"acceptance_server": ["python", "app.py"]})
+        isolated = profile.model_copy(
+            update={"acceptance_server": ["python", "app.py"]}
+        )
         suite = verification()
         suite.files[0].content += (
             '\nimport os\nfrom pathlib import Path\n'

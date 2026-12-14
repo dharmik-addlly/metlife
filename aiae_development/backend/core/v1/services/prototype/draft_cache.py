@@ -250,6 +250,25 @@ async def reviewed_draft(
                         _repair_request(syntax_request, candidate, notes[-1:]),
                         candidate,
                     )
+                if notes[-1].startswith(
+                    (
+                        "The sample sign-in journey did not reach its next screens.",
+                        "Check the failed actions in their actual demo role "
+                        "and record context.",
+                    )
+                ) and (
+                    plan_sources := tuple(
+                        source
+                        for source in request.sources
+                        if source.category == "prototype_screen_plan"
+                    )
+                ):
+                    # The reviewed plan defines the routes and demo actors. The
+                    # acceptance review still receives the original evidence.
+                    repair_input = replace(request, sources=plan_sources)
+                    return revision_request(
+                        _repair_request(repair_input, candidate, notes), candidate
+                    )
                 return revision_request(
                     _repair_request(request, candidate, notes), candidate
                 )

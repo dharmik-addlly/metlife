@@ -18,7 +18,7 @@ UI, API, storage, cryptography and developer-test proof remain native. Original 
 
 **Check each original native case's reachability.** Verify that complete setup, fault and recovery conditions can be exercised through the documented contract without guessed private helpers. Required exception, provider failure, lease race, restart and timeout checks need provisioned, observable controls. Any necessary test-only seam must have explicit test configuration, disabled defaults and defined authorization.
 
-**Check configured boundaries.** Use seeded test credentials or an exact approved injection procedure and a real login/session path. Usernames alone are not sufficient. Specify a deterministic initial business time and operations precise enough for each relevant boundary. Keep business and authentication times independent. Session expiry needs a real successful active-session positive control and then either a precise short configurable TTL or an isolated authentication-time fixture. Treat provisioned short reset, email-verification and session values as QA overrides, never deployment defaults. Preserve approved thresholds and open decisions. Reject undocumented fixture alternatives, new business policy such as sliding renewal, application fallback secrets and any mode that weakens fail-closed missing-secret behavior.
+**Check configured boundaries.** Trace each required role from its exact disposable fixture or injection procedure through successful login. Flag missing credentials, password guessing, and an unauthorized provisioning path. Every case requiring private proof must identify its exact developer report, test name and assertion in the shared contract. Keep business and authentication time independent. Session expiry needs an active-session positive control and a supported short TTL or isolated time fixture. Preserve approved thresholds, decisions and fail-closed secret handling.
 <!-- /prompt -->
 
 ## Define only the shared public application interface
@@ -44,7 +44,7 @@ For this partition, every original TC means only the IDs in the current partitio
 This response is ONE PART of a larger suite. Cover ONLY these original TC IDs: {sorted_selected}. Do not include other cases; the host combines every partition. Write complete real tests for this part, never placeholders. Use at most two self-contained test files; do not import support from another part. The runner recursively discovers partition folders. Shared immutable public contract:
 {shared_contract}
 
-Use the shared public contract without changing its paths, response shapes or settings. Keep any partition-local helpers inside this partition.
+Use the supplied contract without changing its paths, response shapes or settings. Return `"contract": "Shared contract"` and an empty `platform_cases` list. The host attaches the approved contract and platform cases. Keep helpers inside this partition.
 <!-- /prompt -->
 ## Isolated HTTP verification
 

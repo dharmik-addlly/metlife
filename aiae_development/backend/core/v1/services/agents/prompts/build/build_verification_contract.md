@@ -56,9 +56,12 @@ and observable assertions for the original acceptance cases. Verify recovery thr
 the live application when it is in scope. For time-dependent requirements define a
 public, test-owned business-clock fixture or another supported deterministic boundary;
 do not advance cryptographic/session time accidentally. Fixtures must obtain real
-credentials and sessions through public operations. State exact test-only seed
-passwords or the precise configuration/injection procedure that sets them; usernames
-alone are insufficient, and public registration may not grant privileged roles.
+sessions through public operations. Define one usable disposable identity per required
+role and its exact fixture credential or injection procedure. When operators provision
+accounts, reuse the runner's supported startup setup and preserve ordinary deployment
+provisioning. Usernames alone are insufficient. Tests must use the documented fixture
+once per sign-in and must never guess credentials. Public registration may not grant
+privileged roles.
 Define a deterministic initial business time and an absolute set operation or
 sufficient precision to reach every required minute/second boundary. Relative whole
 days/hours from real wall time cannot prove exact boundaries. Do not introduce
@@ -99,7 +102,7 @@ behavior when a secret is unset, including test runs. Do not invent a production
 mode flag or a test-mode exception to weaken that requirement. Future task
 cases must be collectible without importing future private feature modules.
 
-Only explicitly provisioned controller capabilities may cover matching platform cases, including operational Git or handover evidence when the runtime lists it. For isolated HTTP verification, do not require candidate-private files. Use the configured developer-result channel for an original case requiring private proof.
+Only explicitly provisioned controller capabilities may cover matching platform cases, including operational Git or handover evidence when the runtime lists it. For an isolated case requiring private proof, declare the exact original case ID, developer report, named developer test and required assertion in test_lifecycle. This includes source structure and private log evidence. Do not require candidate-private files from the isolated verifier.
 For a provider integration, identify which process has the configured transport for
 each positive or failure scenario. A controlled-transport developer test can
 exercise the actual public application path and report the resulting state. An

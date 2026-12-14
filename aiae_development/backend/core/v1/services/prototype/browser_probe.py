@@ -31,11 +31,13 @@ class InlineScripts(HTMLParser):
     """Collect executable inline scripts in document order."""
 
     def __init__(self) -> None:
+        """Initialize the ordered list of executable script contents."""
         super().__init__()
         self.scripts: list[str] = []
         self.collect = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Recognize inline classic JavaScript and ignore external scripts."""
         if tag == "script":
             attributes = dict(attrs)
             self.collect = "src" not in attributes and attributes.get("type") in {
@@ -45,10 +47,12 @@ class InlineScripts(HTMLParser):
             }
 
     def handle_data(self, data: str) -> None:
+        """Append the source of the current inline script."""
         if self.collect:
             self.scripts.append(data)
 
     def handle_endtag(self, tag: str) -> None:
+        """Stop collecting source when the script element ends."""
         if tag == "script":
             self.collect = False
 

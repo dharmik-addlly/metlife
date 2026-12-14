@@ -83,8 +83,9 @@ class RuntimeContractTests(unittest.TestCase):
         """The shared evidence boundary reflects the selected verifier image."""
         for runtime_id in ("react-fastapi", "python-browser"):
             with self.subTest(runtime=runtime_id):
+                path = RUNTIME_PROFILES_DIR / f"{runtime_id}.json"
                 profile = BuildConfig(
-                    AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / f"{runtime_id}.json",
+                    AIAE_BUILD_PROFILES_FILE=path,
                     AIAE_BUILD_PROFILES=[],
                 ).AIAE_BUILD_PROFILES[0]
                 boundary = native_acceptance_instruction(profile)

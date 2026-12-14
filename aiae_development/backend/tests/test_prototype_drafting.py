@@ -93,6 +93,44 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, app)
         self.assertEqual(provider.generate.await_count, 1)
 
+    async def test_browser_journey_repair_uses_reviewed_plan_and_rechecks_evidence(
+        self,
+    ):
+        app = application_output()
+        revision = PrototypeApplicationRevision(
+            html_sha256=hashlib.sha256(app.html.encode()).hexdigest(),
+            edits=[HtmlEdit(old_text="</body>", new_text="<p>Repaired</p></body>")],
+        )
+        plan = AISource(
+            uuid4(), "plan.json", "prototype_screen_plan", "application/json", "{}"
+        )
+        baseline = replace(plan, artifact_id=uuid4(), category="requirement_baseline")
+        request = AIRequest(
+            "Prototype",
+            (),
+            (baseline, plan),
+            PrototypeApplication,
+            "fixture",
+            "v1",
+            "low",
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(app, "draft"),
+            _agent_result(revision, "repair"),
+        ]
+
+        def check(candidate):
+            if candidate == app:
+                invalid("The sample sign-in journey did not reach its next screens.")
+
+        with patch("core.v1.services.prototype.draft_cache.review_artifact") as review:
+            result = await reviewed_draft(provider, request, check, "Review", [], None)
+
+        self.assertEqual(result, apply_revision(app, revision))
+        self.assertEqual(provider.generate.call_args.args[0].sources, (plan,))
+        self.assertEqual(review.call_args.args[1].sources, (baseline, plan))
+
     async def test_scoped_prototype_review_starts_with_an_edit_of_the_prior_html(self):
         app = application_output()
         comment = AIMessage("user", "Make only the mobile layout change in SCR-001.")

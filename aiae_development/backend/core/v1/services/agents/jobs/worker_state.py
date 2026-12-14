@@ -285,6 +285,11 @@ class AgentRunWorkerState:
             repair_key = candidate_key = None
             if isinstance(error, BuildChecksFailedError):
                 repair_key, candidate_key = error.repair_key, error.candidate_key
+            elif (
+                isinstance(error, ProviderUnavailableError)
+                and error.rejected_build_checkpoint is not None
+            ):
+                repair_key, candidate_key = error.rejected_build_checkpoint
             provider_retry = isinstance(error, ProviderUnavailableError) and (
                 error.recoverable
                 or error.error_code
@@ -345,7 +350,7 @@ class AgentRunWorkerState:
                         session,
                         run,
                         "build_retry_scheduled",
-                        "AIAE is continuing the build from the saved checks."
+                        "AIAE is continuing the build from saved work."
                         if repair_key
                         else "AIAE is retrying the build.",
                         error_code=error_code,

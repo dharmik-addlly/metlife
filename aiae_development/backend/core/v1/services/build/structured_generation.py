@@ -148,10 +148,9 @@ async def generate_checked(
                         ) from error
             if attempt == max_attempts - 1:
                 raise
-            current = replace(
-                current,
-                messages=(*current.messages, AIMessage(role="user", text=feedback)),
-            )
+            correction = AIMessage(role="user", text=feedback)
+            if correction not in current.messages:
+                current = replace(current, messages=(*current.messages, correction))
             attempt += 1
             continue
         output = None
@@ -199,8 +198,8 @@ async def generate_checked(
                 write_text_atomic(repair_checkpoint, json.dumps(saved))
             if unchanged_rejection or attempt == max_attempts - 1:
                 if isinstance(error, QualityReviewError):
-                    raise
-                if (
+                    failure = error
+                elif (
                     resume_source_repair
                     and repair_checkpoint is not None
                     and output is not None
@@ -210,7 +209,18 @@ async def generate_checked(
                         "provider_invalid_response",
                         message="The source repair and feedback are saved.",
                     ) from error
-                raise ProviderUnavailableError("provider_invalid_response") from error
+                else:
+                    failure = ProviderUnavailableError("provider_invalid_response")
+                if unchanged_rejection and repair_checkpoint is not None:
+                    failure.rejected_build_checkpoint = (
+                        hashlib.sha256(
+                            f"{repair_checkpoint.name}\0{detail}".encode()
+                        ).hexdigest(),
+                        hashlib.sha256(identity[0].encode()).hexdigest(),
+                    )
+                if failure is error:
+                    raise
+                raise failure from error
             attempt += 1
             if (
                 retry_request is not None

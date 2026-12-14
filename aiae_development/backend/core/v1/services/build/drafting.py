@@ -135,7 +135,11 @@ from core.v1.services.build.verification_strength import (
     control_diagnosis,
 )
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
-from core.v1.services.requirements.case_baseline import case_sections, post_deployment_cases
+from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.requirements.case_baseline import (
+    case_sections,
+    post_deployment_cases,
+)
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.atomic_files import write_bytes_atomic
 from utils.v1.errors import (

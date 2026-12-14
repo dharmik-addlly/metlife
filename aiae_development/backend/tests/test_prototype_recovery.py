@@ -33,13 +33,14 @@ class PrototypeRecoveryTests(PrototypeLifecycleCase):
 
     async def test_new_conversation_cannot_replace_a_pending_prototype(self):
         _, artifact_id = await self.start_prototype()
+        system_url = f"/systems/{self.system.id}"
         self.provider = LifecycleProvider([])
         response = await self.client.post(
-            f"/systems/{self.system.id}/agent-stream",
+            f"{system_url}/agent-stream",
             json={"action": "start_prototype"},
         )
         self.assertIn("workflow_failed", [name for name, _ in parse_sse(response.text)])
-        history = await self.client.get(f"/systems/{self.system.id}/prototypes")
+        history = await self.client.get(f"{system_url}/prototypes")
         self.assertEqual([row["artifact_id"] for row in history.json()], [artifact_id])
         self.assertEqual(self.provider.requests, [])
 

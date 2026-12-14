@@ -778,6 +778,24 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         self.assertEqual(run.error_code, "build_checks_failed")
         self.assertFalse(await self.worker.run_once())
 
+    async def test_provider_retry_tracks_the_exact_rejected_checkpoint(self):
+        run = await self.submit()
+        initial = ProviderUnavailableError("provider_invalid_response")
+        initial.rejected_build_checkpoint = ("same-finding", "first-candidate")
+        changed = ProviderUnavailableError("provider_invalid_response")
+        changed.rejected_build_checkpoint = ("same-finding", "revised-candidate")
+        self.draft.side_effect = [initial, changed, changed]
+
+        for _ in range(2):
+            await self.worker.run_once()
+            await self.session.refresh(run)
+            self.assertEqual(run.status, "queued")
+
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual((run.status, run.attempt_count), ("failed", 3))
+        self.assertFalse(await self.worker.run_once())
+
     async def test_only_new_task_completion_restores_build_retry_budget(self):
         run = await self.submit()
         self.draft.side_effect = ProviderUnavailableError("provider_invalid_response")

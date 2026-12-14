@@ -384,6 +384,7 @@ async def repair_baseline(
         """Repair one failed story or test group and preserve its stable key."""
 
         def validate(output: BaseModel) -> None:
+            """Keep every repaired output under its original requirement."""
             if stories:
                 expected_scope = (
                     RequirementOutput.model_validate(output).requirement_id == key
@@ -393,7 +394,9 @@ async def repair_baseline(
                 expected_scope = all(case.requirement_ids == [key] for case in cases)
             if not expected_scope:
                 error = ProviderUnavailableError("provider_invalid_response")
-                error.detail = f"Use only {key} as the owning requirement for this repair."
+                error.detail = (
+                    f"Use only {key} as the owning requirement for this repair."
+                )
                 raise error
 
         async with semaphore:

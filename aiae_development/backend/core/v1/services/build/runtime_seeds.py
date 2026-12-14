@@ -1,4 +1,7 @@
-"""Read trusted image manifests and bind project dependencies to approved design."""
+"""Read trusted image manifests and bind dependencies to approved design.
+
+Preserve image-owned source files across generation and repair.
+"""
 
 from __future__ import annotations
 

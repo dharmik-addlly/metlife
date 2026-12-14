@@ -394,6 +394,15 @@ async def _draft_verification(
                 saved := read_reviewed_suite(path, selected, requirements, profile)
             ):
                 return saved
+            partition_instruction = AIMessage(
+                role="user",
+                text=render_prompt(
+                    "build/verification_generation_messages",
+                    "this_response_is_one_part_of_a",
+                    sorted_selected=", ".join(sorted(selected)),
+                    shared_contract=shared_contract,
+                ),
+            )
             current = replace(
                 verification_context(request, selected),
                 system_instruction=render_prompt(
@@ -404,18 +413,7 @@ async def _draft_verification(
                         profile.verification_file_globs if profile else ["test_*.py"]
                     ),
                 ),
-                messages=(
-                    *request.messages,
-                    AIMessage(
-                        role="user",
-                        text=render_prompt(
-                            "build/verification_generation_messages",
-                            "this_response_is_one_part_of_a",
-                            sorted_selected=", ".join(sorted(selected)),
-                            shared_contract=shared_contract,
-                        ),
-                    ),
-                ),
+                messages=(*request.messages, partition_instruction),
             )
 
             async def check_part(value: VerificationSuite) -> None:
@@ -434,6 +432,16 @@ async def _draft_verification(
                 value: VerificationSuite, review_request: AIRequest
             ) -> None:
                 """Check current test bodies against all earlier repair findings."""
+                # The host includes the authoritative contract in the candidate.
+                # The writer-only instruction repeats it and asks for a test suite.
+                review_request = replace(
+                    review_request,
+                    messages=tuple(
+                        message
+                        for message in review_request.messages
+                        if message is not partition_instruction
+                    ),
+                )
                 await check_verification(
                     provider,
                     review_request,

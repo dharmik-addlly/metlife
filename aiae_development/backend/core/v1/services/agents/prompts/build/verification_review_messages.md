@@ -22,6 +22,7 @@ their own test body. Source reference values contain the file path and statement
 <!-- Purpose: Checks shared setup, fixtures, and interfaces after independently reviewed test partitions are assembled. -->
 <!-- prompt: focus_when -->
 The independent partition reviews already checked each native test against its original case. Review the assembled suite for cross-partition problems in the shared setup, routes, fixture contract, and test isolation. Report each material defect once with the affected test ID and file path.
+Separate partitions may use local helper functions against the same fixture contract. Flag actual differences in observable setup and contract violations. Keep each partition self-contained. Resolve fixture mismatches by using the exact configured identity and credential source. Do not ask tests to standardize or expand lists of guessed passwords.
 Compare overlapping cases across partitions. A generic access-control case can
 use a different approved protected action when a feature case already verifies
 denial on a specific route. Preserve each distinct outcome, including the

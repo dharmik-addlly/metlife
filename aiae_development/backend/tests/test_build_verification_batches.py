@@ -101,7 +101,7 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "core.v1.services.build.verification_generation.check_verification",
             new_callable=AsyncMock,
-        ):
+        ) as review:
             suite = await draft_verification(
                 provider,
                 initial_request(build_evidence(cases=cases)),
@@ -112,6 +112,12 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         self.contract_review.assert_awaited_once()
         self.assertIn("PUT /api/v1/preferences", suite.contract)
         self.assertEqual(provider.generate.await_count, 5)
+        for call in review.await_args_list:
+            _, review_request, candidate, *_ = call.args
+            self.assertIn("PUT /api/v1/preferences", candidate.contract)
+            self.assertFalse(
+                any("Timing control" in msg.text for msg in review_request.messages)
+            )
 
     async def test_task_starts_coding_before_remaining_suite_is_ready(self):
         cases = {

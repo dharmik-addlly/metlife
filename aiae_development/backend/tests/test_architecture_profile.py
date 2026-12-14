@@ -19,8 +19,6 @@ from core.v1.services.delivery_stages.architecture_profile import (
 from core.v1.services.delivery_stages.project_dependencies import project_dependencies
 from core.v1.services.delivery_stages.schemas import ArchitectureStackItem
 from core.v1.services.delivery_stages.validation import validate_architecture
-from model.api.v1.build_runtime import BuildRuntimeSelection
-from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
 from tests.delivery_stage_results import architecture
 from utils.v1.errors import ConflictError
@@ -236,11 +234,8 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bundle.technology_stack, [])
 
     async def test_build_keeps_the_plan_even_with_another_provisioned_runtime(self):
-        answer = BuildRuntimeSelection(
-            profile_id=self.react.id, rationale="Selected in Architecture", blockers=[]
-        )
         provider = AsyncMock()
-        provider.generate.return_value = _agent_result(answer, "runtime")
+        request = initial_request(build_evidence())
         with TemporaryDirectory() as tmp:
             settings = BuildConfig(
                 _env_file=None,
@@ -249,16 +244,14 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
             )
             result = await select_runtime(
                 provider,
-                initial_request(build_evidence()),
+                request,
                 settings,
                 None,
                 planned_profile_id=self.react.id,
             )
             self.assertEqual(result.id, self.react.id)
-            (request,) = provider.generate.call_args.args
-            self.assertNotIn(self.python.id, request.messages[0].text)
             with self.assertRaisesRegex(ConflictError, "recorded in Architecture"):
                 await select_runtime(
                     provider, request, settings, None, planned_profile_id="missing"
                 )
-            provider.generate.assert_awaited_once()
+            provider.generate.assert_not_awaited()

@@ -813,7 +813,7 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             await self.run_agent([self.turn(commands=[self.index]) for _ in range(5)])
         self.assertEqual(count, 3)
 
-    async def test_alternating_inspections_and_failed_static_checks_trigger_repair(self):
+    async def test_alternating_reads_and_static_check_failures_trigger_repair(self):
         count = 0
         original = self.result
 
@@ -821,7 +821,9 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             nonlocal count
             count += 1
             result = original(value, indices, timeout)
-            result.update(exit_code=1, output="Static validation rejected current source")
+            result.update(
+                exit_code=1, output="Static validation rejected current source"
+            )
             result["commands"][0]["exit_code"] = 1
             return result
 

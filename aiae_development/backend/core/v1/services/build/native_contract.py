@@ -155,12 +155,13 @@ def validate_native_suite(
                 key = None
                 if isinstance(node, ast.Subscript):
                     key = node.slice
-                elif isinstance(node, ast.Call) and node.args:
-                    if isinstance(node.func, ast.Attribute) and node.func.attr in {
-                        "get",
-                        "getenv",
-                    }:
-                        key = node.args[0]
+                elif (
+                    isinstance(node, ast.Call)
+                    and node.args
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in {"get", "getenv"}
+                ):
+                    key = node.args[0]
                 if isinstance(key, ast.Constant) and key.value == "AIAE_PROJECT_DIR":
                     issues.append(
                         f"{file.path}:{node.lineno}: AIAE_PROJECT_DIR is unavailable "

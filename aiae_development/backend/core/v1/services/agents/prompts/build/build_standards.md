@@ -42,7 +42,8 @@ and an allowed role. Validate the requested action against the current gate and
 item state before recording a decision. Show only applicable actions in the UI.
 Configure and close shared resources at the owning lifecycle boundary.
 For FastAPI, use a single backend package import root throughout application and
-developer tests, and annotate helper return types at strict type-check boundaries.
+developer tests. Add package markers for imported project directories and use
+qualified imports from that root. Annotate helper return types at strict type-check boundaries.
 For a route returning multiple concrete Starlette response classes directly,
 declare `response_model=None` or annotate the common `Response` base class. Verify
 the application factory can start before treating a candidate as complete.
@@ -58,8 +59,10 @@ submission. Check narrow and wide views, long content and isolated scrolling for
 wide tables. Keep motion brief and honor reduced motion.
 Use the approved shared shell on every applicable route, including signed-out
 screens. Compare the signed-out and signed-in views separately to the prototype.
-In TypeScript, keep asynchronous handlers explicit, narrow unknown API payloads
-before use, and follow the runtime's React component and hook export conventions.
+In TypeScript, decode JSON as unknown and narrow it before use. Use the selected
+React runtime's event types and void event callbacks with explicit error handling
+for asynchronous work. Keep loading state out of synchronous effects. Use only
+test matchers provisioned by the installed runner and its configured setup.
 In a browser app with approved routes, initialize navigation from the current URL
 and exercise direct entry and refresh through the same session and role checks.
 Apply the required access-denied feedback at the requested route.
