@@ -42,7 +42,7 @@ only. Ground hosting, redundancy and enabled integrations in project evidence.
 
 ## Technology inventory and production target
 
-Populate technology_stack for the proposed Azure production target and any selected backend feature package in the supplied verified inventory. Name the exact package and reference its consuming component.
+Populate technology_stack for the evidenced production target and any selected backend feature package in the supplied verified inventory. Name the exact package and reference its consuming component.
 The application stack and build_profile_id are set by AIAE from the configured
 Build profile. Do not populate build_profile_id or invent application libraries.
 For material persistence and integration decisions, say which behavior isolated
@@ -50,19 +50,43 @@ Build acceptance can verify with its provisioned environment. Keep deployment
 provisioning and engine-specific acceptance separate. Record any required capability
 that needs a provisioned dependency before it can be verified.
 
-For the azure layer, propose the Azure production resources MetLife would provision
-and operate after handover. Keep the connected application diagram grounded in
-the project. Map ingress, hosting, identity, private networking, secrets, monitoring
-and recovery to the workloads they support. For relational data, include the
-managed database, backup/restore and HA design; add storage or scheduled jobs
-only where needed. Use Azure Kubernetes Service (AKS) as the proposed host for
-application containers, with Azure Container Registry for the images. Azure
-Container Apps is an alternative when requested. If an approved project constraint
-excludes the proposed host, retain the approved host in the diagram and record
-the conflict in unresolved_inputs.
+Use the deployment layer for hosting and operations. Use the azure layer when
+the approved deployment environment is Azure. Honor approved hosting and platform
+constraints. When the target is open, describe the required deployment capabilities
+and record the environment decision in unresolved_inputs. Propose a specific service
+only when justified by the project's operating constraints. Compare the feasible
+options and select the simplest adequate host for the evidenced workload. When
+Azure is the selected target for a containerized workload, prefer Azure Kubernetes
+Service (AKS) for production hosting. Show the application workloads that run on
+AKS and the image registry they pull from. Prefer Azure Container Registry for
+an Azure-native image registry and honor any approved registry or hosting override.
+Keep the recommendation separate from the configured local Build profile.
+Map ingress, identity, secrets, monitoring and recovery to their actual consumers.
+For a proposed AKS deployment, show the HTTPS ingress or gateway, the Azure
+virtual-network boundary, the private data path including database DNS where
+needed, and the workloads served by each. Show Azure Monitor as the destination
+for cluster and application health, logs, and metrics, with owned alerts and an
+observable failure signal. Keep access and telemetry scope appropriate to the
+workload. Record specific network, DNS, and monitoring configuration that still
+requires provisioning without turning it into local Build acceptance.
+When Azure-hosted workloads need production secrets, show Azure Key Vault and
+connect it to the workloads that read those secrets. Prefer workload identity
+for access. Name the approved injection method, such as the AKS Secrets Store
+CSI provider, and the secret references. Keep secret values out of diagrams and
+runtime facts. Document the access and rotation checks that require deployment.
+For relational persistence, describe relevant engine, recovery and availability needs.
 Map monitoring to the workloads that emit telemetry, not the business audit store.
-Use METIQ for proposed production model access if inference
-is in scope. Keep its interface and access subject to MetLife confirmation.
+Choose production model access from the approved integration and policy evidence
+when inference is in scope. Record unevidenced provider access as an open decision.
+For applications with runtime AI, prefer METIQ as the adapter between the
+application and the approved model endpoint. Identify the model separately from
+the adapter. Use LangSmith as the preferred AI trace and evaluation destination,
+with an explicit trace edge from the relevant inference or orchestration workload.
+Define the trace fields, redaction boundary, access, and retention. Keep tracing
+independent from business audit and deployment monitoring. Treat endpoint access
+and permission to send trace data as open until evidenced; local checks can use
+in-process or mock adapters. Keep these services out of applications with no
+runtime inference.
 Do not substitute a model provider, infer model use from deterministic workflows,
 or treat this post-handover plan as a development dependency. Describe production
 resources as proposals until deployment is evidenced.

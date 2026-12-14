@@ -36,7 +36,6 @@ from core.v1.services.build.prompt_context import (
     runtime_instruction,
     verification_context,
 )
-from core.v1.services.build.runtime_seeds import prompt_project
 from core.v1.services.build.runtime_selection import build_review_feedback
 from core.v1.services.build.schemas import (
     BuildCheck,
@@ -45,6 +44,7 @@ from core.v1.services.build.schemas import (
     TaskBuildExecution,
     VerificationSuite,
 )
+from core.v1.services.build.source_evidence import SourceEvidence
 from core.v1.services.build.structured_generation import BuildProvider as BuildProvider
 from core.v1.services.build.structured_generation import (
     generate_checked as generate_checked,
@@ -73,7 +73,7 @@ def check_feedback(result: BuildCheck) -> str:
     return json.dumps(data)
 
 
-def review_feedback(result: BuildCheck) -> str:
+def review_feedback(result: BuildCheck, *, stable: bool = False) -> str:
     """Keep verified outcomes and hashes without repeating passing report bodies."""
     if not result.passed:
         return check_feedback(result)
@@ -85,11 +85,19 @@ def review_feedback(result: BuildCheck) -> str:
                 records.append(json.loads(line.partition("=")[2]))
             except ValueError:
                 records.append({"unparsed_record": line[:500]})
+    if stable:
+        data.pop("attempt")
+        data.pop("latency_ms")
+        records = [
+            {key: value for key, value in row.items() if key != "latency_ms"}
+            for row in records
+        ]
+    else:
+        data["log_sha256"] = hashlib.sha256(result.log.encode()).hexdigest()
     data["reported_command_records"] = records
-    data["log_sha256"] = hashlib.sha256(result.log.encode()).hexdigest()
     data["native_reports"] = {
         path: {
-            "sha256": hashlib.sha256(raw.encode()).hexdigest(),
+            **({} if stable else {"sha256": hashlib.sha256(raw.encode()).hexdigest()}),
             "executed_cases": [
                 {"name": case.get("name"), "class": case.get("classname")}
                 for case in fromstring(raw).iter("testcase")
@@ -101,7 +109,7 @@ def review_feedback(result: BuildCheck) -> str:
         "These reports passed host native-evidence validation. Complete logs and "
         "original report bytes remain in the immutable BuildCheck and QA export."
     )
-    return json.dumps(data)
+    return json.dumps(data, sort_keys=stable)
 
 
 def repeated_failures(previous: BuildCheck, current: BuildCheck) -> bool:
@@ -198,6 +206,20 @@ async def review_candidate(
     )
     scope = TaskBuildExecution.model_validate_json(task_scope) if task_scope else None
     outcomes, task_cases = build_review_scope(request, project, scope)
+    evidence = SourceEvidence(project)
+    current_paths = (
+        path
+        for task in project.tasks
+        if scope and task.task_id == scope.task_id
+        for path in task.paths
+    )
+    source_context = evidence.initial_context(
+        (
+            *current_paths,
+            *(path for outcome in outcomes.values() for path in outcome["paths"]),
+        ),
+        diagnostics="\n".join(message.text for message in review_messages),
+    )
     active_cases = set(scope.active_test_ids) if scope else None
     retry_context = ()
     if prior_assessment and prior_assessment.assessment.verdict == "needs_attention":
@@ -279,8 +301,8 @@ async def review_candidate(
                 text=render_prompt(
                     "build/model_generation_messages",
                     "real_checks",
-                    prompt_project_project=prompt_project(project, number_lines=True),
-                    review_feedback_result=review_feedback(result),
+                    prompt_project_project=source_context,
+                    review_feedback_result=review_feedback(result, stable=True),
                     exclude_files=coding_verification(
                         verification, active_cases
                     ).model_dump_json(exclude={"files"}),
@@ -457,9 +479,7 @@ async def review_candidate(
                     text=render_prompt(
                         "build/model_generation_messages",
                         "current_source_and_task_mappings_seek_counterexamples",
-                        prompt_project_project=prompt_project(
-                            project, number_lines=True
-                        ),
+                        prompt_project_project=source_context,
                     ),
                 ),
                 *correction_messages,
@@ -482,7 +502,7 @@ async def review_candidate(
             assessment.verdict = reconciled.verdict
             assessment.findings = reconciled.findings
 
-        correction = await generate_checked(
+        correction = await evidence.generate(
             provider, correction_request, check_corrections
         )
         correction_checks.extend(
@@ -510,7 +530,14 @@ async def review_candidate(
             ), False
 
     assessment = await review_build_outcomes(
-        provider, review_request, outcomes, project, check_paths
+        provider,
+        review_request,
+        outcomes,
+        evidence,
+        check_paths,
+        cache_root=cache_root
+        if result.passed and not correction_messages and not retry_context
+        else None,
     )
     ready = (
         result.passed

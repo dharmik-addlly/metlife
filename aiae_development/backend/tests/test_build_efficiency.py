@@ -824,6 +824,49 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             "visual_reference_css", preview_context(coding_context(nonvisual))
         )
 
+    async def test_diagnosis_can_read_frozen_source_without_sending_the_full_suite(
+        self,
+    ):
+        suite = verification()
+        test_file = suite.files[0]
+        test_file.content += "\n" + "# helper context\n" * 1000
+        decisive_line = "    assert result.owner == approved_owner"
+        test_file.content += decisive_line + "\n"
+        line = len(test_file.content.splitlines())
+        protected_path = "verification/" + test_file.path
+
+        async def generate(request):
+            data = dict(
+                category="verification",
+                explanation="The frozen assertion compares the wrong owner.",
+                evidence="Observed assertion in the failed fixture.",
+                affected_paths=[protected_path],
+            )
+            if provider.generate.await_count == 1:
+                self.assertNotIn(decisive_line, request.messages[-1].text)
+                data["source_requests"] = {
+                    "reads": [
+                        {"path": protected_path, "start_line": line, "line_count": 1},
+                    ]
+                }
+            else:
+                self.assertIn(decisive_line, request.messages[-1].text)
+            return _agent_result(
+                request.response_schema.model_validate(data), "diagnosis"
+            )
+
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+        diagnosis = await diagnose_failure(
+            provider,
+            initial_request(build_evidence()),
+            project(),
+            check(passed=False),
+            suite,
+        )
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(diagnosis.affected_paths, [protected_path])
+        self.assertNotIn("source_requests", diagnosis.model_dump())
+
     async def test_non_application_diagnosis_cannot_smuggle_a_source_patch(self):
         result = DiagnosedRepair(
             category="environment",
@@ -847,7 +890,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             )
         validate.assert_not_awaited()
         sent = provider.generate.call_args.args[0]
-        self.assertIs(sent.response_schema, DiagnosedRepair)
+        self.assertTrue(issubclass(sent.response_schema, DiagnosedRepair))
         self.assertIn("DiagnosedRepair", sent.system_instruction)
         self.assertNotIn("Return only BuildDiagnosis", sent.system_instruction)
         self.assertNotIn("return only ProjectRepair", sent.system_instruction)
@@ -961,7 +1004,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runner.call_args_list[0].args[0].files[0], before.files[0])
         self.assertEqual(runner.call_args_list[1].args[0].files[0], after.files[0])
         schemas = [r.response_schema for r in provider.requests]
-        self.assertIn(DiagnosedRepair, schemas)
+        self.assertTrue(any(issubclass(schema, DiagnosedRepair) for schema in schemas))
         self.assertNotIn(ProjectRepair, schemas)
 
     async def test_saved_source_invalid_under_current_rules_is_repaired_before_checks(

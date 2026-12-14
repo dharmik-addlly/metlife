@@ -140,6 +140,11 @@ Apply relevant quality checks without inventing requirements:
 - Infrastructure/integrations: compatible configuration, dependency assumptions and
   actual tool/service evidence. Unavailable provisioning is a blocker, not a source
   workaround or a claim of successful execution.
+- For in-scope deployment work, trace dependency pins to imports, configured tools,
+  or executable entry points. Check that the approved database URL reaches the
+  engine and that a runnable, versioned migration precedes production startup.
+  Schema creation on startup and deployment prose cannot establish upgrade support.
+  Verify packaged manifests and smoke commands against the actual application.
 
 Trace every repaired defect through its actual callers and error paths. Explain why
 an earlier unsuccessful repair missed the root cause. Increasing timeouts or adding a

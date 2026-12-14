@@ -43,7 +43,7 @@ class ProfiledBuildProvider(LifecycleProvider):
                 ),
                 "environment",
             )
-        if request.response_schema is BuildDiagnosis:
+        if request.response_schema.__name__ == BuildDiagnosis.__name__:
             self.requests.append(request)
             return _agent_result(
                 BuildDiagnosis(

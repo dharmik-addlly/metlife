@@ -15,10 +15,8 @@ If the failing assertion comes from this change, compare its expected behavior w
 <!-- prompt: current_source -->
 Current source:
 {prompt_project_project}
-Application-owned paths (including developer tests):
-{project_files}
-Frozen verification:
-{else_none}
+Frozen verification metadata:
+{verification_metadata}
 Latest actual execution:
 {check_feedback_result}
 All executed failures. Inspect each against the supplied ownership lists before choosing one repair category:

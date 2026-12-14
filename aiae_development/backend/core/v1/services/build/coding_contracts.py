@@ -28,6 +28,14 @@ class SourceSearch(BuildModel):
     paths: list[str] = Field(default_factory=list, max_length=80)
 
 
+class EvidenceRead(BuildModel):
+    """Read a page from an approved artifact listed in the coding context."""
+
+    artifact_id: str
+    section: str | None = None
+    offset: int = Field(default=0, ge=0)
+
+
 class SourceLineEdit(BuildModel):
     """Replace inclusive numbered lines from a specific source snapshot."""
 
@@ -46,6 +54,7 @@ class CodingTurn(BuildModel):
     memory: str = Field(default="", max_length=6000)
     reads: list[SourceRead] = Field(default_factory=list, max_length=12)
     searches: list[SourceSearch] = Field(default_factory=list, max_length=4)
+    evidence_reads: list[EvidenceRead] = Field(default_factory=list, max_length=4)
     draft: BuildProject | None = None
     patch: ProjectRepair | None = None
     line_edits: list[SourceLineEdit] = Field(default_factory=list, max_length=80)
@@ -65,6 +74,7 @@ class CodingTurn(BuildModel):
             or self.diagnostics
             or self.reads
             or self.searches
+            or self.evidence_reads
         ):
             raise ValueError("A blocked turn must not perform actions.")
         return self

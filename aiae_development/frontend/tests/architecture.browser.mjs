@@ -66,7 +66,8 @@ test("Infrastructure connects the application and proposed Azure services on one
         if (api.endsWith("/architectures/arch-v2")) {
           assert.equal(url.searchParams.get("include_configured_stack"), "true");
           if (width === 1440 && !branchFixture) return json(planned);
-          const inference = node("llm", "Model inference", "METIQ", "Draft a task summary.");
+          const inference = node("llm", "METIQ adapter", "Model integration", "Draft a task summary.");
+          const traces = node("traces", "LangSmith", "AI tracing", "Receives redacted traces.");
           const current = planned.views[0];
           const appView = branchFixture ? { ...current,
             nodes: [...current.nodes,
@@ -91,7 +92,7 @@ test("Infrastructure connects the application and proposed Azure services on one
           return json({ ...planned, build_profile_id: null, configured_build_profile_id: "react-fastapi",
             configured_application_stack: planned.technology_stack.filter((item) => item.layer !== "azure"),
             technology_stack: cloud,
-            views: [appView, { kind: "ai", title: "AI workflow", runtime_model: "Approved test model v2", nodes: [inference], edges: [] }],
+            views: [appView, { kind: "ai", title: "AI workflow", runtime_model: "Approved test model v2", nodes: [inference, traces], edges: [edge("llm", "traces", "Emit redacted traces")] }],
           });
         }
         if (api.endsWith("/architecture_design/versions")) return json([architecture]);
@@ -134,7 +135,7 @@ test("Infrastructure connects the application and proposed Azure services on one
       }, canvasWidth);
       await apiManagement.click();
       const service = page.getByRole("dialog", { name: "Azure API Management" });
-      await service.getByText("Routes API requests and applies access controls and rate limits.").waitFor();
+      await service.getByText("Ingress gateway and CORS", { exact: true }).waitFor();
       await service.getByRole("button", { name: "FastAPI backend" }).click();
       await page.getByRole("dialog", { name: "FastAPI backend" }).getByText("Saves task changes.").waitFor();
       await page.keyboard.press("Escape");
@@ -146,8 +147,10 @@ test("Infrastructure connects the application and proposed Azure services on one
         assert.equal(await page.getByLabel("Runtime AI stack").count(), 0);
       } else {
         const stack = page.getByLabel("Runtime AI stack");
+        await stack.getByText("AI adapter", { exact: true }).waitFor();
         await stack.getByText("METIQ", { exact: true }).waitFor();
         await stack.getByText("Approved test model v2", { exact: true }).waitFor();
+        await stack.getByText("LangSmith", { exact: true }).waitFor();
       }
       branchFixture = true;
       await page.reload();

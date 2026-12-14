@@ -10,7 +10,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { titleizeKey } from "../../../features/systems/systemMappers";
-import { azureDeploymentGroups, azureStackPurpose, infrastructureLabel, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "./infrastructureStack";
+import { azureDeploymentGroups, infrastructureLabel, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "./infrastructureStack";
 import Drawer from "../../../util/Drawer";
 import Dropdown from "../../../util/Dropdown";
 import InfoButton from "../../../util/InfoButton";
@@ -122,7 +122,7 @@ function azureIcon(name, key) {
 }
 
 function azureDisplayName(name) {
-  if (/Kubernetes Service|^AKS$/i.test(name)) return "Azure Kubernetes (AKS)";
+  if (/Azure Kubernetes Service|^AKS$/i.test(name)) return "Azure Kubernetes (AKS)";
   if (/Container Registry/i.test(name)) return "Container Registry";
   if (/Azure Database for PostgreSQL/i.test(name)) return "Azure PostgreSQL";
   if (/Application Insights/i.test(name)) return "Application Insights";
@@ -469,26 +469,27 @@ export function ArchitectureDiagram({ value }) {
         <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-5 gap-y-2 px-4 py-3 sm:px-5">
           <div>
             <h3 className="type-section-title">Infrastructure map</h3>
-            {groups.length > 0 && <p className="mt-0.5 text-xs text-ink-2">MetLife owns Azure deployment and operations after handover.</p>}
+            {(groups.length > 0 || topology?.hasAzureDeployment) && <p className="mt-0.5 text-xs text-ink-2">The receiving operations team owns deployment after handover.</p>}
           </div>
           <ul aria-label="Diagram legend" className="flex flex-wrap gap-x-4 gap-y-1 py-1 text-xs text-ink-2">
             <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-ai-600" aria-hidden="true" />Application flow</li>
-            {groups.length > 0 && <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-warning-600" aria-hidden="true" />Proposed Azure</li>}
+            {groups.length > 0 && <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-warning-600" aria-hidden="true" />Proposed deployment</li>}
           </ul>
         </header>
         <Diagram label={view.title} items={diagram.items} links={diagram.links}
           onSelect={openDiagramNode} onReset={resetScroll} vertical={vertical} fill compactCanvas />
       </figure> : <>
         {aiStack && <dl className="card mb-3 flex flex-wrap gap-x-8 gap-y-2 px-4 py-3 text-sm" aria-label="Runtime AI stack">
-          <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">AI platform</dt><dd className="font-semibold">{aiStack.platform}</dd></div>
+          {aiStack.platform && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">AI adapter</dt><dd className="font-semibold">{aiStack.platform}</dd></div>}
           <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">LLM</dt><dd className="font-semibold">{aiStack.model}</dd></div>
+          {aiStack.observability && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">AI observability</dt><dd className="font-semibold">{aiStack.observability}</dd></div>}
         </dl>}
         <Diagram key={`${view.kind}-${vertical}`} label={view.title} items={diagram.items} links={diagram.links}
           onSelect={openComponent} vertical={vertical} architecture fill />
       </>}
     </div>
-    {selectedAzure && <Drawer title={selectedAzure.service.name} description="Proposed Azure deployment" onClose={closeDetails}>
-      <p className="type-paragraph">{azureStackPurpose(selectedAzure.service)}</p>
+    {selectedAzure && <Drawer title={selectedAzure.service.name} description="Proposed deployment" onClose={closeDetails}>
+      <p className="type-paragraph">{selectedAzure.service.purpose}</p>
       {selectedAzure.componentIds.length > 0 && <section className="mt-5 border-t border-line pt-4">
         <h3 className="text-sm font-semibold">Mapped application components</h3>
         <ul className="mt-2 space-y-1 text-sm">

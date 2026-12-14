@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.build import BuildReader
 from core.v1.services.build.environment_plan import apply_environment_plan
+from core.v1.services.build.runtime_seeds import project_runtime_seeds
 from core.v1.services.build.runtime_selection import (
     initial_request,
     same_runtime,
@@ -32,6 +33,55 @@ from tests.native_build_fixture import (
 
 
 class ProjectEnvironmentTests(unittest.IsolatedAsyncioTestCase):
+    def test_managed_manifest_keeps_only_approved_optional_dependencies(self):
+        profile = BuildConfig(
+            _env_file=None,
+            AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "react-fastapi.json",
+        ).AIAE_BUILD_PROFILES[0]
+        manifest = ProjectFile(
+            path="backend/requirements.txt",
+            content=(
+                "fastapi==1.0\nlanggraph==1.0\nlanggraph-checkpoint-sqlite==1.0\n"
+                "openpyxl==1.0\ngoogle-genai==1.0\npytest==1.0\n"
+            ),
+        )
+        lock = ProjectFile(path="frontend/package-lock.json", content="{}")
+        seeds = [lock, manifest]
+
+        def architecture(*items):
+            return json.dumps({"technology_stack": items})
+
+        ordinary = project_runtime_seeds(
+            profile, seeds, architecture({"layer": "backend", "name": "FastAPI"})
+        )
+        self.assertEqual(
+            ordinary,
+            [
+                lock,
+                manifest.model_copy(update={"content": "fastapi==1.0\npytest==1.0\n"}),
+            ],
+        )
+        graph = project_runtime_seeds(
+            profile,
+            seeds,
+            architecture(
+                {"layer": "backend", "name": "LangGraph"},
+                {"layer": "backend", "name": "langgraph-checkpoint-sqlite"},
+                {"layer": "deployment", "name": "openpyxl"},
+            ),
+        )
+        self.assertEqual(
+            graph[1].content,
+            "fastapi==1.0\nlanggraph==1.0\nlanggraph-checkpoint-sqlite==1.0\npytest==1.0\n",
+        )
+        self.assertIn("openpyxl==1.0", manifest.content)
+        self.assertEqual(
+            project_runtime_seeds(
+                profile.model_copy(update={"image": "custom:build"}), seeds, "{}"
+            ),
+            seeds,
+        )
+
     async def test_runtime_selection_reuses_exact_inputs_and_rechecks_profile_updates(
         self,
     ):

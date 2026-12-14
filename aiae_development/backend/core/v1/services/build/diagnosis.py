@@ -21,8 +21,7 @@ from core.v1.services.agents.prompts import (
 )
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.build.editing import ProjectRepair
-from core.v1.services.build.model_generation import check_feedback, generate_checked
-from core.v1.services.build.runtime_seeds import prompt_project
+from core.v1.services.build.model_generation import check_feedback
 from core.v1.services.build.schemas import (
     BuildCheck,
     BuildDiagnosis,
@@ -30,6 +29,7 @@ from core.v1.services.build.schemas import (
     VerificationRevision,
     VerificationSuite,
 )
+from core.v1.services.build.source_evidence import SourceEvidence
 from core.v1.services.build.verification_generation import verification_context
 
 
@@ -284,11 +284,24 @@ async def diagnose_failure(
         "verification/" + file.path for file in verification.files
     }
     failures = [
-        {"report": path, "test": node.get("name"), "failure": error.text[:4000]}
+        {
+            "report": path,
+            "test": node.get("name"),
+            "file": node.get("file"),
+            "class": node.get("classname"),
+            "kind": error.tag,
+            "message": error.get("message"),
+            "failure": (
+                trace[:2000] + "\n[trace excerpt cropped]\n" + trace[-4000:]
+                if len(trace) > 6000
+                else trace
+            ),
+        }
         for path, raw in result.test_reports.items()
         for node in fromstring(raw).iter("testcase")
         for error in node
-        if error.tag in {"failure", "error"} and error.text
+        if error.tag in {"failure", "error"}
+        for trace in (error.text or "",)
     ]
 
     def validate(value: BuildDiagnosis) -> None:
@@ -348,7 +361,25 @@ async def diagnose_failure(
                 ),
             ),
         )
-    return await generate_checked(
+    check_context = check_feedback(result.model_copy(update={"test_reports": {}}))
+    failure_context = json.dumps(failures)
+    evidence = SourceEvidence(
+        project, verification=() if combined else verification.files
+    )
+    diagnostics = "\n".join(
+        [
+            *(
+                line
+                for line in result.log.splitlines()
+                if not line.startswith("AIAE_NATIVE_REPORT=")
+            ),
+            *(item["failure"] or item["message"] or "" for item in failures),
+        ]
+    )
+    source_context = evidence.initial_context(
+        (), diagnostics=diagnostics, failing_tests=result.failed_test_names
+    )
+    return await evidence.generate(
         provider,
         replace(
             verification_context(request, include_visual_reference=combined),
@@ -372,15 +403,12 @@ async def diagnose_failure(
                     text=render_prompt(
                         "build/diagnosis_messages",
                         "current_source",
-                        prompt_project_project=prompt_project(project),
-                        project_files=", ".join(
-                            sorted(file.path for file in project.files)
+                        prompt_project_project=source_context,
+                        verification_metadata=verification.model_dump_json(
+                            exclude={"files"}
                         ),
-                        else_none=verification.model_dump_json(
-                            exclude={"files"} if combined else None
-                        ),
-                        check_feedback_result=check_feedback(result),
-                        dumps_failures=json.dumps(failures),
+                        check_feedback_result=check_context,
+                        dumps_failures=failure_context,
                     ),
                 ),
             ),

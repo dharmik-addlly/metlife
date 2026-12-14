@@ -40,6 +40,7 @@ async def generate_checked(
     review: Callable[[BaseModel, AIRequest], Awaitable[None] | None] | None = None,
     max_attempts: int = 3,
     resume_source_repair: bool = False,
+    source_observation: Callable[[BaseModel], AIMessage | None] | None = None,
 ) -> BaseModel:
     """Keep model output, validation and usage accounting consistent across roles."""
     current = request
@@ -86,9 +87,15 @@ async def generate_checked(
         )
     if max_attempts < 1:
         raise ValueError("A generation cycle needs at least one attempt.")
-    for attempt in range(max_attempts):
+    observations: tuple[AIMessage, ...] = ()
+    attempt = 0
+    while attempt < max_attempts:
         try:
-            result = await provider.generate(current)
+            result = await provider.generate(
+                replace(current, messages=(*current.messages, *observations))
+                if observations
+                else current
+            )
         except ProviderUnavailableError as error:
             if isinstance(provider, BuildProvider):
                 provider.record_feedback(request, attempt, None, error)
@@ -116,10 +123,16 @@ async def generate_checked(
                 current,
                 messages=(*current.messages, AIMessage(role="user", text=feedback)),
             )
+            attempt += 1
             continue
         output = None
         try:
-            output = current.response_schema.model_validate(result.output)
+            output = current.response_schema.model_validate(
+                result.output.model_dump() if source_observation else result.output
+            )
+            if source_observation and (observation := source_observation(output)):
+                observations = (*observations, observation)
+                continue
             checked = check(output)
             if isawaitable(checked):
                 await checked
@@ -169,6 +182,7 @@ async def generate_checked(
                         message="The source repair and feedback are saved.",
                     ) from error
                 raise ProviderUnavailableError("provider_invalid_response") from error
+            attempt += 1
             if (
                 retry_request is not None
                 and (scoped := retry_request(error)) is not None

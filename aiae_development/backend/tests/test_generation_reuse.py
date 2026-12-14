@@ -4,7 +4,9 @@ import asyncio
 import hashlib
 import unittest
 from dataclasses import replace
-from unittest.mock import AsyncMock, patch
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 from config.v1.metiq_config import gemini_config
@@ -16,13 +18,54 @@ from core.v1.services.agents.runtime.quality_review import (
 )
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.delivery_stages.schemas import SyntheticDataset
+from core.v1.services.lifecycle.recovery import saved_deliverable
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.delivery_stage_results import dataset
+from utils.v1.errors import ConflictError
 
 
 class GenerationReuseTests(unittest.IsolatedAsyncioTestCase):
+    async def test_invalidated_pending_review_allows_a_new_input_revision(self):
+        evidence = SimpleNamespace(
+            system_version_id=uuid4(),
+            fingerprint="current-inputs",
+            prior=SimpleNamespace(artifact_id=uuid4(), checksum_sha256="prior-source"),
+        )
+        old = SimpleNamespace(
+            status="pending",
+            invalidated_at=datetime.now(UTC),
+            input_fingerprint="old-inputs",
+            subject_hash="prior-source",
+        )
+        session = AsyncMock()
+        session.scalars.return_value = [old]
+        session.scalar.return_value = None
+        system_id, conversation_id = uuid4(), uuid4()
+        self.assertIsNone(
+            await saved_deliverable(
+                session, system_id, conversation_id, evidence, gate_key="synthetic_data"
+            )
+        )
+        session.scalar.assert_not_awaited()
+
+        active = SimpleNamespace(**(vars(old) | {"invalidated_at": None}))
+        session.scalars.return_value = [old, active]
+        with self.assertRaises(ConflictError):
+            await saved_deliverable(
+                session, system_id, conversation_id, evidence, gate_key="synthetic_data"
+            )
+
+        old.input_fingerprint = evidence.fingerprint
+        session.scalars.return_value = [old]
+        session.scalar.return_value = Mock(checkpoint_id=str(uuid4()))
+        with self.assertRaises(ConflictError):
+            await saved_deliverable(
+                session, system_id, conversation_id, evidence, gate_key="synthetic_data"
+            )
+        session.get.assert_not_awaited()
+
     async def test_truncated_review_retries_the_exact_candidate(self):
         provider = AsyncMock()
         verdict = ArtifactQualityReview(

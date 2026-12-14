@@ -1,0 +1,98 @@
+# Appointment Register optimization QA
+
+14 December 2026 at 15:56 IST
+
+[QA Appointment Register Optimization Rerun](http://localhost:5184/systems/d11c7c0f-0035-4ccc-a48f-3c1ccab15b5b)
+
+The rerun used the same synthetic BRD and 45-day business decision as the earlier Appointment Register QA. It uses a fresh database and local Docker for Build. GitHub delivery is disabled. The Azure and AKS deployment preference and network and monitoring scope arrived after initial architecture approval and were processed as requirement revisions. The Key Vault mapping was checked during architecture review. Timing and token differences therefore include the added deployment scope and revision work.
+
+[Verified AKS infrastructure map](AIAE-Appointment-AKS-map.png) · [Live Build task page](http://localhost:5184/systems/d11c7c0f-0035-4ccc-a48f-3c1ccab15b5b/build/tasks)
+
+## Lifecycle and validation
+
+| Stage or artifact | QA result | Evidence |
+| --- | --- | --- |
+| Context package | Pass | Revision 1, 1 review |
+| Requirement baseline | Pass | Revision 3, 1 review |
+| Data source catalog | Pass | Revision 3, 0 reviews |
+| Data mapping feasibility | Pass | Revision 3, 1 review |
+| Data flow design | Pass | Revision 3, 1 review |
+| Entity relationship design | Pass | Revision 3, 1 review |
+| Architecture design | Pass | Revision 4, 1 review |
+| Azure deployment map | Pass | The map includes AKS, network and ingress, Azure Monitor, and Key Vault. |
+| Test case baseline | Pass | Revision 3, 1 review |
+| Html prototype | Pass | Revision 2, 1 review |
+| Synthetic dataset | Pass | Revision 2, 2 reviews |
+| Implementation plan | Pass | Revision 1, 2 reviews |
+| Build candidate | Pass | Candidate revision 1 passed checks and is awaiting approval. The Build page returned HTTP 200 and displayed “Build complete” with no unexpected API or browser errors. |
+
+All **5 implementation tasks** reached `checks_passed`. The final baseline passed **25 native tests** and executed **18 independent acceptance cases**, including all **15 required cases**. The final review verdict was `ready`. The two remaining approved cases, `TC-019` and `TC-020`, were optional and had no executable evidence in the final baseline.
+
+The retry restored four accepted tasks and finished the deployment task. Final Build run `11f2a925-f973-44c0-b226-93f9d5b8bf39`.
+
+The deployment task documents HTTPS ingress, the Azure Virtual Network and private database connectivity, Azure Monitor and Container Insights, and Key Vault access through AKS workload identity. The generated candidate includes deployment guidance in its README. This QA used local Docker. Azure provisioning, deployable Kubernetes manifests, and a cloud smoke test remain outside the exercised scope.
+
+## Dependency follow-up
+
+The read-only candidate included `langgraph`, `langgraph-checkpoint-sqlite`, and `openpyxl` in its managed Python requirements. No application or test code used them. AIAE copied the shared toolchain inventory into the project manifest. The approved Appointment Register architecture selected none of these packages.
+
+The Build manifest now includes opt-in packages only when the approved architecture selects them for a backend component. The QA image caches their wheels for offline use, and the project installs into its own Python environment. The cleaned copy changed only `backend/requirements.txt` and passed all 25 native tests and 18 frozen acceptance cases on the updated Docker image with zero model calls. A separate offline smoke test confirmed the base image excludes all four opt-in packages and the cached LangGraph and SQLite checkpointer packages install and import when selected. The historical candidate in the browser retains its original source and review evidence.
+
+## Live timing and model usage
+
+| Metric | Earlier run | Rerun | Change |
+| --- | ---: | ---: | ---: |
+| Build elapsed | 37m 32s | 35m 23s | -5.7% |
+| Build decision pause | 1m 23s | 0m 0s | -100.0% |
+| Clarification to Build approval gate | 65m 39s | 89m 44s | +36.7% |
+| Workflow model calls | 145 | 201 | +38.6% |
+| Workflow input tokens | 6,332,548 | 6,852,675 | +8.2% |
+| Workflow reported cached input tokens | 2,334,395 | 2,542,040 | +8.9% |
+| Workflow output tokens | 241,087 | 379,869 | +57.6% |
+| Failed provider responses | 0 | 3 | — |
+| Build model calls | 96 | 110 | +14.6% |
+| Build input tokens | 5,383,903 | 4,807,324 | -10.7% |
+| Coding input tokens | 2,883,181 | 1,658,683 | -42.5% |
+| Coding median input tokens per call | 70,647 | 41,577 | -41.1% |
+| Code review input tokens | 546,711 | 1,632,350 | +198.6% |
+| Code review median input tokens per call | 68,060 | 59,034 | -13.3% |
+| Diagnosis and repair input tokens | 573,590 | 251,982 | -56.1% |
+
+Provider observations include actual follow-up requests made during the flow. Reported input includes cached input when the provider reports it. The model can choose a different task breakdown and repair path on each run, so measured differences describe this pair of runs.
+
+## Issues and recoveries
+
+| Stage or action | Classification | Observation |
+| --- | --- | --- |
+| Prototype superseded | Expected cancellation | Cancellation requested for the old synthetic prototype. The revised project remains active. |
+| Worker cancellation cleanup | Investigate | The superseded prototype reached cancelled. The worker logged asyncpg transaction and rollback errors during cancellation. After the isolated worker reload, the AKS revision proceeded normally. |
+| Superseded acceptance approval | Expected cancellation | Cancelled the automation's old-baseline action (cancelled). |
+| Infrastructure map rendering | Investigate | AKS, ACR, Azure PostgreSQL and the local SQLite store are visible in the signed-in browser. Several technologies appear both as explicit nodes and as deployment cards. |
+| Infrastructure map rendering | Resolved | The current browser map shows one AKS card and dedicated Azure Virtual Network, ingress, Azure Monitor, and Key Vault resources. The AI browser fixture verifies METIQ adapter and LangSmith observability labels. |
+| start_synthetic_data | Investigate | {"system_id": "d11c7c0f-0035-4ccc-a48f-3c1ccab15b5b", "run_id": "44dcd6c3-beab-4be4-916c-8aaac435aa59", "error_code": "workflow_failed", "message": "Review the saved deliverable or request changes before generating another version."} |
+| Invalidated approval recovery | Resolved | The fresh Synthetic Data run passed the generation gate without reusing the invalidated review. |
+| Plan access | Expected rejection | HTTP 404 |
+| Deployment-only sensitivity loop | Resolved | The deployment task had an empty executable case mapping. The probe gate now leaves cumulative local checks and independent review in force without repeatedly generating an impossible fault test. |
+| TASK-001 | Investigate | Artifact outcome checks_failed; 3 checks; last check passed=False. |
+| build_retry_scheduled | Recovered | {"stage": "build", "step": "build_retry_scheduled", "status": "queued", "message": "AIAE is retrying the build.", "error_code": "provider_invalid_response"} |
+| build_retry_scheduled | Recovered | {"stage": "build", "step": "build_retry_scheduled", "status": "queued", "message": "AIAE is retrying the build.", "error_code": "provider_invalid_response"} |
+| build_retry_scheduled | Recovered | {"stage": "build", "step": "build_retry_scheduled", "status": "queued", "message": "AIAE is retrying the build.", "error_code": "provider_invalid_response"} |
+| workflow_failed | Investigate | {"system_id": "d11c7c0f-0035-4ccc-a48f-3c1ccab15b5b", "run_id": "e528de9f-2a9d-48e1-98a2-604e2340f720", "error_code": "provider_invalid_response", "message": "The generated output did not pass validation in this attempt."} |
+
+## QA priorities
+
+1. Reduce review and repair repetition by reusing verified results when the source, check scope, and reviewer inputs are identical. Compare the next two runs against the same approved scope. Review input per call improved, while total review input rose from 0.55M to 1.63M.
+2. Verify that selected packages match the implementation. The saved architecture lists Alembic migrations and multipart form parsing. The candidate initializes tables through SQLAlchemy `create_all` and handles sign-in and appointment requests through JSON. The audit found no migration files or multipart paths. Validate the production migration flow and remove the multipart pin if those endpoints remain JSON-only.
+3. Diagnose the transaction cleanup errors recorded when a prototype run was cancelled during a requirement revision. Verify a normal cancellation releases the worker and permits the next run without a reload.
+4. Exercise the Azure deployment path separately with deployable manifests and a cloud smoke test. Local QA established application behavior and deployment documentation.
+
+## QA fixes and verification
+
+| Finding | Change and verification |
+| --- | --- |
+| Repeated code reviews | AIAE reuses a validated passing outcome review only when the source, test evidence, review scope, model configuration and instructions match. The replay regression made one provider invocation across two equivalent reviews and required a fresh review for changed source or executed cases. The previous live timing and token measurements remain the baseline. |
+| Worker cancellation | Stream cleanup now drains the running graph before rolling back or storing observation rows. A PostgreSQL regression cancelled an in-flight query and successfully ran the next query through the same session. The durable worker, Build recovery, and lifecycle stream suites passed. |
+| Dependency and migration mismatch | Multipart became an opt-in dependency. The appointment production image removes the unused pin, honors the configured PostgreSQL connection, and supplies a versioned Alembic migration with a database-backed readiness check. Local smoke verified migration, replay, authenticated appointment creation and retrieval, and preservation of data when adopting the matching legacy schema. The corrected source also passed 25 native tests and all 18 frozen acceptance cases in the isolated SQLite environment. |
+| AKS deployment evidence | The revised package contains the workload, internal service, ingress policy, migration job, Key Vault workload identities and staging smoke command. Eight resources rendered successfully through Kustomize. Azure CLI listed no AKS clusters in the configured subscription, and no Kubernetes context was present. Live deployment and the Azure smoke test remain pending an authorized staging target. |
+
+[Corrected Appointment Register AKS package](AIAE-appointment-aks-candidate.zip)

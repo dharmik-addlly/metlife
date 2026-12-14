@@ -62,10 +62,9 @@ For a case that explicitly requires a developer test, the checker provides its r
 JUnit evidence under AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR. Missing absolute
 candidate paths never justify adding filesystem aliases or inspection endpoints.
 
-Ownership follows the supplied file manifest, not the word "test". Developer tests
-inside Current source are application-owned deliverables and can be repaired with the
-application category. Only Frozen verification files belong to the verification
-category. Cite exact files, never a directory such as verification/.
+Ownership follows the supplied file manifest. Developer tests are application-owned
+deliverables. Files under verification/ belong to the independent frozen suite.
+Cite the exact file path for each affected file.
 
 Compare public application startup with the fixture's actual lifetime. A session-scoped
 server importing a module before function-scoped configuration changes does not prove

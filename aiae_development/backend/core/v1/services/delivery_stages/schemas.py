@@ -79,7 +79,7 @@ class ArchitectureCoverage(StructuredOutput):
 class ArchitectureStackItem(StructuredOutput):
     """A design-time dependency or a proposed post-handover hosting service."""
 
-    layer: Literal["frontend", "backend", "azure"]
+    layer: Literal["frontend", "backend", "azure", "deployment"]
     name: str = Field(min_length=1)
     purpose: str = Field(min_length=1)
     component_ids: list[str] = Field(min_length=1)

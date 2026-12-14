@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { azureDeploymentGroups, infrastructureLabel, infrastructureStack, infrastructureTopology, primaryInfrastructureConnections } from "../src/Components/System/Lifecycle/infrastructureStack.js";
+import { azureDeploymentGroups, infrastructureLabel, infrastructureStack, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "../src/Components/System/Lifecycle/infrastructureStack.js";
 
 const nodes = [
   { node_id: "front", label: "Web Frontend Client", technology: "React.js SPA" },
@@ -43,7 +43,29 @@ test("new designs display the server-recorded stack", () => {
   assert.deepEqual(infrastructureStack({ build_profile_id: "react-fastapi", technology_stack: rows }), rows);
 });
 
-test("legacy suggestions don't appear as dependencies and Azure monitoring is mapped to workloads", () => {
+test("explicit Azure and QA database nodes do not repeat as deployment cards", () => {
+  const view = { nodes: [...nodes,
+    { node_id: "aks", label: "Azure Kubernetes Service" },
+    { node_id: "acr", label: "Azure Container Registry" },
+    { node_id: "postgres", label: "Azure Database for PostgreSQL" },
+    { node_id: "sqlite", label: "SQLite QA database", technology: "SQLite, SQLAlchemy" },
+  ], edges: [{ source: "aks", target: "front" }, { source: "aks", target: "api" }, { source: "acr", target: "aks" }] };
+  const technology_stack = [
+    { layer: "azure", name: "AKS", component_ids: ["aks", "front", "api"] },
+    { layer: "azure", name: "Azure Container Registry (ACR)", component_ids: ["aks"] },
+    { layer: "azure", name: "Azure Database for PostgreSQL Flexible Server", component_ids: ["postgres"] },
+    { layer: "deployment", name: "SQLite", component_ids: ["sqlite"] },
+    { layer: "azure", name: "Azure Monitor", component_ids: ["api"] },
+  ];
+  const value = { build_profile_id: "react-fastapi", technology_stack };
+  const result = infrastructureTopology(value, view);
+  assert.deepEqual(result.applicationNodes, view.nodes);
+  assert.deepEqual(result.azureServices, [technology_stack[4]]);
+  assert.deepEqual(infrastructureTopology(value, { ...view, edges: [] }).azureServices,
+    [technology_stack[0], technology_stack[1], technology_stack[4]], "Keep bindings that lack a saved edge");
+});
+
+test("legacy views preserve saved deployment choices without inventing resources", () => {
   const rows = infrastructureStack({
     views: [{ kind: "infrastructure", nodes }],
     technology_stack: [
@@ -54,12 +76,24 @@ test("legacy suggestions don't appear as dependencies and Azure monitoring is ma
       { layer: "azure", name: "Azure SQL Database", component_ids: ["db"] },
     ],
   });
-  assert.ok(rows.some((item) => item.name === "Azure Kubernetes Service (AKS)"));
-  assert.ok(rows.some((item) => item.name === "Azure Container Registry"));
-  assert.ok(rows.some((item) => item.name === "Azure SQL Database"));
-  assert.ok(!rows.some((item) => /Prisma|App Service/.test(item.name)));
-  assert.deepEqual(rows.find((item) => /Monitor/.test(item.name)).component_ids, ["front", "api"]);
-  assert.doesNotMatch(rows.find((item) => /Key Vault/.test(item.name)).purpose, /JWT/);
+  assert.deepEqual(rows.map((item) => item.name), ["Azure App Service", "Azure Monitor Application Insights", "Azure Key Vault", "Azure SQL Database"]);
+  assert.deepEqual(rows.find((item) => /Monitor/.test(item.name)).component_ids, ["audit"]);
+  assert.deepEqual(infrastructureStack({ views: [{ kind: "infrastructure", nodes }] }), []);
+});
+
+test("the model inventory stays provider-neutral when the design leaves access open", () => {
+  const view = { kind: "ai", nodes: [{ label: "Model inference", technology: "Language model" }] };
+  assert.deepEqual(runtimeAiStack(view), { platform: null, model: "Pending selection" });
+  assert.equal(runtimeAiStack({ ...view, nodes: [{ label: "Inference", technology: "METIQ" }] }).platform, "METIQ");
+});
+
+test("the AI summary distinguishes the saved adapter, model and tracing service", () => {
+  const view = { kind: "ai", runtime_model: "Configured model", nodes: [
+    { label: "METIQ adapter", technology: "Model adapter" },
+    { label: "Trace sink", technology: "LangSmith" },
+  ] };
+  assert.deepEqual(runtimeAiStack(view), { platform: "METIQ", model: "Configured model", observability: "LangSmith" });
+  assert.equal(runtimeAiStack({ ...view, kind: "infrastructure" }), null);
 });
 
 test("the summary graph keeps all components connected without reverse-path spaghetti", () => {
@@ -78,11 +112,12 @@ test("the deployment diagram keeps verified service mappings and does not invent
     row("Azure Kubernetes Service (AKS)", ["front", "api", "front"]),
     row("Azure API Management", ["gateway", "old-gateway"]),
     row("Azure Key Vault", ["missing"]),
+    row("Private runtime", ["api"], "deployment"),
     row("React", ["front"], "frontend"),
   ], new Map(nodes.map((item) => [item.node_id, item])));
   assert.deepEqual(groups.map(({ key, services }) => [key, services.map(({ service, componentIds }) => [service.name, componentIds])]), [
     ["network", [["Azure API Management", ["gateway"]]]],
     ["hosting", [["Azure Kubernetes Service (AKS)", ["front", "api"]]]],
-    ["operations", [["Azure Key Vault", []]]],
+    ["operations", [["Azure Key Vault", []], ["Private runtime", ["api"]]]],
   ]);
 });

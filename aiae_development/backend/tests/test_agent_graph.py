@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.graph import AgentGraphManager
+from core.v1.services.agents.graph.streaming import AgentGraphStreaming
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.runtime.state import (
     AgentOperation,
@@ -81,6 +83,33 @@ class FakeCheckpointContext:
 
 
 class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
+    async def test_closing_updates_drains_graph_before_caller_releases_session(self):
+        started, closed = asyncio.Event(), asyncio.Event()
+
+        async def graph_stream(*args, **kwargs):
+            async def database_work():
+                started.set()
+                await asyncio.Future()
+
+            task = asyncio.create_task(database_work())
+            try:
+                await started.wait()
+                yield "custom", {"stage": "prototype"}
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                closed.set()
+
+        updates = AgentGraphStreaming._updates(
+            SimpleNamespace(astream=graph_stream),
+            None,
+            {},
+            SimpleNamespace(correlation_id=self.correlation_id),
+        )
+        await anext(updates)
+        await updates.aclose()
+        self.assertTrue(closed.is_set())
+
     async def asyncSetUp(self) -> None:
         self.workspace_id = uuid4()
         self.system_id = uuid4()

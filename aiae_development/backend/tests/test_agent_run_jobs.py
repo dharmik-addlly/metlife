@@ -8,9 +8,11 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import event, func, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.api.agents.agent_run_api import router as agent_run_router
+from core.v1.services.agents.graph.streaming import AgentGraphStreaming
 from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
@@ -38,6 +40,42 @@ class DurableAgentRunTests(AgentLifecycleCase):
     async def test_submit_worker_execution_and_event_replay(self) -> None:
         """Run queued Clarification to its human gate with replayable progress."""
         await self._submit_worker_execution_and_event_replay()
+
+    async def test_cancelled_graph_releases_its_postgres_session_for_next_work(self):
+        async with AsyncSession(self.engine) as session:
+            connection = await session.connection()
+            in_flight = asyncio.Event()
+
+            def observe_query(_conn, _cursor, statement, *_args):
+                if "pg_sleep" in statement:
+                    in_flight.set()
+
+            event.listen(
+                connection.sync_connection, "before_cursor_execute", observe_query
+            )
+
+            async def astream(*args, **kwargs):
+                query = asyncio.create_task(
+                    session.execute(text("SELECT pg_sleep(20)"))
+                )
+                try:
+                    await in_flight.wait()
+                    yield "custom", {"stage": "prototype", "step": "draft"}
+                finally:
+                    query.cancel()
+                    await asyncio.gather(query, return_exceptions=True)
+
+            updates = AgentGraphStreaming._updates(
+                SimpleNamespace(astream=astream),
+                None,
+                {},
+                SimpleNamespace(correlation_id=uuid4()),
+            )
+            async with asyncio.timeout(5):
+                self.assertIn("__progress__", await anext(updates))
+                await updates.aclose()
+                await session.rollback()
+                self.assertEqual(await session.scalar(text("SELECT 1")), 1)
 
     async def test_plain_chat_keeps_the_worker_payload_compatible(self) -> None:
         submitted = await AgentRunService.submit(

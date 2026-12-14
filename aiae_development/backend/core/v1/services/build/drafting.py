@@ -81,6 +81,7 @@ from core.v1.services.build.readiness import assess_readiness, readiness_basis
 from core.v1.services.build.runner import DockerBuildRunner, image_identity
 from core.v1.services.build.runtime_seeds import (
     attach_runtime_seeds,
+    project_runtime_seeds,
     prompt_project,
     runtime_seeds,
 )
@@ -1044,7 +1045,11 @@ async def _draft_build(
         repository_baseline = previous.repository_baseline
     report("image", "Preparing the build image; first use may take longer")
     image_id = await image_identity(settings, profile.image)
-    seeds = await runtime_seeds(profile, image_id, settings.AIAE_BUILD_ROOT)
+    seeds = project_runtime_seeds(
+        profile,
+        await runtime_seeds(profile, image_id, settings.AIAE_BUILD_ROOT),
+        architecture,
+    )
     if previous and not same_runtime(previous, profile):
         previous = None
         if task_metadata:
@@ -1246,6 +1251,8 @@ async def _draft_build(
         "thinking": request.thinking_level,
         "public_contract": verification.contract,
     }
+    if seeds:
+        source_scope["managed_manifests"] = files_hash(seeds)
     # A task's audit metadata can evolve during a lease. For a revision with a
     # proven origin, recover from the owning command and its true input identities.
     owner = (
@@ -2152,7 +2159,24 @@ async def _draft_build(
             state.attempt += 1
             state.phase = "coding"
             save()
-        if ready and settings.AIAE_BUILD_VERIFICATION_PROBES:
+        sensitivity_suite = (
+            verification.model_copy(
+                update={
+                    "cases": [
+                        case
+                        for case in verification.cases
+                        if case.test_id in task_scope.task.test_ids
+                    ]
+                }
+            )
+            if ready and task_scope
+            else verification
+        )
+        if (
+            ready
+            and settings.AIAE_BUILD_VERIFICATION_PROBES
+            and sensitivity_suite.cases
+        ):
             assert state.project is not None
             report(
                 "sensitivity",
@@ -2162,17 +2186,7 @@ async def _draft_build(
                 provider,
                 request,
                 state.project,
-                verification.model_copy(
-                    update={
-                        "cases": [
-                            case
-                            for case in verification.cases
-                            if case.test_id in task_scope.task.test_ids
-                        ]
-                    }
-                )
-                if task_scope
-                else verification,
+                sensitivity_suite,
                 runner,
                 workspace,
                 settings.AIAE_BUILD_VERIFICATION_PROBES,

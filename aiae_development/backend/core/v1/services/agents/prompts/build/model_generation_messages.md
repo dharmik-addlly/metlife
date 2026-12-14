@@ -64,7 +64,7 @@ Independently extracted correction catalog. Use it as an index and verify it aga
 
 <!-- Purpose: Requests exact source evidence for each active implementation outcome. -->
 <!-- prompt: review_build_outcomes -->
-Report one outcome_checks entry per listed ID. For supported, give an allowed path and the smallest inclusive line_start and line_end range (up to 12 lines) proving the behavior. Use the line numbers printed before the pipe in the source and omit quote when using line numbers. If a single line is too long to cite in full, use a short exact quote without the number or pipe. Names, comments, or tests alone do not prove implementation. For missing or unsupported, explain the gap without citing unrelated lines. A ready review requires every outcome to be supported. Report other material findings separately.
+Report one outcome_checks entry per listed ID. For supported, give an allowed path and the smallest inclusive line_start and line_end range (up to 12 lines) proving the behavior. Use the line numbers printed in the source and omit quote when using line numbers. If a single line is too long to cite in full, use a short exact quote from its source text. Names, comments, or tests alone do not prove implementation. For missing or unsupported, explain the gap without citing unrelated lines. A ready review requires every outcome to be supported. Report other material findings separately.
 Build outcome catalog: {outcome_catalog}
 
 Trace all material callers and effects before selecting evidence. Use the shortest decisive source range, and explain the other links in the assessment rather than claiming the range proves facts it does not show.

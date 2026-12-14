@@ -2,6 +2,8 @@
 
 import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock
 
 from core.v1.services.build.model_generation import review_candidate
@@ -15,6 +17,134 @@ from tests.test_build_resilience import check
 
 
 class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ready_review_reused_only_for_same_source_check_scope_and_inputs(
+        self,
+    ):
+        candidate = project()
+        request = initial_request(build_evidence())
+        result = check()
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            CodeReviewAssessment(
+                summary="Reviewed", verdict="ready", outcome_checks=[reviewed_outcome()]
+            ),
+            "review",
+        )
+        with TemporaryDirectory() as tmp:
+
+            async def assess(checked, current=candidate, messages=()):
+                return await review_candidate(
+                    provider,
+                    request,
+                    current,
+                    checked,
+                    verification(),
+                    review_messages=messages,
+                    cache_root=Path(tmp),
+                )
+
+            first, ready = await assess(result)
+            self.assertTrue(ready)
+            repeated, ready = await assess(
+                result.model_copy(
+                    update={
+                        "attempt": 2,
+                        "latency_ms": 99,
+                        "log": "Timing changed",
+                    }
+                )
+            )
+            self.assertTrue(ready)
+            self.assertEqual(first.assessment, repeated.assessment)
+            self.assertEqual(repeated.attempt, 2)
+            self.assertEqual(provider.generate.await_count, 1)
+
+            await assess(result.model_copy(update={"executed_test_ids": ["TC-002"]}))
+            revised = candidate.model_copy(deep=True)
+            revised.files[0].content += "\n# Source changed\n"
+            await assess(result, revised)
+            self.assertEqual(provider.generate.await_count, 3)
+
+    async def test_reviewer_reads_omitted_source_before_anchoring_an_outcome(self):
+        candidate = project()
+        outcome = reviewed_outcome()
+        decisive_line = "return approved_status"
+        candidate.files[0].content += "\n" + "# surrounding code\n" * 1000
+        candidate.files[0].content += decisive_line + "\n"
+        line = len(candidate.files[0].content.splitlines())
+
+        async def generate(request):
+            candidate_review = {"summary": "Reviewed", "verdict": "ready"}
+            if len(provider.generate.await_args_list) == 1:
+                self.assertNotIn(decisive_line, request.messages[0].text)
+                candidate_review["source_requests"] = {
+                    "reads": [
+                        {"path": outcome.path, "start_line": line, "line_count": 1}
+                    ]
+                }
+            else:
+                self.assertIn(f"{line}: {decisive_line}", request.messages[-1].text)
+                candidate_review["outcome_checks"] = [
+                    outcome.model_copy(
+                        update={
+                            "line_start": line,
+                            "line_end": line,
+                            "quote": None,
+                        }
+                    )
+                ]
+            return _agent_result(
+                request.response_schema.model_validate(candidate_review), "review"
+            )
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        review, ready = await review_candidate(
+            provider,
+            initial_request(build_evidence()),
+            candidate,
+            check(),
+            verification(),
+        )
+        self.assertTrue(ready)
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(review.assessment.outcome_checks[0].quote, decisive_line)
+        self.assertNotIn("source_requests", review.assessment.model_dump())
+
+    async def test_repeated_reads_expand_source_once_before_the_final_review(self):
+        candidate = project()
+        candidate.files[0].content += "\n" + "# additional application source\n" * 1000
+        outcome = reviewed_outcome()
+
+        async def generate(request):
+            data = {"summary": "Reviewed", "verdict": "ready"}
+            if provider.generate.await_count <= 2:
+                data["source_requests"] = {
+                    "reads": [
+                        {"path": outcome.path, "start_line": 100, "line_count": 5},
+                        {"path": "../outside.py"},
+                    ]
+                }
+            else:
+                text = request.messages[-1].text
+                self.assertIn("Complete numbered source", text)
+                self.assertIn("1000|# additional application source", text)
+                self.assertNotIn("../outside.py", text)
+                data["outcome_checks"] = [outcome]
+            return _agent_result(request.response_schema.model_validate(data), "review")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        _, ready = await review_candidate(
+            provider,
+            initial_request(build_evidence()),
+            candidate,
+            check(),
+            verification(),
+        )
+        self.assertTrue(ready)
+        self.assertEqual(provider.generate.await_count, 3)
+
     def test_review_lists_all_bad_citations_in_one_response(self):
         outcome = reviewed_outcome()
         different_id = "TASK-002-OUT-002"
@@ -82,11 +212,11 @@ class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
         requests = [call.args[0] for call in provider.generate.call_args_list]
         review_source = json.loads(requests[0].messages[0].text.splitlines()[0])
         numbered = next(
-            entry["content"]
-            for entry in review_source["files"]
+            entry["text"]
+            for entry in review_source["excerpts"]
             if entry["path"] == path
         )
-        self.assertEqual(numbered.splitlines()[0], f"1|{source.splitlines()[0]}")
+        self.assertEqual(numbered.splitlines()[0], f"1: {source.splitlines()[0]}")
         self.assertIn("valid inclusive range", requests[1].messages[-1].text)
 
     async def test_empty_ready_and_wrong_path_cannot_pass_but_only_review_retries(self):
@@ -118,9 +248,8 @@ class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ready)
         self.assertEqual(result.assessment.outcome_checks, [outcome])
         requests = [call.args[0] for call in provider.generate.call_args_list]
-        self.assertEqual(
-            [request.response_schema for request in requests],
-            [CodeReviewAssessment] * 3,
+        self.assertTrue(
+            all(issubclass(r.response_schema, CodeReviewAssessment) for r in requests)
         )
         self.assertIn("Missing: ['TASK-001-OUT-001']", requests[1].messages[-1].text)
         self.assertIn("cite verbatim current source", requests[2].messages[-1].text)

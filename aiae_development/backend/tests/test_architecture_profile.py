@@ -60,7 +60,7 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
             acceptance_environment([self.python], pinned_id=self.react.id),
         )
 
-    def test_plan_comes_from_profile_and_corrects_the_azure_mapping(self):
+    def test_profile_does_not_override_the_reviewed_deployment(self):
         draft = architecture()
         draft.build_profile_id = "invented"
         draft.views[0].nodes[0].technology = "Node / Express"
@@ -77,8 +77,8 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
             ArchitectureStackItem(
                 layer="azure",
                 name="Application Insights",
-                purpose="audit store",
-                component_ids=["db"],
+                purpose="Monitors application request latency",
+                component_ids=["api"],
             ),
         ]
         saved = record_architecture_profile(draft, planned_profile([self.react]))
@@ -93,13 +93,26 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
             set(names),
             {
                 "Python and FastAPI",
-                "Azure Kubernetes Service (AKS)",
-                "Azure Container Registry",
+                "Azure Container Apps",
                 "Application Insights",
             },
         )
         self.assertEqual(names["Application Insights"].component_ids, ["api"])
         self.assertEqual(draft.views[0].nodes[0].technology, "Node / Express")
+
+    def test_profile_does_not_invent_a_cloud_and_preserves_generic_deployment(self):
+        draft = architecture()
+        saved = record_architecture_profile(draft, self.react)
+        self.assertTrue(all(row.layer == "backend" for row in saved.technology_stack))
+        deployment = ArchitectureStackItem(
+            layer="deployment",
+            name="Existing private platform",
+            purpose="Hosts the API on the approved internal platform",
+            component_ids=["api"],
+        )
+        draft.technology_stack = [deployment]
+        saved = record_architecture_profile(draft, self.react)
+        self.assertEqual(saved.technology_stack[-1], deployment)
 
     def test_workflow_libraries_require_selection_and_verified_provisioning(self):
         draft = architecture()
@@ -168,7 +181,8 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
         frontend = json.loads((inputs / "package.json").read_text())
         backend = dict(
             line.split("==", 1)
-            for line in (inputs / "requirements.txt").read_text().splitlines()
+            for manifest in ("requirements.txt", "requirements-features.txt")
+            for line in (inputs / manifest).read_text().splitlines()
             if "==" in line
         )
         self.assertEqual(

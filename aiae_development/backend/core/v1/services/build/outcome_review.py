@@ -3,15 +3,19 @@
 be traced back to an observable criterion and the evidence checked.
 """
 
+import hashlib
 import json
 from collections.abc import Callable
-from dataclasses import replace
+from contextlib import suppress
+from dataclasses import asdict, replace
+from pathlib import Path
 from typing import TypedDict
 
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.schemas import BuildProject, TaskBuildExecution
-from core.v1.services.build.structured_generation import generate_checked
+from core.v1.services.build.source_evidence import SourceEvidence
 from core.v1.services.planning.schemas import PlanningBundle
 from model.api.v1.code_change import CodeReviewAssessment, CodeReviewFinding
 
@@ -178,8 +182,10 @@ async def review_build_outcomes(
     provider: AIProvider,
     request: AIRequest,
     outcomes: dict[str, Outcome],
-    project: BuildProject,
+    evidence: SourceEvidence,
     check_paths: Callable[[CodeReviewAssessment], None],
+    *,
+    cache_root: Path | None = None,
 ) -> CodeReviewAssessment:
     """Re-evaluate invalid citations within this review’s original retry budget."""
     assessed: CodeReviewAssessment | None = None
@@ -243,12 +249,61 @@ async def review_build_outcomes(
                 combined.update(verdict=response.verdict, summary=response.summary)
             candidate = CodeReviewAssessment.model_validate(combined)
         try:
-            validate_outcome_review(candidate, outcomes, project)
+            validate_outcome_review(candidate, outcomes, evidence.project)
         except InvalidOutcomeCitations as error:
             assessed, pending = candidate, error.issues
             raise
         assessed = candidate
 
-    await generate_checked(provider, prompt(outcomes), validate, retry_request=retry)
+    full_request = prompt(outcomes)
+
+    def reusable(assessment: CodeReviewAssessment) -> bool:
+        return (
+            assessment.verdict == "ready"
+            and all(item.severity == "low" for item in assessment.findings)
+            and all(item.status == "supported" for item in assessment.outcome_checks)
+        )
+
+    cache = None
+    if cache_root is not None:
+        identity = {
+            "policy": "outcome-review-v1",
+            "model": full_request.model,
+            "provider": type(provider).__module__ + "." + type(provider).__qualname__,
+            "thinking": full_request.thinking_level,
+            "version": full_request.prompt_version,
+            "schema": full_request.response_schema.model_json_schema(),
+            "instruction": full_request.system_instruction,
+            "messages": [asdict(message) for message in full_request.messages],
+            "sources": [
+                asdict(source)
+                | {
+                    "content": hashlib.sha256(
+                        source.content.encode()
+                        if isinstance(source.content, str)
+                        else source.content
+                    ).hexdigest()
+                }
+                for source in full_request.sources
+            ],
+            "project": hashlib.sha256(
+                evidence.project.model_dump_json().encode()
+            ).hexdigest(),
+        }
+        digest = hashlib.sha256(
+            json.dumps(identity, sort_keys=True, default=str).encode()
+        )
+        cache = cache_root / "outcome-reviews" / (digest.hexdigest() + ".json")
+        with suppress(OSError, ValueError):
+            cached = CodeReviewAssessment.model_validate_json(cache.read_text())
+            check_paths(cached)
+            validate_outcome_review(cached, outcomes, evidence.project)
+            if reusable(cached):
+                return cached
+    await evidence.generate(provider, full_request, validate, retry_request=retry)
     assert assessed is not None
-    return assessed
+    final = CodeReviewAssessment.model_validate(assessed.model_dump())
+    if cache is not None and reusable(final):
+        with suppress(OSError):
+            save_snapshot(cache, final)
+    return final

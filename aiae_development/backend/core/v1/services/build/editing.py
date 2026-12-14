@@ -20,13 +20,13 @@ from core.v1.services.agents.prompts import (
     render_prompt,
 )
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
-from core.v1.services.build.model_generation import generate_checked
 from core.v1.services.build.schemas import (
     BuildModel,
     BuildProject,
     ProjectFile,
     TaskImplementation,
 )
+from core.v1.services.build.structured_generation import generate_checked
 from utils.v1.errors import ProviderUnavailableError
 
 if TYPE_CHECKING:

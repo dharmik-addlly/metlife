@@ -82,6 +82,10 @@ When local verification uses SQLite and the deployment design specifies PostgreS
 identify the database used for each reported check. Supply the configured connection
 path and migration entry point for the target, and record PostgreSQL parity as
 unverified until the same behavior has been exercised against that engine.
+For a deployment task that owns an approved Kubernetes target, include versioned
+manifests using the actual image entry point, service port, migration command,
+readiness path, and secret references. Supply a staging smoke command for the
+deployed application and state which infrastructure the receiving team provides.
 
 For an approved isolated HTTP fixture, enable it only in the disposable acceptance
 runtime with the explicit `AIAE_ISOLATED_ACCEPTANCE=1` flag and loopback requests.

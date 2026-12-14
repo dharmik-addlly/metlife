@@ -634,6 +634,26 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SensitivityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_task_without_executable_cases_has_no_mutation_experiment(self):
+        provider = SimpleNamespace(generate=AsyncMock())
+        runner = SimpleNamespace(check=AsyncMock())
+        suite = verification().model_copy(update={"cases": []})
+        with TemporaryDirectory() as tmp:
+            self.assertEqual(
+                await assess_verification(
+                    provider,
+                    initial_request(build_evidence()),
+                    project(),
+                    suite,
+                    runner,
+                    Path(tmp),
+                    1,
+                ),
+                [],
+            )
+        provider.generate.assert_not_awaited()
+        runner.check.assert_not_awaited()
+
     async def test_unproven_equivalence_never_authorizes_redesign(self):
         plan = VerificationChallenges(
             experiments=[

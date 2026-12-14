@@ -5,6 +5,7 @@ before the workflow layer converts them into public events."""
 
 import logging
 from collections.abc import AsyncIterator, Mapping
+from contextlib import aclosing
 from uuid import UUID
 
 from langgraph.graph.state import CompiledStateGraph
@@ -410,11 +411,12 @@ class AgentGraphStreaming:
                 stream_mode=["updates", "custom"],
             )
             try:
-                async for mode, value in stream:
-                    if mode == "updates" and isinstance(value, Mapping):
-                        yield dict(value)
-                    elif mode == "custom" and isinstance(value, Mapping):
-                        yield {"__progress__": dict(value)}
+                async with aclosing(stream):
+                    async for mode, value in stream:
+                        if mode == "updates" and isinstance(value, Mapping):
+                            yield dict(value)
+                        elif mode == "custom" and isinstance(value, Mapping):
+                            yield {"__progress__": dict(value)}
             except ProviderUnavailableError as error:
                 if error.retryable_generation:
                     try:

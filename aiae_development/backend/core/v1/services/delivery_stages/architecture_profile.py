@@ -8,7 +8,10 @@ import json
 import re
 from collections.abc import Iterable
 
-from core.v1.services.delivery_stages.project_dependencies import project_dependencies
+from core.v1.services.delivery_stages.project_dependencies import (
+    bundled_fullstack,
+    project_dependencies,
+)
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureStackItem,
@@ -18,10 +21,6 @@ from model.api.v1.build_runtime import BuildRuntimeProfile
 _FRONTEND = re.compile(r"\b(frontend|react|web ui|web client|browser)\b", re.I)
 _BACKEND = re.compile(r"\b(backend|fastapi|api)\b", re.I)
 _GATEWAY = re.compile(r"\b(gateway|ingress|waf|api management|apim)\b", re.I)
-_HOST = re.compile(
-    r"\b(azure kubernetes service|aks|azure container apps|app service)\b", re.I
-)
-_REGISTRY = re.compile(r"\b(container registry|acr)\b", re.I)
 
 
 def planned_profile(profiles: list[BuildRuntimeProfile]) -> BuildRuntimeProfile | None:
@@ -69,8 +68,7 @@ def acceptance_environment(
         context = f"The only configured Build profile is {profile.id}."
 
     if (
-        profile.id == "react-fastapi"
-        and profile.image == "aiae-react-fastapi:build"
+        bundled_fullstack(profile)
         and profile.environment.get("AIAE_ACCEPTANCE_STORAGE_CONTRACT") == "columns-v1"
     ):
         return (
@@ -118,7 +116,7 @@ def record_architecture_profile(
     *,
     approved_model_sources: Iterable[str] = (),
 ) -> ArchitectureDesign:
-    """Record server-owned profile metadata and keep the Azure plan separate."""
+    """Record provisioned Build metadata while preserving the reviewed deployment."""
     profile_id = profile.id if profile else None
     infrastructure = next(
         view for view in output.views if view.kind == "infrastructure"
@@ -177,32 +175,6 @@ def record_architecture_profile(
             )
         )
 
-    if app_ids:
-        existing_host = next(
-            (
-                match.group()
-                for node in nodes
-                if node.status == "approved"
-                and (match := _HOST.search(f"{node.label} {node.technology}"))
-            ),
-            None,
-        )
-        stack.extend(
-            [
-                ArchitectureStackItem(
-                    layer="azure",
-                    name=existing_host or "Azure Kubernetes Service (AKS)",
-                    purpose="Runs the application containers in MetLife production.",
-                    component_ids=app_ids,
-                ),
-                ArchitectureStackItem(
-                    layer="azure",
-                    name="Azure Container Registry",
-                    purpose="Stores images used for deployment.",
-                    component_ids=app_ids,
-                ),
-            ]
-        )
     features = (
         {
             row.name.casefold()
@@ -213,38 +185,10 @@ def record_architecture_profile(
         else set()
     )
     for item in output.technology_stack:
-        if item.layer == "backend" and item.name.casefold() in features:
+        if item.layer in {"azure", "deployment"} or (
+            item.layer == "backend" and item.name.casefold() in features
+        ):
             stack.append(item)
-            continue
-        if (
-            item.layer != "azure"
-            or app_ids
-            and (_HOST.search(item.name) or _REGISTRY.search(item.name))
-        ):
-            continue
-        if app_ids and re.search(
-            r"Application Insights|Azure Monitor", item.name, re.I
-        ):
-            item = item.model_copy(
-                update={
-                    "purpose": "Monitors application health, performance and errors.",
-                    "component_ids": app_ids,
-                }
-            )
-        elif re.search(r"\bkey vault\b", item.name, re.I):
-            item = item.model_copy(
-                update={"purpose": "Stores application secrets and certificates."}
-            )
-        elif re.search(r"\b(api management|apim)\b", item.name, re.I):
-            item = item.model_copy(
-                update={
-                    "purpose": (
-                        "Routes API requests and applies access controls and "
-                        "rate limits."
-                    )
-                }
-            )
-        stack.append(item)
     views = output.views
     if profile_id == "react-fastapi":
         front = {"label": "React frontend", "technology": "React, TypeScript and Vite"}
