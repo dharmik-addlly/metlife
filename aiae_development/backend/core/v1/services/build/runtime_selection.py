@@ -124,7 +124,7 @@ async def select_runtime(
                 "The Build profile recorded in Architecture is no longer available "
                 "as a fixed profile. Restore it or revise Architecture before building."
             )
-        profiles = {planned.id: planned}
+        return planned
     if previous and previous.runtime:
         configured = profiles.get(previous.runtime.id)
         if configured and same_runtime(previous, configured):

@@ -33,6 +33,23 @@ from tests.native_build_fixture import (
 
 
 class ProjectEnvironmentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_architecture_pinned_fixed_runtime_needs_no_model_selection(self):
+        profile = native_profile("python").model_copy(
+            update={"allow_project_commands": False}
+        )
+        settings = BuildConfig(_env_file=None, AIAE_BUILD_PROFILES=[profile])
+        provider = SimpleNamespace(generate=AsyncMock())
+        result = await select_runtime(
+            provider,
+            initial_request(build_evidence()),
+            settings,
+            None,
+            planned_profile_id=profile.id,
+        )
+
+        self.assertEqual(result, profile)
+        provider.generate.assert_not_awaited()
+
     def test_managed_manifest_keeps_only_approved_optional_dependencies(self):
         profile = BuildConfig(
             _env_file=None,
