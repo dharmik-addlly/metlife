@@ -151,7 +151,9 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
             await verify_rendered_navigation(
                 invalid, [], entry_transitions=[("SCR-001", "SCR-002")]
             )
-        self.assertIn("Check inline script 1, line 1, column 23", caught.exception.detail)
+        self.assertIn(
+            "Check inline script 1, line 1, column 23", caught.exception.detail
+        )
         self.assertIn("statement separator before var", caught.exception.detail)
 
     async def test_multiline_string_reports_syntax_failure_before_sign_in(self):

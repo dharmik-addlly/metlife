@@ -77,7 +77,8 @@ def check_inline_syntax(page: Page, html: str) -> str | None:
                         edge = f" Check the statement separator before {after[0]}."
                 return (
                     "The browser could not parse the preview JavaScript. "
-                    f"Check inline script {index}, line {line + 1}, column {column + 1}."
+                    f"Check inline script {index}, line {line + 1}, "
+                    f"column {column + 1}."
                     + edge
                 )
     finally:

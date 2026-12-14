@@ -239,7 +239,8 @@ async def reviewed_draft(
                 replace_document = True
             elif not replace_document:
                 if notes[-1].startswith(
-                    "The browser could not parse the preview JavaScript. Check inline script "
+                    "The browser could not parse the preview JavaScript. "
+                    "Check inline script "
                 ):
                     # A parser error only needs the exact document and location.
                     # The repaired draft still runs every check and review against

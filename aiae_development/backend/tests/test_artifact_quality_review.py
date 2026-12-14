@@ -612,6 +612,57 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertEqual(provider.generate.await_count, 1)
 
+    async def test_story_selector_reuses_exact_citation_without_an_extra_review(self):
+        class Inventory(BaseModel):
+            stories: list[dict]
+
+        candidate = Inventory(
+            stories=[
+                {
+                    "requirement_id": "REQ-001",
+                    "outcome": "Operators see allowed records",
+                },
+                {
+                    "requirement_id": "REQ-002",
+                    "outcome": "The register persists approvals",
+                },
+            ]
+        )
+        request = AIRequest("Review", (), (), Inventory, "test", "v1", "low")
+        for identifier, accepted in (("REQ-002", True), ("REQ-001", False)):
+            with self.subTest(identifier=identifier):
+                review = ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="Supported outcome",
+                            candidate_location=f"$.stories[?(@.requirement_id=='{identifier}')].outcome",
+                            candidate_quote="The register persists approvals",
+                            status="covered",
+                            explanation="The story captures persistence.",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                )
+                provider = AsyncMock()
+                provider.generate.return_value = AIResult(
+                    review, "fake", "test", 1, 1, 1, "a" * 64
+                )
+                if accepted:
+                    result = await review_artifact(
+                        provider, request, candidate, require_candidate_quotes=True
+                    )
+                    self.assertEqual(
+                        result.output.coverage[0].candidate_location,
+                        "/stories/1/outcome",
+                    )
+                    provider.generate.assert_awaited_once()
+                else:
+                    with self.assertRaises(InvalidReviewResponseError):
+                        await review_artifact(
+                            provider, request, candidate, require_candidate_quotes=True
+                        )
+
     async def test_covered_quote_must_come_from_the_named_candidate_field(self):
         candidate = GroundedChatOutput(answer="Saved draft", evidence_basis="documents")
         provider = AsyncMock()

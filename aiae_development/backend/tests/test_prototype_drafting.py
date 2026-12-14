@@ -44,7 +44,11 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             edits=[HtmlEdit(old_text="</body>", new_text="<p>Repaired</p></body>")],
         )
         source = AISource(
-            uuid4(), "approved.md", "requirement_baseline", "text/plain", "Approved flow"
+            uuid4(),
+            "approved.md",
+            "requirement_baseline",
+            "text/plain",
+            "Approved flow",
         )
         request = AIRequest(
             "Prototype", (), (source,), PrototypeApplication, "fixture", "v1", "low"
