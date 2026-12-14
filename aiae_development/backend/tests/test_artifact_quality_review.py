@@ -29,10 +29,79 @@ from core.v1.services.agents.runtime.schemas import (
 )
 from tests.agent_stream_results import requirements_result
 from tests.agent_stream_results import test_cases_result as case_fixture
+from tests.planning_results import task_plan
 from utils.v1.errors import ProviderUnavailableError
 
 
 class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_task_cannot_reopen_a_scope_decision_with_a_saved_reply(self):
+        plan = task_plan()
+        question = "Which market is in scope?"
+        plan.tasks[0].open_decisions = [question]
+        plan.tasks[0].blockers = [question]
+        provider = AsyncMock()
+        request = AIRequest(
+            "Review",
+            (AIMessage("user", "The owner selected Japan.", (question,)),),
+            (),
+            type(plan),
+            "test",
+            "v1",
+            "low",
+        )
+        with self.assertRaises(QualityReviewError) as error:
+            await review_artifact(provider, request, plan)
+        self.assertIn("/tasks/0/open_decisions/0", error.exception.detail)
+        self.assertIn("/tasks/0/blockers/0", error.exception.detail)
+        provider.generate.assert_not_awaited()
+
+    async def test_reopened_question_requires_repair_before_artifact_review(self):
+        candidate = requirements_result(uuid4()).output
+        candidate.open_questions = ["WHICH MARKET IS IN SCOPE."]
+        provider = AsyncMock()
+        request = AIRequest(
+            "Review",
+            (
+                AIMessage(
+                    "user", "The owner answered Japan.", ("Which market is in scope?",)
+                ),
+            ),
+            (),
+            type(candidate),
+            "test",
+            "v1",
+            "low",
+        )
+        with self.assertRaises(QualityReviewError) as failure:
+            await review_artifact(provider, request, candidate)
+        self.assertIn("/open_questions/0", failure.exception.detail)
+        self.assertIn("ask for that detail only", failure.exception.detail)
+        provider.generate.assert_not_awaited()
+
+        candidate.open_questions = ["Which Japanese regions are in scope?"]
+        provider.generate.return_value = AIResult(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="Market scope",
+                        candidate_location="/open_questions/0",
+                        status="covered",
+                        explanation="Only the remaining geographic detail is open.",
+                    )
+                ],
+                decision_checks=[],
+                findings=[],
+            ),
+            "fake",
+            "test",
+            1,
+            1,
+            1,
+            "a" * 64,
+        )
+        await review_artifact(provider, request, candidate)
+        provider.generate.assert_awaited_once()
+
     async def test_revised_cases_use_stable_ids_for_scenario_citations(self):
         candidate = case_fixture().output
         candidate.cases.reverse()

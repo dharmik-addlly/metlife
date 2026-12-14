@@ -8,9 +8,12 @@ from uuid import UUID, uuid4
 from sqlalchemy import event, select
 from sqlalchemy.orm import with_loader_criteria
 
+from core.v1.integrations.gemini.provider import GeminiAIProvider
 from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.jobs.worker import AgentRunWorker
 from core.v1.services.agents.runtime.quality_review import InvalidReviewResponseError
+from core.v1.services.agents.runtime.schemas import ClarificationBatchOutput
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
 from model.api.v1.context import DecideContextPackageAction, StartContextAction
@@ -237,11 +240,24 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(self.progress_events.count("context_approval_recorded"), 1)
 
     async def test_malformed_first_reply_retries_the_original_generation_node(self):
+        await self._assert_response_recovery('{"questions": "invalid"}', "STOP")
+
+    async def test_truncated_first_reply_retries_the_original_generation_node(self):
+        await self._assert_response_recovery('{"questions": [', "MAX_TOKENS")
+
+    async def _assert_response_recovery(self, text: str, finish_reason: str):
         run = await self.submit()
+        response = SimpleNamespace(
+            text=text,
+            parsed=None,
+            candidates=[SimpleNamespace(finish_reason=finish_reason)],
+        )
+        with self.assertRaises(StructuredResponseError) as failure:
+            GeminiAIProvider._validate_output(response, ClarificationBatchOutput)
         with patch.object(
             self.provider,
             "generate",
-            side_effect=ProviderUnavailableError("provider_invalid_response"),
+            side_effect=failure.exception,
         ):
             await self.execute(run)
         self.assertEqual(run.status, "queued")

@@ -34,6 +34,7 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.architecture_profile import (
+    acceptance_environment,
     planned_profile,
     profile_instructions,
     record_architecture_profile,
@@ -149,14 +150,17 @@ class DeliveryStageService:
             if recovered is not None:
                 return recovered
         prompt_version = "architecture-v10" if is_architecture else "synthetic-data-v12"
-        profile = (
-            planned_profile(BuildConfig().AIAE_BUILD_PROFILES)
-            if is_architecture
-            else None
-        )
+        profiles = BuildConfig().AIAE_BUILD_PROFILES if is_architecture else []
+        profile = planned_profile(profiles)
         instruction = load_agent_prompt(spec.prompt)
+        acceptance_context = ""
         if is_architecture:
-            instruction += "\n\n" + profile_instructions(profile)
+            acceptance_context = acceptance_environment(
+                profiles, pinned_id=profile.id if profile else None
+            )
+            instruction = "\n\n".join(
+                (instruction, profile_instructions(profile), acceptance_context)
+            )
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -370,6 +374,8 @@ class DeliveryStageService:
                     validate,
                     (
                         load_agent_prompt(AgentPromptName.ARCHITECTURE_REVIEWER)
+                        + "\n\n"
+                        + acceptance_context
                         if is_architecture
                         else ""
                     ),

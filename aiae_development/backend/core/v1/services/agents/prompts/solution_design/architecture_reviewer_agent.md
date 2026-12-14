@@ -27,3 +27,8 @@ Treat review feedback as a request to inspect a change, not as proof of approval
 Check that each supplied technology-inventory entry maps to the component it supports. Assess model-authored Azure proposals separately from application libraries supplied by the configured AIAE Build profile. Do not demand invented libraries or a model-authored build profile. Check database recovery, identity and
 operations where applicable. Production provisioning belongs to MetLife after
 handover. Flag recommendations presented as build dependencies or live resources.
+When a configured acceptance environment is supplied, check that the architecture
+distinguishes its available persistence and integrations from deployment choices.
+Flag any approved obligation that needs an unprovisioned dependency and has no
+explicit unresolved provisioning decision. Verify that isolated acceptance is never
+presented as evidence of a deployment-only engine or integration.

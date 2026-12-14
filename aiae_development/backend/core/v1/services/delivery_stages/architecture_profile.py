@@ -43,6 +43,45 @@ def architecture_profile_id(content: str) -> str | None:
     return profile_id if isinstance(profile_id, str) and profile_id else None
 
 
+def acceptance_environment(
+    profiles: list[BuildRuntimeProfile], *, pinned_id: str | None = None
+) -> str:
+    """Describe the configured acceptance environment separately from deployment."""
+    if pinned_id:
+        profile = next(
+            (p for p in profiles if p.id == pinned_id and not p.allow_project_commands),
+            None,
+        )
+        if profile is None:
+            return (
+                f"Architecture pins Build profile {pinned_id}, which is no longer "
+                "available as a fixed profile. Restore it or revise Architecture "
+                "before promising Build acceptance."
+            )
+        context = f"Architecture pins Build profile {profile.id}."
+    else:
+        profile = planned_profile(profiles)
+        if profile is None:
+            return (
+                "Build has no pinned or sole fixed profile. Required tools and "
+                "services need confirmation before claiming they are provisioned."
+            )
+        context = f"The only configured Build profile is {profile.id}."
+
+    if (
+        profile.id == "react-fastapi"
+        and profile.image == "aiae-react-fastapi:build"
+        and profile.environment.get("AIAE_ACCEPTANCE_STORAGE_CONTRACT") == "columns-v1"
+    ):
+        return (
+            f"{context} Isolated acceptance uses a real SQLite datastore in "
+            "AIAE_DATA_DIR and trusted SQLite storage checks. The bundled image "
+            "provides no PostgreSQL service or driver. Infrastructure in the "
+            "deployment design is outside this environment."
+        )
+    return f"{context} Provisioned tools: {profile.description}"
+
+
 def profile_instructions(profile: BuildRuntimeProfile | None) -> str:
     """Describe verified build capabilities for the architecture generator."""
     if profile is None:

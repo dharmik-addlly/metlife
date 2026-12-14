@@ -29,6 +29,10 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     AISource,
 )
+from core.v1.services.agents.runtime.decision_evidence import (
+    answered_question_keys,
+    question_key,
+)
 from core.v1.services.agents.runtime.quality_review_models import (
     ArtifactQualityReview,
     ReviewFinding,
@@ -120,6 +124,64 @@ def _candidate_locations(value: object) -> dict[str, object]:
     if isinstance(value, dict):
         locations.update(value)
     return locations
+
+
+def _check_repeated_open_questions(request: AIRequest, output: BaseModel) -> None:
+    """Require an existing reply to be applied or narrowed to the unresolved detail."""
+    answered = answered_question_keys(request.messages)
+    if not answered:
+        return
+    repeated = {}
+    for path, value in _candidate_locations(output.model_dump()).items():
+        if not path.startswith("/"):
+            continue
+        field = path.rsplit("/", 1)[-1]
+        if field in {
+            "blockers",
+            "open_questions",
+            "open_decisions",
+            "unresolved_decisions",
+            "unresolved_questions",
+            "unresolved_inputs",
+        } and isinstance(value, list):
+            repeated.update(
+                (f"{path}/{index}", item)
+                for index, item in enumerate(value)
+                if isinstance(item, str) and question_key(item) in answered
+            )
+        elif isinstance(value, dict) and value.get("classification") == "open_item":
+            item = value.get("text")
+            if isinstance(item, str) and question_key(item) in answered:
+                repeated[f"{path}/text"] = item
+    if repeated:
+        raise QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence=f"Recorded project reply to {question}",
+                        candidate_location=location,
+                        status="conflict",
+                        explanation="The candidate repeats the original question.",
+                    )
+                    for location, question in repeated.items()
+                ],
+                decision_checks=[],
+                findings=[
+                    ReviewFinding(
+                        location=location,
+                        evidence=question,
+                        issue="A saved reply exists for this repeated question.",
+                        correction=(
+                            "Apply the supported answer. If a detail is still missing "
+                            "or conflicts with evidence, ask for that detail only."
+                        ),
+                        severity="material",
+                        confidence="high",
+                    )
+                    for location, question in repeated.items()
+                ],
+            )
+        )
 
 
 def _candidate_pointer(location: str) -> str:
@@ -293,6 +355,7 @@ async def review_artifact(
     storage: ArtifactStorage | None = None,
 ) -> AIResult:
     """Run one complete evidence comparison and identify repairable item findings."""
+    _check_repeated_open_questions(request, output)
     started = perf_counter()
     candidate = output.model_dump_json()
     inventory = (
@@ -510,7 +573,8 @@ async def review_artifact(
         except (ProviderUnavailableError, ValidationError) as exc:
             if not retry_invalid_response or (
                 isinstance(exc, ProviderUnavailableError)
-                and exc.error_code != "provider_invalid_response"
+                and exc.error_code
+                not in {"provider_invalid_response", "provider_output_truncated"}
             ):
                 raise
             if isinstance(exc, ValidationError):
@@ -520,6 +584,10 @@ async def review_artifact(
                 )
             else:
                 detail = getattr(exc, "detail", "")
+                if exc.error_code == "provider_output_truncated":
+                    detail = render_prompt(
+                        "shared/quality_review_messages", "complete_truncated_review"
+                    )
             schema_issues = (
                 [
                     {
@@ -529,7 +597,7 @@ async def review_artifact(
                     for error in exc.errors(include_input=False, include_url=False)[:12]
                 ]
                 if isinstance(exc, ValidationError)
-                else [{"code": "provider_invalid_response"}]
+                else [{"code": exc.error_code}]
             )
             diagnostic = {"attempt": attempt + 1, "issues": schema_issues}
             diagnostics["attempts"].append(diagnostic)

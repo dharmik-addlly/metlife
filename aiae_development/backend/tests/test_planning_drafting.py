@@ -2,9 +2,11 @@
 
 import json
 import unittest
+from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.lifecycle.evidence_service import (
@@ -97,6 +99,30 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
         evidence = self.evidence()
+        architecture_id = uuid4()
+        architecture = PriorEvidence(
+            artifact_id=architecture_id,
+            object_id=architecture_id,
+            checksum_sha256="architecture-fixture",
+            classification=ArtifactClassification.INTERNAL,
+            source=AISource(
+                architecture_id,
+                "architecture.json",
+                "architecture_design",
+                "application/json",
+                '{"build_profile_id": "react-fastapi", "deployment": "PostgreSQL"}',
+            ),
+        )
+        evidence = replace(evidence, additional=(*evidence.additional, architecture))
+        profiles = BuildConfig(
+            _env_file=None,
+            AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "react-fastapi.json",
+        )
+        configure_build = patch(
+            "core.v1.services.planning.drafting.BuildConfig", return_value=profiles
+        )
+        configure_build.start()
+        self.addCleanup(configure_build.stop)
         plan = task_plan()
         ledger = PlanningObligations(
             criteria=[source for task in plan.tasks for source in task.source_criteria]
@@ -125,6 +151,15 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         task_request = requests[2]
         self.assertEqual(task_request.sources[-1].category, "planning_obligations")
         self.assertEqual(task_request.sources[-1].content, ledger.model_dump_json())
+        self.assertNotIn("SQLite", requests[0].system_instruction)
+        self.assertIn(
+            "Architecture pins Build profile react-fastapi",
+            task_request.system_instruction,
+        )
+        self.assertIn("SQLite", task_request.system_instruction)
+        self.assertIn(
+            "provides no PostgreSQL service or driver", task_request.system_instruction
+        )
         self.assertIn(
             "Independent implementation planning review", requests[3].system_instruction
         )
@@ -132,10 +167,12 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             "Clarify the affected permission outcome", requests[4].messages[-1].text
         )
         final_review_context = "\n".join(m.text for m in requests[5].messages)
+        self.assertIn("SQLite", final_review_context)
+        self.assertIn("provides no PostgreSQL service or driver", final_review_context)
         self.assertIn("Clarify the affected permission outcome", final_review_context)
         self.assertIn("Preserve the original scope.", final_review_context)
         self.assertEqual(requests[5].sources[-1].content, repaired.model_dump_json())
-        self.assertEqual(len(result.output.inputs), 2)
+        self.assertEqual(len(result.output.inputs), 3)
         cached_provider = AsyncMock()
         cached = await draft_implementation_plan(
             cached_provider, evidence, storage=storage

@@ -8,15 +8,14 @@ ArtifactPersistence.
 import hashlib
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable
+from core.v1.services.lifecycle.evidence_queries import approved_requirement_items
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from model.database.v1 import (
     Approval,
     ApprovalInput,
-    Artifact,
     EvidenceLink,
     WorkItem,
     WorkItemDependency,
@@ -146,14 +145,10 @@ async def add_traceability(
     """Record traceability in the authoritative store."""
     by_key: dict[str, UUID] = {item.item_key: item.id for item in records}
     if any(draft.dependency_keys for draft in rendered.work_items):
-        baseline = await session.get(Artifact, evidence.artifact_id)
         requirements = await session.execute(
-            select(WorkItem.item_key, WorkItem.id).where(
-                WorkItem.system_version_id == evidence.system_version_id,
-                WorkItem.item_type == "requirement",
-                WorkItem.status == "approved",
-                WorkItem.item_revision == baseline.artifact_revision,
-            )
+            approved_requirement_items(
+                evidence.system_version_id, evidence.artifact_id
+            ).with_only_columns(WorkItem.item_key, WorkItem.id)
         )
         by_key.update({key: item_id for key, item_id in requirements})
     links: list[EvidenceLink] = []

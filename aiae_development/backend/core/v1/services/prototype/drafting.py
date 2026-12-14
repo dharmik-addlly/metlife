@@ -6,7 +6,6 @@ and application use the existing bounded review/cache pipeline before persistenc
 
 import hashlib
 import json
-import re
 from collections.abc import Callable
 from dataclasses import replace
 from itertools import pairwise
@@ -30,6 +29,7 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.planning.validation import requirement_sections
 from core.v1.services.prototype.browser_review import (
     verify_rendered_navigation,
     verify_shared_revision,
@@ -78,7 +78,7 @@ async def draft_prototype(
     requirements = sources[0].content
     if not isinstance(requirements, str):
         invalid("The requirement baseline must be UTF-8 text.")
-    requirement_ids = set(re.findall(r"\bREQ-[0-9]{3,}\b", requirements))
+    requirement_ids = set(requirement_sections(requirements))
     if not requirement_ids:
         invalid("The requirement baseline has no stable requirement IDs.")
     request = AIRequest(

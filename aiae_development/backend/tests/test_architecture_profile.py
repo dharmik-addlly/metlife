@@ -11,6 +11,7 @@ from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.api.agents.delivery_stage_api import architecture as read_architecture
 from core.v1.services.build.runtime_selection import initial_request, select_runtime
 from core.v1.services.delivery_stages.architecture_profile import (
+    acceptance_environment,
     architecture_profile_id,
     planned_profile,
     record_architecture_profile,
@@ -35,6 +36,29 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
             _env_file=None,
             AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "python-browser.json",
         ).AIAE_BUILD_PROFILES[0]
+
+    def test_acceptance_environment_uses_the_pinned_profiles_capabilities(self):
+        profiles = [self.python, self.react]
+        isolated = acceptance_environment(profiles, pinned_id=self.react.id)
+        self.assertIn("SQLite", isolated)
+        self.assertIn("provides no PostgreSQL service or driver", isolated)
+        self.assertNotIn(
+            "SQLite", acceptance_environment(profiles, pinned_id=self.python.id)
+        )
+        custom = self.react.model_copy(
+            update={
+                "image": "custom-build:latest",
+                "description": "PostgreSQL available",
+            }
+        )
+        self.assertNotIn("provides no PostgreSQL", acceptance_environment([custom]))
+        self.assertIn(
+            "no pinned or sole fixed profile", acceptance_environment(profiles)
+        )
+        self.assertIn(
+            "no longer available",
+            acceptance_environment([self.python], pinned_id=self.react.id),
+        )
 
     def test_plan_comes_from_profile_and_corrects_the_azure_mapping(self):
         draft = architecture()

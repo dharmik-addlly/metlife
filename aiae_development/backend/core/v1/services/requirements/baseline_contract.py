@@ -26,6 +26,16 @@ _UAT_LINE = re.compile(r"(?m)^- \*\*Business UAT:\*\* [^\n]*\n?")
 _CASE_FIELD = re.compile(r"(?m)^- \*\*([^*]+):\*\*[ \t]*")
 
 
+def scenario_heading_ids(markdown: str, requirement_id: str) -> tuple[str, ...]:
+    """Read declared acceptance scenarios owned by this story, in document order."""
+    prefix = f"{requirement_id}-SC-"
+    return tuple(
+        match[1]
+        for match in _HEADING.finditer(markdown)
+        if match[0].startswith("#") and match[1].startswith(prefix)
+    )
+
+
 def saved_cases(markdown: str) -> dict[str, TestCaseOutput]:
     """Rehydrate the rendered cases so a revision sends only its changes."""
     parsed = {}

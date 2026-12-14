@@ -34,6 +34,7 @@ class GroundingRecord:
     sequence_no: int
     body: str
     sender_type: MessageSenderType
+    answered_question: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,6 +341,7 @@ class ContextEvidence:
                 f"Answer: {answer.body}"
             ),
             sender_type=MessageSenderType.USER,
+            answered_question=question_body,
         )
 
     @staticmethod

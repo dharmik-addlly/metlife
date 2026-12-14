@@ -6,12 +6,12 @@ links and dependency integrity while the Markdown prompt owns task decomposition
 
 import hashlib
 import json
-import re
 from dataclasses import replace
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import ValidationError
 
+from config.v1.build_config import BuildConfig
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
@@ -28,6 +28,10 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.delivery_stages.architecture_profile import (
+    acceptance_environment,
+    architecture_profile_id,
+)
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import (
     PlanningBundle,
@@ -46,6 +50,7 @@ from core.v1.services.planning.test_dependencies import (
     validate_test_placement,
 )
 from core.v1.services.planning.validation import (
+    requirement_sections,
     validate_obligations,
     validate_task_plan,
 )
@@ -95,9 +100,7 @@ async def draft_implementation_plan(
 ) -> AIResult:
     """Return a reviewed many-to-many task plan bound to approved input identities."""
     sources = (evidence.source, *(item.source for item in evidence.additional))
-    requirement_ids = set(
-        re.findall(r"\bREQ-[0-9]{3,}\b", str(evidence.source.content))
-    )
+    requirement_ids = set(requirement_sections(str(evidence.source.content)))
     tests = next(s for s in sources if s.category == "test_case_baseline")
     test_ids = set(case_sections(str(tests.content)))
     holds = optional_case_holds(str(tests.content)) | post_deployment_cases(
@@ -148,9 +151,24 @@ async def draft_implementation_plan(
         coverage_subjects=_ledger_review_subjects,
     )
     ledger = obligations.model_dump_json()
+    architecture = next(
+        (str(s.content) for s in sources if s.category == "architecture_design"), ""
+    )
+    acceptance_context = acceptance_environment(
+        BuildConfig().AIAE_BUILD_PROFILES,
+        pinned_id=architecture_profile_id(architecture),
+    )
     request = replace(
         request,
-        system_instruction=load_agent_prompt(AgentPromptName.IMPLEMENTATION_PLAN),
+        system_instruction=(
+            load_agent_prompt(AgentPromptName.IMPLEMENTATION_PLAN)
+            + "\n\n"
+            + render_prompt(
+                "implementation_plan/drafting_messages",
+                "configured_acceptance_environment",
+                acceptance_context=acceptance_context,
+            )
+        ),
         messages=(
             AIMessage(
                 role="user",

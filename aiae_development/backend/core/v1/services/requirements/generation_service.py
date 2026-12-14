@@ -6,12 +6,14 @@ collaborators before returning the new baseline.
 """
 
 import hashlib
+import json
 import logging
-import re
+from contextlib import suppress
 from dataclasses import replace
 from traceback import extract_tb
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +34,7 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseBaselineOutput,
     TestCaseRevisionOutput,
 )
+from core.v1.services.lifecycle.evidence_queries import approved_requirement_items
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.lifecycle.generated_artifact_service import (
@@ -51,6 +54,7 @@ from core.v1.services.requirements.baseline_contract import (
     require_revision_identity,
     saved_case_retirements,
     saved_cases,
+    scenario_heading_ids,
 )
 from core.v1.services.requirements.case_baseline import case_sections
 from core.v1.services.requirements.generation_specs import (
@@ -65,10 +69,12 @@ from core.v1.services.requirements.story_generation import (
     repair_baseline,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.json_cache import read_json, save_json
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
 from model.database.v1 import WorkItem
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 _MAX_GENERATION_ATTEMPTS = 5
 logger = logging.getLogger(__name__)
@@ -208,23 +214,23 @@ class RequirementsGenerationService:
                 )
                 await session.commit()
             if spec.kind != "requirement_baseline":
-                requirement_ids = set(
-                    await session.scalars(
-                        select(WorkItem.item_key).where(
-                            WorkItem.system_version_id == evidence.system_version_id,
-                            WorkItem.item_type == "requirement",
-                            WorkItem.status == "approved",
-                        )
-                    )
+                requirements = await session.execute(
+                    approved_requirement_items(
+                        evidence.system_version_id, evidence.artifact_id
+                    ).with_only_columns(WorkItem.item_key, WorkItem.acceptance_criteria)
                 )
+                scenarios_by_story = {
+                    key: scenario_heading_ids(criteria, key)
+                    for key, criteria in requirements
+                }
                 await session.commit()
-                scenario_ids = set(
-                    re.findall(
-                        r"\bREQ-[0-9]{3,}-SC-[0-9]{2,}\b", evidence.source.content
+                if not scenarios_by_story or not all(scenarios_by_story.values()):
+                    raise ConflictError(
+                        "The approved requirement baseline needs a declared acceptance "
+                        "scenario for each story before test cases can be generated."
                     )
-                )
-                if not scenario_ids:
-                    raise ProviderUnavailableError("provider_invalid_response")
+                requirement_ids = set(scenarios_by_story)
+                scenario_ids = set().union(*scenarios_by_story.values())
             prior_case_revision = (
                 evidence.prior is not None and requirement_ids is not None
             )
@@ -319,21 +325,76 @@ class RequirementsGenerationService:
             )
             review_request = replace(request, system_instruction=generation_contract)
             original_messages = request.messages
+            review_key = (
+                "baseline-review/"
+                + hashlib.sha256(
+                    json.dumps(
+                        [
+                            str(conversation_id),
+                            str(correlation_id),
+                            evidence.fingerprint,
+                            str(evidence.prior.object_id) if evidence.prior else None,
+                            request.response_schema.__name__,
+                            request.system_instruction,
+                            request.prompt_version,
+                            request.model,
+                            request.thinking_level,
+                            [
+                                (message.role, message.text)
+                                for message in original_messages
+                            ],
+                        ]
+                    ).encode()
+                ).hexdigest()
+                + ".json"
+            )
+            pending = await read_json(
+                storage, review_key, DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+            )
+            pending_output = None
+            if pending is not None:
+                feedback = pending.get("feedback")
+                if isinstance(feedback, list) and all(
+                    isinstance(note, str) for note in feedback
+                ):
+                    with suppress(ValidationError, KeyError):
+                        pending_output = request.response_schema.model_validate(
+                            pending["draft"]
+                        )
+                    if pending_output is not None:
+                        review_request = replace(
+                            review_request,
+                            messages=(
+                                *original_messages,
+                                *(
+                                    AIMessage(role="user", text=note)
+                                    for note in feedback
+                                ),
+                            ),
+                        )
             scoped_feedback = {}
             result = None
             for attempt in range(_MAX_GENERATION_ATTEMPTS):
                 try:
-                    checking_prior = attempt == 0 and prior_baseline is not None
-                    if checking_prior:
+                    resumed_output = pending_output if attempt == 0 else None
+                    checking_prior = (
+                        attempt == 0
+                        and resumed_output is None
+                        and prior_baseline is not None
+                    )
+                    saved_output = prior_baseline if checking_prior else resumed_output
+                    if saved_output is not None:
                         result = AIResult(
-                            output=prior_baseline,
+                            output=saved_output,
                             provider="saved-artifact",
-                            model="prior-test-baseline",
+                            model="prior-test-baseline"
+                            if checking_prior
+                            else request.model,
                             input_token_count=0,
                             output_token_count=0,
                             latency_ms=0,
                             response_hash=hashlib.sha256(
-                                prior_baseline.model_dump_json().encode()
+                                saved_output.model_dump_json().encode()
                             ).hexdigest(),
                         )
                     elif scoped_feedback:
@@ -410,15 +471,46 @@ class RequirementsGenerationService:
                             review_request,
                             sources=(*review_request.sources, prior_case_source),
                         )
-                    review_result = await review_artifact(
-                        provider,
-                        case_review,
-                        candidate,
-                        require_candidate_quotes=True,
-                        required_coverage_ids=scenario_ids,
-                        retry_invalid_response=True,
-                        storage=storage,
-                    )
+                    try:
+                        review_result = await review_artifact(
+                            provider,
+                            case_review,
+                            candidate,
+                            focus=(
+                                render_prompt(
+                                    "test_cases/story_case_messages",
+                                    "review_independent_behavior",
+                                )
+                                if requirement_ids is not None
+                                else None
+                            ),
+                            require_candidate_quotes=True,
+                            required_coverage_ids=scenario_ids,
+                            retry_invalid_response=True,
+                            storage=storage,
+                        )
+                    except ProviderUnavailableError as error:
+                        if error.retryable_generation and saved_output is None:
+                            try:
+                                await save_json(
+                                    storage,
+                                    review_key,
+                                    {
+                                        "draft": result.output.model_dump(mode="json"),
+                                        "feedback": [
+                                            note.text
+                                            for note in review_request.messages[
+                                                len(original_messages) :
+                                            ]
+                                        ],
+                                    },
+                                )
+                            except Exception:
+                                logger.warning(
+                                    "Could not save the draft for review recovery.",
+                                    exc_info=True,
+                                )
+                        raise
                     result = replace(
                         result,
                         input_token_count=(result.input_token_count or 0)
@@ -553,6 +645,13 @@ class RequirementsGenerationService:
             correlation_id=correlation_id,
             result=result,
         )
+        if pending is not None:
+            try:
+                await storage.delete(review_key)
+            except Exception:
+                logger.warning(
+                    "Could not remove the completed review draft.", exc_info=True
+                )
         report_progress(
             progress,
             stage=stage,

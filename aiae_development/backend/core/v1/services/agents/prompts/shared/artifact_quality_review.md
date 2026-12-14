@@ -34,6 +34,11 @@ quality and confers no approval.
 
 ## Decisions and behavioral correctness
 
+- Check each open question, decision, or required input against the approved
+  evidence and recorded answers. Report a material defect if the candidate reopens
+  a decision already answered in the same scope, even with different wording.
+  Verify that the answer is reflected where it governs behavior. For partial or
+  conflicting evidence, expect only the outstanding detail to remain open.
 - Compare every unresolved decision with the candidate's actual behavior. In
   `decision_checks`, quote the real scenario `then`, expected result, rule, mapping, or
   design assertion; never quote only a `decision_required` label.

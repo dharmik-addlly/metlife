@@ -6,11 +6,11 @@ version. The stage rules define the inputs and reviewer roles for each deliverab
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.storage.artifact_storage import StoredArtifactObject
-from model.database.v1 import Approval, Artifact, ArtifactObject, Message
+from model.database.v1 import Approval, Artifact, ArtifactObject, Message, WorkItem
 from utils.v1.enum import (
     ApprovalStatus,
     LifecycleStage,
@@ -19,6 +19,27 @@ from utils.v1.enum import (
 )
 from utils.v1.errors import ConflictError
 from utils.v1.review_gates import required_roles as required_roles
+
+
+def approved_requirement_items(
+    version_id: UUID, artifact_id: UUID
+) -> Select[tuple[WorkItem]]:
+    """Query the approved stories belonging to an exact requirement baseline."""
+    revision = (
+        select(Artifact.artifact_revision)
+        .where(
+            Artifact.id == artifact_id,
+            Artifact.introduced_in_version_id == version_id,
+            Artifact.kind == "requirement_baseline",
+        )
+        .scalar_subquery()
+    )
+    return select(WorkItem).where(
+        WorkItem.system_version_id == version_id,
+        WorkItem.item_type == "requirement",
+        WorkItem.status == "approved",
+        WorkItem.item_revision == revision,
+    )
 
 
 async def artifact_for_stored_object(

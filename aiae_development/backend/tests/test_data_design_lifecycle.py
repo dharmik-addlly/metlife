@@ -1426,7 +1426,33 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
 
     async def test_source_inventory_advances_to_three_review_gates(self) -> None:
-        await self._complete_requirements()
+        original_requirements = requirements_result
+
+        def requirements_with_scenario_reference(package_id):
+            result = original_requirements(package_id)
+            result.output.assumptions.append(
+                "An earlier draft mentioned REQ-001-SC-99."
+            )
+            return result
+
+        with patch(
+            "tests.test_data_design_lifecycle.requirements_result",
+            side_effect=requirements_with_scenario_reference,
+        ):
+            await self._complete_requirements()
+        self.session.add(
+            WorkItem(
+                system_version_id=self.system.working_version_id,
+                item_revision=0,
+                item_type="requirement",
+                item_key="REQ-099",
+                title="Removed story",
+                description="Earlier approved requirement omitted from this revision.",
+                acceptance_criteria="### REQ-099-SC-01 · Earlier outcome",
+                status="approved",
+            )
+        )
+        await self.session.commit()
         invalid_model = model_result()
         invalid_model.output.entities[0].entity_id = "ENT-999"
         self.provider = LifecycleProvider(
@@ -1490,6 +1516,11 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             "Finish reviewing the entire candidate", review.system_instruction
         )
         self.assertIn("report the root defect once", review.system_instruction)
+        self.assertIn("before the effect", draft.system_instruction)
+        self.assertIn("each independent arrival", review.system_instruction)
+        self.assertIn(
+            "cannot establish a guard on a bypass path", review.system_instruction
+        )
         self.assertFalse(
             any(draft.system_instruction in message.text for message in review.messages)
         )
@@ -1568,6 +1599,11 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
         self.assertIs(draft.response_schema, TestCaseBaselineOutput)
         self.assertIs(first_review.response_schema, ArtifactQualityReview)
+        self.assertIn("standalone mandatory cases", draft.system_instruction)
+        self.assertIn("all are distinct", draft.system_instruction)
+        review_instruction = " ".join(first_review.system_instruction.split())
+        self.assertIn("establishing a usable session", review_instruction)
+        self.assertIn("multiple successful creates", review_instruction)
         self.assertEqual(first_review, second_review)
         case_event = self._event_data(cases, "test_cases_completed")
         test_id = UUID(str(case_event["test_case_baseline_artifact_id"]))

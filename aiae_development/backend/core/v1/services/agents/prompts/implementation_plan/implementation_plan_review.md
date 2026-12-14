@@ -101,6 +101,14 @@ If the test proves that a request is rejected while a sign-off is missing, the
 missing sign-off cannot be a prerequisite to implementing or testing that rejection.
 Do not confuse UI presence, project approval and implementation readiness.
 
+Compare each ready task's persistence and integration steps with the configured
+Build acceptance environment in the generation contract. Flag steps or tests that
+require connecting to deployment-only infrastructure during isolated acceptance.
+Check that portable behavior has a concrete verification path and that the approved
+deployment design stays intact. If a required engine-specific operation cannot run,
+require an explicit open decision and block the affected work. A different engine
+cannot substantiate an engine-specific claim. Locate each defect on the affected task.
+
 ## Verdict and repair
 
 Complete both coverage directions and the test/data/dependency checks before deciding.

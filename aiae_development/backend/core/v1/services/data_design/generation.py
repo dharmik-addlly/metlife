@@ -9,7 +9,6 @@ from dataclasses import replace
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
@@ -49,6 +48,7 @@ from core.v1.services.data_design.schemas import (
 from core.v1.services.data_design.source_inventory import DataDesignSourceInventory
 from core.v1.services.data_design.specs import SPECS, DataDesignSpec
 from core.v1.services.data_design.tabular_evidence import prepare_workbooks
+from core.v1.services.lifecycle.evidence_queries import approved_requirement_items
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactService,
@@ -194,13 +194,16 @@ class DataDesignGenerationService:
         )
         requirement_ids: set[str] = set()
         if step is not DataDesignStep.MODEL:
+            requirements = next(
+                item
+                for item in evidence.inputs
+                if item.source.category == "requirement_baseline"
+            )
             requirement_ids.update(
                 await session.scalars(
-                    select(WorkItem.item_key).where(
-                        WorkItem.system_version_id == evidence.system_version_id,
-                        WorkItem.item_type == "requirement",
-                        WorkItem.status == "approved",
-                    )
+                    approved_requirement_items(
+                        evidence.system_version_id, requirements.artifact_id
+                    ).with_only_columns(WorkItem.item_key)
                 )
             )
         await session.commit()

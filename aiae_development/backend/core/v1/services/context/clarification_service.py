@@ -12,7 +12,6 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from config.v1.metiq_config import gemini_config
@@ -26,6 +25,11 @@ from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
+)
+from core.v1.services.agents.runtime.decision_evidence import (
+    answered_question_keys,
+    question_key,
+    substantive_answer,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.schemas import (
@@ -41,6 +45,7 @@ from core.v1.services.context.source_context_builder import (
     SourceUse,
 )
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.decision_context import load_decision_messages
 from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
     ExecutionService,
@@ -142,6 +147,9 @@ class ClarificationService:
         messages = await ClarificationService.load_condensed_history(
             session, conversation_id
         )
+        decisions = await load_decision_messages(
+            session, system_id, conversation.system_version_id
+        )
         input_hash = InputFingerprint.build(source_context, messages)
         handle = await ExecutionService.start(
             session,
@@ -182,7 +190,9 @@ class ClarificationService:
                 message="Finding questions that need your input",
             )
             result = await provider.generate(
-                ClarificationService._provider_request(prepared_sources, messages)
+                ClarificationService._provider_request(
+                    prepared_sources, messages, decisions
+                )
             )
             output = ClarificationService._clarification_output(result)
         except BaseException as exc:
@@ -231,13 +241,13 @@ class ClarificationService:
                 raise ConflictError(
                     "Clarification inputs changed during generation. Please try again."
                 )
-            answered_topics = await ClarificationService._load_answered_topics(
-                session,
-                conversation_id,
+            latest_decisions = await load_decision_messages(
+                session, system_id, conversation.system_version_id
             )
             questions = ClarificationService._new_questions(
                 output.questions,
-                answered_topics,
+                answered_question_keys(latest_decisions),
+                ClarificationService._answered_choice_topics(current_messages),
             )
             batch_id = uuid4()
             next_sequence = (
@@ -615,30 +625,10 @@ class ClarificationService:
         return int(sequence or 0), list(answer_ids or [])
 
     @staticmethod
-    async def _load_answered_topics(
-        session: AsyncSession,
-        conversation_id: UUID,
-    ) -> set[str]:
-        """Return normalized topics that already have an answer."""
-        answer = aliased(Message)
-        topics = (
-            await session.scalars(
-                select(Message.question_topic)
-                .join(answer, answer.reply_to_message_id == Message.id)
-                .where(
-                    Message.conversation_id == conversation_id,
-                    Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
-                    answer.message_kind == MessageKind.CLARIFICATION_ANSWER,
-                    Message.question_topic.is_not(None),
-                )
-            )
-        ).all()
-        return {str(topic).casefold() for topic in topics}
-
-    @staticmethod
     def _provider_request(
         source_context: SourceContext,
         messages: list[Message],
+        decisions: tuple[AIMessage, ...],
     ) -> AIRequest:
         """Build a bounded provider request from conversation history and sources."""
         request_messages = tuple(
@@ -660,6 +650,7 @@ class ClarificationService:
             )
             for message in messages
         )
+        request_messages += decisions
         require_message_budget(
             request_messages,
             gemini_config.GEMINI_MAX_GROUNDING_BYTES,
@@ -682,18 +673,59 @@ class ClarificationService:
         return result.output
 
     @staticmethod
+    def _answered_choice_topics(messages: list[Message]) -> set[tuple[str, str]]:
+        """Retain legacy choice decisions when the reply selected listed options."""
+        replies = {
+            item.reply_to_message_id: item.body
+            for item in messages
+            if item.message_kind == MessageKind.CLARIFICATION_ANSWER
+        }
+        closed = set()
+        for item in messages:
+            if (
+                item.message_kind != MessageKind.CLARIFICATION_QUESTION
+                or item.question_answer_mode
+                not in {
+                    QuestionAnswerMode.SINGLE_CHOICE,
+                    QuestionAnswerMode.MULTIPLE_CHOICE,
+                }
+                or not item.question_topic
+            ):
+                continue
+            selected = set(ClarificationService._lines(replies.get(item.id)))
+            options = set(ClarificationService._lines(item.suggested_answers_text))
+            if (
+                selected
+                and selected <= options
+                and all(
+                    substantive_answer(answer) and question_key(answer) != "other"
+                    for answer in selected
+                )
+            ):
+                closed.add((item.question_topic.casefold(), item.question_answer_mode))
+        return closed
+
+    @staticmethod
     def _new_questions(
         questions: list[ClarificationQuestionOutput],
-        answered_topics: set[str],
+        answered_questions: set[str],
+        answered_choices: set[tuple[str, str]],
     ) -> list[ClarificationQuestionOutput]:
-        """Remove questions for answered or duplicate topics."""
+        """Suppress repeated questions while keeping distinct follow-ups on a topic."""
         included: list[ClarificationQuestionOutput] = []
-        seen = set(answered_topics)
+        seen_questions = set(answered_questions)
+        seen_topics = set()
         for question in questions:
             topic = question.topic.casefold()
-            if topic in seen:
+            key = question_key(question.question)
+            if (
+                key in seen_questions
+                or topic in seen_topics
+                or (topic, question.answer_mode) in answered_choices
+            ):
                 continue
-            seen.add(topic)
+            seen_questions.add(key)
+            seen_topics.add(topic)
             included.append(question)
         return included
 

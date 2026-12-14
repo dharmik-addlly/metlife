@@ -38,6 +38,7 @@ from core.v1.services.lifecycle.generated_artifact_service import (
 )
 from core.v1.services.lifecycle.generation_failures import fail_provider, fail_staging
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.requirements.baseline_contract import scenario_heading_ids
 from core.v1.services.requirements.generation_service import (
     RequirementsGenerationService,
 )
@@ -121,9 +122,7 @@ async def generate_requirement_replacement(
             "draft_one_requirement_for_human_review_the",
         )
     )
-    scenario_ids = re.findall(
-        rf"(?m)^### ({re.escape(requirement_id)}-SC-[0-9]+) ·", story
-    )
+    scenario_ids = scenario_heading_ids(story, requirement_id)
 
     def validate(item: BaseModel) -> None:
         """Verify story format, requirement identity and acceptance scenario IDs."""

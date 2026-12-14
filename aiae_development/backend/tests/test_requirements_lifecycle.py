@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, update
 
+from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
 from core.v1.services.agents.runtime.quality_review import review_artifact
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
@@ -27,8 +28,10 @@ from core.v1.services.lifecycle.persistence_cleanup import cleanup_failed_persis
 from core.v1.services.requirements.story_generation import StoryPlan
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import StoredArtifactObject
+from model.api.v1.context import DecideContextPackageAction
 from model.api.v1.requirements import RequirementsDecisionRequest
 from model.database.v1 import (
+    AgentRun,
     Approval,
     Artifact,
     ArtifactObject,
@@ -48,11 +51,13 @@ from tests.agent_stream_results import (
     requirements_result,
 )
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
+from tests.test_stage_job_recovery import isolated_stage_worker
 from utils.v1.enum import (
     ArtifactClassification,
     ArtifactExtractionStatus,
     ArtifactScanStatus,
     ArtifactStorageStatus,
+    ContextDecision,
     ConversationStatus,
     LifecycleStage,
     RoleKey,
@@ -276,6 +281,58 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                 )
             )
         )
+
+    async def test_worker_resumes_failed_review_without_redrafting_requirements(self):
+        package_id = await self.draft_context()
+        self.provider = LifecycleProvider([requirements_result(package_id)] * 2)
+        worker, _ = isolated_stage_worker(self)
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            DecideContextPackageAction(
+                action="decide_context_package",
+                conversation_id=self.conversation.id,
+                package_artifact_id=package_id,
+                decision=ContextDecision.APPROVE,
+            ),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, submitted.id)
+        original = self.provider.generate
+        reviews = []
+        draft_calls = []
+
+        async def generate(request):
+            if request.response_schema in (StoryPlan, RequirementOutput):
+                draft_calls.append(request.response_schema)
+            result = await original(request)
+            if request.response_schema is ArtifactQualityReview:
+                candidate = request.sources[-1].content
+                if "requirements" in json.loads(candidate):
+                    reviews.append(candidate)
+                    if len(reviews) <= 3:
+                        output = result.output.model_copy(deep=True)
+                        output.coverage[0].candidate_quote = "Absent from the draft."
+                        return replace(result, output=output)
+            return result
+
+        with patch.object(self.provider, "generate", side_effect=generate):
+            await worker.run_once()
+            await self.session.refresh(run)
+            self.assertEqual(run.status, "queued", run.error_code)
+            saved = [
+                key for key in self.storage.values if key.startswith("baseline-review/")
+            ]
+            self.assertEqual(len(saved), 1)
+            await worker.run_once()
+            await self.session.refresh(run)
+
+        self.assertEqual(run.status, "waiting_human", run.error_code)
+        self.assertEqual(draft_calls, [StoryPlan, RequirementOutput])
+        self.assertEqual(len(reviews), 4)
+        self.assertEqual(len(set(reviews)), 1)
+        self.assertNotIn(saved[0], self.storage.values)
 
     async def test_requirement_generation_retries_invalid_story_format(self) -> None:
         def results(context_id):

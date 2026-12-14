@@ -68,6 +68,12 @@ implementation stories. Every requirement must cite that approved package.
   an unusual state such as empty, duplicate, expired, revoked, interrupted, or
   concurrent behavior. Use a supported scope transition when no number exists and
   never invent a threshold, timeout, volume, or date.
+- If sign-in is required, make establishing a session and denying access without a
+  valid session independently observable, apart from downstream role comparisons.
+  Keep either outcome executable even when account provisioning policy remains open.
+- If creating records requires unique identifiers, include an outcome comparing the
+  identifiers of multiple successful creates. Keep an undecided format or assignment
+  scheme separate from the uniqueness rule.
 
 ## Final audit and output
 

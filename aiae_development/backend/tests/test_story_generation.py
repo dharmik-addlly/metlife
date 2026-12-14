@@ -7,7 +7,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -18,6 +18,7 @@ from core.v1.services.agents.runtime.schemas import (
     RequirementsBaselineOutput,
     TestCaseBaselineOutput,
 )
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.requirements.story_generation import (
     PlannedStory,
     StoryPlan,
@@ -130,18 +131,23 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_malformed_chunk_retries_only_that_bounded_request(self):
-        provider = AsyncMock()
         good = requirements_result(uuid4())
-        provider.generate.side_effect = [
+        for failure in (
             ProviderUnavailableError("provider_invalid_response"),
-            good,
-        ]
-        result = await generate_chunk(provider, self.request())
-        self.assertEqual(result, good)
-        self.assertEqual(provider.generate.await_count, 2)
-        self.assertIn(
-            "assigned chunk", provider.generate.call_args.args[0].messages[-1].text
-        )
+            StructuredResponseError(
+                RequirementsBaselineOutput, "truncated", "The response was truncated."
+            ),
+        ):
+            with self.subTest(error_code=failure.error_code):
+                provider = AsyncMock()
+                provider.generate.side_effect = [failure, good]
+                result = await generate_chunk(provider, self.request())
+                self.assertEqual(result, good)
+                self.assertEqual(provider.generate.await_count, 2)
+                self.assertIn(
+                    "assigned chunk",
+                    provider.generate.call_args.args[0].messages[-1].text,
+                )
 
     async def test_every_planned_story_is_expanded(self):
         provider = StoryProvider()
@@ -152,6 +158,34 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(provider.requests), 4)
         self.assertEqual(result.input_token_count, 48)
+
+    async def test_story_planning_replaces_a_repeated_question_with_the_remaining_gap(
+        self,
+    ):
+        provider = StoryProvider()
+        original = provider.generate
+        asked = []
+        question = "Which market is in scope?"
+        follow_up = "Which Japanese regions are in scope?"
+
+        async def generate(request):
+            result = await original(request)
+            if request.response_schema is StoryPlan:
+                asked.append(request)
+                result.output.open_questions = [
+                    question if len(asked) == 1 else follow_up
+                ]
+            return result
+
+        provider.generate = generate
+        request = replace(
+            self.request(),
+            messages=(AIMessage("user", "The owner selected Japan.", (question,)),),
+        )
+        result = await generate_stories(provider, request)
+        self.assertEqual(result.output.open_questions, [follow_up])
+        self.assertEqual(len(asked), 2)
+        self.assertIn("ask for that detail only", asked[1].messages[-1].text)
 
     async def test_malformed_plan_retries_before_scope_review(self):
         class MalformedPlan(StoryProvider):

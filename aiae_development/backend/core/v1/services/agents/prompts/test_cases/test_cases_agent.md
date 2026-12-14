@@ -17,6 +17,20 @@
 - Requirements define the behavior to prove. Approved mapping, feasibility, flow,
   entity and architecture evidence define the relevant data, constraints and boundaries.
   Preserve unresolved or proposed choices without treating them as approved behavior.
+- Cover distinct binding outcomes stated in the approved requirement even when its
+  scenarios combine them. Link a focused case to an approved scenario of the same
+  requirement whose setup or outcome relies on that rule. Keep its original scenario
+  ID. Use multiple cases for that scenario when the proofs require different setup.
+- When sign-in is required, use standalone mandatory cases to prove that a valid
+  identity obtains a usable session and that protected access without one is denied
+  without disclosure or a state change. Use an authorized test identity and verify
+  session behavior at the evidenced identity boundary independently of downstream
+  role journeys and unresolved provisioning policy. If denial is observable only at
+  a downstream feature, give that denial its own case and state the prerequisite.
+- To verify an explicit identifier uniqueness rule, create multiple valid records
+  in the same scope where IDs must be unique. Obtain each assigned ID and assert that
+  all are distinct. Keep any unresolved ID format optional or conditional so the
+  uniqueness proof can run independently.
 - Keep Build acceptance executable in an isolated, short-lived test environment.
   A complete period of real service operation, such as monthly availability, is a
   post-deployment measurement. When an approved scenario explicitly requires it,

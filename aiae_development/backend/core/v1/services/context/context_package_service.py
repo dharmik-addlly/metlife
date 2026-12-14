@@ -25,6 +25,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
 )
+from core.v1.services.agents.runtime.decision_evidence import substantive_answer
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
@@ -652,6 +653,11 @@ class ContextPackageService:
     ) -> AIRequest:
         """Build a bounded request from sources, formal answers and project notes."""
         answer_context = {record.id: record.body for record in grounding}
+        answered_questions = {
+            record.id: (record.answered_question,)
+            for record in grounding
+            if record.answered_question is not None
+        }
         messages = [
             AIMessage(
                 role="user",
@@ -663,6 +669,11 @@ class ContextPackageService:
                         id=f"{answer.id}",
                         body=f"{answer.body}",
                     )
+                ),
+                questions_with_replies=(
+                    answered_questions.get(answer.id, ())
+                    if substantive_answer(answer.body)
+                    else ()
                 ),
             )
             for answer in answers

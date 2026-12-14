@@ -14,6 +14,7 @@ from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
     review_artifact,
 )
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.delivery_stages.schemas import SyntheticDataset
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from tests.agent_stream_fakes import MemoryArtifactStorage
@@ -22,6 +23,32 @@ from tests.delivery_stage_results import dataset
 
 
 class GenerationReuseTests(unittest.IsolatedAsyncioTestCase):
+    async def test_truncated_review_retries_the_exact_candidate(self):
+        provider = AsyncMock()
+        verdict = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="TC-001",
+                    candidate_location="/tables",
+                    status="covered",
+                    explanation="Valid fixture evidence",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        provider.generate.side_effect = [
+            StructuredResponseError(
+                ArtifactQualityReview, "truncated", "Truncated review"
+            ),
+            _agent_result(verdict, "review"),
+        ]
+        request = AIRequest("Review", (), (), SyntheticDataset, "fixture", "v1", "low")
+        await review_artifact(provider, request, dataset())
+        first, retry = [call.args[0] for call in provider.generate.call_args_list]
+        self.assertEqual(first.sources, retry.sources)
+        self.assertIn("Include every required subject", retry.messages[-1].text)
+
     async def test_review_reuse_expires_when_evidence_or_model_settings_change(self):
         candidate = dataset()
         source = AISource(

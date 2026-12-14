@@ -15,3 +15,10 @@ Extract the current requirement baseline's observable outcomes into the assigned
 <!-- prompt: derive_the_complete_implementation_task_breakdown_from -->
 Develop the complete TaskPlan from the current requirements, data design and source-first outcome ledger. The ledger checks coverage and cannot authorize new scope.
 <!-- /prompt -->
+
+<!-- Purpose: Gives the planner operator-provisioned acceptance capabilities. -->
+<!-- prompt: configured_acceptance_environment -->
+## Configured Build acceptance environment
+
+{acceptance_context}
+<!-- /prompt -->

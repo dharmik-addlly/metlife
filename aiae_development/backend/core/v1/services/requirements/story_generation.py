@@ -102,7 +102,10 @@ async def generate_chunk(
                 return _combine(results, result.output, started)
             return result
         except ProviderUnavailableError as error:
-            if error.error_code != "provider_invalid_response" or attempt == 2:
+            if attempt == 2 or error.error_code not in {
+                "provider_invalid_response",
+                "provider_output_truncated",
+            }:
                 raise
             request = replace(
                 request,

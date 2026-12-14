@@ -1035,7 +1035,10 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                 display_name="headless.md",
                 category="requirement_baseline",
                 media_type="text/markdown",
-                content="# REQ-001\nBackground processing only; no UI.",
+                content=(
+                    "# REQ-001\nBackground processing only; no UI.\n"
+                    "For example, the register records request REQ-1001."
+                ),
             ),
             review_messages=(),
             prior=None,

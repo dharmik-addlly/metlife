@@ -45,6 +45,10 @@ only. Ground hosting, redundancy and enabled integrations in project evidence.
 Populate technology_stack for the proposed Azure production target and any selected backend feature package in the supplied verified inventory. Name the exact package and reference its consuming component.
 The application stack and build_profile_id are set by AIAE from the configured
 Build profile. Do not populate build_profile_id or invent application libraries.
+For material persistence and integration decisions, say which behavior isolated
+Build acceptance can verify with its provisioned environment. Keep deployment
+provisioning and engine-specific acceptance separate. Record any required capability
+that needs a provisioned dependency before it can be verified.
 
 For the azure layer, propose the Azure production resources MetLife would provision
 and operate after handover. Keep the connected application diagram grounded in
