@@ -91,8 +91,10 @@ Correct the REVIEW, not the candidate. {optional_detail}Do not invent a supporti
 <!-- Purpose: Binds covered quotes to their exact structured candidate location. -->
 <!-- prompt: candidate_locations -->
 For a covered item, use the assigned citation format when supplied. Otherwise
-set candidate_location to an exact JSON pointer into the candidate, or a unique case, scenario or requirement ID if it unambiguously identifies the quoted text. Quote text from that location. For missing
-items, name the expected location and leave candidate_quote null.
+set candidate_location to an exact JSON pointer such as /requirements/0/description,
+or a unique case, scenario or requirement ID if it identifies the quoted text.
+Quote text from that location. For missing items, name the expected location and
+leave candidate_quote null.
 <!-- /prompt -->
 
 ## Test case locations

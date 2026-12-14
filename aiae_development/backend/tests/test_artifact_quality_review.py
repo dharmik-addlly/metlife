@@ -178,22 +178,45 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             requirements=[
                 {
                     "requirement_id": "REQ-001",
+                    "description": "First outcome",
                     "implementation_details": [{"detail": "First rule"}],
+                    "acceptance_scenarios": [
+                        {"scenario_id": "REQ-001-SC-01", "then": "First result"}
+                    ],
                 },
                 {
                     "requirement_id": "REQ-002",
+                    "description": "Second outcome",
                     "implementation_details": [{"detail": "Second rule"}],
                 },
             ]
         )
         request = AIRequest("Review", (), (), Baseline, "test", "v1", "low")
-        for quote, valid in [("First rule", True), ("Second rule", False)]:
-            with self.subTest(quote=quote):
+        examples = (
+            (
+                "REQ-001/implementation_details/0",
+                "First rule",
+                "/implementation_details/0",
+            ),
+            (
+                "REQ-001.implementation_details[0].detail",
+                "First rule",
+                "/implementation_details/0/detail",
+            ),
+            ("REQ-001.description", "First outcome", "/description"),
+            ("REQ-001-SC-01.then", "First result", "/acceptance_scenarios/0/then"),
+            ("REQ-001/implementation_details/0", "Second rule", None),
+            ("REQ-001.implementation_details[0].detail", "Second rule", None),
+            ("REQ-001.description", "First rule", None),
+            ("REQ-001-SC-02.then", "First result", None),
+        )
+        for citation, quote, suffix in examples:
+            with self.subTest(citation=citation, quote=quote):
                 review = ArtifactQualityReview(
                     coverage=[
                         dict(
                             evidence="REQ-001",
-                            candidate_location="REQ-001/implementation_details/0",
+                            candidate_location=citation,
                             candidate_quote=quote,
                             status="covered",
                             explanation="Check the cited requirement",
@@ -209,13 +232,13 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                     )
                     for _ in range(3)
                 ]
-                if valid:
+                if suffix:
                     result = await review_artifact(
                         provider, request, candidate, require_candidate_quotes=True
                     )
                     self.assertEqual(
                         result.output.coverage[0].candidate_location,
-                        "/requirements/0/implementation_details/0",
+                        f"/requirements/0{suffix}",
                     )
                     provider.generate.assert_awaited_once()
                 else:

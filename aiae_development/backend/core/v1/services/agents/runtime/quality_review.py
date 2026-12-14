@@ -232,13 +232,25 @@ def _quote_location(
         if len(indices) != 1:
             return None
         location = _candidate_pointer(f"$.{array}[{indices[0]}]{selector['tail']}")
-    requirement, _, field = location.partition("/")
-    if field and re.fullmatch(r"REQ-[0-9]+", requirement):
-        item = locations.get(requirement)
-        for root, value in locations.items():
-            if value is item and re.fullmatch(r"/requirements/[0-9]+", root):
-                location = f"{root}/{field}"
-                break
+    if location not in locations and (
+        alias := re.fullmatch(r"((?:REQ|TC)-[0-9]+(?:-SC-[0-9]+)?)([./].+)", location)
+    ):
+        item = locations.get(alias[1])
+        if isinstance(item, dict):
+            suffix = alias[2]
+            pointer = (
+                _candidate_pointer(f"${suffix}") if suffix.startswith(".") else suffix
+            )
+            root = next(
+                (
+                    path
+                    for path, value in locations.items()
+                    if path.startswith("/") and value is item
+                ),
+                None,
+            )
+            if root is not None and pointer.startswith("/"):
+                location = root + pointer
     claimed = locations.get(location)
     quoted_at_claim = any(
         needle in " ".join(text.split()) for text in _text_values(claimed)

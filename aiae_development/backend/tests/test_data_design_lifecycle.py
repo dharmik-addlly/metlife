@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
-from core.v1.services.agents.jobs import AgentRunWorker
+from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
@@ -43,6 +43,7 @@ from core.v1.services.data_design.schemas import (
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
+from model.api.v1.data_design import StartDataDesignAction
 from model.api.v1.system import SystemMemberCreateRequest, SystemUpdateRequest
 from model.api.v1.workspace import WorkspaceMemberCreateRequest
 from model.database.v1 import (
@@ -367,6 +368,49 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(len(drafts), 2)
         self.assertIn("unknown_field", drafts[1].messages[-2].text)
         self.assertIn("unknown source field", drafts[1].messages[-1].text)
+
+    async def test_durable_mapping_review_timeout_does_not_redraft_the_mapping(self):
+        from tests.test_stage_job_recovery import isolated_stage_worker
+
+        thread = await self._complete_requirements()
+        worker, events = isolated_stage_worker(self)
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        reviewed = []
+
+        async def review(provider, request, candidate, **kwargs):
+            if isinstance(candidate, MappingFeasibilityDesign):
+                reviewed.append(candidate.model_dump())
+                if len(reviewed) == 1:
+                    raise ProviderUnavailableError("provider_timeout")
+            return await review_artifact(provider, request, candidate, **kwargs)
+
+        admitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartDataDesignAction(action="start_data_design", conversation_id=thread),
+            uuid4(),
+        )
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            side_effect=review,
+        ):
+            self.assertTrue(await worker.run_once())
+            run = await self.session.get(AgentRun, admitted.id, populate_existing=True)
+            self.assertEqual(run.status, "queued")
+            self.assertTrue(await worker.run_once())
+            await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human", run.error_code)
+        self.assertIn("waiting_for_data_mapping_approval", events)
+        self.assertEqual(len(reviewed), 2)
+        self.assertEqual(reviewed[0], reviewed[1])
+        self.assertEqual(
+            sum(
+                request.response_schema is MappingFeasibilityDesign
+                for request in self.provider.requests
+            ),
+            1,
+        )
 
     async def test_mapping_stops_if_same_draft_never_gets_a_usable_review(self) -> None:
         await self._complete_requirements()

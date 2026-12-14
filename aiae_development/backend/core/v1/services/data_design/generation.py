@@ -4,11 +4,12 @@ This service prepares approved and raw evidence, invokes the configured provider
 strict schema, validates cross references, and delegates atomic JSON persistence.
 """
 
+import hashlib
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
@@ -58,6 +59,7 @@ from core.v1.services.lifecycle.generation_failures import (
     fail_staging,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.json_cache import read_json, save_json
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.data_design import DataDesignArtifactResponse, DataDesignStep
 from model.database.v1 import WorkItem
@@ -250,6 +252,7 @@ class DataDesignGenerationService:
                 source_inventory,
                 progress,
                 storage=storage,
+                correlation_id=correlation_id,
             )
         except BaseException as exc:
             await fail_provider(session, handle, exc)
@@ -307,6 +310,7 @@ class DataDesignGenerationService:
         progress: ProgressReporter | None,
         *,
         storage: ArtifactStorage | None = None,
+        correlation_id: UUID | None = None,
     ) -> tuple[AIResult, RenderedDataDesign]:
         """Draft, check, review and refine a candidate before artifact staging."""
         step = spec.step
@@ -346,11 +350,59 @@ class DataDesignGenerationService:
                 ),
             )
         result = None
+        resume = None
+        review_checkpoint = None
+        saved = None
+        if storage is not None and correlation_id is not None:
+            identity = json.dumps(
+                {
+                    "inputs": evidence.fingerprint,
+                    "model": request.model,
+                    "thinking": request.thinking_level,
+                    "instruction": request.system_instruction,
+                    "messages": [
+                        (message.role, message.text) for message in request.messages
+                    ],
+                    "sources": [
+                        (
+                            str(source.artifact_id),
+                            hashlib.sha256(
+                                source.content.encode()
+                                if isinstance(source.content, str)
+                                else source.content
+                            ).hexdigest(),
+                        )
+                        for source in request.sources
+                    ],
+                    "version": request.prompt_version,
+                },
+                sort_keys=True,
+            )
+            key = hashlib.sha256(identity.encode()).hexdigest()
+            review_checkpoint = (
+                f"data-design/review/{correlation_id}/{step.value}/{key}.json"
+            )
+            saved = await read_json(storage, review_checkpoint, 5_000_000)
+            if saved is not None:
+                try:
+                    resume = AIResult(
+                        **{
+                            **saved,
+                            "output": spec.schema.model_validate(saved["output"]),
+                        }
+                    )
+                except KeyError, TypeError, ValidationError:
+                    resume = None
+                    await storage.delete(review_checkpoint)
+                    saved = None
         for attempt in range(_MAX_ATTEMPTS):
             missing_fields: set[str] = set()
             status_issue = ""
             try:
-                result = await provider.generate(request)
+                result = (
+                    resume if resume is not None else await provider.generate(request)
+                )
+                resume = None
                 if source_inventory is not None:
                     missing_fields, status_issue = (
                         DataDesignGenerationService._inventory_issues(
@@ -394,6 +446,16 @@ class DataDesignGenerationService:
                     ):
                         raise
                     validation_error = exc
+                if (
+                    storage is not None
+                    and review_checkpoint is not None
+                    and rendered is not None
+                    and saved is None
+                ):
+                    saved = asdict(
+                        replace(result, output=result.output.model_dump(mode="json"))
+                    )
+                    await save_json(storage, review_checkpoint, saved)
                 try:
                     review_result = await review_artifact(
                         provider,
@@ -419,6 +481,13 @@ class DataDesignGenerationService:
                     raise RuntimeError(
                         "Data Design review produced no renderable output"
                     )
+                if (
+                    storage is not None
+                    and review_checkpoint is not None
+                    and saved is not None
+                ):
+                    await storage.delete(review_checkpoint)
+                    saved = None
                 if (
                     isinstance(result.output, EntityRelationshipDesign)
                     and result.output.mapping_blockers
@@ -449,6 +518,13 @@ class DataDesignGenerationService:
                     or isinstance(exc, InvalidReviewResponseError)
                 ):
                     raise
+                if (
+                    storage is not None
+                    and review_checkpoint is not None
+                    and saved is not None
+                ):
+                    await storage.delete(review_checkpoint)
+                    saved = None
                 correction = ""
                 if missing_fields:
                     correction += render_prompt(
