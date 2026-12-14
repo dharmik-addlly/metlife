@@ -35,9 +35,11 @@ If an optional case explicitly has a "Blocked until:" precondition for a policy
 outside the approved scope, report that hold as unmapped. Do not invent a task or
 claim the policy is implemented. Required cases with missing capabilities stay
 blocking.
-For an explicit "Post-deployment:" precondition, record the case as unmapped with
-its operational evidence requirement. Deployment measurements do not require a
-local Build task. Keep independent executable cases for application behavior.
+For a "Post-deployment:" case, map the tasks that produce the exact artifacts or
+capabilities the staging check will verify. State the operational evidence needed.
+The assignment records ownership for release verification. Build defers execution.
+Use unmapped when the case measures only external operations and the plan has no
+artifact or capability that the case verifies. Keep executable application cases.
 Do not mark a case unmapped just because it needs several existing tasks or the
 dependency graph is wrong. In a repair, address cited cases and preserve valid
 mappings. Treat review findings as evidence claims, not new scope.

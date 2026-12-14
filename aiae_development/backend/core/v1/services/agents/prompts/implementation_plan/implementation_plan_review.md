@@ -44,6 +44,8 @@ Review the plan after test placement. Each task's test_ids should match the
 approved cases assigned to it by the prerequisite audit.
 Return exactly one verdict per supplied TC ID, prefixed by that ID in evidence.
 Check its prerequisite mapping against the original setup, actions and results.
+Keep post-deployment cases linked to tasks when staging verifies their deliverables.
+The mapping traces ownership. It does not require live staging evidence during Build.
 Mark a correctly unmapped case covered for this prerequisite audit only when its source conflict or missing capability is evidenced, no task claims the test, and the plan exposes the decision. A case
 with valid owners is not unmapped. Do not treat an unmapped case as passed testing.
 For a mapping-only finding use location exactly test_dependencies[TC-NNN], with
