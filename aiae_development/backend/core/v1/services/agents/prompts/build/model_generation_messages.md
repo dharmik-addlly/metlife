@@ -37,18 +37,24 @@ Verification:
 {exclude_files}
 <!-- /prompt -->
 
-## Audit every correction against current source cite
+## Review changed source
 
+<!-- Purpose: Shows the changed paths and diff excerpt for the current review. -->
 <!-- prompt: review_changed_source -->
 Changed paths since the preceding checked candidate: {paths}
 The following diff is an excerpt. Inspect complete changed code and shared callers as needed before judging current outcomes or regressions.
 {preview}
 <!-- /prompt -->
 
+## Review inherited outcomes
+
+<!-- Purpose: Tells the reviewer which verified outcomes were carried forward. -->
 <!-- prompt: review_inherited_outcomes -->
 The controller verified prior passing outcome evidence on identical application files and reran the cumulative checks. It will carry these outcome rows: {outcome_ids}
 Return outcome rows for the newly requested criteria only. Report any concrete regression or contradiction as a finding even if its previously verified row is outside the requested catalog.
 <!-- /prompt -->
+
+## Audit every correction against current source cite
 
 <!-- Purpose: Requires each correction to be checked against concrete current source. -->
 <!-- prompt: audit_every_correction_against_current_source_cite -->

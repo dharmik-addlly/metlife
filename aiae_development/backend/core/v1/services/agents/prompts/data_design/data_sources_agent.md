@@ -14,6 +14,9 @@ requirements.
   integration with an external system is not application-created merely because its
   connector will be new. Keep new stores' existence missing until executed; this does
   not make their explicitly specified creation work an unresolved business decision.
+  Records provisioned for the new application by a deployment operator are also new
+  application-owned records when the requirements authorize local provisioning. Classify
+  them by the owning system and lifecycle even if provisioning is outside the user interface.
 
 - Create a separate source for each system, interface, file, stream, reference dataset,
   destination, or business-owned object whose identity, owner, direction, access,

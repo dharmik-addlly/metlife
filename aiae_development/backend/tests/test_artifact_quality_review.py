@@ -328,6 +328,42 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                         provider, request, candidate, require_candidate_quotes=True
                     )
 
+    async def test_json_pointer_fragment_keeps_the_quote_at_the_claimed_location(self):
+        candidate = requirements_result(uuid4()).output
+        request = AIRequest("Review", (), (), type(candidate), "test", "v1", "low")
+        scenario = candidate.requirements[0].acceptance_scenarios[0]
+        pointer = "/requirements/0/acceptance_scenarios/0"
+        for path, valid in [(pointer, True), (f"{pointer}/when", False)]:
+            with self.subTest(path=path):
+                review = ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="AC-001",
+                            candidate_location=f"#{path}",
+                            candidate_quote=scenario.then,
+                            status="covered",
+                            explanation="Inspect the acceptance scenario",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                )
+                provider = AsyncMock()
+                provider.generate.return_value = AIResult(
+                    review, "fake", "test", 1, 1, 1, "a" * 64
+                )
+                if valid:
+                    result = await review_artifact(
+                        provider, request, candidate, require_candidate_quotes=True
+                    )
+                    self.assertEqual(result.output.coverage[0].candidate_location, path)
+                    provider.generate.assert_awaited_once()
+                else:
+                    with self.assertRaises(InvalidReviewResponseError):
+                        await review_artifact(
+                            provider, request, candidate, require_candidate_quotes=True
+                        )
+
     async def test_invalid_citations_retain_safe_diagnostics_after_retry_exhaustion(
         self,
     ):

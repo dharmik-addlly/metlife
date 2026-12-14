@@ -55,7 +55,9 @@ including the reason when target_entities is empty. This is required output meta
 - For an `application_created` source with a cited creation-authority quote, confirmed
   mappings describe its explicitly specified new data contract, not an assertion that
   the store already exists. Map stated input fields and generated values to their
-  application-owned destinations. Do not demand production samples for new user input
+  application-owned destinations. The creation quote establishes who creates the source.
+  Use other approved evidence for fields that the creation quote does not enumerate.
+  Do not demand production samples for new user input
   or generated account IDs. Unknown business semantics and external systems remain gaps.
 - Mark target fields required only when an approved requirement or rule requires a
   value; do not infer requiredness from sample population.

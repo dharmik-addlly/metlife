@@ -185,7 +185,9 @@ def _check_repeated_open_questions(request: AIRequest, output: BaseModel) -> Non
 
 
 def _candidate_pointer(location: str) -> str:
-    """Normalize simple absolute or relative indexed paths to JSON Pointer."""
+    """Normalize pointer fragments and simple indexed paths to JSON Pointer."""
+    if location.startswith("#/"):
+        return location[1:]
     path = (
         "$." + location
         if "[" in location and re.match(r"^[A-Za-z_]", location)

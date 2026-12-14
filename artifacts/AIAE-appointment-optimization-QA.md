@@ -126,3 +126,12 @@ The approved input and frozen verification hashes matched the prior baseline. AI
 This QA rerun used **zero provider calls and zero model tokens**. Based on the live benchmark above, token efficiency is rated **8/10 for the overall workflow** and **9/10 for the review path**. The observed **39.3% reduction** applies to the matched review gates. The 25% savings target for a full accepted Build remains unverified.
 
 [Refactored Appointment Register candidate](AIAE-appointment-standard-candidate.zip)
+
+## Fresh project regression
+
+[QA Appointment Register Standards Validation](http://localhost:5186/systems/6828a2cf-b7c0-4f36-97e4-5eedfe81eef6) uses a new local database and the same synthetic Appointment Register scope. The BRD carries forward the approved 45-day window, privacy-safe creation logs, and AKS deployment preferences so the new project can evaluate them from intake. GitHub delivery is disabled for this local QA run.
+
+- A repeat Build check of the frozen candidate passed all 26 tests, including all 18 independent acceptance cases. The PostgreSQL smoke test passed. The repeat check made zero model calls.
+- The live Context Package reached approval without reopening the recorded 45-day decision. The admission API reused identical submissions and rejected changed content under the same idempotency key with HTTP 409.
+- The live Requirements stage recovered automatically and saved the baseline. Its reviewer returned correct quotes with JSON Pointer fragment paths. The validator rejected the paths because of their `#` prefixes. Two formatting retries consumed 32,089 reported tokens and 119.3 seconds of model-request time. The subsequent recovery review consumed 14,239 tokens.
+- AIAE now normalizes these fragment paths before checking the exact citation. A regression verifies that text from a different field is still rejected. All 84 focused review, Requirements, and data-design tests passed, including PostgreSQL integration tests.
