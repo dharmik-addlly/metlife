@@ -2,13 +2,8 @@ import { useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import Drawer from "../../../util/Drawer";
 import { CASE_TONE, casesFor } from "../Requirement/testCasesProgress";
-import {
-  CaseRun,
-  PlanGateBar,
-  PlanRun,
-  useCaseRun,
-  usePlanRun,
-} from "./BuildPlan";
+import { CaseRun, PlanGateBar, PlanRun } from "./BuildPlan";
+import { useCaseRun, usePlanRun } from "./planProgress";
 import {
   CASES_PER_SCENARIO,
   requirements,

@@ -50,7 +50,10 @@ from core.v1.services.build.schemas import (
     PlatformVerificationCase,
     VerificationSuite,
 )
-from core.v1.services.build.structured_generation import generate_checked
+from core.v1.services.build.structured_generation import (
+    checkpoint_rejection_identity,
+    generate_checked,
+)
 from core.v1.services.build.validation import (
     generation_policy_identity,
     validate_files,
@@ -238,6 +241,10 @@ async def _draft_verification(
             provider,
             request,
             check_candidate,
+            repair_checkpoint=checkpoint.with_suffix(".repair.json")
+            if checkpoint
+            else None,
+            regenerate_on_repeat=True,
             review=lambda suite, current: check_verification(
                 provider, current, suite, cases, requirements, profile
             ),
@@ -270,7 +277,7 @@ async def _draft_verification(
         )
     }
 
-    async def check_contract(value: VerificationContract) -> None:
+    def check_contract(value: VerificationContract) -> None:
         """Reject unsupported deferrals; app behavior stays in native acceptance."""
         ids = [row.test_id for row in value.platform_cases]
         owners = baseline_case_links(request.sources)
@@ -321,10 +328,16 @@ async def _draft_verification(
             ),
         )
 
-    contract = (
-        VerificationContract.model_validate_json(contract_path.read_text())
-        if contract_path and contract_path.is_file()
-        else await generate_checked(
+    contract = None
+    if contract_path:
+        try:
+            saved = contract_schema.model_validate_json(contract_path.read_text())
+            check_contract(saved)
+            contract = saved
+        except FileNotFoundError, ValueError:
+            pass
+    if contract is None:
+        contract = await generate_checked(
             provider,
             replace(
                 request,
@@ -350,11 +363,14 @@ async def _draft_verification(
                 ),
             ),
             check_contract,
+            repair_checkpoint=contract_path.with_suffix(".repair.json")
+            if contract_path
+            else None,
+            regenerate_on_repeat=True,
             review=review_contract,
         )
-    )
-    if contract_path:
-        save_snapshot(contract_path, contract)
+        if contract_path:
+            save_snapshot(contract_path, contract)
     shared_contract = "\n\n".join(
         [
             contract.contract,
@@ -457,6 +473,7 @@ async def _draft_verification(
                 check_part,
                 review=review_part,
                 repair_checkpoint=path.with_suffix(".repair.json") if path else None,
+                regenerate_on_repeat=True,
                 max_attempts=5,
             )
             suite = suite.model_copy(
@@ -490,6 +507,7 @@ async def _draft_verification(
     # Give a newly identified partition its own repair opportunity, including
     # findings that first appear after other partitions have been corrected.
     repairs = [0] * len(groups)
+    rejected_assemblies: set[tuple[str, str]] = set()
     while True:
         async with asyncio.TaskGroup() as tasks:
             pending = [
@@ -515,6 +533,12 @@ async def _draft_verification(
         except QualityReviewError as error:
             if checkpoint is None:
                 raise
+            rejection = checkpoint_rejection_identity(
+                checkpoint,
+                json.dumps(combined.model_dump(mode="json"), sort_keys=True),
+                error.detail,
+            )
+            repeated = rejection in rejected_assemblies
             findings = json.loads(error.detail)["findings"]
             affected = []
             for i, selected in enumerate(groups):
@@ -545,12 +569,15 @@ async def _draft_verification(
                         {
                             "candidate": candidate.model_dump(mode="json"),
                             "corrections": [json.dumps({"findings": scoped_findings})],
+                            **({"regenerate": True} if repeated else {}),
                         }
                     ),
                 )
                 path.unlink(missing_ok=True)
             if not affected or any(repairs[i] >= 2 for i in affected):
+                error.rejected_build_checkpoint = rejection
                 raise
+            rejected_assemblies.add(rejection)
             if on_repair:
                 on_repair()
             for i in affected:

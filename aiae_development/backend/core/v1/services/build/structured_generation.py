@@ -59,6 +59,16 @@ def request_digest(request: AIRequest, provider: AIProvider, **scope: object) ->
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
 
+def checkpoint_rejection_identity(
+    checkpoint: Path, candidate_json: str, detail: str
+) -> tuple[str, str]:
+    """Identify the same saved candidate and finding across worker attempts."""
+    return (
+        hashlib.sha256(f"{checkpoint.name}\0{detail}".encode()).hexdigest(),
+        hashlib.sha256(candidate_json.encode()).hexdigest(),
+    )
+
+
 async def generate_checked(
     provider: AIProvider,
     request: AIRequest,
@@ -70,12 +80,27 @@ async def generate_checked(
     max_attempts: int = 3,
     resume_source_repair: bool = False,
     source_observation: Callable[[BaseModel], AIMessage | None] | None = None,
+    regenerate_on_repeat: bool = False,
 ) -> BaseModel:
     """Keep model output, validation and usage accounting consistent across roles."""
     current = request
     corrections: list[str] = []
     rejected = set()
     saved = None
+    regenerate = False
+
+    def fresh_request() -> AIRequest:
+        """Preserve approved inputs and findings without anchoring a new draft."""
+        return replace(
+            request,
+            system_instruction=render_prompt(
+                "build/structured_generation_messages",
+                "regenerate_after_repeated_rejection",
+                request_system_instruction=request.system_instruction,
+                join_corrections="\n".join(dict.fromkeys(corrections)),
+            ),
+        )
+
     if repair_checkpoint:
         # Older workers could leave a partial scratch file on interruption.
         with suppress(FileNotFoundError, json.JSONDecodeError):
@@ -86,25 +111,30 @@ async def generate_checked(
             rejected.add(
                 (json.dumps(saved["candidate"], sort_keys=True), corrections[-1])
             )
-        current = replace(
-            request,
-            system_instruction=render_prompt(
-                "build/structured_generation_messages",
-                "controller_validation_corrections_all_still_apply",
-                request_system_instruction=request.system_instruction,
-                join_corrections="\n".join(dict.fromkeys(corrections)),
-            ),
-            messages=(
-                *request.messages,
-                AIMessage(role="assistant", text=json.dumps(saved["candidate"])),
-                AIMessage(
-                    role="user",
-                    text=render_prompt(
-                        "build/structured_generation_messages",
-                        "resume_the_unfinished_draft_return_a_complete",
+        regenerate = regenerate_on_repeat and saved.get("regenerate") is True
+        current = (
+            fresh_request()
+            if regenerate
+            else replace(
+                request,
+                system_instruction=render_prompt(
+                    "build/structured_generation_messages",
+                    "controller_validation_corrections_all_still_apply",
+                    request_system_instruction=request.system_instruction,
+                    join_corrections="\n".join(dict.fromkeys(corrections)),
+                ),
+                messages=(
+                    *request.messages,
+                    AIMessage(role="assistant", text=json.dumps(saved["candidate"])),
+                    AIMessage(
+                        role="user",
+                        text=render_prompt(
+                            "build/structured_generation_messages",
+                            "resume_the_unfinished_draft_return_a_complete",
+                        ),
                     ),
                 ),
-            ),
+            )
         )
     if saved and saved.get("provider_feedback"):
         current = replace(
@@ -190,12 +220,25 @@ async def generate_checked(
                     detail
                 ]
             corrections.append(detail)
+            switch_strategy = (
+                unchanged_rejection
+                and regenerate_on_repeat
+                and not regenerate
+                and attempt + 1 < max_attempts
+            )
+            regenerate = regenerate or switch_strategy
             if repair_checkpoint:
                 saved = {
                     "candidate": result.output.model_dump(mode="json"),
                     "corrections": corrections,
+                    **({"regenerate": True} if regenerate else {}),
                 }
                 write_text_atomic(repair_checkpoint, json.dumps(saved))
+            if switch_strategy:
+                current = fresh_request()
+                observations = ()
+                attempt += 1
+                continue
             if unchanged_rejection or attempt == max_attempts - 1:
                 if isinstance(error, QualityReviewError):
                     failure = error
@@ -212,16 +255,16 @@ async def generate_checked(
                 else:
                     failure = ProviderUnavailableError("provider_invalid_response")
                 if unchanged_rejection and repair_checkpoint is not None:
-                    failure.rejected_build_checkpoint = (
-                        hashlib.sha256(
-                            f"{repair_checkpoint.name}\0{detail}".encode()
-                        ).hexdigest(),
-                        hashlib.sha256(identity[0].encode()).hexdigest(),
+                    failure.rejected_build_checkpoint = checkpoint_rejection_identity(
+                        repair_checkpoint, identity[0], detail
                     )
                 if failure is error:
                     raise
                 raise failure from error
             attempt += 1
+            if regenerate:
+                current = fresh_request()
+                continue
             if (
                 retry_request is not None
                 and (scoped := retry_request(error)) is not None

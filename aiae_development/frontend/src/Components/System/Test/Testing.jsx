@@ -1,7 +1,4 @@
 import PreviewButton from "../../../util/PreviewButton";
-/* eslint-disable react-refresh/only-export-components --
-   The test run is one screen: the store the lifecycle rail reads lives here
-   beside the view that writes it. */
 import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useDevMode } from "../../../hooks/useDevMode";
@@ -49,22 +46,12 @@ const FIX_STEP_LABELS = {
 };
 
 /**
- * Stage 08 · the demonstration: the feedback recorded and who has said the
- * candidate is ready to package. Kept with the test run the rail reads.
- */
-export const demoProgress = createSessionStore(() => ({
-  feedback: [],
-  signoffs: [],
-  ready: false,
-}));
-
-/**
  * The sandbox test run, kept where the stage rail can read it.
  *
  * Leaving the stage and coming back shows where the run got to, the decision
  * on the failed case survives navigation, and nothing is written to storage.
  */
-export const testingProgress = createSessionStore(() => ({
+const testingProgress = createSessionStore(() => ({
   started: false,
   step: 0,
   done: false,
@@ -81,8 +68,8 @@ const PREPARE_COUNT = testingRun.prepareSteps.length;
 const scenariosFor = (code) =>
   testScenarios.scenarios.filter((scenario) => scenario.req === code);
 
-export const failingScenarioId = testingRun.failingScenario;
-export const issueFixed = (state) =>
+const failingScenarioId = testingRun.failingScenario;
+const issueFixed = (state) =>
   state.issue?.status === "resolved" || state.issue?.status === "accepted";
 
 /** Every requirement checked, in order, with its scenarios and cases. */
@@ -181,7 +168,7 @@ function Stat({ label, value, tone = false }) {
   );
 }
 
-export function StatusChip({ status }) {
+function StatusChip({ status }) {
   if (status === "running") {
     return (
       <span className="tag shrink-0" data-tone="ai">
@@ -590,7 +577,7 @@ function IssuePanel({ state, onApproveFix, onAccept, onRequestDifferent }) {
 }
 
 /** One scenario's evidence: the plan, the cases, and what the development environment saw. */
-export function EvidenceDrawer({ scenario, failed, onClose }) {
+function EvidenceDrawer({ scenario, failed, onClose }) {
   const cases = casesFor(scenario);
 
   return (

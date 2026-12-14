@@ -1036,9 +1036,11 @@ async def _draft_build(
                 for task in PlanningBundle.model_validate_json(planned).plan.tasks
                 if task.task_id == task_scope.task.task_id
             )
-            staging_verification = bool(original_task.test_ids) and set(
-                original_task.test_ids
-            ) <= post_deployment_cases(str(baseline.content)).keys()
+            staging_verification = (
+                bool(original_task.test_ids)
+                and set(original_task.test_ids)
+                <= post_deployment_cases(str(baseline.content)).keys()
+            )
         plan, task_metadata = task_scope.constrain(
             plan, case_ids, staging_verification=staging_verification
         )
@@ -1686,19 +1688,45 @@ async def _draft_build(
                                 / f"{checkpoint}-{state.attempt}.json",
                             )
                         except ProviderUnavailableError as repair_error:
-                            diagnosis = state.diagnoses[-1] if state.diagnoses else None
+                            retry_with_anchors = (
+                                repair_error.error_code == "provider_output_truncated"
+                                or repair_error.rejected_build_checkpoint is not None
+                            )
                             if (
-                                repair_error.error_code != "provider_output_truncated"
+                                not retry_with_anchors
                                 or not state.checks
-                                or state.checks[-1].passed
                                 or state.checks[-1].project_sha256
                                 != files_hash(project.files)
-                                or diagnosis is None
-                                or diagnosis.category != "application"
-                                or diagnosis.model_dump_json() not in state.feedback
                             ):
                                 raise
-                            paths = set(diagnosis.affected_paths)
+                            checked = state.checks[-1]
+                            if checked.passed:
+                                review = state.reviews[-1] if state.reviews else None
+                                if (
+                                    review is None
+                                    or review.attempt != checked.attempt
+                                    or review.project_sha256 != checked.project_sha256
+                                    or review.assessment.verdict != "needs_attention"
+                                    or review.assessment.model_dump_json()
+                                    not in state.feedback
+                                ):
+                                    raise
+                                paths = {
+                                    finding.path
+                                    for finding in review.assessment.findings
+                                    if finding.severity in {"high", "medium"}
+                                }
+                            else:
+                                diagnosis = (
+                                    state.diagnoses[-1] if state.diagnoses else None
+                                )
+                                if (
+                                    diagnosis is None
+                                    or diagnosis.category != "application"
+                                    or diagnosis.model_dump_json() not in state.feedback
+                                ):
+                                    raise
+                                paths = set(diagnosis.affected_paths)
                             if (
                                 not paths
                                 or not paths
@@ -1707,8 +1735,9 @@ async def _draft_build(
                                 raise
                         report(
                             "repair",
-                            "Applying anchored edits to the diagnosed source files",
+                            "Applying focused edits to the source files with findings",
                         )
+                        checked_source = state.checks[-1].project_sha256
                         return await repair_diagnosed_source(
                             provider,
                             replace(current, messages=(*base_messages, feedback)),
@@ -1717,6 +1746,10 @@ async def _draft_build(
                             validate_repair,
                             allowed_tasks=allowed_tasks,
                             protected_paths=protected,
+                            repair_checkpoint=(
+                                workspace
+                                / f"{checkpoint}-{state.attempt}-{checked_source}.json"
+                            ),
                         )
 
                     async def run_coder(
@@ -1885,6 +1918,7 @@ async def _draft_build(
                                 validate_repair,
                                 repair_checkpoint=workspace
                                 / f"source-draft-{state.attempt}.json",
+                                regenerate_on_repeat=True,
                             )
                         )
                         if state.project is None

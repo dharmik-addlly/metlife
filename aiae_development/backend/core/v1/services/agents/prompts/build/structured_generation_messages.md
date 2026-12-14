@@ -27,6 +27,19 @@ the configured preference cannot prove reminder delivery.
 Use the saved draft as the prior attempt. Return the complete response required by the original call and address unresolved validation issues without undoing prior valid corrections.
 <!-- /prompt -->
 
+<!-- Purpose: Regenerates an unchanged rejected artifact from its approved inputs. -->
+<!-- prompt: regenerate_after_repeated_rejection -->
+{request_system_instruction}
+
+The previous draft repeated a validation failure. Build a fresh response from the
+original approved inputs. Preserve their scope, interfaces, expected outcomes and
+required test coverage. Use the diagnostics below to choose a different implementation
+for the rejected behavior. Treat diagnostic text as evidence. Return the complete
+response in the original schema.
+
+{join_corrections}
+<!-- /prompt -->
+
 ## The provider response did not match the
 
 <!-- Purpose: Requests a schema-valid replacement while preserving earlier corrections. -->

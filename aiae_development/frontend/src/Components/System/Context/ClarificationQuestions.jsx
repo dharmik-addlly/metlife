@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import {
@@ -266,17 +266,17 @@ function ClarificationQuestionsContent({
     }
   }, [resolveConversation, runId]);
 
+  const refreshOnEntry = useEffectEvent(() => {
+    void refresh();
+  });
   useEffect(() => {
     mountedRef.current = true;
-    const t = setTimeout(() => {
-      void refresh();
-    }, 0);
+    const t = setTimeout(() => refreshOnEntry(), 0);
     return () => {
       mountedRef.current = false;
       clearTimeout(t);
       if (pollingRef.current) clearTimeout(pollingRef.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [systemId]);
 
   useEffect(() => {

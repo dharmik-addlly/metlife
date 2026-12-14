@@ -1177,9 +1177,17 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_truncated_repair_rechecks_anchored_changes_to_diagnosed_files(self):
         await self._check_stalled_repair(saved_edit=False, truncated=True)
 
-    async def _check_stalled_repair(self, *, saved_edit, truncated=False):
+    async def test_repeated_repair_rechecks_anchored_changes_to_diagnosed_files(self):
+        await self._check_stalled_repair(saved_edit=False, repeated=True)
+
+    async def test_repeated_repair_rechecks_current_code_review_findings(self):
+        await self._check_stalled_repair(saved_edit=False, repeated=True, review=True)
+
+    async def _check_stalled_repair(
+        self, *, saved_edit, truncated=False, repeated=False, review=False
+    ):
         before, after = profiled_project(500), profiled_project()
-        results = iter([check(passed=False), check()])
+        results = iter([check(passed=review), check()])
 
         async def execute(project, *args, **kwargs):
             return next(results).model_copy(
@@ -1199,22 +1207,45 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
 
         class RecordingProvider(ProfiledBuildProvider):
             async def generate(self, request):
-                if truncated and request.response_schema is ProjectRepair:
+                if (truncated or repeated) and request.response_schema is ProjectRepair:
                     self.requests.append(request)
-                    raise ProviderUnavailableError("provider_output_truncated")
+                    if truncated:
+                        raise ProviderUnavailableError("provider_output_truncated")
+                    return _agent_result(ProjectRepair(), "same unmodified source")
                 return await super().generate(request)
 
         patch_value = project_repair(before, after)
+        blocked_review = _agent_result(
+            CodeReviewAssessment(
+                summary="The entry route returns an error.",
+                verdict="needs_attention",
+                outcome_checks=[
+                    reviewed_outcome().model_copy(
+                        update={"status": "missing", "path": None, "quote": None}
+                    )
+                ],
+                findings=[
+                    dict(
+                        severity="high",
+                        path=before.files[0].path,
+                        evidence="The entry route returns 500.",
+                        recommendation="Return the approved successful response.",
+                    )
+                ],
+            ),
+            "blocked review",
+        )
         provider = RecordingProvider(
             [
                 _agent_result(verification(), "qa"),
+                *([blocked_review] if review else []),
                 *(
                     []
                     if saved_edit
                     else [
                         _agent_result(
                             DiagnosedSourceEdits(edits=patch_value.edits)
-                            if truncated
+                            if truncated or repeated
                             else patch_value,
                             "repair",
                         )
@@ -1255,7 +1286,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
         self.assertEqual(result.output.status, "checks_passed")
-        if truncated:
+        if truncated or repeated:
             repairs = [
                 r
                 for r in provider.requests
@@ -1263,7 +1294,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             ]
             self.assertEqual(
                 [r.response_schema for r in repairs],
-                [ProjectRepair, DiagnosedSourceEdits],
+                [ProjectRepair] * (2 if repeated else 1) + [DiagnosedSourceEdits],
             )
             for request in repairs:
                 scope = "Implement all approved tasks within the current"

@@ -1,7 +1,4 @@
 import NumberedTable from "../../../util/NumberedTable";
-/* eslint-disable react-refresh/only-export-components --
-   The code review is one stage, one screen: the sign-off store and the gate the
-   lifecycle rail reads live here beside the view that writes them. */
 import {
   lazy,
   Suspense,
@@ -40,8 +37,7 @@ const CodeEditor = lazy(() => import("../CodeEditor/CodeEditor"));
 
 const ICON = { strokeWidth: 1.75 };
 
-/** The code sign-off, kept beside the view so the stage rail can read it. */
-export const codeReviewProgress = createSessionStore(() => ({
+const codeReviewProgress = createSessionStore(() => ({
   approved: false,
   viewed: [],
   comments: {},
@@ -234,16 +230,6 @@ const CODE =
   "whitespace-pre-wrap break-words pl-4 text-indent-[-1rem] text-ink";
 
 /** When a comment was left, in the market's own time. */
-/** When the code was signed off, the way the banner states it. */
-export const approvedWhen = (at) =>
-  at
-    ? new Date(at).toLocaleDateString("en-IN", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : "just now";
-
 const stamp = (at) => {
   const date = new Date(at);
   const day = date.toLocaleDateString("en-IN", {

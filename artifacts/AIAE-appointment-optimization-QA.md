@@ -187,3 +187,36 @@ The cancellation left the resumed Build without a candidate at approval. The run
 - The backend lint sweep found a missing import in the staging-only Build task path. That path can now parse the original task assignment and retain the cumulative local suite while deferring staging evidence. The remaining Ruff findings were corrected without suppressions.
 - The focused suites passed, including 31 PostgreSQL-backed worker and failure tests. The 49 repair and verification tests also passed in 20 randomized orders. The offline Chromium smoke test verified import, launch and reload in the pinned Build image.
 - The first full backend regression found five failures. The fixed-runtime test still expected an unnecessary provider call. The pending-Prototype test accessed an expired ORM object after a rejected request rolled back its savepoint. The remaining failures were prompt and code-documentation consistency checks. The full rerun passed **1,476 tests**, with **51 skipped**. Ruff and the Git diff check passed.
+
+### Follow-up audit
+
+The saved-draft repeat guard originally covered structural validation failures. An identical quality-review rejection could still reach the generic Build retry path without a stable fingerprint. The follow-up fix retains the original review findings and attaches the same candidate and rejection fingerprints after a restart. The mocked replay, 89 focused tests, two PostgreSQL worker tests and 13 offline Chromium and native quality-gate tests passed. The remaining release evidence is a completed, same-scope live Build with measured provider usage. Azure staging and repository delivery are separate checks and were outside the cancelled run.
+
+### Backend and frontend debt audit
+
+- Shared verification contracts and small acceptance suites now resume from saved candidates and findings. A cached contract still has to satisfy the original case ownership, timing and runtime requirements. An unreadable or invalid snapshot is regenerated.
+- The assembled-suite review stops repairing the exact same candidate for the exact same finding. In the three-case fixture, two affected partitions receive one repair before the unchanged rejection is recognized. The regression verifies that a changed suite or new scoped finding can still proceed.
+- Removed the unused Plan API scaffold, unused UI exports and four frontend source lint suppressions. Clarification refresh reads current state at project entry. The retained Plan simulation computes its fixed case steps once. Protected dashboard routes load on demand. The compressed entry JavaScript chunk fell from 217.53 KB to 122.04 KB. The editor and project layout still contain larger on-demand chunks.
+- Full backend regression passed 1,478 tests with 51 skipped. All 36 targeted tests passed in each of 20 shuffled runs. Frontend lint, production compilation, 76 unit tests and 12 mocked browser tests passed. Two browser timeouts during an overlapping backend run passed in isolation and in the complete browser suite after the backend run finished.
+- Local checks used mocked model responses. The latest measured end-to-end workflow remains 7,394,853 reported tokens, with a provisional efficiency rating of 6/10. A fresh live run must reach Build review before the new optimizations can be rated end to end.
+
+### Automatic recovery after a repeated failure
+
+- When an eligible verification or source draft repeats the same rejection, AIAE can regenerate within its existing attempt allowance. The new request retains the original approved inputs, output schema and validation findings and omits the rejected response. The chosen recovery mode is saved with the checkpoint. The assembled-suite path applies this alternative only to partitions identified by the review.
+- A repeated or truncated source patch can give way to focused edits on files cited in the diagnosis or the current code review. The saved check must match the current source. The edit remains subject to task ownership, protected paths, the frozen tests and independent review.
+- The focused regression replayed a rejected verification contract across worker attempts, regenerated affected acceptance partitions and recovered repeated source patches after both failed native checks and adverse code review. No live model or deployment action was used. Project approval rules continue to govern the passing candidate.
+- The full backend suite passed 1,480 tests with 51 skipped. A separate offline Docker test repaired a failing candidate and passed the frozen acceptance tests with the same runtime and test hashes.
+
+## Live automatic recovery QA
+
+[QA Appointment Register Recovery](http://localhost:5188/systems/9805818f-264d-49ba-8b6c-c46cdc48a277) uses a fresh database, workspace and candidate source. The same synthetic business requirements and recorded decisions serve as the QA baseline. The run uses the normal application gates through Build review. GitHub delivery is disabled.
+
+| Check | Expected result | Observed result | Status |
+| --- | --- | --- | --- |
+| Intake and source upload | Create the QA project and attach its BRD | HTTP 201 for both operations | Pass |
+| Duplicate project key | Reject an existing active key | HTTP 409 | Pass |
+| Worker admission | Start Context and reuse an identical submission | HTTP 202 and the same run ID on replay | Pass |
+| Changed submission with the same key | Reject changed command contents | HTTP 409 | Pass |
+| Context through Build review | Preserve scope and pass all mandatory native cases | Context generation started | In progress |
+
+Context run `66ee4b84-b580-41a9-b19d-12ec3a277203`. Evidence includes stage events, artifact IDs and checksums, retry classifications, Build check receipts and reported provider usage. Approvals in this exercise are performed as the synthetic QA reviewer. A technical recovery requiring a manual retry will be recorded separately from those approvals.
