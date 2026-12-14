@@ -8,8 +8,10 @@ import ast
 import json
 import re
 from collections.abc import Awaitable, Callable, Iterable
+from contextlib import suppress
 from dataclasses import replace
 from inspect import isawaitable
+from pathlib import Path
 
 from defusedxml.ElementTree import fromstring
 
@@ -20,6 +22,7 @@ from core.v1.services.agents.prompts import (
     render_prompt,
 )
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.editing import ProjectRepair
 from core.v1.services.build.model_generation import check_feedback
 from core.v1.services.build.schemas import (
@@ -30,6 +33,8 @@ from core.v1.services.build.schemas import (
     VerificationSuite,
 )
 from core.v1.services.build.source_evidence import SourceEvidence
+from core.v1.services.build.structured_generation import request_digest
+from core.v1.services.build.validation import files_hash
 from core.v1.services.build.verification_generation import verification_context
 
 
@@ -271,6 +276,7 @@ async def diagnose_failure(
     *,
     check_repair: Callable[[ProjectRepair], Awaitable[None] | None] | None = None,
     verification_revision: VerificationRevision | None = None,
+    cache_root: Path | None = None,
 ) -> BuildDiagnosis:
     """Validate source citations; keep retry/stop/edit policy outside model control."""
     if missing := _missing_verifier_imports(result, verification):
@@ -361,7 +367,22 @@ async def diagnose_failure(
                 ),
             ),
         )
-    check_context = check_feedback(result.model_copy(update={"test_reports": {}}))
+    check_data = json.loads(
+        check_feedback(result.model_copy(update={"test_reports": {}}))
+    )
+    check_data.pop("attempt")
+    check_data.pop("latency_ms")
+    diagnostic_lines = []
+    for line in check_data["log"].splitlines():
+        if line.startswith("AIAE_STEP_RESULT="):
+            with suppress(ValueError, TypeError):
+                step = json.loads(line.partition("=")[2])
+                if isinstance(step, dict):
+                    step.pop("latency_ms", None)
+                    line = "AIAE_STEP_RESULT=" + json.dumps(step, sort_keys=True)
+        diagnostic_lines.append(line)
+    check_data["log"] = "\n".join(diagnostic_lines)
+    check_context = json.dumps(check_data, sort_keys=True)
     failure_context = json.dumps(failures)
     evidence = SourceEvidence(
         project, verification=() if combined else verification.files
@@ -379,39 +400,59 @@ async def diagnose_failure(
     source_context = evidence.initial_context(
         (), diagnostics=diagnostics, failing_tests=result.failed_test_names
     )
-    return await evidence.generate(
-        provider,
-        replace(
-            verification_context(request, include_visual_reference=combined),
-            response_schema=DiagnosedRepair if combined else BuildDiagnosis,
-            model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
-            thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-            system_instruction=load_agent_prompt(AgentPromptName.BUILD_DIAGNOSIS)
-            + (
-                "\n"
-                + load_agent_prompt(AgentPromptName.BUILD_REPAIR)
-                + "\n\n"
-                + load_agent_prompt(AgentPromptName.BUILD_DIAGNOSIS_REPAIR)
-                if combined
-                else ""
-            ),
-            messages=(
-                *request.messages[1:],
-                *revision_messages,
-                AIMessage(
-                    role="user",
-                    text=render_prompt(
-                        "build/diagnosis_messages",
-                        "current_source",
-                        prompt_project_project=source_context,
-                        verification_metadata=verification.model_dump_json(
-                            exclude={"files"}
-                        ),
-                        check_feedback_result=check_context,
-                        dumps_failures=failure_context,
+    diagnosis_request = replace(
+        verification_context(request, include_visual_reference=combined),
+        response_schema=DiagnosedRepair if combined else BuildDiagnosis,
+        model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        system_instruction=load_agent_prompt(AgentPromptName.BUILD_DIAGNOSIS)
+        + (
+            "\n"
+            + load_agent_prompt(AgentPromptName.BUILD_REPAIR)
+            + "\n\n"
+            + load_agent_prompt(AgentPromptName.BUILD_DIAGNOSIS_REPAIR)
+            if combined
+            else ""
+        ),
+        messages=(
+            *request.messages[1:],
+            *revision_messages,
+            AIMessage(
+                role="user",
+                text=render_prompt(
+                    "build/diagnosis_messages",
+                    "current_source",
+                    prompt_project_project=source_context,
+                    verification_metadata=verification.model_dump_json(
+                        exclude={"files"}
                     ),
+                    check_feedback_result=check_context,
+                    dumps_failures=failure_context,
                 ),
             ),
         ),
-        validate_response,
     )
+    cache = None
+    if cache_root is not None and not result.timed_out and result.executor_sha256:
+        digest = request_digest(
+            diagnosis_request,
+            provider,
+            policy="failure-diagnosis-v1",
+            repair=combined,
+            source=files_hash(project.files),
+            suite=files_hash(verification.files),
+        )
+        cache = cache_root / "failure-diagnoses" / (digest + ".json")
+        with suppress(OSError, ValueError):
+            cached = BuildDiagnosis.model_validate_json(cache.read_text())
+            validate(cached)
+            if cached.category in {"application", "verification"}:
+                return cached
+    diagnosis = await evidence.generate(provider, diagnosis_request, validate_response)
+    if cache is not None and diagnosis.category in {"application", "verification"}:
+        with suppress(OSError):
+            save_snapshot(
+                cache,
+                BuildDiagnosis.model_validate(diagnosis.model_dump(exclude={"repair"})),
+            )
+    return diagnosis

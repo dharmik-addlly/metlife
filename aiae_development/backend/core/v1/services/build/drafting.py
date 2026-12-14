@@ -729,6 +729,7 @@ async def _review_build_attempt(
     workspace: Path,
     save: Callable[[], None],
     revision_review: RevisionReviewScope | None = None,
+    previous_candidate: BuildBundle | None = None,
 ) -> bool:
     """Review the exact latest checked source, reusing only an equivalent pass."""
     result = state.checks[-1]
@@ -771,6 +772,7 @@ async def _review_build_attempt(
             ),
             cache_root=workspace.parent,
             prior_assessment=previous,
+            **({"previous": previous_candidate} if previous_candidate else {}),
         )
         prior_count = sum(r.attempt == result.attempt for r in state.reviews)
         state.reviews.append(review)
@@ -1976,6 +1978,7 @@ async def _draft_build(
                         evidence.review_messages,
                         workspace,
                         save,
+                        previous_candidate=previous,
                         **(
                             {"revision_review": task_scope.revision_review}
                             if task_scope and task_scope.revision_review
@@ -2067,6 +2070,7 @@ async def _draft_build(
                     state.project,
                     result,
                     verification,
+                    cache_root=settings.AIAE_BUILD_ROOT,
                     verification_revision=verification_revisions[-1]
                     if verification_revisions
                     else None,

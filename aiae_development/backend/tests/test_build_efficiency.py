@@ -867,6 +867,58 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(diagnosis.affected_paths, [protected_path])
         self.assertNotIn("source_requests", diagnosis.model_dump())
 
+    async def test_reuses_diagnosis_only_for_identical_failure(
+        self,
+    ):
+        candidate = project()
+        request = initial_request(build_evidence())
+        failed = check(passed=False).model_copy(
+            update={
+                "project_sha256": files_hash(candidate.files),
+                "executor_sha256": "executor-fingerprint",
+                "log": (
+                    "app.py:3: invalid source\n"
+                    'AIAE_STEP_RESULT={"exit_code":1,"latency_ms":10}'
+                ),
+            }
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            BuildDiagnosis(
+                category="application",
+                explanation="Invalid source.",
+                evidence="The check reported app.py:3.",
+                affected_paths=["app.py"],
+            ),
+            "diagnosis",
+        )
+        with TemporaryDirectory() as directory:
+
+            async def assess(result):
+                return await diagnose_failure(
+                    provider,
+                    request,
+                    candidate,
+                    result,
+                    verification(),
+                    cache_root=Path(directory),
+                )
+
+            first = await assess(failed)
+            retry = failed.model_copy(
+                update={
+                    "attempt": 2,
+                    "latency_ms": 30,
+                    "log": failed.log.replace('"latency_ms":10', '"latency_ms":20'),
+                }
+            )
+            self.assertEqual(await assess(retry), first)
+            self.assertEqual(provider.generate.await_count, 1)
+            await assess(
+                retry.model_copy(update={"log": "app.py:4: different failure"})
+            )
+            self.assertEqual(provider.generate.await_count, 2)
+
     async def test_non_application_diagnosis_cannot_smuggle_a_source_patch(self):
         result = DiagnosedRepair(
             category="environment",

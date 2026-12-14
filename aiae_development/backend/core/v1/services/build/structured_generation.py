@@ -8,7 +8,7 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from dataclasses import replace
+from dataclasses import asdict, replace
 from inspect import isawaitable
 from pathlib import Path
 from time import perf_counter
@@ -28,6 +28,35 @@ from core.v1.services.build.schemas import GenerationFeedback, ModelCall
 from core.v1.services.requirements.case_baseline import case_sections
 from utils.v1.atomic_files import write_text_atomic
 from utils.v1.errors import ProviderUnavailableError, SavedBuildRepairError
+
+
+def request_digest(request: AIRequest, provider: AIProvider, **scope: object) -> str:
+    """Bind scratch reuse to exact request evidence without storing raw inputs."""
+    identity = {
+        "scope": scope,
+        "provider": type(provider).__module__ + "." + type(provider).__qualname__,
+        "model": request.model,
+        "thinking": request.thinking_level,
+        "version": request.prompt_version,
+        "schema": request.response_schema.model_json_schema(),
+        "instruction": request.system_instruction,
+        "messages": [asdict(message) for message in request.messages],
+        "sources": [
+            (
+                str(source.artifact_id),
+                source.category,
+                source.display_name,
+                source.media_type,
+                hashlib.sha256(
+                    source.content.encode()
+                    if isinstance(source.content, str)
+                    else source.content
+                ).hexdigest(),
+            )
+            for source in request.sources
+        ],
+    }
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
 
 async def generate_checked(

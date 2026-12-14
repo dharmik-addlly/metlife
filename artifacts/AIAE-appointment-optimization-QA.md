@@ -96,3 +96,19 @@ Provider observations include actual follow-up requests made during the flow. Re
 | AKS deployment evidence | The revised package contains the workload, internal service, ingress policy, migration job, Key Vault workload identities and staging smoke command. Eight resources rendered successfully through Kustomize. Azure CLI listed no AKS clusters in the configured subscription, and no Kubernetes context was present. Live deployment and the Azure smoke test remain pending an authorized staging target. |
 
 [Corrected Appointment Register AKS package](AIAE-appointment-aks-candidate.zip)
+
+## Same-scope review token benchmark
+
+The replay used the saved, synthetic Appointment Register Build source, approved evidence, frozen verification suite and actual check results. Both control and optimized reviews used `gemini-3.6-flash` with high review thinking. For the paired comparison, Tasks 3 and 4 used the same accepted predecessor evidence and retained their original UI screenshots. Both review paths accepted all 90 outcomes across those two gates. The optimized path carried 65 validated outcome rows and asked the model to assess the remaining 25. The replay ran code review only. Source generation and native checks were outside the measured interval.
+
+| Metric | Full-review control | Scoped cold review | Exact warm replay |
+| --- | ---: | ---: | ---: |
+| Provider calls | 7 | 5 | 0 |
+| Input tokens | 447,397 | 274,793 | 0 |
+| Output tokens | 10,924 | 3,228 | 0 |
+| Total reported tokens | 458,321 | 278,021 | 0 |
+| Elapsed review time | 97.04 s | 66.59 s | 0.03 s |
+
+The paired cold reviews used **39.3% fewer total tokens** and took **31.4% less time**. Exact warm replay revalidated the stored assessments against current source and citations without a model call. Changes to application source, governing evidence, or visual captures force a full review. Separate regressions verified that changed source, a newly reported blocker, incomplete outcome citations, and changed diagnostics still require fresh work. The latest focused suite completed 135 tests with 2 skipped.
+
+In a broader exploratory replay of all five gates, the control cleared five, the optimized cold run cleared three, and the warm run cleared four. The different verdicts prevent a like-for-like cost-per-accepted-Build comparison. One scoped review surfaced missing creation audit events in Task 2 and kept that gate open. The 25% end-to-end cost target remains unverified. These measurements support the review optimization and do not quantify a full Build run or a billing reduction.

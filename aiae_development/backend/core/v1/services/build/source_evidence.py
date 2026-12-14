@@ -147,8 +147,20 @@ class SourceEvidence:
                 ]
             }
         )
-        source_size = sum(len(file.content) for file in searchable.files)
-        request_size = sum(len(message.text) for message in request.messages)
+        source_size = sum(
+            len(file.content) + 6 * self.line_counts[file.path]
+            for file in searchable.files
+        )
+        fixed_context_size = (
+            len(request.system_instruction)
+            + sum(len(message.text) for message in request.messages)
+            + sum(
+                len(source.content)
+                for source in request.sources
+                if isinstance(source.content, str)
+            )
+        )
+        request_size = fixed_context_size
         replayed = 0
         expanded = False
 
@@ -206,13 +218,12 @@ class SourceEvidence:
                 observations=json.dumps(observations, ensure_ascii=False),
             )
             request_size += len(observation)
-            if observations and (
-                not replayed or replayed + request_size <= source_size
-            ):
+            if observations and replayed + request_size <= source_size:
                 replayed += request_size
                 return AIMessage(role="user", text=observation)
-            # Once repeated requests cost as much as sending the source, use the
-            # original complete source scope once and finish the assessment.
+            # Include the evidence resent with each request in the comparison.
+            # Large fixed context makes several short reads more expensive than
+            # one wider source read, even on the first continuation.
             expanded = True
             return AIMessage(
                 role="user",

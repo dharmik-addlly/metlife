@@ -39,6 +39,17 @@ Verification:
 
 ## Audit every correction against current source cite
 
+<!-- prompt: review_changed_source -->
+Changed paths since the preceding checked candidate: {paths}
+The following diff is an excerpt. Inspect complete changed code and shared callers as needed before judging current outcomes or regressions.
+{preview}
+<!-- /prompt -->
+
+<!-- prompt: review_inherited_outcomes -->
+The controller verified prior passing outcome evidence on identical application files and reran the cumulative checks. It will carry these outcome rows: {outcome_ids}
+Return outcome rows for the newly requested criteria only. Report any concrete regression or contradiction as a finding even if its previously verified row is outside the requested catalog.
+<!-- /prompt -->
+
 <!-- Purpose: Requires each correction to be checked against concrete current source. -->
 <!-- prompt: audit_every_correction_against_current_source_cite -->
 Audit application corrections against current application source. The independent fixture reviewer owns corrections to frozen acceptance files. Cite file paths and short source evidence in the summary. Report unclosed corrections as findings. State whether each is contradicted by the observed source or remains open for missing evidence. Folder names, prior reviews, developer assertions and finite passing test counts cannot prove closure.
