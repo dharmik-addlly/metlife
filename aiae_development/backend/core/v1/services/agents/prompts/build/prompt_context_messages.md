@@ -39,6 +39,16 @@ An entry alone establishes execution. Exercise the observable public behavior
 under the available configuration.
 <!-- /prompt -->
 
+<!-- Purpose: Supplies the browser capabilities of the provisioned isolated runner. -->
+<!-- prompt: isolated_browser_acceptance -->
+The selected offline QA image already provisions `playwright.sync_api` and
+headless Chromium. Use them against `AIAE_ACCEPTANCE_URL` when a case requires
+browser behavior. Keep a real browser reload and a post-reload UI assertion
+when the approved case requires them. HTTP requests can set up test data.
+Use this runtime contract to assess dependency availability, including when an
+earlier finding claimed that Playwright was unavailable.
+<!-- /prompt -->
+
 <!-- Purpose: Distinguishes candidate integration evidence in the isolated runner from live service verification. -->
 <!-- prompt: external_service_evidence -->
 Native checks run without outbound network access or the host's live service credentials.

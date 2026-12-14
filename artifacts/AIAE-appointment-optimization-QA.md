@@ -149,9 +149,29 @@ This QA rerun used **zero provider calls and zero model tokens**. Based on the l
 
 [QA Appointment Register Clean Regression](http://localhost:5187/systems/926d32ba-2361-4538-b468-db43558fa0ba) started in a new local database with the same synthetic business scope and the decisions already recorded for date, account provisioning, sessions, request IDs, and staging ownership. It uses a new Build workspace. The prior run, its artifacts, and its token measurements remain available.
 
-The fresh admission returned HTTP 202. An identical submission returned the same run ID, and a changed submission under the same key returned HTTP 409. Context run `965677a7-74e0-4094-8f69-0dd94a070720` reached approval on its first attempt without reopening the recorded decisions. Requirements run `f901f61e-5845-49be-930d-54d2b7b5fbcf` is in progress. The clean Build outcome and token totals are pending.
+The fresh admission returned HTTP 202. An identical submission returned the same run ID, and a changed submission under the same key returned HTTP 409. Context run `965677a7-74e0-4094-8f69-0dd94a070720` reached approval on its first attempt without reopening the recorded decisions. Local Build run `7a6b3b7a-2fa2-4945-94e2-5ca784bce6d3` started from the approved plan. GitHub delivery is disabled.
 
 - Requirements, Field Mapping, Data Flow, and ER all reached approval. The source catalog correctly identifies the local account store, appointment store, and log stream as application-created. Field Mapping found all seven requirements feasible with no open questions.
 - Architecture revision 2 adds the VNet as a visible map component. Test Cases passed without a manual edit. The baseline has 26 cases, with 24 mandatory for local Build and TC-024 held for real Azure staging. Application logging, local operation without Azure credentials, and code structure remain in scope for local QA.
 - Prototype initially failed after 23 recorded model calls. A further retry used five calls and failed. An offline replay located a missing JavaScript statement separator at the exact script line and column. The next retry preserved the saved draft and used a syntax-only request with the HTML and parser diagnostic. That call used 11,781 input and 136 output tokens. Other corrections and independent review remained in scope. The seven-call retry reached approval and saved Prototype revision 1.
 - Story planning also spent one review retry on requirement-ID JSONPath selectors whose quotes were present. AIAE now resolves the supported selector to exactly one story or requirement before verifying the quote at the cited field. The regression keeps cross-story quotes invalid. This change was verified locally after the clean run's Requirements step.
+- Synthetic Data and Planning passed. The plan assigns all 26 cases to six tasks, covers all seven requirements, and verified the checksums for all nine approved inputs. Build reused the approved React and FastAPI runtime profile and started without reopening recorded decisions.
+- The first Build stopped before saving a task artifact. The assembled suite reviewer incorrectly claimed Playwright was unavailable and asked the generator to replace browser steps with HTTP. The resulting change conflicted with TC-016's approved browser-reload step. The code check rejected that change, and automatic retries repeated the conflict. The pinned React and FastAPI image passed an offline Playwright import, Chromium launch and page reload. The shared generation and review instructions now state the provisioned browser capability. All 47 focused tests passed. Build resumed through the normal retry action on the same project as run `6fd75f47-73f3-41f4-bf3f-2f3e4b5a3ff9`.
+
+### Mid-run token comparison
+
+| QA run | Model calls | Input tokens | Output tokens | Total reported tokens | Outcome at measurement |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Earlier completed QA | 201 | 6,852,675 | 379,869 | 7,232,544 | Reached Build review |
+| Previous cancelled QA | 184 | 6,402,014 | 410,833 | 6,812,847 | Cancelled during Build |
+| Clean regression through Planning | 86 | 2,795,676 | 241,982 | 3,037,658 | Plan approved and Build started |
+| Clean regression through first Build attempt | 140 | 4,820,676 | 343,974 | 5,164,650 | Build stopped during verification |
+
+Prototype accounts for 1,810,925 reported tokens. The provisional workflow rating is 6/10 based on measured pre-Build use and the recorded recovery calls. Adding the earlier Build's measured spend of 4,931,952 tokens puts the benchmark near 8 million total tokens. The current Build's scope and generated tests differ from the earlier baseline. Reported usage includes cached input and cannot establish a billing reduction.
+
+### Why the workflow cost rose
+
+- Through Planning, reported usage rose from 2,300,592 to 3,037,658 tokens. Prototype alone rose from 875,768 to 1,810,925 tokens. The revision count rose from 8 to 24, and median revision input rose from 36,713 to 50,876 tokens. Savings in other early stages partially offset this. The precise syntax repair reduced one request to 11,917 tokens. Later behavioral corrections still used broader evidence.
+- At the 7,248,568-token snapshot, Build had used 4,210,910 tokens across its two runs. Suite generation, independent artifact review and shared contract generation accounted for 2,832,434 tokens across 79 calls. The initial run's false dependency finding caused generation to alternate between browser coverage and HTTP-only coverage. The resumed run cleared the suite review after the browser contract fix and reached application checks.
+- The resumed code candidate's first check failed before acceptance execution. ESLint and TypeScript rejected unsafe input handling and event wiring, and mypy found conflicting Python module paths. These are candidate source defects. Repair and real rechecks are required before those checks can pass.
+- The 39.3% reduction and zero-call replay came from matched code-review measurements earlier in this report. The clean run exercised the other workflow stages and includes failed drafts, broader reviews and both Build attempts.

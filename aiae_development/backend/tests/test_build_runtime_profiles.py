@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 from pydantic import ValidationError
 
-from config.v1.build_config import BuildConfig
+from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.build.model_generation import visual_review_sources
 from core.v1.services.build.native_contract import native_evidence
@@ -18,6 +18,7 @@ from core.v1.services.build.profile_harness import (
     capture_review_image,
     launch_review_browser,
 )
+from core.v1.services.build.prompt_context import native_acceptance_instruction
 from core.v1.services.build.runner import DockerBuildRunner
 from core.v1.services.build.runtime_selection import (
     initial_request,
@@ -77,6 +78,22 @@ class RuntimeContractTests(unittest.TestCase):
         self.assertIn("AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR", isolated)
         self.assertNotIn("## In-process acceptance", isolated)
         self.assertNotIn("AIAE_PROJECT_DIR", isolated)
+
+    def test_independent_review_gets_the_isolated_browser_capability(self):
+        """The shared evidence boundary reflects the selected verifier image."""
+        for runtime_id in ("react-fastapi", "python-browser"):
+            with self.subTest(runtime=runtime_id):
+                profile = BuildConfig(
+                    AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / f"{runtime_id}.json",
+                    AIAE_BUILD_PROFILES=[],
+                ).AIAE_BUILD_PROFILES[0]
+                boundary = native_acceptance_instruction(profile)
+                self.assertIn("already provisions `playwright.sync_api`", boundary)
+                self.assertIn("post-reload UI assertion", boundary)
+        self.assertNotIn(
+            "playwright.sync_api",
+            native_acceptance_instruction(native_profile("python-pytest")),
+        )
 
     def test_visual_browser_retries_only_a_native_startup_crash_once(self):
         chromium = Mock()

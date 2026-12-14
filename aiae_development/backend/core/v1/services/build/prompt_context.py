@@ -31,6 +31,10 @@ def native_acceptance_instruction(profile: BuildRuntimeProfile) -> str:
         boundary = render_prompt(
             "build/prompt_context_messages", "in_process_acceptance"
         )
+    if profile.acceptance_server and profile.id in {"react-fastapi", "python-browser"}:
+        boundary += "\n\n" + render_prompt(
+            "build/prompt_context_messages", "isolated_browser_acceptance"
+        )
     return (
         boundary
         + "\n\n"
