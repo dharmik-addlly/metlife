@@ -100,6 +100,10 @@ Apply only categories relevant to the approved project:
 - Due-date fixtures: compute ordinary future and backdated request values from the
   same runtime clock used by the application. Reuse each computed value in its
   assertions. Use a calendar literal only when the approved case pins that date.
+- Event timestamps: where acceptance requires a particular time zone, verify both
+  the event instant and its representation in that zone. Compare the observed
+  timestamp with the independently known event time or a runner-supplied clock.
+  A matching zone label or offset by itself does not prove a correct conversion.
 - Infrastructure/integrations: the provisioned validation tools and actual boundary
   behavior. Missing external services remain explicit blockers; stubs are not proof
   of real integration behavior.

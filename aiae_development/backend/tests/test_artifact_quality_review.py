@@ -203,6 +203,17 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                 "First rule",
                 "/implementation_details/0/detail",
             ),
+            (
+                "candidate-for-review.json#/requirements/0/description",
+                "First outcome",
+                "/description",
+            ),
+            ("approved-input.json#/requirements/0/description", "First outcome", None),
+            (
+                "candidate-for-review.json#/requirements/0/description",
+                "Second outcome",
+                None,
+            ),
             ("REQ-001.description", "First outcome", "/description"),
             ("REQ-001-SC-01.then", "First result", "/acceptance_scenarios/0/then"),
             ("REQ-001/implementation_details/0", "Second rule", None),

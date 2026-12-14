@@ -60,8 +60,13 @@ class BuildReadinessTests(unittest.IsolatedAsyncioTestCase):
             0
         ].implementation_choice = "Production single sign-on is approved."
 
-        async def generate(_provider, request, check, *, review):
+        async def generate(_provider, request, check, *, review, regenerate_on_repeat):
             catalog = json.loads(request.sources[-1].content)
+            self.assertTrue(regenerate_on_repeat)
+            self.assertNotIn("approved_evidence_references", catalog)
+            self.assertNotIn(
+                "synthetic_dataset", {source.category for source in request.sources}
+            )
             self.assertNotIn(
                 "recorded_project_decisions",
                 {source.category for source in request.sources},

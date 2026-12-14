@@ -206,17 +206,6 @@ async def _assess_catalog(
         if answers.keys() == catalog.keys()
         else {str(reply.id): reply for reply in evidence.prior_owner_replies}
     )
-    references = {
-        "EVI-"
-        + hashlib.sha256((str(source.artifact_id) + line).encode()).hexdigest()[:16]: {
-            "artifact_id": str(source.artifact_id),
-            "quote": line,
-        }
-        for source in request.sources
-        if source.category in {"context_package", "requirement_baseline"}
-        for raw in str(source.content).splitlines()
-        if len(line := raw.strip()) > 40 and not line.startswith("#")
-    }
     catalog_text = json.dumps(
         {
             "decisions": catalog,
@@ -235,7 +224,6 @@ async def _assess_catalog(
                 }
                 for row in sorted(tasks.values(), key=lambda task: task.task_id)
             ],
-            "approved_evidence_references": references,
             **(
                 {
                     "optional_tests_on_approved_hold": [
@@ -260,9 +248,29 @@ async def _assess_catalog(
                 "repository_baseline",
                 "build_task_scope",
                 "recorded_project_decisions",
+                "synthetic_dataset",
             }
         ),
     )
+    references: dict[str, dict[str, str]] = {}
+    annotated_sources = []
+    for source in scoped.sources:
+        if source.category not in {"context_package", "requirement_baseline"}:
+            annotated_sources.append(source)
+            continue
+        lines = []
+        artifact_id = str(source.artifact_id)
+        for line in str(source.content).splitlines():
+            quote = line.strip()
+            if len(quote) > 40 and not quote.startswith("#"):
+                key = (
+                    "EVI-"
+                    + hashlib.sha256((artifact_id + quote).encode()).hexdigest()[:16]
+                )
+                references[key] = {"artifact_id": artifact_id, "quote": quote}
+                line = f"[{key}] {line}"
+            lines.append(line)
+        annotated_sources.append(replace(source, content="\n".join(lines)))
     current = replace(
         scoped,
         system_instruction=load_agent_prompt(AgentPromptName.BUILD_READINESS),
@@ -277,7 +285,7 @@ async def _assess_catalog(
             ),
         ),
         sources=(
-            *scoped.sources,
+            *annotated_sources,
             AISource(
                 artifact_id=uuid5(NAMESPACE_URL, catalog_text),
                 display_name="approved-readiness-catalog.json",
@@ -323,7 +331,7 @@ async def _assess_catalog(
         }
         sources = {
             str(s.artifact_id): " ".join(str(s.content).split())
-            for s in current.sources
+            for s in scoped.sources
             if s.category
             not in {"html_prototype", "test_case_baseline", "readiness_catalog"}
         }
@@ -398,6 +406,8 @@ async def _assess_catalog(
             value = ReadinessAssessment.model_validate_json(path.read_text())
             check(value)
         except FileNotFoundError, ValueError:
-            value = await generate_checked(provider, current, check, review=review)
+            value = await generate_checked(
+                provider, current, check, review=review, regenerate_on_repeat=True
+            )
             save_snapshot(path, value)
     return value
