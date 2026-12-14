@@ -364,7 +364,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         )
         prior = _agent_result(TestCaseBaselineOutput(cases=[sample, unrelated]), "t")
         provider = AsyncMock()
-        provider.generate.return_value = _agent_result(
+        corrected = _agent_result(
             TestCaseBaselineOutput(
                 cases=[
                     sample.model_copy(update={"expected_result": "Contact is denied."}),
@@ -375,6 +375,7 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             ),
             "r",
         )
+        provider.generate.side_effect = [prior, corrected]
         review = ReviewFinding(
             location="TC-001",
             issue="An expected result is unclear and a scenario is missing.",
@@ -393,3 +394,6 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             ["TC-001", "TC-003", "TC-002"],
         )
         self.assertEqual(result.output.cases[-1], unrelated)
+        self.assertEqual(provider.generate.await_count, 2)
+        retry = provider.generate.await_args.args[0]
+        self.assertIn("Use only REQ-001", retry.messages[-1].text)

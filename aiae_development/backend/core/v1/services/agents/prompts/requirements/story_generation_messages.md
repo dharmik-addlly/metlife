@@ -102,6 +102,7 @@ This call repairs only the assigned story. Preserve its requirement ID. Other st
 <!-- Purpose: Supplies the specific story and material findings for a repair that preserves its identity and supported details. -->
 <!-- prompt: repair_only -->
 Repair ONLY {key}. Correct material findings verified against the source evidence and current candidate. Preserve supported details, scope and identity.
+For case repairs, return only this requirement's test group. Set `requirement_ids` to `["{key}"]` on every case. Use other requirements only as evidence for dependencies.
 CANDIDATE:
 {key_model_dump_json}
 REVIEW FINDINGS:

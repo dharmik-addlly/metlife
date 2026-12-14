@@ -382,6 +382,20 @@ async def repair_baseline(
 
     async def repair(key: str, review: BaseModel) -> tuple[str, AIResult]:
         """Repair one failed story or test group and preserve its stable key."""
+
+        def validate(output: BaseModel) -> None:
+            if stories:
+                expected_scope = (
+                    RequirementOutput.model_validate(output).requirement_id == key
+                )
+            else:
+                cases = TestCaseBaselineOutput.model_validate(output).cases
+                expected_scope = all(case.requirement_ids == [key] for case in cases)
+            if not expected_scope:
+                error = ProviderUnavailableError("provider_invalid_response")
+                error.detail = f"Use only {key} as the owning requirement for this repair."
+                raise error
+
         async with semaphore:
             result = await generate_chunk(
                 provider,
@@ -421,12 +435,8 @@ async def repair_baseline(
                     if stories
                     else TestCaseBaselineOutput,
                 ),
+                validate=validate,
             )
-            if stories:
-                if result.output.requirement_id != key:
-                    raise ProviderUnavailableError("provider_invalid_response")
-            elif any(case.requirement_ids != [key] for case in result.output.cases):
-                raise ProviderUnavailableError("provider_invalid_response")
             return key, result
 
     repaired = await _all(repair(key, review) for key, review in findings.items())

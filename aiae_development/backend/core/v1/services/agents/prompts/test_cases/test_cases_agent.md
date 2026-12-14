@@ -42,7 +42,12 @@
   measurement with brief health probes, fabricated telemetry, or fixture results.
   Apply the same rule when a latency or load target requires deployment telemetry
   or an approved operational load profile that the isolated Build does not have.
-  Do not assume that a proposed monitoring integration is available to Build.
+  Apply it to live infrastructure verification as well, including provisioned
+  networking, workload identity, secret retrieval, ingress and telemetry ingestion.
+  A deployment target in the design does not make that environment available to Build.
+  Test application-owned log emission and redaction locally with captured output
+  or runner-verified developer results. Test transport and collection in the deployed
+  environment. Do not require deployed monitoring for the local application proof.
   Keep independent application behavior checks executable in Build.
 
 ## Write each case
