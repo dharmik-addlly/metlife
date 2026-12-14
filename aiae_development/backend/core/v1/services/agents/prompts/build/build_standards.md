@@ -64,9 +64,21 @@ In a browser app with approved routes, initialize navigation from the current UR
 and exercise direct entry and refresh through the same session and role checks.
 Apply the required access-denied feedback at the requested route.
 
-For applications with several screens, extract shared navigation, form controls and
-record tables where real callers repeat them. Keep workflow decisions in services
-and transport handlers thin. For durable relational profiles, deliver versioned
+For a new React application, keep the root responsible for shell, session and
+navigation. Give each independently changing screen or workflow a feature module.
+Keep form state with its owner, move HTTP and response decoding to a shared client
+and feature endpoints, and reuse controls when screens share behavior. Use focused
+components with typed props. Extract hooks for shared stateful behavior when real
+callers need them. Follow the established structure in an existing repository.
+
+For FastAPI, compose feature routers centrally and use injected, request-scoped
+sessions and role guards. Bind shared resources to the application lifecycle.
+Put workflow rules, transactions and expected domain failures in capability
+services. Translate domain errors at the HTTP boundary using the existing public
+error contract. Reuse helpers with real callers, including identity lookup and
+shared validation. Avoid pass-through layers that add no responsibility.
+
+For durable relational profiles, deliver versioned
 schema migrations and enforce evidenced references and business uniqueness in the
 database. Exercise migration on an existing database and replay a duplicate write
 through the normal API. When adding a unique column, verify the constraint on

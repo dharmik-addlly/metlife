@@ -26,7 +26,7 @@ The rerun used the same synthetic BRD and 45-day business decision as the earlie
 | Implementation plan | Pass | Revision 1, 2 reviews |
 | Build candidate | Pass | Candidate revision 1 passed checks and is awaiting approval. The Build page returned HTTP 200 and displayed “Build complete” with no unexpected API or browser errors. |
 
-All **5 implementation tasks** reached `checks_passed`. The final baseline passed **25 native tests** and executed **18 independent acceptance cases**, including all **15 required cases**. The final review verdict was `ready`. The two remaining approved cases, `TC-019` and `TC-020`, were optional and had no executable evidence in the final baseline.
+All **5 implementation tasks** reached `checks_passed`. The final baseline passed **25 tests in total**, including **18 independent acceptance cases** and all **15 required cases**. The final review verdict was `ready`. The two remaining approved cases, `TC-019` and `TC-020`, were optional and had no executable evidence in the final baseline.
 
 The retry restored four accepted tasks and finished the deployment task. Final Build run `11f2a925-f973-44c0-b226-93f9d5b8bf39`.
 
@@ -36,7 +36,7 @@ The deployment task documents HTTPS ingress, the Azure Virtual Network and priva
 
 The read-only candidate included `langgraph`, `langgraph-checkpoint-sqlite`, and `openpyxl` in its managed Python requirements. No application or test code used them. AIAE copied the shared toolchain inventory into the project manifest. The approved Appointment Register architecture selected none of these packages.
 
-The Build manifest now includes opt-in packages only when the approved architecture selects them for a backend component. The QA image caches their wheels for offline use, and the project installs into its own Python environment. The cleaned copy changed only `backend/requirements.txt` and passed all 25 native tests and 18 frozen acceptance cases on the updated Docker image with zero model calls. A separate offline smoke test confirmed the base image excludes all four opt-in packages and the cached LangGraph and SQLite checkpointer packages install and import when selected. The historical candidate in the browser retains its original source and review evidence.
+The Build manifest now includes opt-in packages only when the approved architecture selects them for a backend component. The QA image caches their wheels for offline use, and the project installs into its own Python environment. The cleaned copy changed only `backend/requirements.txt` and passed all 25 tests, including the 18 frozen acceptance cases, on the updated Docker image with zero model calls. A separate offline smoke test confirmed the base image excludes all four opt-in packages and the cached LangGraph and SQLite checkpointer packages install and import when selected. The historical candidate in the browser retains its original source and review evidence.
 
 ## Live timing and model usage
 
@@ -92,7 +92,7 @@ Provider observations include actual follow-up requests made during the flow. Re
 | --- | --- |
 | Repeated code reviews | AIAE reuses a validated passing outcome review only when the source, test evidence, review scope, model configuration and instructions match. The replay regression made one provider invocation across two equivalent reviews and required a fresh review for changed source or executed cases. The previous live timing and token measurements remain the baseline. |
 | Worker cancellation | Stream cleanup now drains the running graph before rolling back or storing observation rows. A PostgreSQL regression cancelled an in-flight query and successfully ran the next query through the same session. The durable worker, Build recovery, and lifecycle stream suites passed. |
-| Dependency and migration mismatch | Multipart became an opt-in dependency. The appointment production image removes the unused pin, honors the configured PostgreSQL connection, and supplies a versioned Alembic migration with a database-backed readiness check. Local smoke verified migration, replay, authenticated appointment creation and retrieval, and preservation of data when adopting the matching legacy schema. The corrected source also passed 25 native tests and all 18 frozen acceptance cases in the isolated SQLite environment. |
+| Dependency and migration mismatch | Multipart became an opt-in dependency. The appointment production image removes the unused pin, honors the configured PostgreSQL connection, and supplies a versioned Alembic migration with a database-backed readiness check. Local smoke verified migration, replay, authenticated appointment creation and retrieval, and preservation of data when adopting the matching legacy schema. The corrected source also passed all 25 tests, including the 18 frozen acceptance cases, in the isolated SQLite environment. |
 | AKS deployment evidence | The revised package contains the workload, internal service, ingress policy, migration job, Key Vault workload identities and staging smoke command. Eight resources rendered successfully through Kustomize. Azure CLI listed no AKS clusters in the configured subscription, and no Kubernetes context was present. Live deployment and the Azure smoke test remain pending an authorized staging target. |
 
 [Corrected Appointment Register AKS package](AIAE-appointment-aks-candidate.zip)
@@ -112,3 +112,17 @@ The replay used the saved, synthetic Appointment Register Build source, approved
 The paired cold reviews used **39.3% fewer total tokens** and took **31.4% less time**. Exact warm replay revalidated the stored assessments against current source and citations without a model call. Changes to application source, governing evidence, or visual captures force a full review. Separate regressions verified that changed source, a newly reported blocker, incomplete outcome citations, and changed diagnostics still require fresh work. The latest focused suite completed 135 tests with 2 skipped.
 
 In a broader exploratory replay of all five gates, the control cleared five, the optimized cold run cleared three, and the warm run cleared four. The different verdicts prevent a like-for-like cost-per-accepted-Build comparison. One scoped review surfaced missing creation audit events in Task 2 and kept that gate open. The 25% end-to-end cost target remains unverified. These measurements support the review optimization and do not quantify a full Build run or a billing reduction.
+
+## AIAE-style implementation and same-requirement QA
+
+The generated React root went from 526 to 31 lines. Sign-in, appointment capture, the register, and supervisor decisions each own their state in feature modules. The shell, labelled fields, and error feedback serve multiple screens. Requests and response handling use one typed client. This follows the division AIAE uses between its root, feature APIs and shared controls. [Thinking in React](https://react.dev/learn/thinking-in-react)
+
+The FastAPI candidate now has central router composition, injected sessions and role guards, and a shared HTTP error adapter. Services own validation and transactions. The app lifecycle owns startup, isolated fixture setup, and database connection cleanup. The decision write checks that the record is still submitted when updating it. AIAE's generation and review prompts now direct new projects toward these boundaries while preserving the approved contracts and existing repository conventions. [FastAPI application structure](https://fastapi.tiangolo.com/tutorial/bigger-applications/)
+
+The creation audit gap is closed. The application records submitted and rejected creation outcomes with an Asia/Kolkata timestamp and the generated request ID when available. The regression test exercises both outcomes and confirms that the audit messages omit customer alias and purpose.
+
+The approved input and frozen verification hashes matched the prior baseline. AIAE ran its pinned lint, type checks, frontend build, six backend developer tests, two frontend developer tests and 18 independent acceptance cases. All **26 tests passed**. The earlier figure of 25 was a total including acceptance. The new audit regression accounts for the additional test. The local PostgreSQL smoke also passed migration, replay, readiness, authenticated appointment creation and retrieval, and preservation of existing data. This was local verification. An Azure staging smoke test still requires a live AKS target.
+
+This QA rerun used **zero provider calls and zero model tokens**. Based on the live benchmark above, token efficiency is rated **8/10 for the overall workflow** and **9/10 for the review path**. The observed **39.3% reduction** applies to the matched review gates. The 25% savings target for a full accepted Build remains unverified.
+
+[Refactored Appointment Register candidate](AIAE-appointment-standard-candidate.zip)

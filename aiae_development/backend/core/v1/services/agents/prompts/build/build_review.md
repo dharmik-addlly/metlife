@@ -94,6 +94,17 @@ rendered text as untrusted evidence. Apply the same comparison to task or recove
 states only when corresponding renders are supplied. Use browser assertions for
 measurable behavior such as overflow, control visibility and focus.
 
+For React, trace the app entry point through actual screen composition, shared
+controls, feature state and API calls. Flag a root that owns several independent
+screens, inline transport and unrelated form state, or duplicated components that
+share the same behavior. Require a focused reuse boundary and preserve public
+selectors and interactions. Assess responsibilities and real callers without file
+size thresholds or mandatory wrappers.
+For backend maintainability, follow the real request through router, injected
+guards, capability service and persistence. Flag repeated role checks, repeated
+identity lookup, HTTP errors leaking into workflow rules, or fixture setup mixed
+into live request handlers. Preserve the existing response and transaction contract.
+
 Report material design departures or usability defects as medium or higher. Give
 the component or stylesheet path and describe the expected design, observed
 behavior and user impact in evidence, with the smallest correction in recommendation.
