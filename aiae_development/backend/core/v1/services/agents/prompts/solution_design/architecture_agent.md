@@ -64,7 +64,11 @@ Keep the recommendation separate from the configured local Build profile.
 Map ingress, identity, secrets, monitoring and recovery to their actual consumers.
 For a proposed AKS deployment, show the HTTPS ingress or gateway, the Azure
 virtual-network boundary, the private data path including database DNS where
-needed, and the workloads served by each. Show Azure Monitor as the destination
+needed, and the workloads served by each. Represent an approved virtual network
+as a visible node in the infrastructure view. Connect it to the ingress, hosted
+workloads and private services it serves. A link label alone cannot show where
+the network boundary is. Keep one node for each deployment component. Show Azure
+Monitor as the destination
 for cluster and application health, logs, and metrics, with owned alerts and an
 observable failure signal. Keep access and telemetry scope appropriate to the
 workload. Record specific network, DNS, and monitoring configuration that still

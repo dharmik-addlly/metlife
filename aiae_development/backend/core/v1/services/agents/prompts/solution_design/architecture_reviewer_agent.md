@@ -32,8 +32,11 @@ as the preferred host unless a project-specific hosting choice or constraint
 supports an alternative. Verify that the map connects workloads to AKS and shows
 their registry binding. Review other deployment targets against their own evidence.
 For an AKS proposal, check the visible ingress, network boundary and private data
-route. Verify that cluster and workload telemetry flows to the selected Azure
-Monitor setup, with alert ownership and a concrete health or failure signal.
+route. If a virtual network is in approved scope, require a visible infrastructure
+node with connections to the workload and private path. A reference to the network
+in a label or note does not satisfy that check. Verify that cluster and workload
+telemetry flows to the selected Azure Monitor setup, with alert ownership and a
+concrete health or failure signal.
 When Azure workloads consume production secrets, verify the proposed Key Vault
 binding, consuming workload, and scoped workload identity. Check reference-based
 injection and rotation without treating the vault as provisioned Build evidence.

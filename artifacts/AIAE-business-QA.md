@@ -11,7 +11,7 @@ The live pilot started on 14 December 2026 at 8:44 pm IST. [Open the QA project]
 | One project is created from the brief | Submit the same request twice and verify one project and one preparation run | Passed. The duplicate created no extra project or preparation run. |
 | The Context Package is ready to review without a questionnaire | Open the draft and check it against the brief | Passed. The first draft reached approval and used the recorded 45-day rule. |
 | Approving a stage moves the work forward | Approve each draft and verify that the next stage starts with the right information | In progress. Requirements approved, and Data Design started from the same brief without a file-selection step. |
-| Design and prototype reflect how the branch works | Check the operator journey, booking rules, access controls, audit trail and proposed Azure deployment | Awaiting live test |
+| Design and prototype reflect how the branch works | Check the operator journey, booking rules, access controls, audit trail and proposed Azure deployment | In progress. The data model, flow, and revised Azure map passed review. Prototype is pending. |
 | Routine generation problems resolve without asking the owner to apply a fix | Check whether work resumes automatically and whether a reviewer sees anything beyond ordinary approvals | Passed in Requirements and Field Mapping. AIAE recovered from a review formatting error and a provider interruption, then reached the normal approvals. |
 | The finished Build contains the planned work | Verify each task has an outcome and every mandatory Build acceptance case passed | Awaiting live test |
 
@@ -37,3 +37,5 @@ The Context Package reached approval in 1 minute 26 seconds with 2 AI requests a
 The requirements review recovered on its own when its first response cited the right wording with a different address format. The extra review used 18,246 reported tokens. A follow-up check confirmed the revised reviewer accepts the correct citation on its first response while rejecting quotes from other requirements. The live pilot continues with the worker it started on.
 
 The Data Design provider stopped responding during a review. AIAE retried and reached Field Mapping approval. The first repeated draft used 12,011 reported tokens. In a follow-up test, the new recovery path reused the saved draft and obtained a fresh review with one draft request across both attempts.
+
+The first deployment map mentioned the virtual network in a connection label. QA requested a visible boundary at the architecture review. The revised map shows HTTPS ingress into the virtual network and AKS, a private PostgreSQL path, workload access to Key Vault, and application and cluster monitoring. The follow-up architecture review rules now check for the visible network before presenting the draft for approval.
