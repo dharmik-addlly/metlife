@@ -701,6 +701,7 @@ async def _prepare_verification(
         and previous.status == "checks_failed"
         and previous.diagnoses
         and previous.diagnoses[-1].category == "verification"
+        and previous.checks[-1].executor_sha256 in (None, executor_identity())
         and can_repair_saved_verification(previous, settings)
     ):
         report(
@@ -1396,16 +1397,21 @@ async def _draft_build(
         revision_feedback = ""
     may_check_inherited = bool(
         previous
-        and previous.status == "checks_passed"
         and previous.task_execution
         and task_metadata
         and task_metadata.mode == "implementation"
-        and previous.task_execution.task_id != task_metadata.task_id
-        and active_case_ids
-        and active_case_ids - set(previous.checks[-1].executed_test_ids or ())
         and not evidence.review_messages
         and not source_change
         and not revision_seed
+        and (
+            previous.status == "checks_passed"
+            and previous.task_execution.task_id != task_metadata.task_id
+            and active_case_ids - set(previous.checks[-1].executed_test_ids or ())
+            or task_scope
+            and task_scope.failed_on_inherited_source
+            and previous.diagnoses
+            and previous.diagnoses[-1].category == "verification"
+        )
     )
     if may_check_inherited:
         # Earlier tasks may already implement this behavior. The expanded suite
@@ -1624,6 +1630,16 @@ async def _draft_build(
                     validate_project(product, plan, profile)
                     if (
                         for_repair
+                        and state.checks
+                        and source_gate_failure(state.checks[-1])
+                    ):
+                        reject_repeated_source_failure(
+                            files_hash(product.files),
+                            state.checks[-1],
+                            [*(previous.checks if previous else ()), *state.checks],
+                        )
+                    if (
+                        for_repair
                         and source_change
                         and source_change.outstanding(product)
                     ):
@@ -1811,7 +1827,56 @@ async def _draft_build(
                             >= settings.AIAE_BUILD_AGENT_STALL_TURNS
                         ):
                             raise CodingStalled("The saved tool loop stalled.")
-                        state.project = await run_coder()
+                        paths = (
+                            set(saved_diagnosis.affected_paths)
+                            if saved_diagnosis is not None
+                            else set()
+                        )
+                        if (
+                            not resumed
+                            and not source_change
+                            and not evidence.review_messages
+                            and state.attempt == 0
+                            and not journal.is_file()
+                            and reusable_check is not None
+                            and source_gate_failure(reusable_check)
+                            and state.project is not None
+                            and reusable_check.project_sha256
+                            == files_hash(state.project.files)
+                            and paths
+                            and paths
+                            <= {file.path for file in state.project.files}
+                            - protected_paths
+                            - {"prototype.html"}
+                        ):
+                            try:
+                                state.project = await repair_diagnosed_source(
+                                    provider,
+                                    replace(
+                                        current,
+                                        messages=(
+                                            *base_messages,
+                                            AIMessage(role="user", text=state.feedback),
+                                        ),
+                                    ),
+                                    state.project,
+                                    paths,
+                                    validate_repair,
+                                    allowed_tasks=allowed_tasks,
+                                    protected_paths=protected_paths
+                                    | {"prototype.html"},
+                                    repair_checkpoint=workspace
+                                    / "source-gate-retry.json",
+                                )
+                            except ProviderUnavailableError as exc:
+                                if exc.error_code not in {
+                                    "provider_invalid_response",
+                                    "provider_output_truncated",
+                                }:
+                                    raise
+                                state.project = await run_coder()
+                        else:
+                            state.project = await run_coder()
                     except (CodingStalled, TimeoutError) as error:
                         if state.project is None:
                             raise

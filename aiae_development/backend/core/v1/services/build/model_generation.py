@@ -768,6 +768,18 @@ async def check_verification(
         )
     if profile:
         focus += "\n\n" + native_acceptance_instruction(profile)
+        if partitions_reviewed:
+            focus += render_prompt(
+                "build/verification_review_messages",
+                "assembly_runner",
+                acceptance_commands=json.dumps(
+                    [
+                        command.argv
+                        for command in profile.commands
+                        if command.stage == "acceptance"
+                    ]
+                ),
+            )
     if profile and profile.acceptance_server:
         focus += render_prompt(
             "build/verification_review_messages",

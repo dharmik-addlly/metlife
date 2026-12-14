@@ -30,6 +30,10 @@ The owner reviews and approves proposed work. AIAE carries forward the approved 
 
 The application and browser regression suites passed. A separate repair rehearsal verified that a candidate with a fix still has to pass the original acceptance tests. One browser check timed out when suites were running together and passed in the full serial browser run.
 
+### Recovery when work overlaps
+
+QA reproduced an interrupted request that could stay stuck behind a document refresh waiting for approval. The worker now resumes interrupted work while keeping that refresh in its usual place. The repeat test and 58 related checks passed. A separate test with two workers confirmed that an unrelated project can proceed while work on the same project version waits its turn. Chat remains available while project work is in progress.
+
 ### Time to the first review
 
 The Context Package reached approval in 1 minute 26 seconds with 2 AI requests and 14,462 reported tokens. The earlier run of the same brief took 2 minutes 47 seconds with 5 requests and 32,523 tokens. This pilot's first stage used 56% fewer tokens. The earlier run included a coverage repair. The full Build comparison is pending.
@@ -47,3 +51,19 @@ The first prototype displayed a 9:13 pm IST submission as 3:43 pm. QA paused the
 The approved plan covers all six requirements. It assigns 24 of the 25 acceptance cases to planned work. The optional check for the operator provisioning tool remains open, and the Azure staging check is scheduled after deployment. The completed stages before Build used 1,918,472 reported tokens, about 17% fewer than the earlier run of the same brief. That count includes the prototype revisions and test-data work interrupted by QA.
 
 Build recovered automatically from an unusable readiness response and proceeded to verification without asking the reviewer to choose a provisioning tool. The readiness request sent the source wording twice. The follow-up change removes about 48 KB of repeated wording and unrelated test data from this pilot's saved request inputs. That saving is measured in request size and has yet to be measured in live token usage.
+
+### Build in progress
+
+AIAE saved the first task's work and continued automatically when the combined acceptance review found test setup issues. One supervisor check tried to use a local tool unavailable in the test environment. A separate warning treated two files in different folders as a conflict. QA tested that runner directly and confirmed both files can load independently.
+
+The combined acceptance review then passed, and the first task reached the automated code checks. The first repair reduced the reported issues and cleared both backend and frontend type checks. AIAE repaired the remaining code-quality issues without asking the owner to intervene. A signed-in browser showed Build in progress while dependent tasks waited. At 9:50 pm IST, the first task passed 10 checks, including all four sign-in, session and access acceptance cases. AIAE then began checking that those tests detect a deliberately introduced fault. [Open the Build board](http://localhost:5189/systems/634e63b3-61da-4308-8689-28ae8b5366f0/build/tasks)
+
+The retry for the last known code-quality issue used 13 AI requests and 623,080 reported tokens before checking the code again. A follow-up test verified that a retry with the same diagnosed source can start with a targeted edit and still run the original checks. The live run has yet to measure the savings from that change.
+
+The first task is complete. AIAE began the appointment submission task by running its acceptance cases against the saved application. It can reuse working features when those checks and the independent review confirm they meet the plan.
+
+Two audit checks found the appointment but could not match the passing log check to its test record. Automatic retries alternated between two names for the same test. A separate recovery error then stopped Build while reopening the appointment task. QA reproduced both issues with the saved results and corrected AIAE's evidence matching and recovery. The follow-up suite passed 86 checks. At 10:02 pm IST, QA restarted the isolated worker and resumed from the same approved plan using the existing project. The privacy and audit checks remain required.
+
+The resumed appointment task passed all 18 automated checks on the saved application, including the 12 acceptance cases in scope. Both audit checks passed. AIAE completed the task after code review and moved to checking the appointment register and India time display.
+
+The appointment register passed 21 automated checks, including 15 acceptance cases. AIAE completed its review and began checking supervisor decisions with the earlier sign-in, booking and audit checks still in scope.

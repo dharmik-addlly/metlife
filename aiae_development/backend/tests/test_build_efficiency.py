@@ -128,12 +128,29 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             workspace_key=uuid4().hex,
         )
         drafting = "core.v1.services.build.drafting."
-        variants = ((before, "checks_failed"), (after, "checks_passed"))
-        for candidate, expected in variants:
+        variants = (
+            (before, "checks_failed", False),
+            (after, "checks_passed", False),
+            (after, "checks_passed", True),
+        )
+        for candidate, expected, use_gate in variants:
+            prior_check = (
+                failed.model_copy(
+                    update={
+                        "tests_run": 0,
+                        "log": 'AIAE_STEP_RESULT={"stage":"lint","exit_code":1}',
+                    }
+                )
+                if use_gate
+                else failed
+            )
             with (
-                self.subTest(expected=expected),
+                self.subTest(expected=expected, use_gate=use_gate),
                 TemporaryDirectory() as temp,
-                patch(drafting + "previous_build", return_value=previous),
+                patch(
+                    drafting + "previous_build",
+                    return_value=previous.model_copy(update={"checks": [prior_check]}),
+                ),
                 patch(
                     drafting + "image_identity", AsyncMock(return_value=failed.image_id)
                 ),
@@ -147,6 +164,10 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 patch(
                     drafting + "code_with_tools", AsyncMock(return_value=candidate)
                 ) as coder,
+                patch(
+                    drafting + "repair_diagnosed_source",
+                    AsyncMock(return_value=candidate),
+                ) as focused,
                 patch(
                     drafting + "DockerBuildRunner.check",
                     AsyncMock(return_value=check()),
@@ -164,14 +185,21 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                         AIAE_BUILD_VERIFICATION_PROBES=0,
                     ),
                 )
-                coder.assert_awaited_once()
+                if use_gate:
+                    coder.assert_not_awaited()
+                    focused.assert_awaited_once()
+                    self.assertEqual(focused.await_args.args[3], {"app.py"})
+                else:
+                    focused.assert_not_awaited()
+                    coder.assert_awaited_once()
                 self.assertEqual(result.output.status, expected)
-                self.assertEqual(result.output.checks[0], failed)
+                self.assertEqual(result.output.checks[0], prior_check)
                 if candidate is before:
                     native.assert_not_awaited()
                 else:
                     native.assert_awaited_once()
                     self.assertEqual(native.await_args.args[0].files, after.files)
+                    self.assertEqual(native.await_args.args[1].files, suite.files)
 
     async def test_followup_task_checks_inherited_source_before_coding(self):
         evidence = build_evidence(

@@ -140,6 +140,22 @@ class TaskBuildScope:
     agent_run_id: UUID | None = None
     delivery_base_artifact_id: str | None = None
 
+    @property
+    def failed_on_inherited_source(self) -> bool:
+        """Recognize a retry that checked the completed tasks before writing code."""
+        previous = self.previous
+        execution = previous.task_execution if previous is not None else None
+        return (
+            previous is not None
+            and execution is not None
+            and execution.mode == "implementation"
+            and execution.task_id == self.task.task_id
+            and tuple(execution.completed_task_ids) == self.completed_task_ids
+            and previous.status == "checks_failed"
+            and {task.task_id for task in previous.project.tasks}
+            == set(self.completed_task_ids)
+        )
+
     def revision_checkpoint_scope(
         self, source_scope: dict[str, object], execution: TaskBuildExecution
     ) -> dict[str, object]:
@@ -212,6 +228,7 @@ class TaskBuildScope:
         if (
             not self.revision_fingerprint
             and self.previous
+            and not self.failed_on_inherited_source
             and {task.task_id for task in self.previous.project.tasks}
             != completed
             | (

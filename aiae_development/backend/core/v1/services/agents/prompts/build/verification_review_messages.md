@@ -32,6 +32,14 @@ does not require repeating an assertion about the prerequisite in each case.
 For this assembly review, the general coverage instructions apply only to the cross-partition contract and any individual cases explicitly requested below. Use one assembly coverage entry. For a covered verdict, cite a short exact quote from the shared contract (`/contract`) or a test file that demonstrates the point. Include specific remaining defects in findings. Leave already reviewed cases out of coverage unless requested.
 <!-- /prompt -->
 
+## Assembly runner
+
+<!-- Purpose: Resolves cross-partition module collection using the trusted runner. -->
+<!-- prompt: assembly_runner -->
+
+The configured acceptance commands are {acceptance_commands}. Assess file discovery using these commands. Pytest with `--import-mode=importlib` collects equal basenames at distinct paths independently. Flag a duplicate full path or an import that actually conflicts.
+<!-- /prompt -->
+
 ## Focus otherwise
 
 <!-- Purpose: Restricts verification review to the selected original cases in the current partition. -->
@@ -62,7 +70,7 @@ Also audit complete coverage for the current task's original cases: {sorted_revi
 <!-- Purpose: Defines what an isolated HTTP verifier can observe and flags checks that depend on unavailable files. -->
 <!-- prompt: the_isolated_http_verifier_can_call_the -->
 
-Flag direct reads of private application files and expectations that AIAE_DATA_DIR is set in the verifier. Check that the mapped developer assertions cover the specific private outcome and that the public assertions cover what this runner can observe.
+Flag direct reads of private application files, subprocess launches of application-local commands, and expectations that AIAE_DATA_DIR is set in the verifier. Use the configured startup account through its public sign-in when the case needs a privileged session. Check that the mapped developer assertions cover the specific private outcome and that the public assertions cover what this runner can observe.
 
 The trusted pytest runner resets the app process and clears its disposable datastore before each native acceptance test function, across every partition. Within one function, a test-triggered restart preserves its records. Evaluate whether each function creates the records it needs. Reusing a sample email across separate functions does not share account state or carry over a lockout. Pytest imports readable test modules and discovers their test functions. A file's `executable` flag controls its filesystem execute permission and does not determine collection or execution by pytest.
 <!-- /prompt -->

@@ -315,6 +315,31 @@ class TaskScopeTests(unittest.TestCase):
                 self.plan, {"TC-001", "TC-002"}
             )
 
+    def test_retry_can_recheck_inherited_source_that_has_no_current_task_mapping(self):
+        ids = {"TC-001", "TC-002"}
+        _, first = TaskBuildScope(self.first, ()).constrain(self.plan, ids)
+        prior = SimpleNamespace(project=project(), task_execution=first)
+        scope = TaskBuildScope(self.second, ("TASK-001",), prior)
+        _, second = scope.constrain(self.plan, ids)
+        prior.task_execution = second
+        prior.status = "checks_failed"
+
+        self.assertTrue(scope.failed_on_inherited_source)
+        _, retry = scope.constrain(self.plan, ids)
+        self.assertEqual(retry.active_test_ids, ["TC-001", "TC-002"])
+        self.assertEqual(retry.completed_task_ids, ["TASK-001"])
+
+        for status, completed in (
+            ("checks_passed", ["TASK-001"]),
+            ("checks_failed", []),
+        ):
+            prior.status = status
+            prior.task_execution = second.model_copy(
+                update={"completed_task_ids": completed}
+            )
+            with self.assertRaisesRegex(ConflictError, "completed task chain"):
+                scope.constrain(self.plan, ids)
+
     def test_staging_only_task_retains_the_cumulative_native_suite(self):
         self.second.test_ids = []
         _, earlier = TaskBuildScope(self.first, ()).constrain(self.plan, {"TC-001"})

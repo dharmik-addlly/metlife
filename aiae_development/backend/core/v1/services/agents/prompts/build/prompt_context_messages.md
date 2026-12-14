@@ -34,7 +34,7 @@ assertion, freeze the mapped developer test's name, report and expected behavior
 in the shared contract. The verifier reads results.json under
 AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR and requires an exact executed entry with
 the agreed report, name and passed=true. Configured developer reports: {developer_reports}.
-In isolated pytest cases, request the runner fixture assert_developer_result and call it with the agreed report filename and unique developer test name. It fails on a missing file, missing or ambiguous entry, or unsuccessful result. Review the actual developer assertions when application source is available.
+In isolated pytest cases, request the runner fixture assert_developer_result. Pass the agreed report filename and the exact JUnit testcase name, such as `test_saved_receipt`. Leave the module path, classname and `::` selector out of the name. The fixture fails on a missing file, missing or ambiguous entry, or unsuccessful result. Review the actual developer assertions when application source is available.
 An entry alone establishes execution. Exercise the observable public behavior
 under the available configuration.
 <!-- /prompt -->

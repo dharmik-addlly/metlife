@@ -17,10 +17,12 @@ from core.v1.services.agents.jobs.store import AgentRunStore
 from model.database.v1 import AgentRun, System
 
 
-def _ready(
-    run: type[AgentRun] | AliasedClass[AgentRun], now: datetime
+def _eligible(
+    run: type[AgentRun] | AliasedClass[AgentRun],
+    now: datetime,
+    pending_context: ColumnElement[bool],
 ) -> ColumnElement[bool]:
-    """Match queued commands whose delay elapsed and abandoned live commands."""
+    """Match claimable commands, including eligible recovery of abandoned work."""
     return or_(
         (run.status == "queued")
         & or_(
@@ -33,6 +35,10 @@ def _ready(
         (run.status == "running")
         & run.cancel_requested_at.is_(None)
         & (run.lease_expires_at < now),
+    ) & or_(
+        run.action != "refresh_context",
+        run.status == "running",
+        ~pending_context,
     )
 
 
@@ -90,6 +96,7 @@ class AgentRunQueue:
                 System.working_version_id == AgentRun.system_version_id,
                 System.current_stage.in_(("intake", "context")),
             )
+            .correlate(AgentRun)
             .exists()
         )
         # Compare ready siblings before SKIP LOCKED. A second claim must skip the
@@ -101,7 +108,7 @@ class AgentRunQueue:
                 sibling.system_id == AgentRun.system_id,
                 sibling.system_version_id == AgentRun.system_version_id,
                 sibling.action != "chat",
-                _ready(sibling, now),
+                _eligible(sibling, now, pending_context),
                 tuple_(
                     case((sibling.action == "refresh_context", 1), else_=0),
                     sibling.updated_at,
@@ -120,12 +127,7 @@ class AgentRunQueue:
         run = await session.scalar(
             candidates.where(
                 or_(AgentRun.action == "chat", ~prior_work & ~predecessor),
-                or_(
-                    AgentRun.action != "refresh_context",
-                    AgentRun.status == "running",
-                    ~pending_context,
-                ),
-                _ready(AgentRun, now),
+                _eligible(AgentRun, now, pending_context),
             )
         )
         if run is None:

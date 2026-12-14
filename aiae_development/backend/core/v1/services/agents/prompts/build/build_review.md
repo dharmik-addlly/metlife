@@ -95,11 +95,15 @@ states only when corresponding renders are supplied. Use browser assertions for
 measurable behavior such as overflow, control visibility and focus.
 
 For React, trace the app entry point through actual screen composition, shared
-controls, feature state and API calls. Flag a root that owns several independent
-screens, inline transport and unrelated form state, or duplicated components that
-share the same behavior. Require a focused reuse boundary and preserve public
-selectors and interactions. Assess responsibilities and real callers without file
-size thresholds or mandatory wrappers.
+controls, feature state and API calls. In a new application with several approved
+screens, a root that implements multiple screen bodies and owns their independent
+form or workflow state is a material defect. Report it as medium or higher and cite
+the screen bodies and state owners. Inspect implemented screens even when a later
+task owns some of their acceptance cases. Keep shared shell, session and navigation
+in the root, and preserve public selectors and interactions when extracting feature
+components. Apply the same ownership review to duplicated components and inline
+transport. Assess responsibilities and real callers without file size thresholds
+or mandatory wrappers.
 For backend maintainability, follow the real request through router, injected
 guards, capability service and persistence. Flag repeated role checks, repeated
 identity lookup, HTTP errors leaking into workflow rules, or fixture setup mixed

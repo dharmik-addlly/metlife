@@ -579,6 +579,38 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.assertEqual(claimed.id, retry.id)
         self.assertIsNone(await AgentRunQueue.claim(self.session, "third", 120))
 
+    async def test_deferred_refresh_does_not_block_recovering_an_expired_run(self):
+        now = datetime.now(UTC)
+        runs = [
+            AgentRun(
+                system_id=self.system.id,
+                system_version_id=self.system.working_version_id,
+                created_by_id=self.principal.user_id,
+                action="refresh_context",
+                request_payload={},
+                request_hash="a" * 64,
+                correlation_id=uuid4(),
+                status="queued",
+                created_at=now - timedelta(minutes=age),
+                updated_at=now - timedelta(minutes=age),
+            )
+            for age in (3, 2)
+        ]
+        deferred, abandoned = runs
+        abandoned.status = "running"
+        abandoned.attempt_count = 1
+        abandoned.lease_owner = "old-worker"
+        abandoned.lease_expires_at = now - timedelta(minutes=1)
+        self.session.add_all(runs)
+        await self.session.commit()
+
+        claimed = await AgentRunQueue.claim(self.session, "next-worker", 120)
+
+        self.assertIsNotNone(claimed)
+        self.assertEqual(claimed.id, abandoned.id)
+        self.assertEqual(claimed.attempt_count, 2)
+        self.assertEqual(deferred.status, "queued")
+
     async def test_expired_lease_is_recovered_without_duplicate_run(self) -> None:
         """Reclaim one abandoned run and preserve its ordered event history."""
         submitted = await AgentRunService.submit(
