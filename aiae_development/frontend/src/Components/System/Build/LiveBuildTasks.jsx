@@ -207,6 +207,9 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   const currentCandidate = running || ["failed", "cancelled"].includes(runStatus) ||
     run?.error_code === "build_decision_required" ? null : candidate;
   const results = new Map((currentCandidate?.task_results ?? []).map((row) => [row.task_id, row]));
+  const assumptions = currentCandidate?.readiness_assessment?.decisions?.filter(
+    (decision) => decision.disposition === "review_assumption",
+  ) ?? [];
   const tasks = activity.currentData.tasks.map((task) => {
     const result = results.get(task.task_id);
     return task.status === "not_started" && (result || currentCandidate?.status === "checks_passed")
@@ -263,6 +266,15 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
           </div>
         </div>
       </header>
+      {assumptions.length > 0 && <section className="border-y border-line px-5 py-4" aria-label="Build assumptions">
+        <h4 className="font-semibold text-ink">Assumptions for Build approval</h4>
+        <ul className="mt-2 space-y-2 text-ui text-ink-2">
+          {assumptions.map((item) => <li key={item.decision_id}>
+            <p>{item.implementation_choice}</p>
+            <p className="text-ink-3">{item.rationale}</p>
+          </li>)}
+        </ul>
+      </section>}
       {activity.isError && <p className="hint px-5 pb-4" role="status">Live updates are unavailable. Showing the last saved activity.</p>}
       {tasks.length ? <BoundedTable noun="tasks"><NumberedTable className="build-task-table" aria-label="Implementation tasks and delivery status">
         <thead><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Checks</th><th scope="col">Delivery</th><th scope="col">Actions</th></tr></thead>

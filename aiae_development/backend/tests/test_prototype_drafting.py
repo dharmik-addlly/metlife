@@ -37,6 +37,37 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_repeated_rejection_regenerates_from_approved_inputs(self):
+        draft = application_output()
+        unchanged = PrototypeApplicationRevision(
+            html_sha256=hashlib.sha256(draft.html.encode()).hexdigest(),
+            edits=[],
+        )
+        replacement = draft.model_copy(
+            update={"html": draft.html.replace("</body>", "<p>Corrected</p></body>")}
+        )
+        request = AIRequest(
+            "Prototype", (), (), PrototypeApplication, "fixture", "v1", "low"
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(draft, "draft"),
+            _agent_result(unchanged, "same"),
+            _agent_result(replacement, "replacement"),
+        ]
+
+        def check(candidate):
+            if candidate == draft:
+                invalid("The confirmation must remain visible after saving.")
+
+        result = await reviewed_draft(provider, request, check, None, [], None)
+
+        self.assertEqual(result, replacement)
+        latest = provider.generate.await_args.args[0]
+        self.assertIs(latest.response_schema, PrototypeApplication)
+        self.assertEqual([message.role for message in latest.messages], ["user"])
+        self.assertIn("confirmation must remain visible", latest.messages[0].text)
+
     async def test_located_syntax_repair_uses_only_the_saved_html_and_diagnostic(self):
         app = application_output()
         repair = PrototypeApplicationRevision(
@@ -1027,7 +1058,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(len(provider.requests), 5)
 
-    async def test_exhausted_draft_resumes_with_last_rejected_candidate_and_feedback(
+    async def test_exhausted_draft_resumes_with_findings_and_clean_generation(
         self,
     ):
         from core.v1.services.agents.runtime.contracts import AIRequest
@@ -1059,9 +1090,8 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                 None,
                 storage,
             )
-        # Every retry preserves the original instructions and only the latest
-        # rejected candidate; earlier failed HTML must not grow the context.
-        self.assertEqual([len(r.messages) for r in failing.requests], [0, 2, 2])
+        # The first repair sees the rejected draft; a repeat uses findings alone.
+        self.assertEqual([len(r.messages) for r in failing.requests], [0, 2, 1])
         recovered = LifecycleProvider([_agent_result(prototype_plan(), "fixed")])
         await reviewed_draft(
             recovered,
@@ -1072,8 +1102,12 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             None,
             storage,
         )
-        self.assertIn("Continue repairing", recovered.requests[0].messages[-1].text)
-        self.assertEqual(recovered.requests[0].messages[-2].role, "assistant")
+        self.assertIn(
+            "Produce a fresh complete", recovered.requests[0].messages[-1].text
+        )
+        self.assertEqual(
+            [item.role for item in recovered.requests[0].messages], ["user"]
+        )
         self.assertFalse(any(key.endswith(".repair.json") for key in storage.values))
         import json
 

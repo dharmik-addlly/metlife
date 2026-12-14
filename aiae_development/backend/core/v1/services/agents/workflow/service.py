@@ -40,6 +40,7 @@ from model.api.v1.context import (
     RefreshContextAction,
     RetryCurrentStepAction,
     StartCodeAction,
+    StartContextAction,
     SubmitAnswersAction,
 )
 from model.api.v1.conversation import MessageCreateRequest
@@ -198,6 +199,8 @@ class AgentWorkflowService(
                 if refresh
                 else cls._operation(payload)
             )
+            if agent_run_id is not None and isinstance(payload, StartContextAction):
+                operation = "context_intake"
             invocation = await cls._create_invocation(
                 operation=operation,
                 session=session,
@@ -304,6 +307,7 @@ class AgentWorkflowService(
             conversation_id,
             conversation_created=conversation_created,
             accepted_message_id=accepted_message_id,
+            direct_intake=operation == "context_intake",
         )
 
         async def observed_events() -> AsyncIterator[AgentStreamEvent]:

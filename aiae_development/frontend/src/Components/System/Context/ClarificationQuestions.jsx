@@ -490,7 +490,7 @@ function ClarificationQuestionsContent({
         <div role="alert" className="card flex items-start gap-3 border-danger-200 bg-danger-50 px-5 py-4 text-[13px] text-danger-700">
           <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
           <div className="min-w-0 flex-1">
-            <p className="font-medium">{loadError ? "Could not load clarification questions" : answerEditFailure ? "Could not update the Context Package" : "Context action failed"}</p>
+            <p className="font-medium">{loadError ? "Could not load Context progress" : answerEditFailure ? "Could not update the Context Package" : "Context action failed"}</p>
             <p className="mt-0.5 break-words">{error || answerEditFailure}</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -503,7 +503,7 @@ function ClarificationQuestionsContent({
                 disabled={filesLoading || filesError}
                 onClick={() => startContext()}
               >
-                Regenerate questions
+                Prepare Context again
               </button>
             )}
           </div>
@@ -513,14 +513,15 @@ function ClarificationQuestionsContent({
         <section className="card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <p className="text-[13px] text-ink-2">{editing
             ? "New documents were uploaded after these questions. Request changes from the Context review to include them."
-            : "New documents were uploaded. Regenerate the questions to include them."}</p>
+            : "New documents were uploaded. Prepare an updated Context Package to include them."}</p>
           {editable && !editing && <button type="button" className="btn btn--secondary" onClick={() => startContext()}>
-            Regenerate questions
+            Prepare updated Context
           </button>}
         </section>
       )}
       <section className={`flex min-h-0 flex-1 flex-col overflow-hidden ${noQuestions ? "bg-canvas" : "bg-surface"}`}>
-        <PageHeader compact localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
+        <PageHeader compact localControls title={batch ? "Clarification questions" : "Prepare Context"}
+          subtitle={batch ? "Review the questions saved for this version." : "AIAE combines the project documents and notes into a Context Package for approval."} />
 
 
 
@@ -544,8 +545,8 @@ function ClarificationQuestionsContent({
           <div className="flex min-h-full items-center justify-center px-4 py-6">
             <EmptyState icon={contextFailure || error || workflowFailed || filesError ? ExclamationTriangleIcon : ClockIcon}
               size="sm" className="w-full max-w-xl"
-              title={contextFailure ? "Context analysis could not be completed" : workflowFailed || filesError || error ? "Clarification questions could not be loaded" : "No clarification questions available yet"}
-              description={contextFailure || error || (workflowFailed ? "Project progress could not be loaded. Refresh its status to try again." : filesError ? "Project documents could not be loaded. Refresh to try again." : hasFiles ? "Questions will appear here once the project inputs have been processed." : "Add project documents in Inputs to prepare the clarification questions.")}
+              title={contextFailure ? "Context analysis could not be completed" : workflowFailed || filesError || error ? "Context progress could not be loaded" : "Context Package is pending"}
+              description={contextFailure || error || (workflowFailed ? "Project progress could not be loaded. Refresh its status to try again." : filesError ? "Project documents could not be loaded. Refresh to try again." : hasFiles ? "AIAE will open the review when it starts preparing the package." : "Add project documents in Inputs to prepare the Context Package.")}
               action={workflowFailed ? {label: "Retry status check", onClick: onRetryWorkflow}
                 : canStart && (contextFailure || error) ? <button type="button" className="btn btn--primary" disabled={busy} onClick={() => startContext()}>Retry analysis</button>
                   : canStart && !hasFiles ? {label:"Open Inputs", onClick:onInputs} : undefined} />

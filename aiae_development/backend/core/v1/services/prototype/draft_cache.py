@@ -290,6 +290,30 @@ async def reviewed_draft(
         if isinstance(initial_candidate, PrototypeApplication) and review_messages
         else None
     )
+
+    def regenerate(feedback: list[str]) -> AIRequest:
+        """Start from approved evidence after a repair reproduced its rejection."""
+        notes = _current_review_feedback(feedback)
+        if format_repair_feedback is not None:
+            notes = [format_repair_feedback(item) for item in notes]
+        messages = (
+            *request.messages,
+            *(
+                (AIMessage(role="assistant", text=revision_base.model_dump_json()),)
+                if revision_base is not None
+                else ()
+            ),
+            AIMessage(
+                role="user",
+                text=render_prompt(
+                    "interactive_prototype/draft_cache_messages",
+                    "regenerate_rejected_draft",
+                    findings="\n".join(notes),
+                ),
+            ),
+        )
+        return replace(request, messages=messages)
+
     identity = json.dumps(
         {
             "contract": "prototype-draft-v4",
@@ -383,6 +407,8 @@ async def reviewed_draft(
         recheck_candidate = False
     repair_key = key + ".repair.json"
     saved_review = None
+    last_rejection = None
+    regenerate_next = False
     if storage is not None and refresh_feedback is None:
         saved = await read_json(storage, repair_key, 5_000_000)
         if saved:
@@ -401,6 +427,8 @@ async def reviewed_draft(
                 ):
                     raise ValueError
                 rejected = int(saved.get("rejected_candidates", 0))
+                last_rejection = saved.get("last_rejection")
+                regenerate_next = saved.get("regenerate_next") is True
                 fixture_key_failure = (
                     isinstance(candidate, SyntheticDataset)
                     and detail.startswith("[{'table':")
@@ -423,11 +451,15 @@ async def reviewed_draft(
                     recheck_rejected is not None and recheck_rejected(detail)
                 )
                 if not recheck_candidate:
-                    current = repair(
-                        candidate,
-                        feedback_history,
-                        resumed=True,
-                        replace_document=saved.get("replace_document") is True,
+                    current = (
+                        regenerate(feedback_history)
+                        if regenerate_next
+                        else repair(
+                            candidate,
+                            feedback_history,
+                            resumed=True,
+                            replace_document=saved.get("replace_document") is True,
+                        )
                     )
                 if repair_review_evidence is not None:
                     with suppress(ValidationError):
@@ -603,6 +635,12 @@ async def reviewed_draft(
                         note for note in feedback_history if note != detail
                     ]
                     feedback_history.append(detail)
+                if repair_candidate is not None and not replace_document:
+                    rejection = hashlib.sha256(
+                        (repair_candidate.model_dump_json() + "\0" + detail).encode()
+                    ).hexdigest()
+                    regenerate_next = rejection == last_rejection
+                    last_rejection = rejection
             saved_repair = None
             if storage is not None and repair_candidate is not None:
                 saved_repair = {
@@ -612,6 +650,8 @@ async def reviewed_draft(
                     "rejected_candidates": rejected,
                     "pending_review": pending_review,
                     "replace_document": replace_document,
+                    "last_rejection": last_rejection,
+                    "regenerate_next": regenerate_next,
                 }
                 await save_json(storage, repair_key, saved_repair)
             semantic_rejection = isinstance(exc, QualityReviewError)
@@ -654,9 +694,13 @@ async def reviewed_draft(
             ):
                 recheck_candidate = True
             else:
-                current = repair(
-                    repair_candidate,
-                    feedback_history,
-                    replace_document=replace_document,
+                current = (
+                    regenerate(feedback_history)
+                    if regenerate_next and not replace_document
+                    else repair(
+                        repair_candidate,
+                        feedback_history,
+                        replace_document=replace_document,
+                    )
                 )
     raise AssertionError("Unreachable generation attempt")

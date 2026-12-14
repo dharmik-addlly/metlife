@@ -63,6 +63,9 @@ async def requirements_decision_gate(
         by_policy=by_policy,
     )
     context.results.set("requirements_decision", response)
+    selection = state.get("artifact_ids") if context.agent_run_id is not None else None
+    if response.data_design_source_ids:
+        selection = [str(item) for item in response.data_design_source_ids]
     return {
         **_decision_update(
             response,
@@ -76,11 +79,7 @@ async def requirements_decision_gate(
             if request.revise_after_request
             else {}
         ),
-        "data_design_source_ids": [
-            str(item) for item in response.data_design_source_ids
-        ]
-        if response.data_design_source_ids
-        else None,
+        "data_design_source_ids": selection,
     }
 
 

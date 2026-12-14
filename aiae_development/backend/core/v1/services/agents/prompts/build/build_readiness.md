@@ -29,14 +29,23 @@ the later approval a prerequisite to starting implementation. Do not substitute
 "cannot release yet" for "cannot build and test". Deferred is different from
 excluding a capability: the later gate still exists and has not passed.
 
+For a decision that permits a reversible, evidence-compatible fallback in the isolated
+build, use review_assumption. State the exact proposed behavior and what remains
+disabled, simulated or subject to approval. Keep mandatory approved checks intact and
+include the assumption in the normal Build review. Do not treat it as an owner reply.
+Prefer this when local work can proceed safely. Examples include a test-only adapter
+that performs no live delivery and disabling an optional action whose permissions
+are undefined. Do not substitute a fallback when an approved acceptance case requires
+the real capability at this stage.
+
 Distinguish unresolved business authority from ordinary engineering work. A required
 business rule, external integration, credential grant or environment capability that
 is missing remains blocking. Approval of a document does not resolve such a gap.
 Never reinterpret an explicitly blocked task as ready. For pending security decisions,
 distinguish decisions required by an in-scope capability from policies required only
 by an optional test explicitly marked on hold. Keep the latter pending and do not
-implement or claim the unapproved policy. If the same decision is required for an
-in-scope capability, it remains blocking.
+implement or claim the unapproved policy. For an in-scope capability, block only if
+the approved outcomes require that authority for implementation or isolated checks.
 
 An implementation detail delegated to engineering may be classified engineering_choice:
 choose the smallest compatible approach, cite supporting approved evidence, and record
@@ -49,7 +58,8 @@ and testing in an explicitly provisioned development environment.
 
 Preserve every required outcome and exclusion. Do not add features, relax acceptance
 tests, invent business policy or claim approval. If evidence is contradictory or does
-not establish authority to proceed, use blocking and explain the dependency.
+not establish authority to proceed with any safe fallback, use blocking and explain
+the exact dependency.
 Check saved replies before deciding a question is unanswered. An owner_answers entry is the direct response for this decision and takes precedence over older replies only on points it clearly resolves within approved scope.
 Otherwise compare the decision's meaning to prior_owner_replies and their attached
 items, including equivalent wording across stages. A multi-question reply may answer

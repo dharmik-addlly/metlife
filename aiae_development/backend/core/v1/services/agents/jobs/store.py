@@ -146,9 +146,7 @@ class AgentRunStore:
             run,
             event,
             {
-                "stage": run.current_stage
-                if event == "stage_retry_scheduled"
-                else "build",
+                "stage": "build" if event.startswith("build_") else run.current_stage,
                 "step": event,
                 "status": "queued",
                 "message": message,

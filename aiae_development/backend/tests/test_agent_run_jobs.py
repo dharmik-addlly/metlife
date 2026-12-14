@@ -4,12 +4,15 @@ import asyncio
 from collections.abc import Mapping
 from contextlib import asynccontextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
+from fastapi import UploadFile
 from sqlalchemy import event, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import Headers
 
 from core.v1.api.agents.agent_run_api import router as agent_run_router
 from core.v1.services.agents.graph.streaming import AgentGraphStreaming
@@ -22,10 +25,13 @@ from core.v1.services.agents.jobs.worker_state import (
 )
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.lifecycle import load_lifecycle_summary
+from core.v1.services.source.artifact_service import ArtifactService
 from model.api.v1.context import ChatAction, StartContextAction
 from model.database.v1 import AgentRun, AgentRunEvent
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
+from tests.agent_stream_results import LifecycleProvider, _package_result
 from utils.v1.connections import database
+from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ConflictError
 
 
@@ -38,7 +44,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.app.include_router(agent_run_router, prefix="/systems")
 
     async def test_submit_worker_execution_and_event_replay(self) -> None:
-        """Run queued Clarification to its human gate with replayable progress."""
+        """Run queued Context to approval without a separate round of questions."""
         await self._submit_worker_execution_and_event_replay()
 
     async def test_cancelled_graph_releases_its_postgres_session_for_next_work(self):
@@ -187,6 +193,22 @@ class DurableAgentRunTests(AgentLifecycleCase):
     async def _submit_worker_execution_and_event_replay(
         self, conversation_id=None
     ) -> None:
+        self.provider = LifecycleProvider([_package_result("before review")])
+        await ArtifactService.upload(
+            self.session,
+            self.principal,
+            self.system.id,
+            UploadFile(
+                BytesIO(b"The India team manages lead nurturing."),
+                filename="project-brief.md",
+                headers=Headers({"content-type": "text/markdown"}),
+            ),
+            "general_document",
+            self.system.working_version_id,
+            ArtifactClassification.INTERNAL,
+            uuid4(),
+            self.storage,
+        )
         request = StartContextAction(
             action="start_context", conversation_id=conversation_id
         )
@@ -196,7 +218,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
             self.system.id,
             request,
             uuid4(),
-            "clarification-1",
+            "context-1",
         )
         self.assertEqual(submitted.status, "queued")
         self.assertFalse(submitted.reused)
@@ -206,7 +228,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
             self.system.id,
             request,
             uuid4(),
-            "clarification-1",
+            "context-1",
         )
         self.assertTrue(repeated.reused)
         self.assertEqual(repeated.id, submitted.id)
@@ -291,6 +313,9 @@ class DurableAgentRunTests(AgentLifecycleCase):
             list(range(1, len(events) + 1)),
         )
         self.assertIn("workflow_progress", {event.event_type for event in events})
+        self.assertNotIn("waiting_for_answers", {event.event_type for event in events})
+        self.assertEqual(events[-2].event_type, "waiting_for_approval")
+        self.assertEqual(len(self.provider.requests), 1)
         self.assertEqual(events[-1].event_type, "agent_run_waiting")
         penultimate_sequence = events[-2].sequence
         final_sequence = events[-1].sequence
@@ -548,6 +573,8 @@ class DurableAgentRunTests(AgentLifecycleCase):
         await self.session.commit()
         claimed = await AgentRunQueue.claim(self.session, "first", 120)
         self.assertEqual(claimed.id, other.id)
+        self.assertIsNone(await AgentRunQueue.claim(self.session, "second", 120))
+        await AgentRunStore.finish(self.session, claimed, "completed")
         claimed = await AgentRunQueue.claim(self.session, "second", 120)
         self.assertEqual(claimed.id, retry.id)
         self.assertIsNone(await AgentRunQueue.claim(self.session, "third", 120))

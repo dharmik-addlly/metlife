@@ -12,7 +12,7 @@ from core.v1.integrations.gemini.provider import GeminiAIProvider
 from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.jobs.worker import AgentRunWorker
 from core.v1.services.agents.runtime.quality_review import InvalidReviewResponseError
-from core.v1.services.agents.runtime.schemas import ClarificationBatchOutput
+from core.v1.services.agents.runtime.schemas import ContextPackageOutput
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
@@ -21,7 +21,11 @@ from model.api.v1.system import SystemUpdateRequest
 from model.api.v1.workspace import WorkspaceMemberCreateRequest
 from model.database.v1 import AccessAssignment, AgentRun, AgentRunEvent, Message
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
-from tests.agent_stream_results import requirements_result
+from tests.agent_stream_results import (
+    LifecycleProvider,
+    _package_result,
+    requirements_result,
+)
 from utils.v1.enum import (
     AssignmentStatus,
     ContextDecision,
@@ -81,6 +85,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.worker, self.progress_events = isolated_stage_worker(self)
 
     async def submit(self):
+        self.provider = LifecycleProvider([_package_result("before review")])
         result = await AgentRunService.submit(
             self.session,
             self.principal,
@@ -120,7 +125,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             )
         )
         self.assertEqual(events.count("stage_retry_scheduled"), 1)
-        self.assertEqual(self.progress_events.count("waiting_for_answers"), 1)
+        self.assertEqual(self.progress_events.count("waiting_for_approval"), 1)
 
     async def test_unusable_verdict_preserves_checkpoint_and_stops_after_budget(self):
         run = await self.submit()
@@ -138,7 +143,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             self.assertEqual(run.attempt_count, 4)
             self.assertTrue(run.request_payload["_recovery_checkpoint_id"])
         self.assertFalse(await self.worker.run_once())
-        self.assertNotIn("waiting_for_answers", self.progress_events)
+        self.assertNotIn("waiting_for_approval", self.progress_events)
 
     async def test_provider_outage_retries_again_immediately(self):
         run = await self.submit()
@@ -156,7 +161,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         await self.execute(run)
         self.assertEqual(run.status, "waiting_human")
         self.assertEqual(run.attempt_count, 3)
-        self.assertEqual(self.progress_events.count("waiting_for_answers"), 1)
+        self.assertEqual(self.progress_events.count("waiting_for_approval"), 1)
 
     async def test_different_reviewer_does_not_disable_generation_recovery(self):
         suffix = uuid4().hex
@@ -240,10 +245,10 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(self.progress_events.count("context_approval_recorded"), 1)
 
     async def test_malformed_first_reply_retries_the_original_generation_node(self):
-        await self._assert_response_recovery('{"questions": "invalid"}', "STOP")
+        await self._assert_response_recovery('{"sections": "invalid"}', "STOP")
 
     async def test_truncated_first_reply_retries_the_original_generation_node(self):
-        await self._assert_response_recovery('{"questions": [', "MAX_TOKENS")
+        await self._assert_response_recovery('{"sections": [', "MAX_TOKENS")
 
     async def _assert_response_recovery(self, text: str, finish_reason: str):
         run = await self.submit()
@@ -253,7 +258,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             candidates=[SimpleNamespace(finish_reason=finish_reason)],
         )
         with self.assertRaises(StructuredResponseError) as failure:
-            GeminiAIProvider._validate_output(response, ClarificationBatchOutput)
+            GeminiAIProvider._validate_output(response, ContextPackageOutput)
         with patch.object(
             self.provider,
             "generate",
@@ -265,7 +270,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         await self.execute(run)
         self.assertEqual(run.status, "waiting_human")
         self.assertEqual(run.attempt_count, 2)
-        self.assertEqual(self.progress_events.count("waiting_for_answers"), 1)
+        self.assertEqual(self.progress_events.count("waiting_for_approval"), 1)
 
     async def test_revoked_original_section_authority_prevents_automatic_recovery(self):
         run = await self.submit()

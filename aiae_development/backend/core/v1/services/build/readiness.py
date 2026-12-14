@@ -358,11 +358,10 @@ async def _assess_catalog(
                     "Use an approved evidence_id; "
                     "a decision note is not its own independent evidence."
                 )
-            if (
-                decision.disposition == "engineering_choice"
-                and not decision.implementation_choice
+            if decision.disposition in {"engineering_choice", "review_assumption"} and (
+                not decision.implementation_choice.strip()
             ):
-                raise ValueError("Document the chosen implementation detail.")
+                raise ValueError("Document the proposed implementation and its scope.")
             if decision.disposition == "stakeholder_answer":
                 if decision.decision_id in answers:
                     decision.implementation_choice = answers[decision.decision_id]

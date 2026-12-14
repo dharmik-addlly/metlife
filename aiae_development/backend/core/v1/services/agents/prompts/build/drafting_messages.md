@@ -99,7 +99,7 @@ When active_case_api_operations is present, implement or preserve every listed o
 
 <!-- Purpose: Supplies the reviewed readiness findings that constrain implementation. -->
 <!-- prompt: reviewed_readiness_assessment -->
-Reviewed readiness assessment for implementation and isolated checks only. Apply its supported engineering choices and blockers without claiming release or sign-off:
+Reviewed readiness assessment for implementation and isolated checks only. Apply supported engineering choices and the exact scope of each review assumption. Preserve disabled or simulated behavior, every mandatory acceptance test and the approval boundary:
 {readiness_model_dump_json}
 <!-- /prompt -->
 

@@ -54,6 +54,11 @@ when known. Leave unsupported targets and ownership explicitly open.
   Treat a formal answer as resolving it only if it explicitly decides the issue
   and meets any applicable authority requirement. Feedback requests a revision;
   it does not override policy. Package approval does not close open items.
+- Resolve ordinary implementation choices from the sources or propose a reversible
+  working assumption for review. Give a genuine policy gap one clear action and
+  a conservative way to demonstrate unaffected behavior using synthetic data.
+  Put these items in the package the reviewer already receives. Do not ask the
+  reviewer to answer any item before delivering the package.
 
 ## Citations and final check
 

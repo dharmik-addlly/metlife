@@ -119,6 +119,7 @@ class ContextPackageService:
         correlation_id: UUID,
         *,
         revision: bool = False,
+        direct_intake: bool = False,
         replaces_package_id: UUID | None = None,
         refresh_base_id: UUID | None = None,
         refresh_source_id: UUID | None = None,
@@ -172,15 +173,26 @@ class ContextPackageService:
             session, conversation, replaces_package_id
         )
         package_selection = request.artifact_ids
-        clarification = await ContextEvidence.load_current_clarification(
-            session, conversation
-        )
-        if not revision and replaces_package_id is None and refresh_base_id is None:
-            await ContextEvidence.require_current_batch(
-                session, conversation, clarification
+        clarification = None
+        if not direct_intake:
+            require_batch = replaces_package_id is not None or (
+                not revision and refresh_base_id is None
             )
+            clarification = await ContextEvidence.load_current_clarification(
+                session, conversation, required=require_batch
+            )
+            if (
+                clarification is not None
+                and not revision
+                and (replaces_package_id is None and refresh_base_id is None)
+            ):
+                await ContextEvidence.require_current_batch(
+                    session, conversation, clarification
+                )
         if package_selection is None:
-            selection_text = clarification.execution.source_selection_text
+            selection_text = (
+                clarification.execution.source_selection_text if clarification else None
+            )
             if revision or replaces_package_id is not None:
                 last_package = await session.scalar(
                     select(Execution)

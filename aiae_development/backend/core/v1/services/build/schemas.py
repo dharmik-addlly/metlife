@@ -282,6 +282,7 @@ class ReadinessDecision(BuildModel):
     disposition: Literal[
         "blocking",
         "engineering_choice",
+        "review_assumption",
         "stakeholder_answer",
         "out_of_scope",
         "deferred",

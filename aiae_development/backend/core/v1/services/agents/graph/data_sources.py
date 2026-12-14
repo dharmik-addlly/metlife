@@ -1,7 +1,7 @@
-"""Pause after Requirements so the user can select files for Field Mapping.
+"""Continue to Field Mapping when the project already has source evidence.
 
-Keep the approved baseline intact while the user chooses which source versions feed
-Field Mapping.
+Use the recorded document selection for durable runs. Keep the existing selection
+gate resumable for older conversations and for projects that lack usable documents.
 """
 
 from uuid import UUID
@@ -23,7 +23,9 @@ def _runtime(runtime: Runtime[AgentRuntimeContext]) -> AgentRuntimeContext:
 
 
 async def _sources_available(
-    state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
+    state: ContextAgentState,
+    runtime: Runtime[AgentRuntimeContext],
+    selected: list[UUID] | None,
 ) -> bool:
     """Return whether the active version has an uploaded source document."""
     context = _runtime(runtime)
@@ -31,6 +33,8 @@ async def _sources_available(
         context.session,
         UUID(state["system_id"]),
         UUID(state["system_version_id"]),
+        selected,
+        include_message_sources=False,
     )
     return bool(source_state.selected_artifact_ids)
 
@@ -38,15 +42,23 @@ async def _sources_available(
 async def data_source_readiness(
     state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
 ) -> dict[str, object]:
-    """Start an explicit Data Design run or wait for source selection."""
+    """Use the saved selection or all current sources when none was specified."""
+    context = _runtime(runtime)
+    proceed = (
+        context.agent_run_id is not None
+        or state["operation"] == "data_sources"
+        or state.get("data_design_source_ids")
+    )
+    selection = state.get("data_design_source_ids")
     return {
         "phase": (
             "data_sources_started"
-            if (
-                state["operation"] == "data_sources"
-                or state.get("data_design_source_ids")
+            if proceed
+            and await _sources_available(
+                state,
+                runtime,
+                [UUID(item) for item in selection] if selection is not None else None,
             )
-            and await _sources_available(state, runtime)
             else "waiting_for_data_sources"
         )
     }
@@ -60,7 +72,7 @@ async def data_source_gate(
     request = StartDataDesignAction.model_validate(
         {"action": "start_data_design", **selection}
     )
-    if not await _sources_available(state, runtime):
+    if not await _sources_available(state, runtime, request.source_artifact_ids):
         raise ConflictError("Upload at least one source document before Data Design.")
     return {
         "phase": "data_sources_started",

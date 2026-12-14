@@ -10,6 +10,9 @@ For ReadinessAssessment, review each disposition against its supplied decision, 
 Verify every inferred task owns the affected behavior. For equivalent note links,
 verify a single complete answer resolves both notes and there is no difference
 in policy, ownership, or scope. Reject separate blockers that repeat the same decision.
+For review_assumption, verify the precise proposed behavior can be reversed, grants
+no new permission, and preserves the mandatory checks. Review assumptions are visible
+at Build approval. Use blocking only when no safe approved implementation is possible.
 <!-- /prompt -->
 
 ## Assess every decision in readiness catalog return

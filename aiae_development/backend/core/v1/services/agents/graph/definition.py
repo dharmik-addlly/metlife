@@ -171,6 +171,7 @@ def build_graph(
         START,
         _route_operation,
         {
+            "context_intake": "context_package_agent",
             "lifecycle": "clarification_agent",
             "context_refresh": "context_package_agent",
             "revision": "context_package_agent",

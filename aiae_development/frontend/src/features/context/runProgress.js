@@ -15,6 +15,7 @@ export const runProgressEvents = [
   "build_resumed",
   "build_retry_scheduled",
   "stage_retry_scheduled",
+  "conversation_retry_scheduled",
   ...Object.keys(terminalRunEvents),
 ];
 

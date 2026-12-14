@@ -75,6 +75,7 @@ class AgentEventFormatter:
         *,
         conversation_created: bool,
         accepted_message_id: UUID | None,
+        direct_intake: bool = False,
     ) -> AsyncIterator[AgentStreamEvent]:
         """Load and return ordered events for agent event formatter."""
         if conversation_created:
@@ -91,7 +92,11 @@ class AgentEventFormatter:
                     conversation_id,
                 ),
             )
-        started = WORKFLOW_STARTED_EVENTS.get(action)
+        started = (
+            "context_package_started"
+            if direct_intake
+            else WORKFLOW_STARTED_EVENTS.get(action)
+        )
         if started is not None:
             yield AgentStreamEvent(
                 name=started,

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.build.decision_reply import match_build_reply
-from model.database.v1 import AgentRun, AgentRunEvent, Message
+from model.database.v1 import AgentRun, AgentRunEvent, Conversation, Message
 from tests.build_lifecycle_fixture import BuildLifecycleCase
 
 PASSWORD = (
@@ -153,7 +153,12 @@ class BuildDecisionReplyTests(BuildLifecycleCase):
         )
         self.assertEqual(len(list(events)), 1)
         messages = await self.session.scalars(
-            select(Message).where(Message.question_topic.in_(by_text.values()))
+            select(Message)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(
+                Conversation.system_id == self.system.id,
+                Message.question_topic.in_(by_text.values()),
+            )
         )
         self.assertCountEqual(
             [(message.question_topic, message.body) for message in messages],

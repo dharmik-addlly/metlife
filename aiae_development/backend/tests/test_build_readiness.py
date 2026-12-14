@@ -140,11 +140,16 @@ class BuildReadinessTests(unittest.IsolatedAsyncioTestCase):
                         disposition=(
                             "stakeholder_answer"
                             if key in catalog["owner_answers"]
-                            else "blocking"
+                            else "review_assumption"
                             if note == later
                             else "deferred"
                         ),
                         rationale=note,
+                        implementation_choice=(
+                            "Leave report approval disabled in the demo."
+                            if note == later
+                            else ""
+                        ),
                         source_artifact_id=str(evidence.source.artifact_id),
                         source_quote="Serve a working application.",
                     )
@@ -166,10 +171,19 @@ class BuildReadinessTests(unittest.IsolatedAsyncioTestCase):
                 provider, request, evidence, Path(tmp), task=plan.plan.tasks[0]
             )
             self.assertEqual(len(first.decisions), 1)
-            with self.assertRaisesRegex(ConflictError, "TASK-002.*approval owner"):
-                await assess_readiness(
-                    provider, request, evidence, Path(tmp), task=plan.plan.tasks[1]
-                )
+            prospective = await assess_readiness(
+                provider, request, evidence, Path(tmp), task=plan.plan.tasks[1]
+            )
+            assumption = next(
+                item
+                for item in prospective.decisions
+                if item.decision_id == build_decision_id(later)
+            )
+            self.assertEqual(assumption.disposition, "review_assumption")
+            self.assertEqual(
+                assumption.implementation_choice,
+                "Leave report approval disabled in the demo.",
+            )
             answer = "The reporting manager owns approval."
             answered = replace(
                 evidence, build_decision_answers=((build_decision_id(later), answer),)
