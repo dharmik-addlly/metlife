@@ -135,7 +135,7 @@ from core.v1.services.build.verification_strength import (
     control_diagnosis,
 )
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
-from core.v1.services.requirements.case_baseline import case_sections
+from core.v1.services.requirements.case_baseline import case_sections, post_deployment_cases
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.atomic_files import write_bytes_atomic
 from utils.v1.errors import (
@@ -1020,7 +1020,24 @@ async def _draft_build(
             plan = plan.model_copy(update={"test_dependencies": audit.cases})
         if not task_scope.revision_fingerprint:
             validate_test_placement(plan.plan, plan.test_dependencies)
-        plan, task_metadata = task_scope.constrain(plan, case_ids)
+        staging_verification = False
+        if not task_scope.task.test_ids:
+            planned = next(
+                source.content
+                for source in request.sources
+                if source.category == "implementation_plan"
+            )
+            original_task = next(
+                task
+                for task in PlanningBundle.model_validate_json(planned).plan.tasks
+                if task.task_id == task_scope.task.task_id
+            )
+            staging_verification = bool(original_task.test_ids) and set(
+                original_task.test_ids
+            ) <= post_deployment_cases(str(baseline.content)).keys()
+        plan, task_metadata = task_scope.constrain(
+            plan, case_ids, staging_verification=staging_verification
+        )
     report("environment", "Selecting a development environment from the approved plan")
     from core.v1.services.delivery_stages.architecture_profile import (
         architecture_profile_id,

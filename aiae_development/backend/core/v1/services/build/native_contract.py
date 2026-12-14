@@ -15,6 +15,7 @@ from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
 from core.v1.services.build.schemas import BuildProject, VerificationSuite
+from core.v1.services.build.verification_integrity import reject_placeholder_assertions
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
 
@@ -65,6 +66,17 @@ def validate_native_project(
         for file in project.files:
             if file.path.startswith("backend/") and file.path.endswith(".py"):
                 issues.extend(_fastapi_response_unions(file.path, file.content))
+    delegated_tests = [
+        file
+        for file in project.files
+        if file.path.endswith(".py")
+        and "test_tc_" in file.content
+        and any(
+            PurePosixPath(file.path).match(pattern)
+            for pattern in profile.developer_test_globs
+        )
+    ]
+    reject_placeholder_assertions(delegated_tests, test_prefix="test_tc_")
     if issues:
         raise ValueError("\n".join(issues))
 
@@ -135,6 +147,26 @@ def validate_native_suite(
             f"Missing exact executable names: {missing}"
         )
     paths = {file.path for file in suite.files}
+    if profile.acceptance_server:
+        for file in suite.files:
+            if not file.path.endswith(".py") or "AIAE_PROJECT_DIR" not in file.content:
+                continue
+            for node in ast.walk(ast.parse(file.content, filename=file.path)):
+                key = None
+                if isinstance(node, ast.Subscript):
+                    key = node.slice
+                elif isinstance(node, ast.Call) and node.args:
+                    if isinstance(node.func, ast.Attribute) and node.func.attr in {
+                        "get",
+                        "getenv",
+                    }:
+                        key = node.args[0]
+                if isinstance(key, ast.Constant) and key.value == "AIAE_PROJECT_DIR":
+                    issues.append(
+                        f"{file.path}:{node.lineno}: AIAE_PROJECT_DIR is unavailable "
+                        "in isolated acceptance. Use the public application or the "
+                        "trusted developer result for source-only assertions."
+                    )
     for path in paths:
         relative = path
         if path.startswith("part-") and path.partition("/")[0][5:].isdigit():

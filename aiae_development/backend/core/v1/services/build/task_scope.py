@@ -170,7 +170,11 @@ class TaskBuildScope:
         }
 
     def constrain(
-        self, plan: PlanningBundle, case_ids: set[str]
+        self,
+        plan: PlanningBundle,
+        case_ids: set[str],
+        *,
+        staging_verification: bool = False,
     ) -> tuple[PlanningBundle, TaskBuildExecution]:
         """Bind one approved task to its dependency-complete acceptance scope."""
         tasks = {task.task_id: task for task in plan.plan.tasks}
@@ -197,7 +201,11 @@ class TaskBuildScope:
             if task.task_id in selected
             for key in task.test_ids
         }
-        if not active or not active <= case_ids or not self.task.test_ids:
+        if (
+            not active
+            or not active <= case_ids
+            or (not self.task.test_ids and not staging_verification)
+        ):
             raise ConflictError(
                 "Every delivery task requires original acceptance cases."
             )

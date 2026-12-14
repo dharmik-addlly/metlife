@@ -50,9 +50,9 @@ Use the shared public contract without changing its paths, response shapes or se
 
 <!-- Purpose: Supplies the HTTP verifier boundary only for provisioned isolated HTTP profiles. -->
 <!-- prompt: isolated_http_verification -->
-Call the running application through AIAE_ACCEPTANCE_URL. Read frozen tests from AIAE_VERIFICATION_DIR. Do not import candidate source, read its private store, or launch another app. For expiry cases use the worker's provisioned AIAE_ACCEPTANCE_RESET_TOKEN_TTL_SECONDS, AIAE_ACCEPTANCE_VERIFICATION_TOKEN_TTL_SECONDS or AIAE_ACCEPTANCE_SESSION_TTL_SECONDS as applicable. Always exercise the actual outcome through the public interface.
+Call the running application through AIAE_ACCEPTANCE_URL for public behavior. Read frozen tests from AIAE_VERIFICATION_DIR. The verifier has no application checkout or AIAE_PROJECT_DIR. Do not import candidate source, read its private store, or launch another app. For expiry cases use the worker's provisioned AIAE_ACCEPTANCE_RESET_TOKEN_TTL_SECONDS, AIAE_ACCEPTANCE_VERIFICATION_TOKEN_TTL_SECONDS or AIAE_ACCEPTANCE_SESSION_TTL_SECONDS as applicable.
 
-If the original case also requires approved private proof, check the runner-produced developer result through its documented report channel. A public status does not establish that private outcome.
+For internal outcomes such as source structure or private log emission, check the runner-produced developer result through its documented report channel. For a source-only case, bind the exact case ID to a developer test that asserts that structure. A public status does not establish that private outcome.
 <!-- /prompt -->
 
 ## Browser verification

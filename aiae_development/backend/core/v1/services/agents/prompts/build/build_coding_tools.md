@@ -74,7 +74,10 @@ Batch independent reads/searches. Combine a small edit and its relevant commands
 one turn when the evidence already supports the edit. Avoid rereading unchanged files,
 unnecessary full-project rewrites and rerunning every check after an unrelated change.
 New drafts should include the complete minimal business feature and meaningful developer
-tests, not placeholders, fake responses or future features.
+tests, not placeholders, fake responses or future features. If a frozen case calls
+`assert_developer_result`, implement the exact named developer test in the expected
+report. Make it assert every delegated outcome on actual source or application
+behavior. A passing placeholder never supplies report evidence.
 
 ## Decisions and memory
 

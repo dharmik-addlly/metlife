@@ -505,7 +505,9 @@ def missing_browser_reloads(
     return issues
 
 
-def reject_placeholder_assertions(files: list[ProjectFile]) -> None:
+def reject_placeholder_assertions(
+    files: list[ProjectFile], *, test_prefix: str = "test"
+) -> None:
     """Report all Python tests containing blatant pass-through assertions at once."""
     invalid = []
     for file in files:
@@ -555,7 +557,7 @@ def reject_placeholder_assertions(files: list[ProjectFile]) -> None:
         for node in ast.walk(tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            if not node.name.startswith("test"):
+            if not node.name.startswith(test_prefix):
                 continue
             for child in ast.walk(node):
                 value = child.test if isinstance(child, ast.Assert) else None

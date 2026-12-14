@@ -315,6 +315,18 @@ class TaskScopeTests(unittest.TestCase):
                 self.plan, {"TC-001", "TC-002"}
             )
 
+    def test_staging_only_task_retains_the_cumulative_native_suite(self):
+        self.second.test_ids = []
+        _, earlier = TaskBuildScope(self.first, ()).constrain(self.plan, {"TC-001"})
+        previous = SimpleNamespace(project=project(), task_execution=earlier)
+        scope = TaskBuildScope(self.second, ("TASK-001",), previous)
+        with self.assertRaises(ConflictError):
+            scope.constrain(self.plan, {"TC-001"})
+
+        _, metadata = scope.constrain(self.plan, {"TC-001"}, staging_verification=True)
+        self.assertEqual(metadata.active_test_ids, ["TC-001"])
+        self.assertEqual(metadata.task_id, "TASK-002")
+
     def test_host_allows_only_the_current_approved_new_task(self):
         original = project()
         next_mapping = original.tasks[0].model_copy(update={"task_id": "TASK-002"})

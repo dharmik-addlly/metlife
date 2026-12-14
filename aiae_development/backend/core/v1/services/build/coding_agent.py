@@ -112,6 +112,28 @@ def _repeated_source_rejection(session: CodingSession, stalled: int) -> bool:
     )
 
 
+def _repeated_static_failure(
+    session: CodingSession, stalled: int, static_commands: set[int]
+) -> bool:
+    """Detect repeated lint or type-check failures during a no-progress window."""
+    if stalled < 2:
+        return False
+    failures = set()
+    for observation in session.observations[-stalled:]:
+        execution = json.loads(observation.observations_json).get("execution", {})
+        if execution.get("timed_out"):
+            continue
+        current = {
+            (observation.source_sha256, command["index"], command["exit_code"])
+            for command in execution.get("commands", [])
+            if command["index"] in static_commands and command["exit_code"] > 0
+        }
+        if current & failures:
+            return True
+        failures.update(current)
+    return False
+
+
 def rejected_edit_feedback(journal_path: Path) -> str:
     """Recover recent patch rejection details from the original coding window."""
     if not journal_path.is_file():
@@ -312,6 +334,11 @@ async def code_with_tools(
         for i, command in enumerate(profile.commands)
         if command.stage not in {"setup", "install", "acceptance"}
     }
+    static_commands = {
+        i
+        for i, command in enumerate(profile.commands)
+        if command.stage in {"lint", "typecheck"}
+    }
     executor_sha = executor_identity()
     inspection_limit = max(2, min(6, settings.AIAE_BUILD_AGENT_STALL_TURNS // 2))
     # Only the live repair workspace can reuse its immediately preceding check.
@@ -327,6 +354,11 @@ async def code_with_tools(
                 raise CodingStalled(
                     "Coding agent repeated rejected edits to the same file on "
                     "unchanged source. Recover using the saved snapshot."
+                )
+            if _repeated_static_failure(session, stalled, static_commands):
+                raise CodingStalled(
+                    "Coding agent repeated static check failures on unchanged source. "
+                    "Recover using the saved source and check results."
                 )
             if stalled >= 2 and all(
                 json.loads(row.observations_json).get("inspection_rejected")

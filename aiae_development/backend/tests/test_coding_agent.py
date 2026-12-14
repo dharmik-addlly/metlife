@@ -813,6 +813,25 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             await self.run_agent([self.turn(commands=[self.index]) for _ in range(5)])
         self.assertEqual(count, 3)
 
+    async def test_alternating_inspections_and_failed_static_checks_trigger_repair(self):
+        count = 0
+        original = self.result
+
+        def failure(value, indices, timeout):
+            nonlocal count
+            count += 1
+            result = original(value, indices, timeout)
+            result.update(exit_code=1, output="Static validation rejected current source")
+            result["commands"][0]["exit_code"] = 1
+            return result
+
+        self.result = failure
+        check = self.turn(commands=[self.index])
+        inspect = self.turn(reads=[SourceRead(path=self.source.files[0].path)])
+        with self.assertRaisesRegex(ConflictError, "repeated static check failures"):
+            await self.run_agent([check, inspect] * 5)
+        self.assertEqual(count, 3)
+
     async def test_edit_recovery_reuses_the_last_passing_batch_after_inspection(self):
         turns = [
             self.turn(commands=self.indices),
