@@ -37,6 +37,39 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_located_syntax_repair_uses_only_the_saved_html_and_diagnostic(self):
+        app = application_output()
+        repair = PrototypeApplicationRevision(
+            html_sha256=hashlib.sha256(app.html.encode()).hexdigest(),
+            edits=[HtmlEdit(old_text="</body>", new_text="<p>Repaired</p></body>")],
+        )
+        source = AISource(
+            uuid4(), "approved.md", "requirement_baseline", "text/plain", "Approved flow"
+        )
+        request = AIRequest(
+            "Prototype", (), (source,), PrototypeApplication, "fixture", "v1", "low"
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(app, "draft"),
+            _agent_result(repair, "repair"),
+        ]
+        diagnostic = (
+            "The browser could not parse the preview JavaScript. "
+            "Check inline script 1, line 1, column 39."
+        )
+
+        def check(candidate):
+            if candidate == app:
+                invalid(diagnostic)
+
+        result = await reviewed_draft(provider, request, check, None, [], None)
+
+        repair_request = provider.generate.call_args.args[0]
+        self.assertEqual(result, apply_revision(app, repair))
+        self.assertEqual(repair_request.sources, ())
+        self.assertIn(diagnostic, repair_request.messages[-2].text)
+
     async def test_browser_conflict_keeps_the_exact_draft_for_revalidation(self):
         app = application_output()
         request = AIRequest(

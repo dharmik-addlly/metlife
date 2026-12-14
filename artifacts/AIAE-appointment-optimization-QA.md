@@ -149,4 +149,7 @@ This QA rerun used **zero provider calls and zero model tokens**. Based on the l
 
 [QA Appointment Register Clean Regression](http://localhost:5187/systems/926d32ba-2361-4538-b468-db43558fa0ba) started in a new local database with the same synthetic business scope and the decisions already recorded for date, account provisioning, sessions, request IDs, and staging ownership. It uses a new Build workspace. The prior run, its artifacts, and its token measurements remain available.
 
-The fresh admission returned HTTP 202. An identical submission returned the same run ID, and a changed submission under the same key returned HTTP 409. Context run `965677a7-74e0-4094-8f69-0dd94a070720` is in progress. This section records fresh execution pending the Build outcome.
+The fresh admission returned HTTP 202. An identical submission returned the same run ID, and a changed submission under the same key returned HTTP 409. Context run `965677a7-74e0-4094-8f69-0dd94a070720` reached approval on its first attempt without reopening the recorded decisions. Requirements run `f901f61e-5845-49be-930d-54d2b7b5fbcf` is in progress. The clean Build outcome and token totals are pending.
+
+- Requirements, Field Mapping, Data Flow, and ER all reached approval. The source catalog correctly identifies the local account store, appointment store, and log stream as application-created. Field Mapping found all seven requirements feasible with no open questions.
+- Architecture revision 2 adds the VNet as a visible map component. Test Cases passed without a manual edit. The baseline has 26 cases, with 24 mandatory for local Build and TC-024 held for real Azure staging. Application logging, local operation without Azure credentials, and code structure remain in scope for local QA.

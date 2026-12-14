@@ -238,6 +238,17 @@ async def reviewed_draft(
                 )
                 replace_document = True
             elif not replace_document:
+                if notes[-1].startswith(
+                    "The browser could not parse the preview JavaScript. Check inline script "
+                ):
+                    # A parser error only needs the exact document and location.
+                    # The repaired draft still runs every check and review against
+                    # the original business evidence.
+                    syntax_request = replace(request, sources=(), messages=())
+                    return revision_request(
+                        _repair_request(syntax_request, candidate, notes[-1:]),
+                        candidate,
+                    )
                 return revision_request(
                     _repair_request(request, candidate, notes), candidate
                 )
