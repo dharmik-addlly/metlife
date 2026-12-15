@@ -86,11 +86,12 @@ class ArchitectureStackItem(StructuredOutput):
 
 
 class ArchitectureDesign(StructuredOutput):
-    """Reviewed architecture, with no hardcoded cloud, model or agent inventory."""
+    """Reviewed views, deployment decisions and requirement traceability."""
 
     title: str
     views: list[ArchitectureView] = Field(min_length=2, max_length=2)
     technology_stack: list[ArchitectureStackItem] = Field(default_factory=list)
+    deployment_override: ArchitectureEvidence | None = None
     build_profile_id: str | None = None
     coverage: list[ArchitectureCoverage] = Field(min_length=1)
     decisions: list[str]
