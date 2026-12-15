@@ -20,7 +20,7 @@ from core.v1.services.delivery_stages.project_dependencies import project_depend
 from core.v1.services.delivery_stages.schemas import ArchitectureStackItem
 from core.v1.services.delivery_stages.validation import validate_architecture
 from tests.build_fixture import build_evidence
-from tests.delivery_stage_results import architecture
+from tests.delivery_stage_results import architecture, azure_architecture
 from utils.v1.errors import ConflictError
 
 
@@ -111,6 +111,18 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
         draft.technology_stack = [deployment]
         saved = record_architecture_profile(draft, self.react)
         self.assertEqual(saved.technology_stack[-1], deployment)
+
+    def test_profile_preserves_azure_nodes_that_describe_their_workloads(self):
+        draft = azure_architecture()
+        aks = next(node for node in draft.views[0].nodes if node.node_id == "aks")
+        aks.technology = "AKS hosting the React frontend and FastAPI backend"
+
+        saved = record_architecture_profile(draft, self.react)
+
+        self.assertEqual(
+            next(node for node in saved.views[0].nodes if node.node_id == "aks"), aks
+        )
+        validate_architecture(saved, {"REQ-001"}, require_deployment=True)
 
     def test_workflow_libraries_require_selection_and_verified_provisioning(self):
         draft = architecture()

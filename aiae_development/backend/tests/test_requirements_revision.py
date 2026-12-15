@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.integrations.gemini.dependency import get_ai_provider
+from core.v1.services.agents.runtime.schemas import ContextPackageOutput
 from model.database.v1 import AgentRun, Approval, AuditEvent, WorkItem
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import (
@@ -136,12 +137,22 @@ class RequirementsRevisionTests(RequirementsLifecycleCase):
     async def test_revision_uses_prior_baseline_and_replaces_decision_target(
         self,
     ) -> None:
-        context_id = await self.approve_context(
-            lambda package_id: [
-                requirements_result(package_id),
-                requirements_result(package_id),
-            ]
-        )
+        for response in self.provider.results:
+            if isinstance(response.output, ContextPackageOutput):
+                response.output.sections = [
+                    section
+                    for section in response.output.sections
+                    if section.heading != "Open items"
+                ]
+
+        def results(package_id):
+            valid = requirements_result(package_id)
+            with_question = valid.output.model_copy(
+                update={"open_questions": ["What is the inactivity timeout?"]}
+            )
+            return [valid, replace(valid, output=with_question), valid]
+
+        context_id = await self.approve_context(results)
         self.grant_roles(RoleKey.BUSINESS_OWNER, RoleKey.QA_LEAD)
         await self.session.commit()
         started = self.requirements_started_response
@@ -177,6 +188,13 @@ class RequirementsRevisionTests(RequirementsLifecycleCase):
             )
         )
         self.assertNotEqual(first_id, second_id)
+        self.assertTrue(
+            any(
+                "no open owner decisions" in message.text
+                for request in self.provider.requests
+                for message in request.messages
+            )
+        )
         await self.assert_gate(
             second_id,
             [context_id, first_id],

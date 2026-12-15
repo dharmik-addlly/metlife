@@ -18,7 +18,12 @@ from core.v1.services.delivery_stages.validation import (
     validate_architecture,
     validate_dataset,
 )
-from tests.delivery_stage_results import architecture, dataset, er_model
+from tests.delivery_stage_results import (
+    architecture,
+    azure_architecture,
+    dataset,
+    er_model,
+)
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -98,6 +103,44 @@ class DeliveryStageTests(unittest.TestCase):
         ]
         with self.assertRaises(ProviderUnavailableError):
             validate_architecture(design, {"REQ-001"})
+
+    def test_generated_azure_services_must_connect_to_their_mapped_consumers(self):
+        design = azure_architecture()
+        validate_architecture(design, {"REQ-001"}, require_deployment=True)
+
+        acr = next(
+            row
+            for row in design.technology_stack
+            if row.name.startswith("Azure Container")
+        )
+        acr.component_ids = ["acr", "db"]
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            validate_architecture(design, {"REQ-001"}, require_deployment=True)
+        self.assertIn(
+            "unmapped services: Azure Container Registry", failure.exception.detail
+        )
+
+    def test_deployment_override_requires_an_exact_approved_source_quote(self):
+        design = architecture()
+        source_id = str(uuid4())
+        approved = "Run this service on the existing private hosting platform."
+        design.deployment_override = ArchitectureEvidence(
+            reference_id=source_id, quote=approved
+        )
+        validate_architecture(
+            design, {"REQ-001"}, {source_id: approved}, require_deployment=True
+        )
+
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            validate_architecture(
+                design,
+                {"REQ-001"},
+                {source_id: "Hosting is undecided."},
+                require_deployment=True,
+            )
+        self.assertIn(
+            "Deployment override needs an exact quote", failure.exception.detail
+        )
 
     def test_architecture_coverage_ids_are_unambiguous_across_views(self):
         broken = architecture()

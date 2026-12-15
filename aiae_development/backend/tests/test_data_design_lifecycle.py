@@ -64,7 +64,7 @@ from tests.agent_stream_results import (
     requirements_result,
     test_cases_result,
 )
-from tests.delivery_stage_results import architecture
+from tests.delivery_stage_results import azure_architecture
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from utils.v1.connections import database
 from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
@@ -1328,7 +1328,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 mapping_result(),
                 flow_result(self.requirement_baseline_id),
                 model_result(),
-                _agent_result(architecture(), "a"),
+                _agent_result(azure_architecture(), "a"),
             ]
         )
         response = await self.client.post(
@@ -1372,7 +1372,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             any(comment in m.text for r in self.provider.requests for m in r.messages)
         )
 
-        self.provider = LifecycleProvider([_agent_result(architecture(), "a")])
+        self.provider = LifecycleProvider([_agent_result(azure_architecture(), "a")])
         new_er = self._event_data(revision, "data_model_completed")[
             "data_design_artifact_id"
         ]
@@ -1393,7 +1393,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 mapping_result(),
                 flow_result(self.requirement_baseline_id),
                 model_result(),
-                _agent_result(architecture(), "a"),
+                _agent_result(azure_architecture(), "a"),
             ]
         )
         response = await self.client.post(
@@ -1506,7 +1506,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 flow_result(self.requirement_baseline_id),
                 invalid_model,
                 model_result(),
-                _agent_result(architecture(), "a"),
+                _agent_result(azure_architecture(), "a"),
                 test_cases_result(),
             ]
         )

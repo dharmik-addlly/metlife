@@ -3,6 +3,9 @@
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
+    ArchitectureEdge,
+    ArchitectureNode,
+    ArchitectureStackItem,
     SyntheticDataset,
 )
 
@@ -124,6 +127,48 @@ def architecture():
         decisions=[],
         unresolved_inputs=[],
     )
+
+
+def azure_architecture():
+    design = architecture()
+    infrastructure = design.views[0]
+    for node_id, name, consumer, purpose in (
+        ("aks", "Azure Kubernetes Service (AKS)", "api", "Hosts the application API"),
+        ("acr", "Azure Container Registry (ACR)", "aks", "Supplies application images"),
+        ("vnet", "Azure Virtual Network", "aks", "Contains the hosted workloads"),
+        ("monitor", "Azure Monitor", "aks", "Receives workload health metrics"),
+        ("vault", "Azure Key Vault", "api", "Holds runtime secret references"),
+    ):
+        evidence = [dict(reference_id="REQ-001")]
+        infrastructure.nodes.append(
+            ArchitectureNode(
+                node_id=node_id,
+                label=name,
+                technology=name,
+                responsibility=purpose,
+                status="proposed",
+                evidence=evidence,
+            )
+        )
+        infrastructure.edges.append(
+            ArchitectureEdge(
+                source=consumer if node_id in {"monitor", "vault"} else node_id,
+                target=node_id if node_id in {"monitor", "vault"} else consumer,
+                label=purpose,
+                protocol="HTTPS",
+                status="proposed",
+                evidence=evidence,
+            )
+        )
+        design.technology_stack.append(
+            ArchitectureStackItem(
+                layer="azure",
+                name=name,
+                purpose=purpose,
+                component_ids=[node_id, consumer],
+            )
+        )
+    return design
 
 
 def dataset():

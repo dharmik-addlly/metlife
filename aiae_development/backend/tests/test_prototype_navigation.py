@@ -12,7 +12,7 @@ from core.v1.services.prototype.browser_review import (
     verify_rendered_navigation,
     verify_shared_revision,
 )
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 _HTML = """<!doctype html><html><head><title>Work items</title></head><body>
 <section data-screen-id="SCR-001">
@@ -138,6 +138,20 @@ class BrowserProbeStartupTests(TestCase):
         ):
             probe["main"]()
         launch.assert_called_once_with()
+
+
+class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
+    async def test_browser_unavailability_is_not_a_navigation_defect(self):
+        unavailable = ConflictError("The isolated browser is unavailable.")
+        with (
+            patch(
+                "core.v1.services.prototype.browser_review._run_probe",
+                side_effect=unavailable,
+            ),
+            self.assertRaises(ConflictError) as error,
+        ):
+            await verify_rendered_navigation(_HTML, [("SCR-002", "SCR-003")])
+        self.assertIs(error.exception, unavailable)
 
 
 @skipUnless(

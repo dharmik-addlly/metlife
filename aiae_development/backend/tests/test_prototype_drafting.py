@@ -27,7 +27,7 @@ from core.v1.services.prototype.draft_cache import (
     reviewed_draft,
 )
 from core.v1.services.prototype.drafting import draft_prototype
-from core.v1.services.prototype.schemas import PrototypeApplication
+from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
 from core.v1.services.prototype.validation import invalid, validate_document
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
@@ -416,10 +416,29 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         plan = prototype_plan()
         plan.screens[0].fields[0].name = "password"
         app = application_output()
+        blocked = LifecycleProvider([_agent_result(plan, "plan")])
+        with (
+            patch(
+                "core.v1.services.prototype.drafting.prepare_prototype_browser",
+                side_effect=ConflictError("The isolated browser is unavailable."),
+            ),
+            patch.object(blocked, "generate", wraps=blocked.generate) as generate,
+            self.assertRaises(ConflictError),
+        ):
+            await draft_prototype(blocked, evidence)
+        self.assertEqual(
+            [call.args[0].response_schema for call in generate.await_args_list],
+            [PrototypePlan, ArtifactQualityReview],
+        )
+
         provider = LifecycleProvider(
             [_agent_result(plan, "plan"), _agent_result(app, "html")]
         )
         with (
+            patch(
+                "core.v1.services.prototype.drafting.prepare_prototype_browser",
+                return_value="sha256:browser",
+            ),
             patch(
                 "core.v1.services.prototype.drafting.verify_rendered_navigation",
                 new_callable=AsyncMock,
@@ -432,6 +451,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             [],
             entry_transitions=[("SCR-001", "SCR-002")],
             journeys=[(journey.actor, journey.screen_ids) for journey in plan.journeys],
+            browser_image="sha256:browser",
         )
         browser_source = next(
             s

@@ -7,7 +7,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
@@ -81,7 +81,8 @@ class StoryProvider:
             )
         if request.response_schema is RequirementOutput:
             match = re.search(
-                r'"requirement_id":"(REQ-[0-9]+)"', request.messages[-1].text
+                r'"requirement_id":"(REQ-[0-9]+)"',
+                "\n".join(message.text for message in request.messages),
             )
             output = (
                 requirements_result(uuid4())
@@ -205,6 +206,124 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             [StoryPlan, StoryPlan, ArtifactQualityReview],
         )
         self.assertIn("REQ identifiers", provider.requests[1].messages[-1].text)
+
+    async def test_inventory_review_repairs_routine_design_questions_before_expansion(
+        self,
+    ):
+        policy = "Which business time zone determines the due date?"
+        design = "What exact responsive breakpoints should be used?"
+        context = AISource(
+            uuid4(),
+            "Context Package",
+            "context_package",
+            "text/markdown",
+            f"- **Open item:** {policy}",
+        )
+        provider = StoryProvider()
+        original = provider.generate
+
+        async def generate(request):
+            result = await original(request)
+            if request.response_schema is StoryPlan:
+                result.output.open_questions = (
+                    [policy, design] if len(provider.requests) == 1 else [policy]
+                )
+            elif request.response_schema is ArtifactQualityReview:
+                self.assertIn(
+                    "routine engineering and design choices", request.system_instruction
+                )
+                candidate = json.loads(request.sources[-1].content)
+                if design in candidate["open_questions"]:
+                    result.output.findings.append(
+                        ReviewFinding(
+                            location="/open_questions/1",
+                            issue="The plan asks for exact responsive breakpoints.",
+                            evidence=design,
+                            correction="Remove this routine design question.",
+                            severity="material",
+                            confidence="high",
+                        )
+                    )
+            return result
+
+        provider.generate = generate
+        result = await generate_stories(
+            provider, replace(self.request(), sources=(context,))
+        )
+        self.assertEqual(result.output.open_questions, [policy])
+        self.assertEqual(
+            [request.response_schema for request in provider.requests],
+            [
+                StoryPlan,
+                ArtifactQualityReview,
+                StoryPlan,
+                ArtifactQualityReview,
+                RequirementOutput,
+                RequirementOutput,
+            ],
+        )
+        self.assertIn(
+            "Remove this routine design question.",
+            provider.requests[2].messages[-1].text,
+        )
+
+    async def test_closed_context_repairs_new_decisions_even_when_review_passes(self):
+        context = AISource(
+            uuid4(),
+            "Context Package",
+            "context_package",
+            "text/markdown",
+            "- **Supported:** Tasks are ordered high to low by priority.",
+        )
+        provider = StoryProvider()
+        original = provider.generate
+        drafted_plan = False
+        drafted_first_story = False
+
+        async def generate(request):
+            nonlocal drafted_plan, drafted_first_story
+            result = await original(request)
+            if request.response_schema is StoryPlan and not drafted_plan:
+                drafted_plan = True
+                result.output.open_questions = [
+                    "How should equal priorities be sorted?"
+                ]
+                result.output.stories[0].unresolved_decisions = ["Tie-breaking order"]
+            if (
+                request.response_schema is RequirementOutput
+                and result.output.requirement_id == "REQ-001"
+                and not drafted_first_story
+            ):
+                drafted_first_story = True
+                result.output.implementation_details[0].status = "decision_required"
+                result.output.acceptance_scenarios[
+                    0
+                ].coverage_status = "decision_required"
+            return result
+
+        provider.generate = generate
+        request = replace(self.request(), sources=(context,))
+        result = await generate_stories(provider, request)
+
+        self.assertEqual(result.output.open_questions, [])
+        story = result.output.requirements[0]
+        self.assertEqual(story.implementation_details[0].status, "specified")
+        self.assertEqual(story.acceptance_scenarios[0].coverage_status, "specified")
+        schemas = [call.response_schema for call in provider.requests]
+        self.assertEqual(schemas[:3], [StoryPlan, StoryPlan, ArtifactQualityReview])
+        story_requests = [
+            item
+            for item in provider.requests
+            if item.response_schema is RequirementOutput
+        ]
+        self.assertEqual(len(story_requests), 3)
+        retries = [
+            item
+            for item in story_requests
+            if "no open owner decisions" in item.messages[-1].text
+        ]
+        self.assertEqual(len(retries), 1)
+        self.assertIn('"requirement_id":"REQ-001"', retries[0].messages[-2].text)
 
     async def test_missing_reference_capability_is_repaired_before_story_expansion(
         self,
