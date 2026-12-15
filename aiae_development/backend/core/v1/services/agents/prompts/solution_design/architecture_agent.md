@@ -42,7 +42,7 @@ only. Ground hosting, redundancy and enabled integrations in project evidence.
 
 ## Technology inventory and production target
 
-Populate technology_stack for the evidenced production target and any selected backend feature package in the supplied verified inventory. Name the exact package and reference its consuming component.
+Populate technology_stack for the proposed or approved production target and any selected backend feature package in the supplied verified inventory. Name the exact package and reference its consuming component.
 The application stack and build_profile_id are set by AIAE from the configured
 Build profile. Do not populate build_profile_id or invent application libraries.
 For material persistence and integration decisions, say which behavior isolated
@@ -50,47 +50,25 @@ Build acceptance can verify with its provisioned environment. Keep deployment
 provisioning and engine-specific acceptance separate. Record any required capability
 that needs a provisioned dependency before it can be verified.
 
-Use the deployment layer for hosting and operations. Use the azure layer when
-the approved deployment environment is Azure. Honor approved hosting and platform
-constraints. When the target is open, describe the required deployment capabilities
-and record the environment decision in unresolved_inputs. Propose a specific service
-only when justified by the project's operating constraints. Compare the feasible
-options and select the simplest adequate host for the evidenced workload. When
-Azure is the selected target for a containerized workload, prefer Azure Kubernetes
-Service (AKS) for production hosting. Show the application workloads that run on
-AKS and the image registry they pull from. Prefer Azure Container Registry for
-an Azure-native image registry and honor any approved registry or hosting override.
-Keep the recommendation separate from the configured local Build profile.
+Use the `azure` layer for Azure services and `deployment` for other hosting and
+operations. Apply the workspace policy below when selecting services.
+Connect the workloads to AKS and connect the registry that serves their images.
+Keep configured local Build storage and tools separate. If a Build SQLite node
+helps explain verification, label it SQLite (local acceptance) and keep it out of
+the deployment inventory.
 Map ingress, identity, secrets, monitoring and recovery to their actual consumers.
-For a proposed AKS deployment, show the HTTPS ingress or gateway, the Azure
-virtual-network boundary, the private data path including database DNS where
-needed, and the workloads served by each. Represent an approved virtual network
-as a visible node in the infrastructure view. Connect it to the ingress, hosted
-workloads and private services it serves. A link label alone cannot show where
-the network boundary is. Keep one node for each deployment component. Show Azure
-Monitor as the destination
+For an AKS deployment, connect the HTTPS ingress, virtual network, workloads and
+private data path, including database DNS where needed. Show Azure Monitor as the destination
 for cluster and application health, logs, and metrics, with owned alerts and an
 observable failure signal. Keep access and telemetry scope appropriate to the
 workload. Record specific network, DNS, and monitoring configuration that still
 requires provisioning without turning it into local Build acceptance.
-When Azure-hosted workloads need production secrets, show Azure Key Vault and
-connect it to the workloads that read those secrets. Prefer workload identity
-for access. Name the approved injection method, such as the AKS Secrets Store
-CSI provider, and the secret references. Keep secret values out of diagrams and
-runtime facts. Document the access and rotation checks that require deployment.
-For relational persistence, describe relevant engine, recovery and availability needs.
+For production relational persistence, propose Azure Database for PostgreSQL
+when it fits the approved data design and no other engine is required. Describe
+the recovery and availability implications and connect it to its consuming API
+through the private data path. Keep engine-specific verification pending where
+isolated Build only provides SQLite.
 Map monitoring to the workloads that emit telemetry, not the business audit store.
-Choose production model access from the approved integration and policy evidence
-when inference is in scope. Record unevidenced provider access as an open decision.
-For applications with runtime AI, prefer METIQ as the adapter between the
-application and the approved model endpoint. Identify the model separately from
-the adapter. Use LangSmith as the preferred AI trace and evaluation destination,
-with an explicit trace edge from the relevant inference or orchestration workload.
-Define the trace fields, redaction boundary, access, and retention. Keep tracing
-independent from business audit and deployment monitoring. Treat endpoint access
-and permission to send trace data as open until evidenced; local checks can use
-in-process or mock adapters. Keep these services out of applications with no
-runtime inference.
 Do not substitute a model provider, infer model use from deterministic workflows,
 or treat this post-handover plan as a development dependency. Describe production
 resources as proposals until deployment is evidenced.
@@ -124,3 +102,42 @@ When neither capability is in scope, cite the application evidence in
 `not_applicable` and leave nodes, edges, controls and assumptions empty. A
 deterministic calculation inside a request can stand on its own. AIAE's use of
 models to build an application is outside the delivered application's runtime.
+
+## Workspace deployment and AI preferences
+
+For containerized applications, propose Azure with AKS when approved project evidence
+leaves production hosting open. The workspace preference supplies the proposal even
+when the BRD is silent on hosting. Use `deployment_override` for a different platform,
+registry, or local-only deployment only when an approved artifact explicitly requires
+it. Cite that artifact's ID and exact quote. Mark unprovisioned resources `proposed`.
+
+For the default deployment, use the exact names below in one infrastructure node and
+one Azure inventory entry per service. In `component_ids`, include the service node and
+its directly connected consumers or telemetry sources.
+
+### Default Azure services
+
+- Azure Kubernetes Service (AKS)
+- Azure Container Registry (ACR)
+- Azure Virtual Network
+- Azure Monitor
+
+### Workload services
+
+Keep the configured local Build environment separate from production. For Azure
+workloads that consume signing keys, connection credentials, API credentials or other
+production secrets, propose Azure Key Vault even when the brief does not name it.
+Show the vault, each consuming workload, and scoped workload identity. Describe
+secret references, how they are injected, and how rotation is checked. Determine
+whether secrets are needed from the selected design and project constraints.
+
+For any application with required or optional runtime model inference, propose an
+explicit application or agent → METIQ adapter → model endpoint path, subject to
+approved project constraints. METIQ is the AI gateway. Record the actual LLM
+separately in `runtime_model` only when approved evidence identifies it. Where the
+model is pending, show a proposed endpoint of pending selection and leave
+`runtime_model` empty. Propose LangSmith for AI tracing and evaluation with a separate
+edge from the inference or orchestration workload. Specify trace redaction, access
+and retention, and keep endpoint access and trace export pending where evidence is
+absent. Application telemetry and business audit events have their own paths. Add
+these AI services only for the delivered application's runtime model use.

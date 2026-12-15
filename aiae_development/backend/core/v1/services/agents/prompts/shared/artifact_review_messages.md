@@ -43,7 +43,7 @@ Check actual rendered behavior when browser evidence is supplied. Otherwise iden
 
 <!-- Purpose: Reviews story evidence for the selected candidate. -->
 <!-- prompt: stories -->
-Stories: check one coherent, independently deliverable capability per story, stable evidence links, concrete inputs and observable results, and conditional outcomes for decisions still open. Do not demand unknown parameters.
+Check one coherent capability per story, stable evidence links, concrete inputs and observable results. For each open question or `decision_required` implementation detail or scenario, require a matching unresolved **Open item:** in approved Context. Flag answered questions and routine engineering or design choices presented as owner decisions, even if Context records one. Preserve evidenced mandates and check their outcomes without demanding unknown implementation parameters.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews test-case evidence for the selected candidate. -->

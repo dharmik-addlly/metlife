@@ -54,8 +54,10 @@ using the case evidence. Use a task location for defects in task scope or depend
 
 Check both directions: link applicable cases, and reject unrelated links or links
 that need capabilities beyond the task's dependency chain. A cross-feature case
-belongs at the task that completes its required scope. Accept a genuine coverage gap
-as an open decision rather than inventing tests or scope. If no approved case can
+belongs at the task that completes its required scope. If an existing executable
+case depends on a later task and leaves an earlier delivery task unverifiable, flag
+the task boundaries for correction. Preserve the original case and assertions.
+Accept a genuine coverage gap as an open decision rather than inventing tests or scope. If no approved case can
 verify a delivery task when it completes, check that the gap is recorded and the task
 is blocked. Reject a gap when an applicable approved case can run at that point.
 

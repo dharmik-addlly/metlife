@@ -40,7 +40,8 @@ when known. Leave unsupported targets and ownership explicitly open.
   currencies, units and rounding rules. Preserve evidenced access, privacy and
   approval controls. Do not infer specific permissions from general access.
 - Record observed prototype behavior as an observation, not a production rule.
-  Mark any pending policy `open_item`. A missing answer is not an assumption.
+  Carry forward resolved clarification decisions with their evidence. Mark a
+  genuinely unresolved owner policy `open_item`. A missing answer is not an assumption.
 - When the supplied scope explicitly names an application or technical reference to
   reproduce, retain the declared runtime stack and execution contract as cited facts.
   Preserve named orchestration stages, which use a model versus fixed rules, who can
@@ -54,11 +55,12 @@ when known. Leave unsupported targets and ownership explicitly open.
   Treat a formal answer as resolving it only if it explicitly decides the issue
   and meets any applicable authority requirement. Feedback requests a revision;
   it does not override policy. Package approval does not close open items.
-- Resolve ordinary implementation choices from the sources or propose a reversible
-  working assumption for review. Give a genuine policy gap one clear action and
-  a conservative way to demonstrate unaffected behavior using synthetic data.
-  Put these items in the package the reviewer already receives. Do not ask the
-  reviewer to answer any item before delivering the package.
+- Leave routine implementation choices to solution design within the evidenced
+  constraints. Keep them out of the business open items. If package drafting reveals
+  a new material owner decision, state its consequence and one clear action, and
+  identify any unaffected behavior that can be demonstrated with synthetic data.
+  The absence of a parameter for a routine implementation choice does not establish
+  an owner decision.
 
 ## Citations and final check
 

@@ -11,9 +11,10 @@ inventory of independently deliverable user stories. Only plan titles/outcomes n
 do not write detailed implementation or test scenarios. Account for every stated
 business need, journey, operator capability, data lifecycle, control, review gate,
 reporting and quality obligation. Preserve source need IDs in the planned outcomes. Reserve source references for the exact supplied Context artifact; requirement_id always uses sequential REQ-001 identifiers, even when
-the source uses a different prefix. Include
-capabilities whose policy details are still open, with those decisions explicitly
-listed; unresolved parameters do not remove the capability from scope.
+the source uses a different prefix. Keep capabilities whose owner decisions remain
+unresolved in scope. Use `unresolved_decisions` and `open_questions` only for
+recorded Context open items that meet the Requirements rules above. When Context
+has no open items, both fields must be empty.
 When reference parity is explicitly requested, preserve the evidenced capabilities,
 operator roles, automation, integration boundaries and configurable behavior. Separate
 observed compatibility defaults from unapproved production policy. Do not copy defects
@@ -48,16 +49,16 @@ Before returning, audit every Context Package section once, preserve coherent ca
 
 ## Review capability inventory before story expansion compare
 
-<!-- Purpose: Reviews planned outcomes for missing capabilities before story expansion begins. -->
+<!-- Purpose: Reviews planned outcomes and open decisions before story expansion begins. -->
 <!-- prompt: review_capability_inventory_before_story_expansion_compare -->
-Review capability inventory BEFORE story expansion. Compare every Context Package section with planned outcomes, not just titles or requirement counts. Report each missing capability as a finding for the inventory repair pass before expansion. Do not add it to the candidate in this review. For an explicit reference-parity request, retain evidenced workflows and exceptions, background automation, roles/administration, reporting, configuration, integrations and recovery. A dashboard or agent label does not cover those behaviors. Preserve unresolved policy as an open decision without dropping the capability. Do not add features absent from the supplied scope. This is a story inventory, not detailed acceptance scenarios or an implementation plan.
+Review capability inventory BEFORE story expansion. Compare every Context Package section with planned outcomes, not just titles or requirement counts. Report each missing capability as a finding for the inventory repair pass before expansion. Do not add it to the candidate in this review. For an explicit reference-parity request, retain evidenced workflows and exceptions, background automation, roles/administration, reporting, configuration, integrations and recovery. A dashboard or agent label does not cover those behaviors. Report already answered questions, routine engineering and design choices, and any new owner decision without an explicit Context open item as material findings at their paths in `open_questions` or `unresolved_decisions`. Keep evidenced owner policy in scope and preserve its capability. Do not add features absent from the supplied scope. This is a story inventory, not detailed acceptance scenarios or an implementation plan.
 <!-- /prompt -->
 
 ## Repair the capability inventory before expansion preserve
 
-<!-- Purpose: Repairs missing inventory coverage while preserving sound story IDs and source scope. -->
+<!-- Purpose: Repairs inventory coverage and open decisions while preserving sound story IDs and source scope. -->
 <!-- prompt: repair_the_capability_inventory_before_expansion_preserve -->
-Repair the capability inventory before expansion. Preserve correct story IDs and add distinct missing outcomes. Verify each finding against the Context Package. Do not add unsupported scope or remove supported scope to satisfy this review:
+Repair the capability inventory before expansion. Preserve correct story IDs and add distinct missing outcomes. Remove unsupported questions from both open-decision fields while retaining the owning capabilities. Verify each finding against the Context Package. Do not add unsupported scope or remove supported scope to satisfy this review:
 {error_detail}
 <!-- /prompt -->
 

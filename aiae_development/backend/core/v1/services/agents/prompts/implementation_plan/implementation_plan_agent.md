@@ -43,6 +43,11 @@ requires independently deliverable infrastructure. Do not schedule API-only and
 UI-only halves of the same user outcome as separate delivery tasks.
 Check the observable capability and its tests after only that task and its declared
 prerequisites. Fold setup and handoff work into the feature that needs them.
+When an approved case needs a capability scheduled later, give its task the minimum
+prerequisite capability or group related work into one independently testable delivery
+unit. Keep the original case and its assertions. A sequencing problem with an
+executable approved case calls for a plan correction. Record blockers for unresolved
+policy, genuinely absent coverage or capabilities the approved environment lacks.
 
 Quality checks, frozen acceptance execution, feature branches, PRs and merge gates
 are performed by the AIAE orchestrator. Preserve their obligations in applicable
