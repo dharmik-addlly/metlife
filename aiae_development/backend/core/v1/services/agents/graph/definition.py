@@ -69,7 +69,7 @@ async def _save_answers(
     context: AgentRuntimeContext,
     payload: object,
 ) -> dict[str, object]:
-    """Persist answers and pass the package replacement target to the draft step."""
+    """Persist answers before checking clarity or updating an existing draft."""
     request = ClarificationAnswersRequest.model_validate(payload)
     response = await ClarificationService.save_answers(
         context.session,
@@ -81,7 +81,9 @@ async def _save_answers(
     )
     context.results.set("answers", response)
     return {
-        "phase": "context_draft_started",
+        "phase": "clarification_started"
+        if context.agent_run_id is not None and request.replaces_package_id is None
+        else "context_draft_started",
         "replaces_context_package_id": (
             str(request.replaces_package_id) if request.replaces_package_id else None
         ),
@@ -206,7 +208,14 @@ def build_graph(
             "context_draft_started": "context_package_agent",
         },
     )
-    builder.add_edge("answer_gate", "context_package_agent")
+    builder.add_conditional_edges(
+        "answer_gate",
+        lambda state: state["phase"],
+        {
+            "clarification_started": "clarification_agent",
+            "context_draft_started": "context_package_agent",
+        },
+    )
     builder.add_conditional_edges(
         "context_package_agent",
         lambda state: "end" if state["phase"] == "completed" else "review",

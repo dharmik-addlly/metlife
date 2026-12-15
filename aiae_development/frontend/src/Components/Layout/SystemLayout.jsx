@@ -119,7 +119,9 @@ function SystemLayoutContent() {
   const [navRoute, setNavRoute] = useState(null);
   const currentRoute = `${moduleId}/${viewId}`;
   const viewingSavedVersion = Boolean(new URLSearchParams(search).get("version"));
-  const showRunProgress = Boolean(activeWorkflow && currentRoute === workingPath && workingPath !== "build/tasks" && !viewingSavedVersion);
+  const onRunPage = Boolean(activeWorkflow && currentRoute === workingPath && workingPath !== "build/tasks" && !viewingSavedVersion && !workflow.isError);
+  const handingOff = terminal?.status === "waiting" || terminal?.status === "completed";
+  const showRunProgress = onRunPage && !handingOff;
   const drawerOpen = navOpen && navRoute === currentRoute;
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [panel, setPanel] = useState(() => new URLSearchParams(search).get("conversation") === "build" ? { kind: "chat", stage: "build" } : null);
@@ -290,7 +292,8 @@ function SystemLayoutContent() {
     ) ?? countedLifecycleModules[0];
   const canInteract = (kind) => canEditSection(system, principal, kind);
   const navigation = lifecycleNavigation({ state: liveState,
-    openModuleIds, doneViews: doneViewsByModule, route: currentRoute, search, intakeReady, analysisStarted, canInteract });
+    openModuleIds, doneViews: doneViewsByModule, route: currentRoute, search, intakeReady, analysisStarted, canInteract,
+    showWorking: !terminal });
   const overallPercent = Math.round(navigation.reduce((sum, section) => sum + section.percent, 0) / navigation.length);
   const completedStages = navigation.filter((section) => section.percent === 100).length;
 
@@ -594,7 +597,7 @@ function SystemLayoutContent() {
           <SystemSidebar
             system={system}
             navigation={navigation}
-            workingSectionId={activeWorkflow ? sectionForModule(conversationModule.id)?.id : null}
+            workingSectionId={activeWorkflow && !terminal ? sectionForModule(conversationModule.id)?.id : null}
             overallPercent={overallPercent}
             inUse={system.stage === "Live"}
             collapsed={collapsed && !drawerOpen}
@@ -633,6 +636,9 @@ function SystemLayoutContent() {
             }
           >
             <div className="flex min-h-0 flex-1 flex-col" inert={showRunProgress || undefined}>
+              {onRunPage && handingOff && <p role="status" className="shrink-0 border-b border-line bg-surface px-5 py-3 text-sm text-ink-2">
+                {terminal.message || "Loading the latest workflow status…"}
+              </p>}
               {body}
             </div>
             {showRunProgress && <RunProgressPanel title={lifecycleViews[workingPath]?.title ?? "Clarification questions"} steps={progressEvents} message={activeWorkflow.message} terminal={terminal}
