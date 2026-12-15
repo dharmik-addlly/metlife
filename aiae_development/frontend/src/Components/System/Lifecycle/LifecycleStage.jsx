@@ -484,6 +484,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       output = <DatasetReview value={data} entities={retained.entities} />;
     } else if (isPlan) {
       output = <TaskReview tasks={data.plan.tasks} summary={data.plan.summary}
+        testDependencies={data.test_dependencies}
+        testCasesHref={!historical && state.artifacts.test_case_baseline ? `${base}/cases/cases` : undefined}
         linkedTaskId={linkedTaskId}
         initialTaskId={new URLSearchParams(search).get("task")}
         onEdit={canEditPlan ? (taskId, patch) => editPlanTask({ systemId: system.id, artifactId, taskId, patch }).unwrap() : undefined}
@@ -688,6 +690,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {view.action && !prerequisite && !historical && !isHandover && pending.length > 0 && !hasPriorApproval && !changes && (
                 <p className="hint">One approval required · {waitingOn}</p>
               )}
+              {isPlan && reviewIsCurrent && <p className="hint">Code build opens after plan approval.</p>}
               {!isHandover && decisions.length === 1 && !reviewWaived && <p className="hint">{decisionAuthor(decisions[0])}</p>}
             </div>
             {!historical && <div className="ml-auto flex min-w-0 max-w-full flex-wrap justify-end gap-2 max-sm:[&>.btn]:px-2">
