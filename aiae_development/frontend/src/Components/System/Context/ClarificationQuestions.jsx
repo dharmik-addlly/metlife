@@ -204,7 +204,7 @@ function ClarificationQuestionsContent({
       if (mountedRef.current) {
         setBatch(nextBatch);
         setConversationAuthor(conv.created_by_id);
-        if (nextBatch?.answered) {
+        if (contextDraftId && nextBatch?.answered) {
           contextProgress.write(systemId, (current) =>
             current.finished?.includes("clarification")
               ? current
@@ -496,6 +496,11 @@ function ClarificationQuestionsContent({
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn--secondary" onClick={refresh}>Refresh</button>
             {canEdit && answerEditFailure && <button type="button" className="btn btn--secondary" onClick={() => submitAnswers(true)}>Retry update</button>}
+            {canStart && failedContextRun?.conversation_id && batch?.answered && !contextDraftId && (
+              <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => startContext()}>
+                Retry clarification
+              </button>
+            )}
             {editable && showBatch && !editing && !sourcesChanged && (
               <button
                 type="button"
@@ -521,14 +526,14 @@ function ClarificationQuestionsContent({
       )}
       <section className={`flex min-h-0 flex-1 flex-col overflow-hidden ${noQuestions ? "bg-canvas" : "bg-surface"}`}>
         <PageHeader compact localControls title={batch ? "Clarification questions" : "Prepare Context"}
-          subtitle={batch ? "Review the questions saved for this version." : "AIAE combines the project documents and notes into a Context Package for approval."} />
+          subtitle={batch ? "AIAE checks your answers and asks about any remaining gaps." : "AIAE reviews your documents for gaps before preparing the Context Package."} />
 
 
 
         {!noQuestions && batch && (
           <div className="shrink-0 border-b border-line bg-panel px-4 py-3">
             <p className="type-subtitle">
-              {reviewing ? "Your saved answers informed the Context review." : editing ?
+              {reviewing ? busy && !contextDraftId ? "AIAE is checking your saved answers." : "Your answers have been saved." : editing ?
                 "Change only the answers you need to update. Saving creates a new Context Package for approval. To withdraw an answer, write “Not sure”." : <>
                 {requiredCount > 0
                   ? `Answer the ${requiredCount} required ${requiredCount === 1 ? "question" : "questions"} (*).`
@@ -637,13 +642,13 @@ function ClarificationQuestionsContent({
             <div className="flex flex-wrap gap-2">
               {reviewing ? <>
                 {canEdit && <button type="button" className="btn btn--secondary" disabled={busy} onClick={startEditing}>Edit answers</button>}
-                <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled || Boolean(canEdit && answerEditFailure)} onClick={onContinue}>
+                <button type="button" className="btn btn--primary" disabled={busy || contextReviewAction?.disabled || Boolean(canEdit && answerEditFailure)} onClick={onContinue}>
                   {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
                 </button>
               </> : <>
                 {editing && <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => { setEditing(false); setError(""); }}>Cancel</button>}
                 <button type="button" className="btn btn--primary" disabled={busy || sourcesChanged || (editing && (!canEdit || (!edits.length && !unanswered.length)))} onClick={() => submitAnswers()}>
-                  {submitting ? "Saving answers…" : editing ? "Save and update Context" : "Save answers"}
+                  {submitting ? "Checking answers…" : editing ? "Save and update Context" : "Submit answers"}
                 </button>
               </>}
             </div>
