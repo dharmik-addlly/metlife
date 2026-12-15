@@ -47,6 +47,7 @@ from core.v1.services.planning.test_dependencies import (
     case_sections,
     connect_test_prerequisites,
     repair_test_placement,
+    require_testable_delivery_units,
     validate_test_placement,
 )
 from core.v1.services.planning.validation import (
@@ -230,6 +231,7 @@ async def draft_implementation_plan(
         connected = connect_test_prerequisites(value, audited.cases, set(holds))
         repaired = repair_test_placement(value, audited.cases, optional_holds=holds)
         validate_test_placement(value, audited.cases, allow_unmapped=True)
+        require_testable_delivery_units(value, audited.cases, set(holds))
         if connected or repaired:
             report_progress(
                 progress,
