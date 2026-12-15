@@ -46,11 +46,13 @@ from core.v1.services.lifecycle.generation_failures import (
 )
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
 from core.v1.services.requirements.baseline_contract import (
+    context_has_no_open_items,
     highest_case_number,
     historical_ids,
     merge_case_revision,
     require_business_views,
     require_case_revision,
+    require_no_new_owner_decisions,
     require_revision_identity,
     saved_case_retirements,
     saved_cases,
@@ -324,6 +326,9 @@ class RequirementsGenerationService:
                 ),
             )
             review_request = replace(request, system_instruction=generation_contract)
+            closed_context = requirement_ids is None and context_has_no_open_items(
+                (evidence.source,)
+            )
             original_messages = request.messages
             review_key = (
                 "baseline-review/"
@@ -430,6 +435,11 @@ class RequirementsGenerationService:
                         if prior_cases and not checking_prior
                         else result.output
                     )
+                    if closed_context:
+                        require_no_new_owner_decisions(
+                            has_open_questions=bool(candidate.open_questions),
+                            stories=candidate.requirements,
+                        )
                     rendered = (
                         RequirementsRenderer.requirements(candidate, evidence)
                         if requirement_ids is None

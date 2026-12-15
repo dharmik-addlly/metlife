@@ -32,6 +32,10 @@ from core.v1.services.agents.runtime.schemas import (
     StructuredOutput,
     TestCaseBaselineOutput,
 )
+from core.v1.services.requirements.baseline_contract import (
+    context_has_no_open_items,
+    require_no_new_owner_decisions,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.errors import ProviderUnavailableError
 
@@ -136,6 +140,20 @@ async def generate_stories(
     request = replace(
         request, messages=tuple(m for m in request.messages if m.role == "user")
     )
+    closed_context = context_has_no_open_items(request.sources)
+
+    def validate_plan(output: BaseModel) -> None:
+        plan = StoryPlan.model_validate(output)
+        require_no_new_owner_decisions(
+            has_open_questions=bool(plan.open_questions)
+            or any(story.unresolved_decisions for story in plan.stories)
+        )
+
+    def validate_story(output: BaseModel) -> None:
+        require_no_new_owner_decisions(
+            stories=(RequirementOutput.model_validate(output),)
+        )
+
     plan_request = replace(
         request,
         system_instruction=(
@@ -153,7 +171,9 @@ async def generate_stories(
     planning_results = []
     current = plan_request
     for attempt in range(3):
-        plan_result = await generate_chunk(provider, current)
+        plan_result = await generate_chunk(
+            provider, current, validate=validate_plan if closed_context else None
+        )
         planning_results.append(plan_result)
         plan = StoryPlan.model_validate(plan_result.output)
         ids = [story.requirement_id for story in plan.stories]
@@ -187,7 +207,7 @@ async def generate_stories(
                 progress,
                 stage="requirements",
                 step="refining",
-                message="Restoring missing capabilities before drafting stories",
+                message="Refining scope and open decisions before drafting stories",
             )
             current = replace(
                 current,
@@ -247,6 +267,7 @@ async def generate_stories(
                     ),
                     response_schema=RequirementOutput,
                 ),
+                validate=validate_story if closed_context else None,
             )
             output = RequirementOutput.model_validate(result.output)
             if output.requirement_id != story.requirement_id:
