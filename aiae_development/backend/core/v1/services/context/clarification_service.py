@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from config.v1.metiq_config import gemini_config
@@ -111,6 +112,7 @@ class ClarificationService:
         correlation_id: UUID,
         *,
         progress: ProgressReporter | None = None,
+        after_batch_id: UUID | None = None,
     ) -> ClarificationBatchResponse:
         """Generate and persist a fresh question batch from Context evidence."""
         scope = await ConversationScopeService.load_visible(
@@ -191,7 +193,10 @@ class ClarificationService:
             )
             result = await provider.generate(
                 ClarificationService._provider_request(
-                    prepared_sources, messages, decisions
+                    prepared_sources,
+                    messages,
+                    decisions,
+                    follow_up=after_batch_id is not None,
                 )
             )
             output = ClarificationService._clarification_output(result)
@@ -244,9 +249,18 @@ class ClarificationService:
             latest_decisions = await load_decision_messages(
                 session, system_id, conversation.system_version_id
             )
+            answered_keys = answered_question_keys(latest_decisions)
+            candidates = output.questions
+            if after_batch_id is not None:
+                candidates = [question for question in candidates if question.required]
+                candidates.extend(
+                    await ClarificationService._unresolved_answers(
+                        session, conversation_id, after_batch_id
+                    )
+                )
             questions = ClarificationService._new_questions(
-                output.questions,
-                answered_question_keys(latest_decisions),
+                candidates,
+                answered_keys,
                 ClarificationService._answered_choice_topics(current_messages),
             )
             batch_id = uuid4()
@@ -391,6 +405,7 @@ class ClarificationService:
             execution = await ClarificationService._latest_batch_execution(
                 session,
                 conversation,
+                with_questions=replacing,
             )
             if execution is None or execution.checkpoint_id != str(
                 request.question_batch_id
@@ -629,6 +644,8 @@ class ClarificationService:
         source_context: SourceContext,
         messages: list[Message],
         decisions: tuple[AIMessage, ...],
+        *,
+        follow_up: bool = False,
     ) -> AIRequest:
         """Build a bounded provider request from conversation history and sources."""
         request_messages = tuple(
@@ -655,8 +672,13 @@ class ClarificationService:
             request_messages,
             gemini_config.GEMINI_MAX_GROUNDING_BYTES,
         )
+        instructions = load_agent_prompt(AgentPromptName.CLARIFICATION)
+        if follow_up:
+            instructions += "\n\n" + render_prompt(
+                "context/clarification_service_messages", "check_submitted_answers"
+            )
         return AIRequest(
-            system_instruction=load_agent_prompt(AgentPromptName.CLARIFICATION),
+            system_instruction=instructions,
             messages=request_messages,
             sources=source_context.sources,
             response_schema=ClarificationBatchOutput,
@@ -791,6 +813,8 @@ class ClarificationService:
     async def _latest_batch_execution(
         session: AsyncSession,
         conversation: Conversation,
+        *,
+        with_questions: bool = False,
     ) -> Execution | None:
         """Return the newest successful question batch for this conversation."""
         return await session.scalar(
@@ -802,6 +826,15 @@ class ClarificationService:
                 Execution.run_type == _RUN_TYPE,
                 Execution.status == "succeeded",
                 Execution.checkpoint_id.is_not(None),
+                select(Message.id)
+                .where(
+                    Message.generated_by_execution_id == Execution.id,
+                    Message.conversation_id == conversation.id,
+                    Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
+                )
+                .exists()
+                if with_questions
+                else True,
             )
             .order_by(
                 Execution.completed_at.desc().nulls_last(),
@@ -809,6 +842,52 @@ class ClarificationService:
             )
             .limit(1)
         )
+
+    @staticmethod
+    async def _unresolved_answers(
+        session: AsyncSession, conversation_id: UUID, batch_id: UUID
+    ) -> list[ClarificationQuestionOutput]:
+        """Keep required questions open when the reply provides no usable answer."""
+        reply = aliased(Message)
+        rows = await session.execute(
+            select(
+                Message,
+                reply.body,
+                select(Artifact.id)
+                .where(Artifact.origin_message_id == reply.id)
+                .exists(),
+            )
+            .join(reply, reply.reply_to_message_id == Message.id)
+            .where(
+                Message.conversation_id == conversation_id,
+                Message.question_batch_id == batch_id,
+                Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
+                Message.is_required.is_not(False),
+                reply.conversation_id == conversation_id,
+                reply.message_kind == MessageKind.CLARIFICATION_ANSWER,
+            )
+            .order_by(Message.sequence_no, reply.sequence_no.desc())
+        )
+        seen = set()
+        unresolved = []
+        for message, body, has_attachment in rows:
+            if message.id in seen:
+                continue
+            seen.add(message.id)
+            if not has_attachment and not substantive_answer(body):
+                question = ClarificationService._question_response(message)
+                unresolved.append(
+                    ClarificationQuestionOutput(
+                        topic=question.topic,
+                        question=question.question,
+                        reason=question.reason,
+                        required=True,
+                        source_references=question.source_references,
+                        answer_mode=question.answer_mode,
+                        suggested_answers=question.suggested_answers,
+                    )
+                )
+        return unresolved
 
     @staticmethod
     def _validate_answer_set(
