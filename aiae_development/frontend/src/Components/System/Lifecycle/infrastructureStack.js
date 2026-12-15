@@ -8,8 +8,10 @@ const hosting = /\b(?:AKS|Azure Kubernetes Service|Azure Container Apps|(?:Azure
 
 function role(node) {
   if (gateway.test(node.label)) return "gateway";
-  if (frontend.test(node.label) || /\bReact\b/i.test(node.technology)) return "frontend";
-  if (backend.test(node.label + " " + node.technology)) return "backend";
+  if (!/^Azure\b/i.test(node.label)) {
+    if (frontend.test(node.label) || /\bReact\b/i.test(node.technology)) return "frontend";
+    if (backend.test(node.label + " " + node.technology)) return "backend";
+  }
   if (/\b(database|relational)\b/i.test(node.label)) return "database";
   return "other";
 }
