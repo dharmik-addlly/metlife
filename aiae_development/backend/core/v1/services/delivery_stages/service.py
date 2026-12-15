@@ -38,6 +38,7 @@ from core.v1.services.delivery_stages.architecture_profile import (
     planned_profile,
     profile_instructions,
     record_architecture_profile,
+    workspace_architecture_policy,
 )
 from core.v1.services.delivery_stages.fixture_repair import (
     format_fixture_feedback,
@@ -149,7 +150,7 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
-        prompt_version = "architecture-v10" if is_architecture else "synthetic-data-v12"
+        prompt_version = "architecture-v12" if is_architecture else "synthetic-data-v12"
         profiles = BuildConfig().AIAE_BUILD_PROFILES if is_architecture else []
         profile = planned_profile(profiles)
         instruction = load_agent_prompt(spec.prompt)
@@ -259,6 +260,7 @@ class DeliveryStageService:
                         for item in approved_inputs
                         if isinstance(item.content, str)
                     },
+                    require_deployment=True,
                 )
             else:
                 assert data_model is not None
@@ -373,9 +375,15 @@ class DeliveryStageService:
                     request,
                     validate,
                     (
-                        load_agent_prompt(AgentPromptName.ARCHITECTURE_REVIEWER)
-                        + "\n\n"
-                        + acceptance_context
+                        "\n\n".join(
+                            (
+                                load_agent_prompt(
+                                    AgentPromptName.ARCHITECTURE_REVIEWER
+                                ),
+                                workspace_architecture_policy(),
+                                acceptance_context,
+                            )
+                        )
                         if is_architecture
                         else ""
                     ),

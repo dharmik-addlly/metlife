@@ -14,6 +14,9 @@ from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
+from core.v1.services.delivery_stages.architecture_profile import (
+    workspace_architecture_policy,
+)
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
@@ -31,6 +34,8 @@ def validate_architecture(
     output: ArchitectureDesign,
     requirement_ids: set[str],
     artifacts: Mapping[str, str] | None = None,
+    *,
+    require_deployment: bool = False,
 ) -> None:
     """Validate generated graphs and their references to approved inputs."""
     artifact_text = {
@@ -126,6 +131,69 @@ def validate_architecture(
                 invalid(f"{row.requirement_id} needs a design note without node IDs.")
         elif not row.node_ids or not set(row.node_ids) <= all_ids:
             invalid(f"{row.requirement_id} must reference real architecture nodes.")
+    if require_deployment:
+        _validate_deployment(output, artifact_text)
+
+
+def _validate_deployment(
+    output: ArchitectureDesign, artifacts: Mapping[str, str]
+) -> None:
+    """Check the workspace's proposed deployment or the source of an override."""
+    if output.deployment_override is not None:
+        _validate_architecture_evidence(
+            "Deployment override", [output.deployment_override], set(), artifacts
+        )
+        return
+
+    infrastructure = next(
+        view for view in output.views if view.kind == "infrastructure"
+    )
+    stack = {
+        item.name.casefold(): item
+        for item in output.technology_stack
+        if item.layer == "azure"
+    }
+    _, _, services = workspace_architecture_policy().partition(
+        "\n### Default Azure services\n"
+    )
+    baseline = services.partition("\n### ")[0].strip()
+    if not baseline:
+        raise RuntimeError(
+            "The architecture prompt is missing its default Azure services."
+        )
+    missing = []
+    for entry in baseline.splitlines():
+        name = entry.removeprefix("- ")
+        item = stack.get(name.casefold())
+        nodes = [
+            node
+            for node in infrastructure.nodes
+            if node.label.casefold() == name.casefold()
+        ]
+        if item is None or len(nodes) != 1:
+            missing.append(name)
+            continue
+        resource_id = nodes[0].node_id
+        consumers = set(item.component_ids) - {resource_id}
+        neighbors = {
+            edge.target if edge.source == resource_id else edge.source
+            for edge in infrastructure.edges
+            if resource_id in (edge.source, edge.target)
+        }
+        if (
+            resource_id not in item.component_ids
+            or not consumers
+            or not consumers <= neighbors
+        ):
+            missing.append(name)
+    if missing:
+        invalid(
+            "Complete the proposed Azure deployment in the infrastructure view and "
+            "Azure technology inventory. Add a single node for each listed service and "
+            "map it and its directly connected consumers in component_ids. Missing or "
+            f"unmapped services: {', '.join(missing)}. Use a deployment override only "
+            "when an exact quote from approved project evidence establishes it."
+        )
 
 
 def _validate_architecture_evidence(
