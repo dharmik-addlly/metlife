@@ -5,9 +5,62 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const origin = "http://localhost:8000";
-const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const dist = resolve(process.env.AIAE_BROWSER_DIST ?? fileURLToPath(new URL("../dist", import.meta.url)));
 const id = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
 const base = `/systems/${id}`;
+
+test("the implementation plan shows why a task is blocked and where to review its tests", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(8000);
+    const blocker = "No approved acceptance test verifies this task when it completes.";
+    const tasks = [
+      { task_id: "TASK-003", title: "Personal workspace isolation", description: "Show tasks owned by the signed-in user.",
+        requirement_ids: ["REQ-003"], depends_on: [], readiness: "blocked", blockers: [blocker], test_ids: [] },
+      { task_id: "TASK-004", title: "Task creation", description: "Create task records.",
+        requirement_ids: ["REQ-004"], depends_on: ["TASK-003"], readiness: "proposed", test_ids: ["TC-009"] },
+    ];
+    const artifacts = Object.fromEntries(["context_package", "requirement_baseline", "architecture_design", "test_case_baseline",
+      "html_prototype", "synthetic_dataset", "implementation_plan"].map((kind) => [kind, {
+      artifact_id: kind, revision: 1, conversation_id: `${kind}-thread`,
+      approvals: [{ role: "technical_owner", status: kind === "implementation_plan" ? "pending" : "approved" }],
+    }]));
+    await page.route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/v1/")) {
+        const filename = resolve(dist, url.pathname.startsWith("/assets/") ? `.${url.pathname}` : "index.html");
+        assert.ok(filename.startsWith(dist + sep));
+        return route.fulfill({ path: filename });
+      }
+      const api = url.pathname.slice("/api/v1".length);
+      const json = (value) => route.fulfill({ json: value });
+      if (api === "/auth/me") return json({ principal: { id: "reviewer", user_id: "reviewer", is_workspace_admin: true } });
+      if (api === base) return json({ id, display_name: "Task planning", status: "active", current_stage: "planning",
+        working_version_id: "working", current_user_roles: ["technical_owner"],
+        review_gate_roles: { implementation_planning: ["technical_owner"] } });
+      if (api === `${base}/lifecycle`) return json({ current_stage: "planning", artifacts, runs: [] });
+      if (api.endsWith("/artifacts/implementation_plan/content")) return json({ plan: { tasks }, test_dependencies: [
+        { test_id: "TC-009", status: "mapped", required_task_ids: ["TASK-003", "TASK-004"] },
+      ] });
+      if (api.endsWith("/implementation_plan/versions")) return json([artifacts.implementation_plan]);
+      if (api.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+      return json([]);
+    });
+
+    await page.goto(`${origin}${base}/plan/plan`);
+    const blocked = page.getByRole("row").filter({ hasText: "TASK-003" }).filter({ hasText: "Personal workspace isolation" });
+    await blocked.getByText(blocker, { exact: true }).waitFor();
+    await blocked.getByText("Tests that need this task are scheduled under TASK-004.").waitFor();
+    assert.equal(await blocked.getByRole("link", { name: "Review test cases" }).getAttribute("href"), `${base}/cases/cases`);
+    await page.getByRole("row").filter({ hasText: "Task creation" }).getByText("Waiting for TASK-003.").waitFor();
+    await blocked.getByRole("button", { name: "View details for TASK-003" }).click();
+    await page.getByRole("dialog", { name: "Task details" }).getByText(blocker, { exact: true }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
 
 async function mockBuild(page, runs, taskActivity = () => ({ tasks: [] }), admin = true) {
   const artifact = { artifact_id: "plan", revision: 1,

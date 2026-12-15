@@ -16,6 +16,8 @@ test("the planned frontend and backend have plain, truthful labels", () => {
   assert.equal(infrastructureLabel(nodes[2]), "Application API");
   assert.equal(infrastructureLabel(nodes[3], "react-fastapi"), "Application database");
   assert.equal(infrastructureLabel(nodes[1], "react-fastapi"), "API gateway");
+  const aks = { label: "Azure Kubernetes Service (AKS)", technology: "Runs React and FastAPI" };
+  assert.equal(infrastructureLabel(aks, "react-fastapi"), aks.label);
 });
 
 test("a saved notification feed remains visible while its return edge stays out of main layout ordering", () => {
