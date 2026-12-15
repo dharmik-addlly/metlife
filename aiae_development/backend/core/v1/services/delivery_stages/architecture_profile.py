@@ -8,6 +8,7 @@ import json
 import re
 from collections.abc import Iterable
 
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.delivery_stages.project_dependencies import (
     bundled_fullstack,
     project_dependencies,
@@ -21,6 +22,17 @@ from model.api.v1.build_runtime import BuildRuntimeProfile
 _FRONTEND = re.compile(r"\b(frontend|react|web ui|web client|browser)\b", re.I)
 _BACKEND = re.compile(r"\b(backend|fastapi|api)\b", re.I)
 _GATEWAY = re.compile(r"\b(gateway|ingress|waf|api management|apim)\b", re.I)
+
+
+def workspace_architecture_policy() -> str:
+    """Read the shared policy at the end of the architecture prompt."""
+    heading = "\n## Workspace deployment and AI preferences\n"
+    _, marker, policy = load_agent_prompt(AgentPromptName.ARCHITECTURE).partition(
+        heading
+    )
+    if not policy.strip():
+        raise RuntimeError("The architecture prompt is missing its workspace policy.")
+    return (marker + policy).strip()
 
 
 def planned_profile(profiles: list[BuildRuntimeProfile]) -> BuildRuntimeProfile | None:
@@ -122,9 +134,14 @@ def record_architecture_profile(
         view for view in output.views if view.kind == "infrastructure"
     )
     nodes = infrastructure.nodes
+    deployment_names = {
+        item.name.casefold()
+        for item in output.technology_stack
+        if item.layer in {"azure", "deployment"}
+    }
     front_ids, back_ids = [], []
     for node in nodes:
-        if _GATEWAY.search(node.label):
+        if node.label.casefold() in deployment_names or _GATEWAY.search(node.label):
             continue
         description = f"{node.label} {node.technology}"
         if (
