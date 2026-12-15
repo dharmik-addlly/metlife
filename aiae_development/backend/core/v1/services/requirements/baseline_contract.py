@@ -8,8 +8,10 @@ from collections.abc import Iterable
 
 from pydantic import ValidationError
 
+from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.agents.runtime.schemas import (
     BusinessUATView,
+    RequirementOutput,
     TestCaseBaselineOutput,
     TestCaseOutput,
     TestCaseRetirement,
@@ -113,6 +115,44 @@ def _invalid(detail: str) -> None:
     error = ProviderUnavailableError("provider_invalid_response")
     error.detail = detail
     raise error
+
+
+def context_has_no_open_items(sources: Iterable[AISource]) -> bool:
+    """Read the open-item classification saved by the Context Package renderer."""
+    context = next(
+        (source for source in sources if source.category == "context_package"), None
+    )
+    return (
+        context is not None
+        and isinstance(context.content, str)
+        and not any(
+            line.startswith("- **Open item:** ")
+            for line in context.content.splitlines()
+        )
+    )
+
+
+def require_no_new_owner_decisions(
+    *, has_open_questions: bool = False, stories: Iterable[RequirementOutput] = ()
+) -> None:
+    """Keep a closed Context from acquiring a new owner dependency in Requirements."""
+    if has_open_questions or any(
+        any(
+            detail.status == "decision_required"
+            for detail in story.implementation_details
+        )
+        or any(
+            scenario.coverage_status == "decision_required"
+            for scenario in story.acceptance_scenarios
+        )
+        for story in stories
+    ):
+        _invalid(
+            "The approved Context Package records no open owner decisions. Remove new "
+            "open questions and owner dependencies. Verify the evidenced outcomes "
+            "without inventing rules or testing unspecified parameters. Leave routine "
+            "engineering choices to solution design."
+        )
 
 
 def require_business_views(output: TestCaseBaselineOutput) -> None:

@@ -19,6 +19,11 @@ from utils.v1.errors import ConflictError
 logger = logging.getLogger(__name__)
 
 
+async def prepare_prototype_browser() -> str:
+    """Resolve the isolated browser image before drafting a required sign-in flow."""
+    return await image_identity(BuildConfig(), "aiae-python-browser:build")
+
+
 async def verify_shared_revision(
     previous: str,
     current: str,
@@ -53,36 +58,30 @@ async def verify_rendered_navigation(
     *,
     entry_transitions: list[tuple[str, str]] | None = None,
     journeys: list[tuple[str, list[str]]] | None = None,
+    browser_image: str | None = None,
 ) -> None:
     """Check rendered links and sign-in journeys in the contained preview."""
-    try:
-        code, detail = await _run_probe(
-            {
-                "current": application_document(html, "", {}),
-                "transitions": transitions,
-                "entry_transitions": entry_transitions or [],
-                "journeys": journeys or [],
-            }
-        )
-    except ConflictError:
-        if entry_transitions:
-            raise
-        routes = ", ".join(f"{origin} to {target}" for origin, target in transitions)
-        invalid(
-            "Could not run the isolated browser check for script-rendered navigation. "
-            f"Use native controls in the initial HTML for these transitions: {routes}. "
-            "Keep the existing data and action handlers."
-        )
+    code, detail = await _run_probe(
+        {
+            "current": application_document(html, "", {}),
+            "transitions": transitions,
+            "entry_transitions": entry_transitions or [],
+            "journeys": journeys or [],
+        },
+        browser_image=browser_image,
+    )
     if code == 2:
         invalid(detail.strip()[:1000])
     if code != 0:
         raise ConflictError("The rendered navigation check did not complete.")
 
 
-async def _run_probe(payload: dict) -> tuple[int, str]:
+async def _run_probe(
+    payload: dict, *, browser_image: str | None = None
+) -> tuple[int, str]:
     """Run browser checks without exposing host files, credentials or network."""
     name = "aiae-preview-" + uuid4().hex
-    image = await image_identity(BuildConfig(), "aiae-python-browser:build")
+    image = browser_image or await prepare_prototype_browser()
     command = [
         "docker",
         "run",

@@ -31,6 +31,7 @@ from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.services.planning.validation import requirement_sections
 from core.v1.services.prototype.browser_review import (
+    prepare_prototype_browser,
     verify_rendered_navigation,
     verify_shared_revision,
 )
@@ -253,6 +254,7 @@ async def draft_prototype(
                 # Check the real sign-in and the immediate onward action as a
                 # sequence, with sign-in state carried into the next screen.
                 entry_transitions = list(pairwise(journey[:3]))
+        browser_image = await prepare_prototype_browser() if entry_transitions else None
 
         async def check_application(value: PrototypeApplication) -> None:
             """Validate generated markup against the approved prototype plan."""
@@ -270,6 +272,7 @@ async def draft_prototype(
                             transitions,
                             entry_transitions=entry_transitions,
                             journeys=journeys,
+                            browser_image=browser_image,
                         )
                     else:
                         await verify_rendered_navigation(value.html, transitions)
