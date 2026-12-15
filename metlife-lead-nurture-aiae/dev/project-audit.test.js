@@ -17,13 +17,10 @@ for (const width of [1440,390]) test(`project audit logs and Excel export (${wid
     }
     if (ctx.view === 'settings') {
       const sys = ctx.sys, auditCount = sys.audit.length;
-      document.querySelector('[data-action=shell-sys-menu]').click();
-      const link = [...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.trim()==='Audit logs');
-      const menuOpensAudit = link && new URL(link.href).searchParams.get('view')==='audit' && new URL(link.href).searchParams.get('sys')===id;
       const tabs=[...document.querySelectorAll('#s-viewtabs [role=tab]')];
       const auditTab=tabs.at(-1);
-      const tabOpensAudit=tabs.map(tab=>tab.textContent.trim()).join(',')==='Overview,Settings,Audit logs'&&new URL(auditTab.href).searchParams.get('view')==='audit';
-      A.ui.closeOverlay();
+      const auditTarget=new URL(auditTab.href).searchParams;
+      const tabOpensAudit=tabs.map(tab=>tab.textContent.trim()).join(',')==='Overview,Settings,Audit logs'&&auditTarget.get('view')==='audit'&&auditTarget.get('sys')===id;
       const form = () => document.querySelector('[data-form=p-system-general]');
       form().querySelector('[name=name]').value='Audit test project updated';
       form().requestSubmit(); await wait();
@@ -33,7 +30,7 @@ for (const width of [1440,390]) test(`project audit logs and Excel export (${wid
       A.preview = true;
       A.store.commit('Sample edit',state=>{state.systems[id].name='Sample only';});
       A.preview = false;
-      return {menuOpensAudit,tabOpensAudit,recorded:changes.length===1&&sys.audit.length===auditCount+1,
+      return {tabOpensAudit,recorded:changes.length===1&&sys.audit.length===auditCount+1,
         person:changes[0]?.actor.name===ctx.user.name,screen:changes[0]?.screen.label==='System settings',
         timestamp:Number.isFinite(changes[0]?.at),demoKeptSeparate:A.store.sys(id).audit.length===previewCount&&A.store.sys(id).name==='Audit test project updated',
         separateProjects:!A.store.sys('another-audit-test-project').audit.some(e=>e.action==='Edit system details')};

@@ -86,19 +86,33 @@ test('stale concurrent edits preserve the typed payload and the immutable histor
   assert.ok(JSON.stringify(M.modelVersion(s,1)).length>0);
   assert.notEqual(JSON.stringify(M.modelVersion(s)),before);});
 
-test('a mapping or flow change holds the schema release until it is refreshed and reviewed again',()=>{const s=project();mapping(s);flow(s);schema(s);modelReady(s);success(M.approveModel(s,M.modelOptions(s)));assert.equal(M.currentModelApproval(s),true);
+test('a mapping change holds the schema release until it is refreshed and reviewed again',()=>{const s=project();mapping(s);schema(s);modelReady(s);success(M.approveModel(s,M.modelOptions(s)));assert.equal(M.currentModelApproval(s),true);
+  flow(s);assert.equal(M.currentModelApproval(s),true);
   session.userId='owner';success(M.newMappingDraft(s,M.mappingOptions(s)));assert.equal(M.currentModelApproval(s),false);
   assert.ok(M.modelReasons(s).some(r=>r.includes('refresh')));
   const preview=M.modelRefreshPreview(s);assert.equal(M.refreshModel(s,M.modelOptions(s),{...preview,basis:'stale'}).ok,false);
   mapping(s);flow(s);const next=schema(s);assert.ok(Object.values(next.fields).every(f=>f.reviewed===false));assert.equal(M.currentModelApproval(s),false);});
 
-test('ER approval never approves the whole Data stage and the stage sign-off stays a human decision',()=>{const s=project();mapping(s);flow(s);schema(s);modelReady(s);
+test('the Data stage requires both ER and Business flow approval',()=>{const s=project();mapping(s);schema(s);modelReady(s);
   assert.equal(M.dataStageSignoff(s,'owner','dataOwner').ok,false);
   success(M.approveModel(s,M.modelOptions(s)));
   assert.equal(s.gates.data===undefined||s.gates.data.status!=='approved',true);
+  assert.equal(M.dataStageSignoff(s,'owner','dataOwner').ok,false);
+  flow(s);
   const sign=M.dataStageSignoff(s,'owner','dataOwner');
   assert.equal(sign.ok,true);
   assert.equal(M.approveModel(s,M.modelOptions(s)).ok,false);});
+
+test('saved flow-linked ER approvals still recognize their original input basis',()=>{
+  const s=project();mapping(s);flow(s);schema(s);modelReady(s);
+  const version=M.modelVersion(s);
+  version.lineage.flowVersion=M.flowVersion(s).id;
+  version.basis=M.modelBasis(s,true);
+  success(M.approveModel(s,M.modelOptions(s)));
+  const stored=JSON.stringify(s.data.modelContracts);
+  assert.equal(M.currentModelApproval(clone(s)),true);
+  assert.equal(JSON.stringify(s.data.modelContracts),stored);
+});
 
 test('reload, isolation and other saved records are unaffected by a schema decision',()=>{const s=project(),other=project('IN');mapping(s);flow(s);schema(s);modelReady(s);const untouched=JSON.stringify(other);const before=JSON.stringify(s.data.modelContracts);
   success(M.approveModel(s,M.modelOptions(s)));
@@ -110,7 +124,7 @@ test('reload, isolation and other saved records are unaffected by a schema decis
   assert.equal(M.currentModelApproval(s),false);
   assert.equal(s.data.modelContracts.reviews.length,1);});
 
-test('the schema job prepares a reviewable draft and never approves anything',()=>{const s=project();mapping(s);flow(s);assert.equal(jobs['data.model'].canStart(s),true);
+test('the schema job prepares a draft from Field mapping before Business flow approval',()=>{const s=project();mapping(s);assert.equal(jobs['data.model'].canStart(s),true);
   jobs['data.model'].complete(s);
   const v=M.modelVersion(s);
   assert.ok(v);

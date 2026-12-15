@@ -207,16 +207,19 @@
   }
   /* ================================================================ 04b AI limits */
   var architectureLabels = {infrastructure: 'Infrastructure architecture', ai: 'AI architecture'};
+  var architectureDescriptions = {
+    infrastructure:'Proposed Azure hosting, private data services, integrations and monitoring for you to setup.',
+    ai:'Lead management agents, MetIQ model calls, contact controls and human review gates.'
+  };
   function modernArchitecture(ctx) {
     var kind = archKind(ctx), v = AIAE.design.current(ctx.sys), signed = approved(ctx), holds = AIAE.preview ? [] : AIAE.design.reasons(ctx.sys);
-    var descriptions = {infrastructure:'Proposed Azure hosting, private data services, integrations and monitoring for you to setup.', ai:'Lead management agents, MetIQ model calls, contact controls and human review gates.'};
     var graph = AIAE.widgets.architecture.layout(archTab(ctx), C(ctx), ctx.sys, true);
     return h`<section class="architecture-modern" data-kind="${kind}" aria-label="Solution architecture">
-      <div class="architecture-modern-workspace" id="architecture-panel" role="tabpanel" aria-labelledby="s-viewtabs-${kind}"><header class="architecture-modern-heading" data-tour="design-page-intro"><div><h1 id="s-page-title">${architectureLabels[kind]}</h1><p>${descriptions[kind]}</p><p>${kind==='infrastructure'?'Read-only proposal for MetLife to review. Use Conversation to send feedback.':'Read-only reference. Use Conversation to suggest changes to business gates.'}</p></div><div class="architecture-modern-tools">${v ? h`<span class="architecture-modern-version">Version ${v.id}</span>` : ''}</div></header>
+      <div class="architecture-modern-workspace" id="architecture-panel" role="tabpanel" aria-labelledby="s-viewtabs-${kind}"><header class="architecture-modern-heading" data-tour="design-page-intro"><div><h1 id="s-page-title">${architectureLabels[kind]}</h1><p>${kind==='infrastructure'?'Read-only proposal for MetLife to review. Use Conversation to send feedback.':'Read-only reference. Use Conversation to suggest changes to business gates.'}</p></div><div class="architecture-modern-tools">${v ? h`<span class="architecture-modern-version">Version ${v.id}</span>` : ''}</div></header>
         <div class="p-design-canvas" data-p-canvas="${archTab(ctx)}" data-tour="arch-canvas"></div>
         <ul class="sr-only" aria-label="Component connections">${graph.edges.map(function (edge) { return h`<li>${graph.nodes.find(function (n) { return n.id === edge.source; }).title} → ${graph.nodes.find(function (n) { return n.id === edge.target; }).title}: ${edge.label}</li>`; })}</ul>
       </div>
-      ${!signed ? h`<footer class="architecture-modern-approval" data-tour="design-gate">${ui().button({label:'Request changes', action:'design-request-changes', variant:'secondary'})}${ui().button({label:'Approve', action:'design-gate-approve', data:{options:JSON.stringify(AIAE.design.options(ctx.sys))}, variant:'approve', disabled:!ctx.user || holds.length > 0, disabledReason:!ctx.user ? 'Sign in to approve.' : holds[0]})}</footer>` : ''}
+      ${!signed ? h`<footer class="architecture-modern-approval c-review-footer" data-tour="design-gate">${ui().button({label:'Request changes', action:'design-request-changes', variant:'secondary'})}${ui().button({label:'Approve', action:'design-gate-approve', data:{options:JSON.stringify(AIAE.design.options(ctx.sys))}, variant:'approve', disabled:!ctx.user || holds.length > 0, disabledReason:!ctx.user ? 'Sign in to approve.' : holds[0]})}</footer>` : ''}
     </section>`;
   }
   function architectureComponent(ctx, id) {
@@ -237,6 +240,7 @@
         })};
     },
     title: function (ctx) { return architectureLabels[archKind(ctx)]; },
+    stageDescription: function (ctx) { return architectureDescriptions[archKind(ctx)]; },
     subtitle: function (ctx) {
       var k = archKind(ctx);
       if (k === 'infrastructure') return 'Hosting, environments, deployment, security, and monitoring for this system.';

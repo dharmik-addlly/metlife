@@ -29,15 +29,15 @@ for (const width of [1440, 390]) test(`linked request target stays beside the co
     const A=AIAE;A.preview=false;A.jobs.stopTimers();const s=A.ctx().sys;
     const item=A.requirementsModel.findItem(s,'REQ-02'),version=A.requirementsModel.latestVersion(s).number;
     s.threads.requirements=Array.from({length:30},(_,i)=>({id:'prior-'+i,role:i%2?'user':'assistant',at:Date.now()-60000,text:'Previous clarification '+i}));
-    function open(id){document.querySelector('[data-action=req-select][data-req="'+id+'"]').click();document.querySelector('[data-action=req-correction]').click();}
+    function open(id){document.querySelector('[data-action=req-select][data-req="'+id+'"]').click();document.querySelector('[data-action=shell-task-conversation]').click();}
     function draft(value){const input=document.querySelector('#s-ask-input');input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));}
     open('REQ-02');await new Promise(r=>setTimeout(r,100));
-    const link=document.querySelector('.s-ask__document'),input=document.querySelector('#s-ask-input'),box=link.getBoundingClientRect(),inputBox=input.getBoundingClientRect(),body=document.querySelector('.s-ask__body');
+    const link=document.querySelector('.s-ask__document'),input=document.querySelector('#s-ask-input'),box=link.getBoundingClientRect(),inputBox=input.getBoundingClientRect(),body=document.querySelector('.s-ask__conversation-body');
     const visible=box.top>=0&&box.bottom<=inputBox.top&&inputBox.bottom<=innerHeight;
     const removedSections=!document.querySelector('.req-workspace-support,.req-workspace-decisions');
     const main=document.querySelector('main');
     const singleAction=[...main.querySelectorAll('.c-btn__label')].filter(x=>x.textContent==='Request changes').length===1&&!main.querySelector('[data-action=req-story-changes],[data-action=req-section-change]');
-    const result={visible,singleAction,removedSections,pinned:!!link.closest('.s-ask__foot')&&body.scrollHeight>body.clientHeight,heading:document.querySelector('.s-ask__title').textContent,fullTitle:link.textContent.includes(item.title)&&link.textContent.includes(item.id),version:link.textContent.includes('Version '+version),href:link.getAttribute('href'),label:input.getAttribute('aria-label')||document.querySelector('label[for=s-ask-input]')?.textContent};
+    const result={visible,singleAction,removedSections,pinned:!!link.closest('.s-ask__foot')&&!!body.closest('.s-task-review--split'),heading:document.querySelector('.s-task-review__conversation .s-ask__title').textContent,fullTitle:link.textContent.includes(item.title)&&link.textContent.includes(item.id),version:link.textContent.includes('Version '+version),href:link.getAttribute('href'),label:input.getAttribute('aria-label')||document.querySelector('label[for=s-ask-input]')?.textContent};
     draft('Clarify consent withdrawal before sending email.');A.shell.openAsk(false);open('REQ-03');result.otherDraftEmpty=document.querySelector('#s-ask-input').value==='';
     A.shell.openAsk(false);open('REQ-02');result.draftRestored=document.querySelector('#s-ask-input').value==='Clarify consent withdrawal before sending email.';
     document.querySelector('[data-form=shell-ask-send]').requestSubmit();await new Promise(r=>setTimeout(r,100));
@@ -51,7 +51,7 @@ for (const width of [1440, 390]) test(`linked request target stays beside the co
   })()`, width === 1440 ? 9563 : 9564, width);
   assert.equal(rows[0].approved, true);const r=rows.at(-1);
   for (const key of ['visible', 'singleAction', 'removedSections', 'pinned', 'fullTitle', 'version', 'otherDraftEmpty', 'draftRestored', 'recorded', 'shown', 'persisted', 'normalMode']) assert.equal(r[key], true, key);
-  assert.equal(r.heading, 'Request changes');
+  assert.equal(r.heading, 'Conversation');
   assert.match(r.href, /req=REQ-02/);
   assert.match(r.label, /REQ-02/);
 });
@@ -59,7 +59,7 @@ test('document links survive reload and remain attached to requests in conversat
   const rows = browser(`(async()=>{${prepare}
     const A=AIAE;A.preview=false;A.jobs.stopTimers();const s=A.ctx().sys;
     if(!new URL(location.href).searchParams.has('restore')){
-      document.querySelector('[data-action=req-select][data-req=REQ-02]').click();document.querySelector('[data-action=req-correction]').click();
+      document.querySelector('[data-action=req-select][data-req=REQ-02]').click();document.querySelector('[data-action=shell-task-conversation]').click();
       document.querySelector('#s-ask-input').value='Explain how withdrawn consent blocks future contact.';document.querySelector('[data-form=shell-ask-send]').requestSubmit();await new Promise(r=>setTimeout(r,100));
       window.name='';return {saved:s.threads.requirements.some(m=>m.kind==='change-request')};
     }

@@ -547,7 +547,7 @@
     var ws = AIAE.workspace(sys.workspaceId) || {};
     var people = (ws.members || []).map(function (mm) { return AIAE.person(mm.userId); }).filter(Boolean);
     var repo = sys.repo || {};
-    var nav = h`<nav class="p-system-snav" aria-label="Settings sections"><a href="#p-set-general">General</a><a href="#p-set-people">People</a><a href="#p-set-repository">Repository</a>${canDeleteProject(sys, ctx.user) ? h`<a href="#p-set-delete">Delete project</a>` : ''}</nav>`;
+    var nav = h`<nav class="p-system-snav" aria-label="Settings sections"><a href="#p-set-general">General</a><a href="#p-set-people">People</a><a href="#p-set-repository">Repository</a></nav>`;
     return h`<div class="p-system-settings">${nav}<div class="p-system-settings__main">
       <section class="p-system-set" id="p-set-general" aria-labelledby="p-set-general-t">
         <header class="p-system-set__head"><h2 class="p-system-set__title" id="p-set-general-t">General</h2><p class="p-system-set__sub">The name and purpose everyone sees for this system.</p></header>
@@ -639,7 +639,7 @@
       overview: { label: 'Overview', header: false, render: overview },
       settings: {
         label: 'Settings', render: settings,
-        title: function () { return 'System settings'; },
+        title: function () { return 'Project settings'; },
         subtitle: function () { return 'Details, people and the code repository for this system.'; },
         mount: function (ctx) {
           if (ctx.params.section) {

@@ -16,16 +16,16 @@
     var stale=v&&v.basis!==M.basis(ctx.sys),selected=groups.some(function(p){return String(p.n)===view.phase;})?view.phase:'all';
     if(ctx.sim==='loading')return ctx.ui.skeleton({kind:'card',count:2});
     if(ctx.sim==='error')return ctx.ui.errorState({title:'The plan did not load',body:'Your work is saved. Try again.',retryAction:'plan-retry'});
-    return h`<div class="p-plan-page"><header class="p-plan-heading" data-tour="plan-page-intro"><div><h1 id="s-page-title">Implementation Plan</h1><p>Tasks and estimates based on the approved Context Package, requirements, data design, architecture, test cases, application preview and test dataset.</p></div>${v||A.preview?h`<span class="p-plan-status" data-approved="${String(approved)}">${approved?ctx.ui.icon('check-circle',{size:15}):''}Version ${v?v.id:1} · ${approved?'Approved':'For review'}</span>`:''}</header>
+    return h`<div class="p-plan-page"><header class="p-plan-heading" data-tour="plan-page-intro"><div><h1 id="s-page-title">Implementation Plan</h1></div>${v||A.preview?h`<span class="p-plan-status" data-approved="${String(approved)}">${approved?ctx.ui.icon('check-circle',{size:15}):''}Version ${v?v.id:1} · ${approved?'Approved':'For review'}</span>`:''}</header>
       ${!ready?h`<section class="p-plan-empty"><h2>The plan is waiting for approved inputs</h2><p>Approve the current Solution Design, Test Cases, Interactive preview and Synthetic Test Data to prepare the plan.</p>${ctx.ui.button({label:'Review test data',href:ctx.nav.href('synthetic-data',{sys:ctx.sys.id,view:'data'}),variant:'secondary'})}</section>`:!v&&!A.preview?generation(ctx):h`
       ${stale&&!A.prototypeApprovalsOpen?h`<div class="p-plan-notice" role="status"><p>The approved inputs changed. Refresh this plan before approval.</p>${ctx.ui.button({label:'Refresh plan',action:'plan-refresh',variant:'secondary',size:'sm'})}</div>`:''}
       <div class="p-plan-summary"><span><strong>${list.length}</strong> tasks</span><span><strong>${groups.length}</strong> phases</span><span><strong>${reqs.size}</strong> requirements</span><span><strong>${hours}</strong> estimated hours</span></div>
       <section class="p-plan-work" data-tour="requirement-plan" aria-label="Implementation tasks"><div class="p-plan-toolbar"><h2>Implementation tasks</h2><label>Phase<select class="c-select" data-action="plan-phase-view" aria-label="Filter tasks by phase"><option value="all"${A.util.raw(selected==='all'?' selected':'')}>All phases</option>${groups.map(function(p){return h`<option value="${p.n}"${A.util.raw(selected===String(p.n)?' selected':'')}>${p.n}. ${p.label}</option>`;})}</select></label></div>
       ${groups.filter(function(p){return selected==='all'||selected===String(p.n);}).map(function(p){var rows=list.filter(function(t){return String(t.phase)===String(p.n);});return h`<section class="p-plan-phase" data-phase="${p.n}"><header><span class="p-plan-phase-number">${p.n}</span><h3>${p.label}</h3><span>${A.util.plural(rows.length,'task')}</span></header><div class="p-plan-taskgrid">${rows.map(function(t){return h`<button type="button" class="p-plan-task" data-action="plan-task-open" data-task="${t.id}" aria-label="Open ${t.id}: ${t.title}"><span class="p-plan-task-top"><code>${t.id}</code><span>${estimate(t)}</span>${ctx.ui.icon('arrow-up-right',{size:16})}</span><strong>${t.title}</strong><span class="p-plan-task-description">${description(t)}</span><span class="p-plan-task-bottom"><span class="p-plan-task-reqs">${(t.reqs||[]).map(function(id){return h`<span>${id}</span>`;})}</span><span>${(t.deps||[]).length?'After '+t.deps.join(', '):'No dependencies'}</span></span></button>`;})}</div></section>`;})}
       ${!list.length?h`<p class="p-plan-empty">No implementation tasks in this plan yet.</p>`:''}</section>
-      ${!approved?h`<footer class="p-plan-review" data-tour="plan-review-preview"><div data-tour="decision-bar">${ctx.ui.button({label:'Request changes',action:'plan-request-changes',variant:'secondary'})}${ctx.ui.button({label:'Approve',action:'plan-approve',variant:'approve',disabled:!!approvalReason,disabledReason:approvalReason})}</div></footer>`:''}`}</div>`;
+      ${!approved?h`<footer class="p-plan-review c-review-footer" data-tour="plan-review-preview"><div class="c-review-footer__actions" data-tour="decision-bar">${ctx.ui.button({label:'Request changes',action:'plan-request-changes',variant:'secondary'})}${ctx.ui.button({label:'Approve',action:'plan-approve',variant:'approve',disabled:!!approvalReason,disabledReason:approvalReason})}</div></footer>`:''}`}</div>`;
   }
-  function bullets(items,ordered){if(!items||!items.length)return '';return ordered?h`<ol class="p-plan-detail-steps">${items.map(function(item){return h`<li>${item}</li>`;})}</ol>`:h`<ul class="p-plan-detail-list">${items.map(function(item){return h`<li>${item}</li>`;})}</ul>`;}
+  function bullets(items,ordered){if(!items||!items.length)return '';return ordered?h`<ol class="p-plan-detail-steps c-review-detail__list">${items.map(function(item){return h`<li>${item}</li>`;})}</ol>`:h`<ul class="p-plan-detail-list c-review-detail__list">${items.map(function(item){return h`<li>${item}</li>`;})}</ul>`;}
   function openTask(ctx,id){
     var t=tasks(ctx).find(function(row){return row.id===id;});if(!t)return;
     var p=phases(ctx).find(function(p){return String(p.n)===String(t.phase);}),contract=t.contract||{},d=t.implementation||A.planModel.taskDetails(ctx.sys,t);
@@ -33,9 +33,9 @@
     var topic=t.id+' · '+t.title;
     var recorded=t.description||'', scopeText=String(d.scope||'').replace(/\s+/g,' ').trim();
     var showRecorded=recorded && recorded!=='Complete this task for the approved system.' && recorded.replace(/\s+/g,' ').trim()!==scopeText;
-    var details=h`<div class="p-plan-task-detail">
+    var details=h`<div class="p-plan-task-detail c-review-detail">
       <header><h3>${t.title}</h3><p>${t.id} · ${p?p.label:'Implementation task'}</p></header>
-      <dl class="p-plan-task-meta"><div><dt>Estimate</dt><dd>${estimate(t)}</dd></div><div><dt>Dependencies</dt><dd>${(t.deps||[]).join(', ')||'No dependencies'}</dd></div></dl>
+      <dl class="p-plan-task-meta c-review-detail__meta"><div><dt>Estimate</dt><dd>${estimate(t)}</dd></div><div><dt>Dependencies</dt><dd>${(t.deps||[]).join(', ')||'No dependencies'}</dd></div></dl>
       <section data-task-section="assumptions"><h3>Assumptions and inputs</h3><p>Review the project assumptions in the <a href="${ctx.nav.href('context',{sys:ctx.sys.id,view:'package'})}">Context Package</a>. The linked requirements and dependencies for this task are listed here.</p></section>
       <section data-task-section="scope"><h3>What to develop</h3><p>${d.scope}</p>${showRecorded?h`<p class="p-plan-recorded-description">${t.description}</p>`:''}</section>
       <section data-task-section="steps"><h3>How to implement</h3>${bullets(d.steps,true)}</section>
@@ -66,7 +66,7 @@
     var result=mutate(ctx,'Approve implementation plan',function(sys){return A.planModel.finish(sys,A.planModel.options(sys));});
     if(result&&result.ok)ctx.ui.advanceAfterApproval(ctx,'plan');return result;
   }
-  A.page('plan',{stage:'plan',requiresSystem:true,header:false,compactHead:false,coach:false,views:{plan:{render:render,mount:mount,update:mount}},defaultView:function(){return 'plan';},actions:{
+  A.page('plan',{stage:'plan',requiresSystem:true,header:false,compactHead:false,coach:false,views:{plan:{stageDescription:function(){return 'Tasks and estimates based on the approved Context Package, requirements, data design, architecture, test cases, application preview and test dataset.';},render:render,mount:mount,update:mount}},defaultView:function(){return 'plan';},actions:{
     'plan-phase-view':function(ctx,el){view.phase=el.value;ctx.rerender();var select=document.querySelector('[data-action="plan-phase-view"]');if(select)select.focus();},
     'plan-task-open':function(ctx,el){openTask(ctx,el.dataset.task);},
     'plan-refresh':function(ctx){mutate(ctx,'Refresh implementation plan',function(sys){return A.planModel.prepare(sys);});},

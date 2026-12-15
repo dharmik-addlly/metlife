@@ -167,7 +167,7 @@
     { key: 'requirements', label: 'Requirements', page: 'requirements', gate: 'requirements', group: 'Discover',
       views: [{ key: 'review', label: 'Review & approve' }] },
     { key: 'data', label: 'Data Design', page: 'data', gate: 'data', group: 'Discover',
-      views: [{ key: 'sources', label: 'Sources' }, { key: 'mapping', label: 'Field mapping' }, { key: 'flow', label: 'Data flow' }, { key: 'model', label: 'ER Diagram & approval' }] },
+      views: [{ key: 'mapping', label: 'Field mapping' }, { key: 'flow', label: 'Business flow' }, { key: 'model', label: 'ER Diagram' }] },
     { key: 'design', label: 'Solution Design', page: 'design', gate: 'design', group: 'Design & plan',
       views: [{ key: 'architecture', label: 'Architecture & approval' }] },
     { key: 'cases', label: 'Test Cases', page: 'cases', gate: 'testCases', group: 'Design & plan', views: [{key:'cases',label:'Generate, review & approve'}] },
@@ -212,8 +212,8 @@
   AIAE.MILESTONES = {
     context: [['requiredCovered', 30, 'Required documents covered'], ['analysisDone', 10, 'Analysis finished'], ['questionsResolved', 30, 'Questions answered'], ['documentsChecked', 20, 'AI documents checked']],
     requirements: [['generated', 20, 'Requirements prepared'], ['reviewed', 40, 'Requirements reviewed'], ['questionsResolved', 30, 'Open questions resolved']],
-    data: [['sourcesConfirmed', 10, 'Sources confirmed'], ['fieldsMapped', 15, 'Required fields mapped'], ['conflictsResolved', 10, 'Conflicts resolved'], ['protectionChecked', 10, 'Protection items checked'],
-      ['mappingApproved', 15, 'Field mapping approved'], ['flowApproved', 15, 'Data-flow diagram approved'], ['erApproved', 15, 'ER diagram approved']],
+    data: [['sourcesConfirmed', 10, 'Sources confirmed'], ['fieldsMapped', 15, 'Required fields mapped'], ['conflictsResolved', 10, 'Conflicts resolved'], ['mappingApproved', 15, 'Field mapping approved'],
+      ['protectionChecked', 10, 'Protection items checked'], ['erApproved', 15, 'ER diagram approved'], ['flowApproved', 15, 'Business flow approved']],
     design: [['architectureReady', 20, 'Architecture ready'], ['commentsResolved', 10, 'Comments resolved'], ['coverage', 20, 'Requirement coverage'], ['systemApproved', 20, 'System and infrastructure architecture approved'], ['aiApproved', 20, 'AI architecture approved']],
     cases: [['drafted', 45, 'Cases drafted'], ['reviewed', 45, 'Cases reviewed']],
     prototype: [['created', 45, 'Interactive prototype created'], ['reviewed', 45, 'Prototype reviewed']],
@@ -342,7 +342,7 @@
     'context.analysing': 'analysis', 'context.ready': 'analysis', 'context.questions': 'conversation', 'context.answered': 'conversation',
     'context.documents': 'package', 'context.approved': 'package',
     'requirements.review': 'review', 'requirements.approved': 'review',
-    'data.sources': 'sources', 'data.mapping': 'mapping', 'data.model': 'model', 'data.approved': 'model', 'data.cases': 'cases',
+    'data.sources': 'mapping', 'data.mapping': 'mapping', 'data.model': 'model', 'data.approved': 'model', 'data.cases': 'cases',
     'design.ready': 'architecture', 'design.running': 'architecture', 'design.done': 'architecture', 'design.approved': 'architecture',
     'plan.ready': 'generate', 'plan.running': 'generate', 'plan.review': 'plan', 'plan.approved': 'tests',
     'build.provisioning': 'build', 'build.sandboxReady': 'build', 'build.running': 'build', 'build.review': 'changes', 'build.approved': 'sandbox-build',
@@ -718,6 +718,7 @@
   function href(pageKey, p) {
     var q = Object.assign({}, p || {});
     if (pageKey === 'context' && (q.view === 'clarify' || q.view === 'questions')) q.view = 'conversation';
+    if (pageKey === 'data' && q.view === 'sources') q.view = 'mapping';
     if (AIAE.tour && AIAE.tour.audience() !== 'full' &&
         (pageKey === 'system' && (!q.view || q.view === 'overview') ||
          !('tourId' in q) && !(pageKey === 'context' && q.view === 'analysis') && AIAE.tour.allows(pageKey, q) && AIAE.stageByPage(pageKey))) {
@@ -870,7 +871,7 @@
       || (currentPageKey==='prototype'&&['jp-go','jp-action','jp-pick','jp-search'].indexOf(name)!==-1)
       || (currentPageKey==='interactive-prototype'&&name==='wf-prototype-approve')
       || (currentPageKey==='synthetic-data'&&['sd-approve','sd-source','sd-use-sample','sd-table','sd-page','sd-page-size'].includes(name))
-      || (currentPageKey==='requirements'&&['req-review','req-unreview','req-answer','req-q-reopen','req-edit','req-cancel'].indexOf(name)!==-1)
+      || (currentPageKey==='requirements'&&['req-review','req-unreview','req-answer','req-q-reopen','req-version'].indexOf(name)!==-1)
       || (currentPageKey==='context'&&['ctx-edit-clarifications','ctx-cancel-clarification-edit','ctx-understanding-request','ctx-understanding-approve','ctx-pkg-export','ctx-pkg-reopen','ctx-pkg-back-edit','ctx-pkg-cancel'].indexOf(name)!==-1);
     var previewDetail = ['design-it-copy', 'plan-task', 'arch-node', 'arch-node-fs', 'arch-fullscreen', 'proto-compare', 'data-next-conflict', 'data-erd-clear', 'build-cfg', 'diff-file', 'test-evidence-drawer', 'delivery-result-detail', 'uat-evidence-sheet', 'uat-copy-link', 'ops-guard', 'ops-node', 'ops-ask', 'req-goto'].indexOf(name) !== -1;
     if (AIAE.preview && !sampleInteraction && !previewDetail && !/^(tour-(?!run|reset)|shell-(?!signout|reset)|nav$|gate-record$)/.test(name) && !/(?:^|-)(?:open|view|show|tab|range|filter|download|close|expand|collapse|zoom|inspect|search|history|toggle|mode|more|select|preview)(?:-|$)/.test(name)) {
@@ -1081,6 +1082,7 @@
     if(ctx.pageKey==='design' && p.view==='it-requests')return 'architecture';
     if (ctx.pageKey === 'context' && (p.view === 'clarify' || p.view === 'questions')) return 'conversation';
     if (ctx.pageKey === 'context' && p.view === 'documents') return 'analysis';
+    if (ctx.pageKey === 'data' && p.view === 'sources') return 'mapping';
     if (ctx.pageKey === 'test' && (p.view === 'results' || p.view === 'issue')) return 'running';
     if (ctx.pageKey === 'uat' && p.view === 'release') return 'testing';
     if (p.view && list.indexOf(p.view) !== -1) return p.view;

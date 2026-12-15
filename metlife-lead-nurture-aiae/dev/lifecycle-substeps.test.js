@@ -19,14 +19,14 @@ test('lifecycle groups link to each stage without duplicating single-view stages
   const cases = [
     ['context', 'context', 'analysis', 'context.ready', ['conversation', 'analysis']],
     ['requirements', 'requirements', 'review', 'requirements.review', []],
-    ['data', 'data', 'mapping', 'data.mapping', ['sources', 'mapping', 'flow', 'model']],
+    ['data', 'data', 'mapping', 'data.mapping', ['mapping', 'flow']],
     ['design', 'design', 'architecture', 'design.done', []],
     ['cases', 'cases', 'cases', 'data.approved', []],
     ['prototype', 'interactive-prototype', 'prototype', 'prototype.approved', []],
     ['synthetic', 'synthetic-data', 'data', 'synthetic.review', []],
     ['plan', 'plan', 'plan', 'plan.review', []],
     ['build', 'build', 'build', 'build.running', []],
-    ['test', 'test', 'final', 'test.evidence', ['final', 'handover']]
+    ['test', 'test', 'final', 'test.evidence', ['final', 'handover', 'uat-responses']]
   ];
   const pages = cases.map(([,page,view,at]) => page+'.html?'+new URLSearchParams({sys:'jp-newsletter',view,at,u:'1',coach:'0'}));
   const results = browser(`(async()=>{
@@ -40,6 +40,28 @@ test('lifecycle groups link to each stage without duplicating single-view stages
     const [stage,page,,,routes]=cases[i];
     assert.deepEqual(result,{stage,parent:page+'.html',count:routes.length||1,routes},pages[i]);
   });
+});
+
+test('Design groups mapping and the ER diagram and links Business flow separately', () => {
+  const pages = ['sources', 'model', 'flow'].map(view => 'data.html?' + new URLSearchParams({
+    sys:'jp-newsletter', view, at:'data.model', preview:'1', freeze:'1', u:'1', coach:'0'
+  }));
+  const results = browser(`(() => {
+    const links = [...document.querySelectorAll('#s-rail-group-design a')];
+    return {view:AIAE.ctx().view, links:links.map(link => link.textContent.trim()),
+      active:links.find(link=>link.getAttribute('aria-current')==='page')?.textContent.trim(),
+      tabs:[...document.querySelectorAll('#s-viewtabs [role=tab]')].map(tab=>tab.textContent.trim()),
+      flow:!!document.querySelector('[data-application-edges]'),
+      overflow:document.documentElement.scrollWidth > innerWidth};
+  })()`, pages, 9453, 390);
+  for (const result of results) {
+    assert.deepEqual(result.links, ['Data mapping','Business flow','Architecture']);
+    assert.equal(result.overflow,false);
+    assert.equal(result.active,result.view==='flow'?'Business flow':'Data mapping');
+    assert.deepEqual(result.tabs,result.view==='flow'?[]:['Field mapping','ER Diagram']);
+  }
+  assert.deepEqual(results.map(result=>result.view), ['mapping','model','flow']);
+  assert.equal(results[2].flow,true);
 });
 
 test('Understanding uses one combined analysis loader and replaces it with a detailed summary', () => {

@@ -27,19 +27,19 @@ for(const width of [1440,390])test(`selected sources and the mapping views can b
   if(A.ctx().pageKey==='cases'){
    const R=A.requirementsModel;for(let i=0;i<150&&(!R.latestCaseVersion(s)||!document.querySelector('.cases-row'));i++)await new Promise(r=>setTimeout(r,30));
    const original=R.latestCaseVersion(s),originalJson=JSON.stringify(original),first=R.caseItems(original)[0],pause=()=>new Promise(r=>setTimeout(r,250));
-   document.querySelector('[data-action=cases-edit-open]').click();
-   const editor=document.querySelector('dialog[open]');editor.querySelector('[name=expected]').value='The existing lead is retained.';editor.querySelector('[type=submit]').click();await pause();
-   const edited=R.latestCaseVersion(s),editSaved=edited.number===original.number+1&&R.caseItems(edited).find(item=>item.testId===first.testId).expected==='The existing lead is retained.';
+   document.querySelector('[data-action=cases-detail-open]').click();
+   const detailsOpened=!!document.querySelector('.s-task-review__details .test-case-detail');
+   A.shell.openAsk(false);
    document.querySelector('[data-action=cases-delete-open]').click();document.querySelector('dialog[open] [type=submit]').click();await pause();
    const persisted=JSON.parse(localStorage.getItem(A.store.key)).systems[s.id].requirements.cases.versions.at(-1);
-   const deleteSaved=persisted.number===edited.number+1&&!R.caseItems(persisted).some(item=>item.testId===first.testId)&&JSON.stringify(original)===originalJson;
+   const deleteSaved=persisted.number===original.number+1&&!R.caseItems(persisted).some(item=>item.testId===first.testId)&&JSON.stringify(original)===originalJson;
    const v=R.latestCaseVersion(s),snapshot=JSON.stringify(v),items=R.caseItems(v),hasPending=items.some(item=>item.mandatory===null&&item.applicability==='pending');
    const ready=R.caseApprovalState(s,null,null).ok,approval=document.querySelector('[data-action=cases-approve-version]'),enabled=!!approval&&approval.getAttribute('aria-disabled')!=='true';
    A.prototypeApprovalsOpen=false;const strictBlocks=R.caseApprovalState(s,null,null).reasons.some(reason=>reason.includes('mandatory and applicability'));A.prototypeApprovalsOpen=true;
    if(enabled)approval.click();await new Promise(r=>setTimeout(r,120));A.jobs.stopTimers();
    const approved=R.currentCasesApproval(s),stored=s.requirements.cases.approvals&&s.requirements.cases.approvals[v.number];
    if(!stored)return {ready,enabled,approved,reasons:R.caseApprovalState(s,null,null).reasons.slice(0,10),gate:s.gates.testCases.status,text:document.querySelector('main').textContent.slice(0,900),page:A.ctx().pageKey,view:A.ctx().view,user:!!A.ctx().user};
-   return {editSaved,deleteSaved,generated:items.length>0,hasPending,ready,enabled,strictBlocks,approved,snapshotKept:JSON.stringify(R.latestCaseVersion(s))===snapshot,pendingPreserved:JSON.stringify(stored.groups)===JSON.stringify(v.groups)};
+   return {detailsOpened,deleteSaved,generated:items.length>0,hasPending,ready,enabled,strictBlocks,approved,snapshotKept:JSON.stringify(R.latestCaseVersion(s))===snapshot,pendingPreserved:JSON.stringify(stored.groups)===JSON.stringify(v.groups)};
   }
   if(A.ctx().pageKey==='design'){
    const loadingSeen=!!document.querySelector('.p-design-preparation');
@@ -74,36 +74,33 @@ for(const width of [1440,390])test(`selected sources and the mapping views can b
    const legacyLoaded=!!document.querySelector('[data-flow-host] .d-lanes')&&document.querySelector('.p-data-flow-contracts').textContent.includes('Not reviewed')&&!document.querySelector('main').textContent.includes("This view didn't load");
    const unchanged=JSON.stringify(M.flowVersion(s))===snapshot;s.data.flowContracts.versions[s.data.flowContracts.versions.length-1]=flow;A.prototypeApprovalsOpen=true;A.rerender();
    const historyKept=JSON.stringify(s.data.flowContracts)===before,flowEnabled=!!document.querySelector('[data-action=data-approve-flow]');const approvalMetadataUnchanged=document.querySelector('[data-action=data-approve-flow]').dataset.basis===M.flowOptions(A.ctx().sys).basis;
-   document.querySelector('[data-action=data-approve-flow]').click();for(let i=0;i<150&&(!document.querySelector('[data-action=data-approve-model]')||document.getElementById('app').inert||document.querySelector('.c-stage-loading--overlay'));i++)await new Promise(r=>setTimeout(r,30));
-   const flowApproved=M.currentFlowApproval(s)&&A.ctx().view==='model',erEnabled=!!document.querySelector('[data-action=data-approve-model]');
-   const erDiagramOnly=!!document.querySelector('.data-model-modern [data-erd-host] .d-world')&&!document.querySelector('.data-model-heading,.data-model-toolbar,.data-model-key,.p-data-model__rail,.p-data-contracts')&&document.querySelectorAll('.data-model-approval .c-btn').length===2;
-   const erModel=M.modelVersion(s),erSnapshot=JSON.stringify(erModel),field=document.querySelector('.p-data-erd-row');field.click();
-   const erFieldDetails=!!document.querySelector('dialog .data-model-field-details')&&document.querySelector('dialog .data-model-field-details').textContent.includes('Value source');A.ui.sheet.close();await new Promise(r=>setTimeout(r,220));
-   const erKeys=!!document.querySelector('.p-data-erd-row .data-model-key-badge')&&document.querySelectorAll('.p-data-erd-rel').length===erModel.lineage.relations.length;
-   const erHistoryKept=JSON.stringify(M.modelVersion(s))===erSnapshot;
-   if(!erEnabled)return {savedLoaded,diagramOnly,legacyLoaded,unchanged,historyKept,flowEnabled,approvalMetadataUnchanged,flowApproved,erEnabled};document.querySelector('[data-action=data-approve-model]').click();await new Promise(r=>setTimeout(r,200));A.jobs.stopTimers();
-   return {savedLoaded,completeJourney,decisionShapes,connectedFlow,detailedSteps,readableOrder,selectedSourcesOnly,flowSourcePreview,safeBranches,diagramOnly,legacyLoaded,unchanged,historyKept,flowEnabled,approvalMetadataUnchanged,flowApproved,erEnabled,erDiagramOnly,erFieldDetails,erKeys,erHistoryKept,erApproved:M.currentModelApproval(s),dataApproved:s.gates.data.status==='approved'};
+   const erSnapshot=JSON.stringify(M.modelVersion(s));
+   const erApprovedBeforeFlow=M.currentModelApproval(s)&&!M.currentFlowApproval(s)&&s.gates.data.status!=='approved';
+   let architectureOpened=false;
+   A.nav.go=(page,params)=>{architectureOpened=page==='design'&&params.view==='architecture';};
+   document.querySelector('[data-action=data-approve-flow]').click();await new Promise(r=>setTimeout(r,200));A.jobs.stopTimers();
+   const flowApproved=M.currentFlowApproval(s),erStillApproved=M.currentModelApproval(s)&&JSON.stringify(M.modelVersion(s))===erSnapshot;
+   return {savedLoaded,completeJourney,decisionShapes,connectedFlow,detailedSteps,readableOrder,selectedSourcesOnly,flowSourcePreview,safeBranches,diagramOnly,legacyLoaded,unchanged,historyKept,flowEnabled,approvalMetadataUnchanged,flowApproved,erApprovedBeforeFlow,erStillApproved,architectureOpened,dataApproved:s.gates.data.status==='approved'};
   }
-  for(let i=0;i<100&&!document.querySelector('.data-source-table');i++)await new Promise(r=>setTimeout(r,30));A.jobs.stopTimers();
-  const M=A.dataDesignModel,list=M.sourceList(s),records=()=>list.map(src=>M.sourceRecord(s,src.id));
-  const original=JSON.stringify(records().map(({review,history,...rec})=>rec)),footer=document.querySelector('.data-source-approval'),button=footer.querySelector('[data-action=data-approve-sources]');
-  const before={enabled:!!button&&button.getAttribute('aria-disabled')!=='true',sourceRows:document.querySelectorAll('.data-source-table tbody tr').length,oneDecision:[...document.querySelectorAll('main .c-btn__label')].filter(x=>x.textContent==='Approve').length===1,noChecklist:!document.querySelector('.p-data-src-blockers,.p-data-source-readiness-note,[data-action=data-src-confirm]')};
-  const row=document.querySelector('.data-source-table tbody tr');row.querySelector('[data-action=data-source-view]').click();const dialog=document.querySelector('dialog[open]');before.noOwner=!dialog.textContent.includes('Owner');before.noEditing=!document.querySelector('[data-action=data-src-edit],[data-action=data-src-upload],[data-action=data-add-source]');before.selectionWorks=!!row.cells[0].querySelector('input[type=checkbox]')&&!!dialog.querySelector('.data-source-fields,.data-source-fields-empty');A.ui.modal.close();await new Promise(r=>setTimeout(r,250));
+  for(let i=0;i<100&&!document.querySelector('[data-action=data-approve-sources]');i++)await new Promise(r=>setTimeout(r,30));
+  A.jobs.stopTimers();
+  const M=A.dataDesignModel,list=M.allSources(s),records=()=>list.map(src=>M.sourceRecord(s,src.id)),selectedId=list[0].id;
+  if(${width}===1440)s.data.selectedSourceIds=[selectedId];
+  const expectedSources=M.sourceList(s).map(src=>src.id);
+  A.rerender();
+  const original=JSON.stringify(records().map(({review,history,...rec})=>rec));
+  const button=document.querySelector('[data-action=data-approve-sources]');
+  const before={enabled:!!button&&button.getAttribute('aria-disabled')!=='true',
+    noSourceAccordion:!document.querySelector('.data-mapping-sources,.data-source-table,[data-action=data-source-select-all]'),
+    oneDecision:[...document.querySelectorAll('main .c-btn__label')].filter(x=>x.textContent==='Match fields').length===1,
+    noChecklist:!document.querySelector('.p-data-src-blockers,.p-data-source-readiness-note,[data-action=data-src-confirm]')};
   const openPreview=el=>{el.click();return [...document.querySelectorAll('dialog[open]')].at(-1);};
   const closePreview=async()=>{A.ui.modal.close();await new Promise(r=>setTimeout(r,220));};
-  const filePreview=openPreview(row.cells[2].querySelector('[data-action=data-source-preview]'));
-  before.sourceFilePreview=row.cells[1].textContent.trim()===M.sourceRecord(s,list[0].id).name&&!row.cells[1].querySelector('a,button')&&filePreview.textContent.includes('TYecQuoteMst.xlsx')&&filePreview.querySelectorAll('.data-source-preview-table tbody tr').length===5&&row.cells[0].querySelector('input').checked;
-  await closePreview();
-  const systemLink=[...document.querySelectorAll('.data-source-table td:nth-child(3) [data-action=data-source-preview]')].find(link=>link.textContent.includes('Adobe Campaign'));
-  const systemPreview=openPreview(systemLink);
-  before.systemPreview=systemPreview.textContent.includes('saved field definitions')&&!!systemPreview.querySelector('.data-source-fields');
-  await closePreview();
-  document.querySelector('[data-action=data-source-select-all]').click();await new Promise(r=>setTimeout(r,50));before.emptyDisabled=!!document.querySelector('.data-source-approval [aria-disabled=true]');
-  const checkbox=document.querySelector('[data-action=data-source-select]');const selectedId=checkbox.dataset.src;checkbox.click();await new Promise(r=>setTimeout(r,50));before.checkedOnlyOne=document.querySelectorAll('[data-action=data-source-select]:checked').length===1;
   document.querySelector('[data-action=data-approve-sources]').click();
-  for(let i=0;i<150&&!document.querySelector('.data-mapping-modern [data-map-host] svg');i++)await new Promise(r=>setTimeout(r,30));
-  const version=M.mappingVersion(s),snapshot=JSON.stringify(version);before.diagramAndExcel=!!document.querySelector('.data-mapping-modern [data-map-host] svg')&&document.querySelector('.data-mapping-switch [aria-checked=true]')?.dataset.value==='diagram';before.selectedMapping=version.content.map.nodes.length===1&&M.sourceList(s)[0].id===selectedId;
-  before.mappingEnabled=!!document.querySelector('[data-action=data-approve-mapping]');before.advanced=A.ctx().view==='mapping';
+  const mappingReady=()=>document.querySelector('[data-action=data-approve-mapping]:not([aria-disabled=true])')&&document.querySelector('.data-mapping-modern [data-map-host] svg');
+  for(let i=0;i<150&&!mappingReady();i++)await new Promise(r=>setTimeout(r,30));
+  const version=M.mappingVersion(s),snapshot=JSON.stringify(version);before.diagramAndExcel=!!document.querySelector('.data-mapping-modern [data-map-host] svg')&&document.querySelector('.data-mapping-switch [aria-checked=true]')?.dataset.value==='diagram';before.selectedMapping=version.content.map.nodes.length===expectedSources.length&&JSON.stringify(M.sourceList(s).map(src=>src.id))===JSON.stringify(expectedSources);
+  before.mappingEnabled=!!mappingReady();before.advanced=A.ctx().view==='mapping';
   for(let i=0;i<100&&(document.getElementById('app').inert||document.querySelector('.c-stage-loading--overlay'));i++)await new Promise(r=>setTimeout(r,30));
   const option=value=>document.querySelector('.data-mapping-switch [data-value='+value+']');
   const selected=value=>option(value).getAttribute('aria-checked')==='true'&&getComputedStyle(option(value)).backgroundColor==='rgb(255, 255, 255)';
@@ -140,12 +137,20 @@ for(const width of [1440,390])test(`selected sources and the mapping views can b
     before.historicalFilename=labels.find(label=>label.textContent==='Source file name')?.nextElementSibling.textContent===filename;
   } finally {s.data.sourceRecords[selectedId]=sourceRecord;}
   document.querySelector('dialog[open] .c-overlay__close').click(); await new Promise(r=>setTimeout(r,200));
-  document.querySelector('[data-action=data-approve-mapping]').click();await new Promise(r=>setTimeout(r,200));A.jobs.stopTimers();before.mappingApproved=M.currentMappingApproval(s)&&A.ctx().view==='flow'&&JSON.stringify(M.mappingVersion(s))===snapshot;
+  document.querySelector('[data-action=data-approve-mapping]').click();
+  for(let i=0;i<150&&!document.querySelector('[data-action=data-approve-model]:not([aria-disabled=true])');i++)await new Promise(r=>setTimeout(r,30));
+  before.mappingApproved=M.currentMappingApproval(s)&&A.ctx().view==='model'&&JSON.stringify(M.mappingVersion(s))===snapshot&&!M.flowVersion(s);
+  const erModel=M.modelVersion(s),erSnapshot=JSON.stringify(erModel),field=document.querySelector('.p-data-erd-row');field.click();
+  before.erFieldDetails=!!document.querySelector('dialog .data-model-field-details')&&document.querySelector('dialog .data-model-field-details').textContent.includes('Value source');A.ui.sheet.close();await new Promise(r=>setTimeout(r,220));
+  before.erKeys=!!document.querySelector('.p-data-erd-row .data-model-key-badge')&&document.querySelectorAll('.p-data-erd-rel').length===erModel.lineage.relations.length;
+  before.erHistoryKept=JSON.stringify(M.modelVersion(s))===erSnapshot;
+  document.querySelector('[data-action=data-approve-model]').click();await new Promise(r=>setTimeout(r,200));A.jobs.stopTimers();
+  before.erOpensBusinessFlow=M.currentModelApproval(s)&&!M.currentFlowApproval(s)&&A.ctx().view==='flow';
 
   const review=s.data.sourceApprovals.at(-1),saved=JSON.parse(localStorage.getItem(A.store.key)).systems[s.id];
-  return {...before,approved:M.sourceList(s).every(src=>M.currentSourceReview(s,src.id)&&M.sourceRecord(s,src.id).review.by===A.ctx().user.id),unknownsKept:JSON.stringify(records().map(({review,history,...rec})=>rec))===original,persisted:saved.data.sourceApprovals.at(-1).by===review.by&&saved.data.sourceApprovals.at(-1).sources.length===1&&saved.data.selectedSourceIds[0]===selectedId,notWholeStage:s.gates.data.status!=='approved',mappingStarted:!!s.jobs['data.match']&&s.jobs['data.match'].status!=='failed'};
+  return {...before,approved:M.sourceList(s).every(src=>M.currentSourceReview(s,src.id)&&M.sourceRecord(s,src.id).review.by===A.ctx().user.id),unknownsKept:JSON.stringify(records().map(({review,history,...rec})=>rec))===original,persisted:saved.data.sourceApprovals.at(-1).by===review.by&&saved.data.sourceApprovals.at(-1).sources.length===expectedSources.length&&JSON.stringify(saved.data.selectedSourceIds)===JSON.stringify(expectedSources),notWholeStage:s.gates.data.status!=='approved',mappingStarted:!!s.jobs['data.match']&&s.jobs['data.match'].status!=='failed'};
  })()`;
  const run=spawnSync(process.execPath,['dev/smoke.js','--fresh','--port',String(width===1440?9572:9573),'--width',String(width),'--height','1000','--wait','650','--shots','/tmp/metlife-source-review','--eval',expression,...pages],{cwd:path.resolve(__dirname,'..'),encoding:'utf8',maxBuffer:15e6});
  assert.equal(run.status,0,run.stdout+run.stderr);const rows=JSON.parse(run.stdout);for(const row of rows){assert.deepEqual(row.errors,[]);assert.deepEqual(row.warnings,[]);assert.equal(row.overflowX,false);assert.equal(row.eval.evalError,undefined,JSON.stringify(row.eval));}
- for(const value of Object.values(rows[6].eval))assert.equal(value,true,JSON.stringify(rows[6].eval));for(const value of Object.values(rows[5].eval))assert.equal(value,true,JSON.stringify(rows[5].eval));for(const value of Object.values(rows[4].eval))assert.equal(value,true,JSON.stringify(rows[4].eval));assert.equal(rows[0].eval.approved,true);assert.equal(rows[1].eval.approved,true);for(const value of Object.values(rows[3].eval))assert.equal(value,true,JSON.stringify(rows[3].eval));const r=rows[2].eval;assert.ok(r.sourceRows>0);for(const key of ['enabled','oneDecision','noChecklist','noOwner','noEditing','selectionWorks','advanced','approved','unknownsKept','persisted','notWholeStage','mappingStarted','emptyDisabled','checkedOnlyOne','diagramAndExcel','excelMatches','fullDetails','sourceFilePreview','systemPreview','excelSourcePreview','historicalPreview','historicalFilename','selectedMapping','mappingEnabled','mappingApproved'])assert.equal(r[key],true,key);
+ for(const value of Object.values(rows[6].eval))assert.equal(value,true,JSON.stringify(rows[6].eval));for(const value of Object.values(rows[5].eval))assert.equal(value,true,JSON.stringify(rows[5].eval));for(const value of Object.values(rows[4].eval))assert.equal(value,true,JSON.stringify(rows[4].eval));assert.equal(rows[0].eval.approved,true);assert.equal(rows[1].eval.approved,true);for(const value of Object.values(rows[3].eval))assert.equal(value,true,JSON.stringify(rows[3].eval));const r=rows[2].eval;for(const key of ['enabled','oneDecision','noChecklist','noSourceAccordion','advanced','approved','unknownsKept','persisted','notWholeStage','mappingStarted','diagramAndExcel','excelMatches','fullDetails','excelSourcePreview','historicalPreview','historicalFilename','selectedMapping','mappingEnabled','mappingApproved','erFieldDetails','erKeys','erHistoryKept','erOpensBusinessFlow'])assert.equal(r[key],true,key);
 });

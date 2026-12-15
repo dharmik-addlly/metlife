@@ -183,7 +183,7 @@
   var MILESTONE_VIEW = {
     context: { requiredCovered: 'analysis', analysisDone: 'analysis', questionsResolved: 'questions', documentsChecked: 'documents' },
     requirements: { reviewed: 'review', questionsResolved: 'review' },
-    data: { sourcesConfirmed: 'sources', fieldsMapped: 'mapping', conflictsResolved: 'mapping', protectionChecked: 'model', mappingApproved: 'mapping', flowApproved: 'flow', erApproved: 'model' },
+    data: { sourcesConfirmed: 'mapping', fieldsMapped: 'mapping', conflictsResolved: 'mapping', protectionChecked: 'model', mappingApproved: 'mapping', flowApproved: 'flow', erApproved: 'model' },
     design: { architectureReady: 'start', prototypeReady: 'prototype', commentsResolved: 'review', coverage: 'review', prototypeApproved: 'prototype', systemApproved: 'architecture', aiApproved: 'architecture' },
     plan: { planCreated: 'plan' },
     budget: { estimateReviewed: 'budget' },
@@ -197,7 +197,7 @@
   var NEXT_LABEL = {
     context: { requiredCovered: 'Add your starting documents', analysisDone: 'Check what AIAE understood', questionsResolved: 'Answer AIAE’s questions', documentsChecked: 'Check the documents AIAE drafted' },
     requirements: { reviewed: 'Check your requirements', questionsResolved: 'Resolve the open questions' },
-    data: { sourcesConfirmed: 'Confirm your lead data sources', fieldsMapped: 'Check the field mapping', conflictsResolved: 'Resolve the mapping conflict', protectionChecked: 'Check the data protection items', mappingApproved: 'Approve the field mapping', flowApproved: 'Approve the data-flow diagram', erApproved: 'Approve the ER diagram' },
+    data: { sourcesConfirmed: 'Confirm sources for field mapping', fieldsMapped: 'Check the field mapping', conflictsResolved: 'Resolve the mapping conflict', protectionChecked: 'Check the data protection items', mappingApproved: 'Approve the field mapping', flowApproved: 'Approve the data-flow diagram', erApproved: 'Approve the ER diagram' },
     design: { architectureReady: 'Start design', prototypeReady: 'Try the clickable prototype', commentsResolved: 'Resolve the design comments', coverage: 'Check requirement coverage', prototypeApproved: 'Approve the prototype', systemApproved: 'Approve the system and infrastructure architecture', aiApproved: 'Approve the AI architecture' },
     plan: { planCreated: 'Wait for the Build plan' },
     budget: { estimateReviewed: 'Review the time and budget estimate' },
@@ -248,14 +248,14 @@
       { id: 'approve-requirements', label: 'Approve the requirements', gate: 'requirements', view: 'review' }
     ],
     data: [
-      { id: 'confirm-sources', label: 'Confirm the lead data sources', ms: 'sourcesConfirmed', view: 'sources' },
+      { id: 'confirm-sources', label: 'Confirm sources for field mapping', ms: 'sourcesConfirmed', view: 'mapping' },
       { id: 'map-fields', label: 'Map the required fields', ms: 'fieldsMapped', view: 'mapping' },
       { id: 'resolve-mapping', label: 'Resolve the mapping conflict', ms: 'conflictsResolved', view: 'mapping' },
-      { id: 'check-protection', label: 'Check the data protection items', ms: 'protectionChecked', view: 'model' },
       { id: 'approve-mapping', label: 'Approve the field mapping', ms: 'mappingApproved', view: 'mapping' },
-      { id: 'approve-flow', label: 'Approve the data-flow diagram', ms: 'flowApproved', view: 'flow' },
+      { id: 'check-protection', label: 'Check the data protection items', ms: 'protectionChecked', view: 'model' },
       { id: 'approve-er', label: 'Approve the ER diagram', ms: 'erApproved', view: 'model' },
-      { id: 'approve-data', label: 'Approve the data design', gate: 'data', view: 'model' }
+      { id: 'approve-flow', label: 'Approve the business flow', ms: 'flowApproved', view: 'flow' },
+      { id: 'approve-data', label: 'Approve the data design', gate: 'data', view: 'flow' }
     ],
     design: [
       { id: 'architecture', label: 'Prepare component reference notes', ms: 'architectureReady', view: 'architecture' },
@@ -307,7 +307,7 @@
       { id: 'accept-poc', label: 'Accept the POC', gate: 'acceptance', view: 'decision' }
     ]
   };
-  var GATE_VIEW = { context: 'documents', repoBaseline: 'package', requirements: 'review', testCases: 'cases', data: 'model', design: 'architecture', arb: 'governance', preview: 'prototype', synthetic: 'data', plan: 'plan', budget: 'budget', code: 'build', uatRelease: 'evidence', golive: 'handover', enterprise: 'delivery', uat: 'testing', acceptance: 'decision' };
+  var GATE_VIEW = { context: 'analysis', repoBaseline: 'package', requirements: 'review', testCases: 'cases', data: 'flow', design: 'architecture', arb: 'governance', preview: 'prototype', synthetic: 'data', plan: 'plan', budget: 'budget', code: 'build', uatRelease: 'evidence', golive: 'handover', enterprise: 'delivery', uat: 'testing', acceptance: 'decision' };
   var APPROVE_LABEL = {
     context: 'Approve the context package', repoBaseline: 'Verify the repository baseline', requirements: 'Approve requirements', testCases: 'Approve and lock the test and UAT cases', data: 'Approve data design', design: 'Approve design', arb: 'Record the registration and ARB approval', preview: 'Approve the Interactive preview', synthetic:'Approve Synthetic Test Data',
     plan: 'Approve the Build plan', code: 'Task checks pass automatically', uatRelease: 'Approve the final test evidence',
@@ -641,6 +641,11 @@
     var uid = userIdOf(user);
     var clarificationHold = gateKey === 'context' && AIAE.contextKit.clarificationHold(sys,AIAE.content(sys,'context'));
     if (clarificationHold) { res.reasons.push(clarificationHold); return res; }
+    if (gateKey === 'data' && g.status !== 'approved') {
+      var data = AIAE.dataDesignModel;
+      if (!data || !data.currentModelApproval(sys)) { res.reasons.push('Approve the current ER diagram first.'); return res; }
+      if (!data.currentFlowApproval(sys)) { res.reasons.push('Approve the current Business flow first.'); return res; }
+    }
     // Prototype reviews are acknowledgements; they do not alter execution/check results.
     if (AIAE.prototypeApprovalsOpen && !def.auto && gateKey !== 'code') {
       res.approved = g.status === 'approved';
@@ -669,7 +674,6 @@
       res.reasons = res.reasons.concat(casesCheck ? casesCheck.reasons : ['Case-set review is unavailable.']);
       if (g.status === 'approved' && (!AIAE.requirementsModel || !AIAE.requirementsModel.currentCasesApproval(sys))) return res;
     }
-    if(gateKey==='data'&&AIAE.prototypeApprovalsOpen&&(!AIAE.dataDesignModel||!AIAE.dataDesignModel.currentModelApproval(sys)))res.reasons.push('Approve the current ER diagram first.');
     if(gateKey==='plan'){res.reasons=res.reasons.concat(AIAE.planModel?AIAE.planModel.reasons(sys):['Plan review unavailable.']);if(!AIAE.canApproveAs(uid,approverIds(sys,'designReviewers','plan')))res.reasons.push('Only the configured Plan reviewer may approve.');}
     if (g.status === 'approved') {
       res.approved = true;
@@ -1306,7 +1310,10 @@
       var rv = AIAE.nav.bestView(sys, stageKey);
       return { label: (running.title || 'AIAE is working') + ' (in progress)', href: link(rv), stage: stageKey, view: rv, kind: 'wait' };
     }
-    var todo = milestonesOf(sys, stageKey).filter(function (m) { return m.value < 0.999; })[0];
+    var reviewedMapping = stageKey === 'data' && AIAE.prototypeApprovalsOpen && AIAE.dataDesignModel.currentMappingApproval(sys);
+    var todo = milestonesOf(sys, stageKey).filter(function (m) {
+      return m.value < 0.999 && (!reviewedMapping || m.id === 'erApproved' || m.id === 'flowApproved');
+    })[0];
     if (todo) {
       var label = (NEXT_LABEL[stageKey] || {})[todo.id] || todo.label;
       if (stageKey === 'context' && todo.id === 'questionsResolved') {

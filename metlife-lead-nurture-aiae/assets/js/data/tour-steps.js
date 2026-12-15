@@ -15,24 +15,24 @@
   add('T77I','Context','context',params('conversation','setup.created'),'context-page-intro','Clarify the intended application','Read the questions derived from the starting inputs. Respond to the questions marked with an asterisk. Enter "Not sure" for an unknown answer, and leave optional answers blank if needed.',ALL,{intro:true,oldScreens:[6]});
   add('T77','Context','context',params('conversation','setup.created'),'clarification-form','Answer and save clarifications','Select Check answers. AIAE asks follow-up questions about missing or unclear details. Once all required answers are clear, the project moves to Review.',ALL);
   add('T12','Context','context',params('analysis','context.analysing'),'analysis-timeline','Process the requirements and answers','AIAE combines the supplied documents with the confirmed answers to prepare the detailed Review.',ALL,{intro:true});
-  add('T12I','Context','context',params('analysis','context.ready'),'context-page-intro','Review what will be developed','Review explains the business goal, people, scope, application behaviour, data and operating rules. Use its table of contents to review the complete interpretation.',ALL,{intro:true,oldScreens:[7]});
-  add('T13','Context','context',params('analysis','context.ready'),'understanding','Confirm the project context','Read the detailed application description and distinguish confirmed inputs from assumptions. Request changes through the linked conversation, or approve the version before the Context Package is prepared.',ALL);
-  add('T20','Context','context',params('package','context.documents'),'context-page-intro','Review the Context Package','The package brings together the reviewed Understanding and its sources as the starting basis for Requirements. Open questions belong in Clarification questions.',ALL,{intro:true,oldScreens:[8]});
+  add('T12I','Context','context',params('analysis','context.documents'),'context-page-intro','Review what will be developed','Review explains the business goal, people, scope, application behaviour, data and operating rules. Use its table of contents to review the complete context.',ALL,{intro:true,oldScreens:[7]});
+  add('T13','Context','context',params('analysis','context.documents'),'context-package','Confirm the project context','Review the project scope, workflows, rules, sources and documented assumptions in Context Review.',ALL);
+  add('T20','Context','context',params('package','context.documents'),'context-page-intro','Review the Context Package','The package brings together the recorded answers and source documents as the starting basis for Business requirements. Open questions belong in Clarification questions.',ALL,{intro:true,oldScreens:[8]});
   add('T21','Context','context',params('package','context.documents'),'context-contents','Navigate the context document','Use the contents to inspect the application scope, source register, lead journey and recorded assumptions. The package describes the agreed context rather than a second questionnaire.',BT);
   add('T22','Context','context',params('package','context.documents'),'context-gate','Approve context or request changes','The single review footer offers Request changes and Approve. Change requests open the conversation with this artifact linked; successful approval proceeds to Requirements.',ALL);
   add('T25I','Project Overview','system',params('overview','context.approved'),'system-page-intro','See progress and the next action','The project overview gives a shared view of progress, stage decisions and the next action. Business, technical and QA tours all refer to this same project.',ALL,{intro:true,oldScreens:[5]});
   add('T28I','Requirements','requirements',params('review','requirements.review'),'requirements-page-intro','Agree the requirements and acceptance criteria','Review capability-based requirements such as authentication, lead capture, consent and advisor handoff. Each requirement describes the intended behaviour and how it will be accepted.',ALL,{intro:true,oldScreens:[9]});
   add('T28','Requirements','requirements',params('review','requirements.review'),'requirements-list','Inspect a detailed requirement','Select View details for a requirement to review its description, business rules and acceptance criteria. Implementation tasks are defined later in Implementation Planning.',ALL,{explore:'[data-action="req-select"]'});
   add('T30','Requirements','requirements',params('review','requirements.review'),'decision-bar','Approve the requirement set','Request changes against the current requirement version or approve it to continue to Data Design. The tour never records a real approval for you.',ALL);
-  add('T31I','Data Design','data',params('sources','data.sources'),'data-page-intro','Select the sources to use','Choose the source systems, destinations and reference data relevant to this application. Source selection is followed by field mapping, data flow and the ER diagram.',TQ,{intro:true,oldScreens:[10]});
-  add('T31','Data Design','data',params('sources','data.sources'),'source-grid','Review the source selection','Use the source checkboxes to choose the inputs for this design. Inspect their available fields, then use the single approval action to continue.',TQ);
+  add('T31I','Data Design','data',params('mapping','data.mapping'),'data-page-intro','Review the mapping inputs','Field mapping connects project sources to the application data model.',TQ,{intro:true,oldScreens:[10]});
+  add('T31','Data Design','data',params('mapping','data.mapping'),'mapping-canvas','Review the mapping inputs','Trace the source fields through transformations to the application data model.',TQ);
   add('T32I','Data Design','data',params('mapping','data.mapping'),'data-page-intro','Connect source fields to the application model','The mapping diagram shows where application fields originate and which conversions join them. Select a diagram item to read its full details, or use Excel view to compare mappings in a table.',TQ,{intro:true});
   add('T32','Data Design','data',params('mapping','data.mapping'),'mapping-canvas','Read the field mapping diagram','Follow the connections between source fields, transformations and target entities. Use Fit, Zoom or Fullscreen to inspect the diagram without losing its structure.',TQ);
-  add('T33G','Data Design','data',params('mapping','data.mapping'),'decision-bar','Review the field mapping version','Request changes to the mapping in the linked conversation or approve the current diagram. Approval advances to the end-to-end data flow.',TQ);
+  add('T33G','Data Design','data',params('mapping','data.mapping'),'decision-bar','Review the field mapping version','Request changes to the mapping in the linked conversation or approve the current diagram. Approval opens the ER Diagram.',TQ);
   add('T34I','Data Design','data',params('flow','data.mapping'),'data-page-intro','Follow the complete application data flow','Read the connected flow from email/password login through lead capture, permission checks, processing, advisor handoff, outcomes and sign-out.',ALL,{intro:true});
   add('T34','Data Design','data',params('flow','data.mapping'),'lead-flow','Understand decisions and return paths','Follow the arrows and decision branches. Consent holds, human reviews, follow-up and failure paths explain how work pauses or returns without losing the lead context.',ALL);
   add('T35I','Data Design','data',params('model','data.model'),'erd','Review the ER diagram','Inspect the tables, keys and relationships that support the application. The same model determines the structure of generated or uploaded synthetic test data.',TQ,{intro:true});
-  add('T35G','Data Design','data',params('model','data.model'),'decision-bar','Approve the data model','Use Request changes for corrections to tables or relationships. Approve the ER version to move into Solution Design.',TQ);
+  add('T35G','Data Design','data',params('model','data.model'),'decision-bar','Approve the data model','Use Request changes for corrections to tables or relationships. Approve the ER version to open Business flow.',TQ);
   add('T38II','Solution Design','design',params('architecture','design.done',{kind:'infra'}),'arch-canvas','Inspect infrastructure architecture','Follow the hosting, application services, storage, networking and observability connections. Use the diagram controls to inspect the deployment structure.', ['technical'],{intro:true,oldScreens:[11,12]});
   add('T43BI','Solution Design','design',params('architecture','design.done',{kind:'ai'}),'arch-canvas','Inspect AI architecture and orchestration','Follow the lead management agents, LangGraph orchestrator, MetIQ model calls and G1–G5 human reviews. Inspect contact permission, follow-up timing, advisor allocation and recorded outcomes.',TQ,{intro:true});
   add('T43AR','Solution Design','design',params('architecture','design.done',{kind:'ai'}),'design-gate','Review the architecture decision','Approve the architecture version or request changes through its linked conversation. Infrastructure and AI share one clear review footer.', ['technical']);
@@ -97,11 +97,11 @@
   add('T56H','Application Testing & Handover','test',params('handover','test.evidence',{delivery:'handover'}),'handover-decision','Finish with a reviewed handover','In saved work, approve the handover after reviewing its artifacts. The complete ZIP includes source, documents, prototype, data, evidence and the blank UAT sheet. Finish closes this read-only tour.',ALL);
   // Each itinerary is a deliberate story. Optional screen references above are not additional tour stops.
   var itineraries = {
-    full: ['T00I','T03I','T07I','T10I','T11I','T77I','T13','T22','T28','T31','T32','T34','T35I','T38II','T43BI','T30A','T40I',
+    full: ['T00I','T03I','T07I','T10I','T11I','T77I','T22','T28','T32','T35I','T34','T38II','T43BI','T30A','T40I',
       'T43E','T52BI','T45','T48','T51','T53I','T55','T56EI','T56H'],
     business: ['T00I','T07I','T77I','T22','T28','T40I','T43E','T56H'],
-    technical: ['T00I','T11I','T13','T28','T31','T32','T34','T35I','T38II','T43BI','T52BI','T45','T48','T51','T53I','T56EI','T56H'],
-    qa: ['T00I','T77I','T28','T34','T35I','T30A','T40I','T52BI','T48T','T55','T56EI','T56H']
+    technical: ['T00I','T11I','T22','T28','T32','T35I','T34','T38II','T43BI','T52BI','T45','T48','T51','T53I','T56EI','T56H'],
+    qa: ['T00I','T77I','T28','T35I','T34','T30A','T40I','T52BI','T48T','T55','T56EI','T56H']
   };
   // Handoffs stay on an owned screen and explain the work between audience-specific stops.
   function handoff(track, id, before, anchor, title, narration, work) {
@@ -120,7 +120,7 @@
   handoff('business','TEAM-BUSINESS-DELIVERY','T56H','T40I','Technical and QA teams are preparing delivery',
     'The Technical and QA teams are working with AIAE to prepare test data, plan and build the application, and review its test evidence. Next, you will review the handover and business UAT materials.',
     [{label:'Synthetic Test Data',team:'QA team'},{label:'Implementation Plan',team:'Technical team'},{label:'Build',team:'Technical team'},{label:'Application Testing',team:'QA team'}]);
-  handoff('technical','TEAM-TECHNICAL-CONTEXT','T13','T11I','The Business team is clarifying the scope',
+  handoff('technical','TEAM-TECHNICAL-CONTEXT','T22','T11I','The Business team is clarifying the scope',
     'The Business team is working with AIAE to clarify the market process, channels and expected outcomes. You will review the resulting Understanding next.',
     [{label:'Business clarification',team:'Business team'}]);
   handoff('technical','TEAM-TECHNICAL-REVIEW','T52BI','T43BI','Business and QA teams are reviewing the experience',
@@ -129,7 +129,7 @@
   handoff('qa','TEAM-QA-SETUP','T77I','T00I','Business and Technical teams are setting up the project',
     'The Business team is bringing the requirements and source documents, and the Technical team is preparing the repository with AIAE. Next, you will inspect the clarification questions.',
     [{label:'Project inputs and scope',team:'Business team'},{label:'Repository setup',team:'Technical team'}]);
-  handoff('qa','TEAM-QA-DESIGN','T30A','T35I','The Technical team is preparing the architecture',
+  handoff('qa','TEAM-QA-DESIGN','T30A','T34','The Technical team is preparing the architecture',
     'The Technical team is working with AIAE on infrastructure, AI architecture and controlled orchestration. Next, you will inspect the requirement-linked test cases.',
     [{label:'Solution Architecture',team:'Technical team'}]);
   handoff('qa','TEAM-QA-BUILD','T48T','T52BI','The Technical team is implementing the application',
@@ -140,7 +140,7 @@
     ['TEAM-BUSINESS-DESIGN','requirements','signoff-approve','requirements.approved','T28','decision-bar'],
     ['TEAM-BUSINESS-DELIVERY','preview','wf-prototype-approve','prototype.approved','T43E','prototype-decision'],
     ['TEAM-TECHNICAL-REVIEW','design','design-gate-approve','design.approved','T43BI','design-gate'],
-    ['TEAM-QA-DESIGN','data','data-approve-model','data.approved','T35I','decision-bar'],
+    ['TEAM-QA-DESIGN','data','data-approve-flow','data.approved','T34','decision-bar'],
     ['TEAM-QA-BUILD','synthetic','sd-approve','synthetic.approved','T52BI','synthetic-decision']
   ].forEach(function (entry) {
     var handoff = steps.find(function (s) { return s.id === entry[0]; });
@@ -170,13 +170,12 @@
   explain('T00I','Start a focused lead management tour','Sign-in protects the workspace. Your selected demo follows the project from its inputs to delivery, showing the screens assigned to your audience. Sample states leave saved project decisions unchanged.');
   explain('T07I','Create the project and attach its inputs','Name the application and upload requirements, journeys, data rules or other documents. Missing information becomes a clarification or assumption. One reviewer can cover every stage, or stages can have different reviewers.');
   explain('T77I','Clarify the current market process','Answer the clarification questions about channels, customers, contact rules, systems, approvals, measures, advisor handoff, follow-up, duplicates, outcomes and process gaps. Answer questions marked with an asterisk and enter "Not sure" for any unknown answers.');
-  explain('T13','Review the project context','Review scope, people, end-to-end behaviour, data and controls using the contents. Clear answers are confirmed inputs; missing or unclear answers create working assumptions. Approve this version to prepare its Context Package.',{intro:true});
-  explain('T22','Review and approve the application context','Open the Context Package from Review to see the approved scope, sources and working assumptions. Questions stay in Clarification questions. Request changes opens the linked conversation; approval continues to Requirements.',{intro:true});
+  explain('T13','Review the project context','Review scope, people, end-to-end behaviour, data and controls using the contents. The reviewed package provides the basis for Business requirements.',{intro:true});
+  explain('T22','Review and approve the application context','Review scope, sources and documented assumptions in the context package. Request changes opens the linked conversation. Approval opens Business requirements.',{intro:true});
   explain('T28','Review a requirement and its acceptance criteria','Select View details for a requirement to inspect its description, rules and measurable acceptance criteria. Close the detail to request changes or approve the requirement set. Implementation tasks are defined later.',{intro:true});
-  explain('T31','Select the proposed data sources','Choose relevant source checkboxes and review the proposed contracts. POC workbooks do not prove production access. Approve the selection to continue to field mapping.',{intro:true});
   explain('T32','Inspect field origins and transformations','Follow source fields through conversions to target entities. Uncertain code meanings and joins remain explicit. Fit, zoom or expand the diagram, then request changes or approve this version.',{intro:true});
-  explain('T34','Follow the connected application flow','Trace sign-in, capture, identity, permission, processing, advisor handoff, policy outcomes and sign-out. Decision branches show holds, human reviews, retries and return paths without losing lead context.',{intro:true});
-  explain('T35I','Review the ER model and its constraints','Inspect entities, primary and foreign keys, types and relationships. This model defines the generated or uploaded test dataset. Request changes or approve the diagram to continue to Solution Design.');
+  explain('T34','Follow the business flow','Trace sign-in, capture, identity, permission, processing, advisor handoff, policy outcomes and sign-out. Decision branches show holds, human reviews, retries and return paths without losing lead context.',{intro:true});
+  explain('T35I','Review the ER model and its constraints','Inspect entities, primary and foreign keys, types and relationships. This model defines the generated or uploaded test dataset. Approve the diagram to continue to Business flow.');
   explain('T43BI','Inspect AI architecture and controlled orchestration','Trace the lead from intake, identity and consent through classification, Japanese content, engagement, advisor handoff and outcomes. Inspect LangGraph orchestration, MetIQ model access, G1–G5 reviews and audit history.');
   explain('T30A','Inspect requirement-linked test coverage','Open a case for its preconditions, inputs, steps and expected result. Check happy paths, invalid inputs, permissions, boundaries, duplicate events and failure handling. Close the detail to request changes or approve the proposed case set.',{intro:true});
   explain('T40I','Explore the proposed application experience','Choose Lead Gen form or Admin Portal, then select the image to launch it in a new tab. Use Request changes to send feedback to AIAE.');

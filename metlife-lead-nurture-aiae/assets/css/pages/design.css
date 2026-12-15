@@ -1600,7 +1600,7 @@ dialog.c-sheet.p-design-coverage-sheet:not(.is-maximized) { width: min(520px, ca
 }
 
 /* Connected architecture diagrams with one version-level review action. */
-body[data-page="design"] .s-content:has(.architecture-modern-workspace) > :is(.s-subhead, [data-region="pagehead"]) { display: none; }
+body[data-page="design"] .s-content:has(.architecture-modern-workspace) > :is(.s-subhead:not(:has(.s-stage-description)), [data-region="pagehead"]) { display: none; }
 body[data-page="design"] .architecture-modern { display: grid; gap: var(--sp-5); min-width: 0; }
 body[data-page="design"] .architecture-modern-workspace { overflow: hidden; min-width: 0; border: 1px solid #d5deec; border-radius: var(--r-xl); background: white; box-shadow: 0 4px 20px rgb(20 45 80 / 4%); }
 body[data-page="design"] .architecture-modern-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-5); padding: 23px 26px; }

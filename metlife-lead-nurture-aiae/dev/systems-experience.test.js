@@ -21,9 +21,24 @@ test('projects lead the page while search, stages, layouts and optional guidance
     const $ = selector => document.querySelector(selector);
     const A = AIAE;
     A.store.get().systems['jp-newsletter'] = A.model.build(A.registry.systemSeeds['jp-newsletter'], 'setup.created', {seed:true});
+    A.store.get().systems['jp-newsletter'].updatedAt = Date.now();
+    const progress = A.lifecycle.progress;
+    A.lifecycle.progress = sys => {
+      const status = progress(sys);
+      return {...status, currentStage: sys.id === 'jp-newsletter' ? 'plan' : sys.id === 'jp-seminar' ? 'data' : status.currentStage};
+    };
     A.rerender();
     const visible = () => [...document.querySelectorAll('.p-systems-cell')].filter(el => getComputedStyle(el).display !== 'none');
-    const search = value => { const input = $('[data-pfilter="q"]'); input.value = value; input.dispatchEvent(new Event('input', {bubbles:true})); };
+    const open = key => {
+      $('[data-pfilter="'+key+'"]').click();
+      return $('.p-systems-filter-popover');
+    };
+    const search = (popup, value) => {
+      const input = popup.querySelector('input[type=search]');
+      input.value = value;
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+    };
+    const select = (key,value) => open(key).querySelector('[data-filter-value="'+value+'"]').click();
     const saved = JSON.stringify(AIAE.store.get().systems);
     const count = document.querySelectorAll('.p-systems-card').length;
     const initial = {heading: $('h1').textContent, count,
@@ -37,25 +52,44 @@ test('projects lead the page while search, stages, layouts and optional guidance
     prep.querySelector('summary').click();
     const guidanceWorks = journeyWorks && prep.open && $('.p-systems-prep__list').getBoundingClientRect().height > 0;
     prep.querySelector('summary').click();
-    search('no-matching-project');
+    const keys = [...document.querySelectorAll('[data-pfilter]')].map(button=>button.dataset.pfilter);
+    const filterOrder = keys.join(',') === 'project,stage,journey,owner';
+    const allSearchable = keys.every(key => {
+      const popup = open(key);
+      const input = popup.querySelector('input[type=search]');
+      const option = popup.querySelector('[data-filter-value]:not([data-filter-value=""])');
+      if (!input || !option) return false;
+      search(popup,option.firstElementChild.firstChild.textContent.trim());
+      const matches = !option.hidden && popup.querySelector('[data-filter-value=""]').hidden;
+      search(popup,'no-matching-option');
+      const empty = !popup.querySelector('.p-systems-filter-empty').hidden && !popup.querySelector('[data-filter-value]:not([hidden])');
+      A.ui.closePopover();
+      return matches && empty;
+    });
+    const stages = [...open('stage').querySelectorAll('[data-filter-value]')].map(option=>option.dataset.filterValue);
+    const lifecycleOrder = stages[0] === '' && stages.indexOf('data') > 0 && stages.indexOf('data') < stages.indexOf('plan') &&
+      stages.slice(1).join(',') === A.stages.map(stage=>stage.key).filter(key=>stages.includes(key)).join(',');
+    A.ui.closePopover();
+    select('project','jp-newsletter');
+    const projectWorks = visible().length === 1 && visible()[0].dataset.pfProject === 'jp-newsletter';
+    select('stage','data');
     const searchEmpty = visible().length === 0 && !$('.p-systems-noresults').hidden;
     $('[data-action="p-systems-clear"]').click();
     const cleared = visible().length === count;
-    const stage = $('[data-pfilter="stage"]');
-    stage.value = stage.options[1].value;
-    stage.dispatchEvent(new Event('change', {bubbles:true}));
-    const stageWorks = visible().length > 0 && visible().every(el => el.dataset.pfStage === stage.value);
+    select('stage','data');
+    const stageWorks = visible().length > 0 && visible().every(el => el.dataset.pfStage === 'data');
     $('[data-action="p-systems-clear"]').click();
     $('[data-action="p-systems-layout"][data-value="table"]').click();
     await wait();
     const tableWorks = !!$('.p-systems-table') && visible().length === count;
-    search('no-matching-project');
+    select('project','jp-newsletter');
+    select('stage','data');
     const tableEmpty = visible().length === 0 && getComputedStyle($('.p-systems-table')).display === 'none';
     $('[data-action="p-systems-clear"]').click();
     const tableRestored = visible().length === count && getComputedStyle($('.p-systems-table')).display !== 'none';
     $('[data-action="p-systems-layout"][data-value="grid"]').click();
     await wait();
-    return {initial, guidanceWorks, searchEmpty, cleared, stageWorks, tableWorks, tableEmpty, tableRestored,
+    return {initial, guidanceWorks, filterOrder, allSearchable, lifecycleOrder, projectWorks, searchEmpty, cleared, stageWorks, tableWorks, tableEmpty, tableRestored,
       cardsRestored: document.querySelectorAll('.p-systems-card').length === count,
       unchanged: JSON.stringify(AIAE.store.get().systems) === saved};
   })()`, ['systems.html?u=1&coach=0'], 9583);
@@ -64,7 +98,7 @@ test('projects lead the page while search, stages, layouts and optional guidance
   assert.ok(result.initial.firstCardTop < 600);
   assert.equal(result.initial.guidesClosed, true);
   assert.match(result.initial.create, /new-system\.html/);
-  for (const key of ['guidanceWorks', 'searchEmpty', 'cleared', 'stageWorks', 'tableWorks', 'tableEmpty', 'tableRestored', 'cardsRestored', 'unchanged']) {
+  for (const key of ['guidanceWorks', 'filterOrder', 'allSearchable', 'lifecycleOrder', 'projectWorks', 'searchEmpty', 'cleared', 'stageWorks', 'tableWorks', 'tableEmpty', 'tableRestored', 'cardsRestored', 'unchanged']) {
     assert.equal(result[key], true, key);
   }
 });
@@ -92,4 +126,38 @@ test('empty workspaces, returning users and tour guidance retain useful actions'
     assert.deepEqual(result.guides, [true, true]);
     assert.equal(result.target.found, true);
   }
+});
+
+test('project cards show lifecycle progress and name the pending reviewer', () => {
+  const [result] = browser(`(() => {
+    const system = AIAE.store.sys('jp-seminar');
+    const card = () => document.querySelector('[data-pf-project="jp-seminar"] .p-systems-card');
+    const phases = () => Array.from(card().querySelectorAll('.p-systems-card__phase'), phase => ({
+      label: phase.lastElementChild.textContent,
+      tone: phase.querySelector('.c-ring').dataset.tone,
+      progress: phase.querySelector('.c-ring__value').textContent
+    }));
+    const status = () => card().querySelector('.p-systems-card__state').textContent;
+    const initial = phases();
+    const waitingForInput = status();
+    const oldBar = !!card().querySelector('.p-systems-card__prog');
+    system.gates.data.status = 'awaiting';
+    system.gates.data.signoffs = {businessOwner: {by:'u-aiko'}};
+    AIAE.rerender();
+    const waitingForApproval = status();
+    system.jobs['data.mapping'] = {status:'failed'};
+    AIAE.rerender();
+    const failure = {tone: phases()[1].tone, message: status()};
+    return {initial, waitingForInput, waitingForApproval, oldBar, failure,
+      fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth};
+  })()`, ['systems.html?u=1&coach=0'], 9589, 390);
+  assert.deepEqual(result.initial.map(phase => phase.label), ['Requirements', 'Design', 'Validation', 'Build & Handover']);
+  assert.deepEqual(result.initial.map(phase => phase.tone), ['success', 'warning', 'neutral', 'neutral']);
+  assert.equal(result.initial[0].progress, '100%');
+  assert.equal(result.initial[3].progress, '0%');
+  assert.equal(result.waitingForInput, 'Waiting for Kenji Sato');
+  assert.equal(result.waitingForApproval, 'Waiting for Kenji Sato’s approval');
+  assert.deepEqual(result.failure, {tone:'danger', message:'Stage failed'});
+  assert.equal(result.oldBar, false);
+  assert.equal(result.fits, true);
 });

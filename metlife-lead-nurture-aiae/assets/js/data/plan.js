@@ -448,7 +448,15 @@
   function approvalCurrent(sys){var v=current(sys),a=sys.plan&&sys.plan.approval;return !!(v&&a&&a.version===v.id&&a.snapshot===JSON.stringify(v)&&actorForRecord(sys,a.by)&&!reasons(sys).length);}
   function actorForRecord(sys,by){return !!AIAE.person(by)&&(AIAE.prototypeApprovalsOpen || [].concat(sys.stageApprovers&&sys.stageApprovers.plan||sys.approvers.designReviewers||[]).indexOf(by)>=0);}
   function finish(sys,o){var error=guard(sys,o);if(error)return {ok:false,reason:error};var holds=reasons(sys);if(holds.length)return {ok:false,reason:holds[0]};if(approvalCurrent(sys))return {ok:false,reason:'Already approved.'};var previous=sys.plan.approval;sys.plan.approval={version:o.version,by:o.by,at:Date.now(),snapshot:JSON.stringify(current(sys))};var result;try{result=AIAE.lifecycle.approve(sys,'plan',{by:o.by,role:'designReviewers',planVersion:o.version,planBasis:o.basis});}catch(error){sys.plan.approval=previous;throw error;}if(!result.ok||!result.approved)sys.plan.approval=previous;return result;}
-  AIAE.planModel={preview:preview,current:current,options:options,ready:ready,basis:basis,prepare:prepare,save:save,reasons:reasons,guard:guard,caseIds:caseIds,currentApproval:approvalCurrent,finish:finish,taskDetails:taskDetails,hasTaskDetails:hasTaskDetails};
+  function useVersion(sys,version) {
+    var error = guard(sys,options(sys));
+    if (error) return {ok:false,reason:error};
+    if (version.basis !== basis(sys)) return {ok:false,reason:'This plan uses different approved inputs. Review the latest plan or request changes to it.'};
+    var prior = sys.plan.approval;
+    if (prior) (sys.plan.approvalHistory ||= []).push(clone(prior));
+    return {ok:true,version:append(sys,version.tasks)};
+  }
+  AIAE.planModel={preview:preview,current:current,options:options,ready:ready,basis:basis,prepare:prepare,save:save,reasons:reasons,guard:guard,caseIds:caseIds,currentApproval:approvalCurrent,finish:finish,taskDetails:taskDetails,hasTaskDetails:hasTaskDetails,useVersion:useVersion};
 
   /* ================================================================ jobs */
   function stepsFrom(list, agent) {

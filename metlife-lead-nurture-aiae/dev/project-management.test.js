@@ -19,8 +19,17 @@ test('project settings can cancel or confirm deletion and keep it deleted after 
       }
       return { deleted: !app.store.sys(id), retiredOnPage: /Consultation Request Fast-Track/.test(document.querySelector('main').innerText) };
     }
-    if (ctx.view === 'overview') return { heading: document.querySelector('#p-system-story-t').textContent };
+    const gear = document.querySelector('.s-sysheader__end a[aria-label="Project settings"]');
+    if (ctx.view === 'overview') {
+      const target = new URL(gear.href);
+      return { heading: document.querySelector('#p-system-story-t').textContent,
+        gearOpensSettings: target.pathname.endsWith('/system.html') && target.searchParams.get('sys') === id && target.searchParams.get('view') === 'settings',
+        sideSettingsRemoved: !document.querySelector('#s-sidebar a[href*="view=settings"]'),
+        menuRemoved: !document.querySelector('[data-action="shell-sys-menu"]') };
+    }
+    const gearSelected = gear.getAttribute('aria-current') === 'page';
     const button = document.querySelector('[data-action="p-system-delete"]');
+    const deleteAtEnd = !!button.closest('.p-system-settings__main > section:last-child');
     button.click();
     document.querySelector('dialog [data-value="secondary"]').click();
     await wait();
@@ -31,7 +40,7 @@ test('project settings can cancel or confirm deletion and keep it deleted after 
     button.click();
     document.querySelector('dialog [data-value="primary"]').click();
     for (let attempt = 0; attempt < 5 && app.store.sys(id); attempt++) await wait();
-    return { survivedCancel, removed: !app.store.sys(id), destination };
+    return { gearSelected, deleteAtEnd, survivedCancel, removed: !app.store.sys(id), destination };
   })()`;
   const pages = [
     'systems.html?u=1&coach=0&create=1',
@@ -45,8 +54,8 @@ test('project settings can cancel or confirm deletion and keep it deleted after 
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const [initial, overview, deletion, reloaded] = JSON.parse(run.stdout).map(row => row.eval);
   assert.deepEqual(initial, { retiredInPicker: false, market: 'Japan', marketOption: false });
-  assert.equal(overview.heading, 'Progress so far');
-  assert.deepEqual(deletion, { survivedCancel: true, removed: true,
+  assert.deepEqual(overview, { heading: 'Progress so far', gearOpensSettings: true, sideSettingsRemoved: true, menuRemoved: true });
+  assert.deepEqual(deletion, { gearSelected: true, deleteAtEnd: true, survivedCancel: true, removed: true,
     destination: { page: 'systems', options: { ws: 'ws-jp-digital-sales' } } });
   assert.deepEqual(reloaded, { deleted: true, retiredOnPage: false });
 });

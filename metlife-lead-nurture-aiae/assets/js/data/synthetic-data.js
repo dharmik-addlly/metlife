@@ -188,5 +188,9 @@
     });
     return {tables:tables};
   }
-  A.syntheticData = { preview:preview, sampleDataset:sampleDataset, signature:signature, schema: schema, defaults: defaults, current: current, ready: ready, basis: basis, generate: generate, importRows: importRows, validate: validate, validateRows: validateRows, currentApproval: currentApproval, approve: approve, parseCSV: csv, parseUpload:parseUpload, reviewers: reviewers };
+  function useVersion(sys,version) {
+    if (version.basis !== basis(sys)) return {ok:false,reason:'This dataset was prepared for a different ER diagram or preview.'};
+    return publish(sys,version.tables,version.config,version.origin);
+  }
+  A.syntheticData = { preview:preview, sampleDataset:sampleDataset, signature:signature, schema: schema, defaults: defaults, current: current, ready: ready, basis: basis, generate: generate, importRows: importRows, validate: validate, validateRows: validateRows, currentApproval: currentApproval, approve: approve, parseCSV: csv, parseUpload:parseUpload, reviewers: reviewers, useVersion:useVersion };
 })();

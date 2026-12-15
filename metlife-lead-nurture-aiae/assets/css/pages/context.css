@@ -1436,7 +1436,6 @@ body[data-page="context"] .ctx-pkg-document-actions { flex-wrap: wrap; }
   line-height: 1.2;
   letter-spacing: -.025em;
 }
-.ctx-pkg-clean .u-pkg-cover__sub { font-size: var(--fs-13); line-height: 1.5; }
 .ctx-pkg-clean .p-context-package-doc__content,
 .ctx-pkg-clean .p-context-package-section { gap: 0; }
 .ctx-pkg-clean .p-context-package-section__head { align-items: center; gap: var(--sp-3); padding-bottom: 0; border-bottom: 0; }

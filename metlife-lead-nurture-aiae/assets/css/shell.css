@@ -358,7 +358,6 @@
   .s-chipbtn:hover, .s-chipbtn[aria-expanded="true"] { border-color: var(--border-strong); background: var(--n-50); color: var(--text); }
   .s-chipbtn .c-icon { width: 14px; height: 14px; color: currentColor; }
   .s-sysheader__end { display: flex; align-items: center; gap: var(--sp-3); flex: none; }
-  .s-sysheader .s-stage-version { width: auto; max-width: 190px; height: 34px; min-height: 34px; font-size: var(--fs-13); }
   .s-stage-snapshot { width: min(100%, 880px); padding: var(--sp-5) var(--sp-6); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-surface); }
   .s-stage-snapshot h1 { font-size: var(--fs-24); }
   .s-stage-snapshot h2 { font-size: var(--fs-16); overflow-wrap: anywhere; }
@@ -839,7 +838,6 @@
     .s-appbar__center { justify-content: flex-end; flex: 0 0 auto; margin-left: auto; }
     .s-hbtn__label, .s-hbtn__count { display: none; }
     .s-hbtn { width: 32px; padding: 0; justify-content: center; }
-    .s-sysheader .s-stage-version { max-width: min(40vw, 160px); }
     .s-drawer { width: min(400px, 100vw); }
     .s-shell[data-drawer="overlay"] .s-drawer { animation: none; }
     body[data-s-drawer="ask"] .s-tour, body[data-s-drawer="ask"] .s-tour[data-dock$="r"] { right: var(--sp-4); }
@@ -972,3 +970,23 @@
 #s-tour[data-dock="free"] { display: flex; right: auto; bottom: auto; }
 #s-tour[data-dock="free"] .s-tour__pill { display: inline-flex; }
 #s-tour[data-dock="free"] .s-tour__panel { position: absolute; }
+
+.s-subhead:has(> .s-stage-description) {
+  position: sticky;
+  top: var(--s-tabsbot);
+  z-index: calc(var(--z-shell) - 1);
+  margin-inline: calc((100% - var(--s-mainw, 100%)) / 2);
+  padding: var(--sp-2) var(--s-pad);
+  background: var(--bg-page);
+  margin-bottom: var(--sp-3);
+}
+.s-stage-description, .s-stage-description__context {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  min-width: 0;
+}
+.s-stage-description__context { flex: 1; flex-wrap: wrap; }
+.s-stage-description .s-stage-version { flex: none; width: auto; max-width: 50%; margin-inline-start: auto; }
+.s-stage-description .s-subhead__sub { overflow-wrap: anywhere; }
+.s-stage-description .s-subhead__actions { margin: 0; }

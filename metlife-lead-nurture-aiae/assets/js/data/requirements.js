@@ -436,12 +436,29 @@
     return {
       id: src.id, title: src.title, statement: src.statement, acceptance: src.acceptance, flowStage: src.flowStage,
       type: src.type || 'Functional', priority: priorityLabel(src.priority), exclusions: U.clone(src.exclusions || []),
+      assumptions: U.clone(src.assumptions || []),
       dependencies: U.clone(src.dependencies || []),
       businessReason: src.businessReason || null, dependencyNote: src.dependencyNote || null,
       markets: src.markets || null, cites: U.clone(src.cites || []), status: 'drafted', pendingReview: false,
       revisedFrom: null, revisedBy: null, revisionNote: null, removed: false, notes: [], origin: 'ai',
       ownerId: null, sourceRefs: [], pending: { ownerId: null, action: null }, review: null
     };
+  }
+  function acceptanceCriteria(item) {
+    return String(item.acceptance || '').split(/\n+/).map(function (line) {
+      return line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim();
+    }).filter(Boolean);
+  }
+  function requirementAssumptions(sys, item, historical) {
+    var assumptions = item.assumptions, reference = false;
+    if (assumptions == null && !historical && item.origin === 'ai') {
+      var match = (AIAE.content(sys,'requirements').items || []).find(function (entry) {
+        return entry.id === item.id && entry.title === item.title && entry.statement === item.statement && entry.acceptance === item.acceptance;
+      });
+      assumptions = match?.assumptions;
+      reference = true;
+    }
+    return {items:Array.isArray(assumptions) ? assumptions.filter(text=>typeof text === 'string' && text.trim()) : [],reference:reference};
   }
   function build(content) {
     var items = (content.items || []).map(freshItem);
@@ -937,6 +954,7 @@
 
   AIAE.requirementsModel = {
     PRIORITIES: PRIORITIES, priorityLabel: priorityLabel,
+    acceptanceCriteria: acceptanceCriteria, assumptions: requirementAssumptions,
     flowKind: flowKind, flowFor: flowFor, KIND_LABEL: KIND_LABEL,
     active: active, isReviewed: isReviewed, counts: counts, sync: sync, ensure: ensure, build: build, findItem: findItem,
     inputBasis: inputBasis, sourceChoices: sourceChoices, readiness: readiness, latestVersion: latestVersion,
@@ -972,10 +990,11 @@
   /* Flow stage 6 replay: the QA Lead and Business Owner approve the cases at the checkpoint after the data design, so Design is unlocked on seeded systems. */
   AIAE.onCheckpoint('data.cases', function (sys, content, market, t) { lockCases(sys, 'testCases', t); });
   AIAE.onGateApproved('testCases', lockCases);
-  /* Once the data design is approved, the stage's open work is the QA review of the cases. */
   AIAE.defineStageView('data', function (sys) {
-    var g = sys && sys.gates;
-    return g && g.data && g.data.status === 'approved' ? 'model' : null;
+    var DM = AIAE.dataDesignModel;
+    if (!sys || !DM) return 'mapping';
+    if (sys.gates.data.status === 'approved' || DM.currentModelApproval(sys)) return 'flow';
+    return DM.currentMappingApproval(sys) ? 'model' : 'mapping';
   });
   AIAE.GATES.testCases.ready = function (sys) { return casesState(sys).drafted ? null : 'The test and UAT cases are still being drafted.'; };
   AIAE.GATES.testCases.notReadyLabel = 'AIAE is drafting the test and UAT cases';

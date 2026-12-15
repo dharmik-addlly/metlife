@@ -48,7 +48,7 @@
         : ready ? h`<section class="wf-empty" role="status"><span class="c-spinner" aria-hidden="true"></span><h2>Preparing your interactive prototype</h2><p>Connecting the reviewed application screens and workflows…</p></section>`
         : h`<section class="wf-empty"><h2>Prototype review is locked</h2><p>Both Solution Design and Test Cases need approval before these screens can open.</p></section>`}
       </div>
-      <footer class="wf-decision" data-tour="prototype-decision"><p>${nextStep}</p><div>
+      <footer class="wf-decision c-review-footer" data-tour="prototype-decision"><p>${nextStep}</p><div class="c-review-footer__actions">
         ${ctx.ui.button({label:'Next', variant:'approve', action:approved&&!A.preview?'wf-prototype-next':'wf-prototype-approve', disabled:disabled, disabledReason:disabled?nextStep:null})}
       </div></footer></div>`;
   }
@@ -65,7 +65,7 @@
     if(preparing===ctx.sys.id||attempted[ctx.sys.id]===basis)return;preparing=ctx.sys.id;
     setTimeout(function(){try{var current=A.ctx();if(current.pageKey==='interactive-prototype'&&current.sys.id===ctx.sys.id){attempted[ctx.sys.id]=basis;var result;A.store.commit('Prepare interactive prototype',function(state){result=A.workflow.preparePrototype(state.systems[ctx.sys.id]);});if(result&&!result.ok)A.ui.toast({tone:'warning',text:result.reason});}}finally{preparing=null;}},0);
   }
-  A.page('interactive-prototype',{stage:'prototype',header:false,compactHead:false,requiresSystem:true,coach:false,views:{prototype:{render:render,mount:mount,update:mount,headerTabs:headerTabs}},defaultView:function(){return 'prototype';},actions:{
+  A.page('interactive-prototype',{stage:'prototype',header:false,compactHead:false,requiresSystem:true,coach:false,views:{prototype:{stageDescription:function(){return "Choose a preview to explore the Lead Management template.";},render:render,mount:mount,update:mount,headerTabs:headerTabs}},defaultView:function(){return 'prototype';},actions:{
     'wf-prototype-tab':function(ctx,el){
       var surface=el.dataset.key;
       if(Object.hasOwn(previewSurfaces,surface))ctx.nav.setView('prototype',{surface:surface,requestChanges:null});

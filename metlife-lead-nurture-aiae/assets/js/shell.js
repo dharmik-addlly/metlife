@@ -110,7 +110,10 @@
     var stage = AIAE.workspaceAccess.stageFor(ctx.pageKey);
     function allowed(v) { return AIAE.workspaceAccess.canView(ctx, stage, v.key); }
     var base = registryViews(ctx.pageKey).filter(allowed);
-    if(ctx.pageKey==='design'||ctx.pageKey==='data')return base.filter(function (v) { return AIAE.tour.allows(ctx.pageKey, {view:v.key}, ctx); });
+    if (ctx.pageKey === 'data') return base.filter(function (v) {
+      return ctx.view !== 'flow' && v.key !== 'flow' && AIAE.tour.allows('data', {view:v.key}, ctx);
+    });
+    if(ctx.pageKey==='design')return base.filter(function (v) { return AIAE.tour.allows(ctx.pageKey, {view:v.key}, ctx); });
     if (def.views && Object.keys(def.views).length) {
       return Object.keys(def.views).filter(function (k) { return def.views[k].tab !== false; }).map(function (k) {
         var known = base.filter(function (b) { return b.key === k; })[0];
@@ -367,8 +370,8 @@
     {key:'handover', label:'Handover', stages:['test']}
   ];
   var lifecycleLinkLabels = {
-    analysis:'Context review', review:'Business requirements', sources:'Data sources',
-    model:'ER diagram', architecture:'Architecture', build:'Code build', handover:'Handover pack'
+    analysis:'Context review', review:'Business requirements', mapping:'Data mapping',
+    model:'Data mapping', architecture:'Architecture', build:'Code build', handover:'Handover pack'
   };
   function projectTool(ctx, key) { return AIAE.workspaceAccess.canView(ctx, AIAE.workspaceAccess.stageFor('system'), key); }
   function groupLinks(ctx, st, info) {
@@ -376,13 +379,21 @@
     var best = onStage ? activeTab(ctx) : nav().bestView(ctx.sys, st.key);
     var bestIdx = st.views.findIndex(function (view) { return view.key === best; });
     var single = st.views.length === 1;
-    return st.views.filter(function (view) {
+    var visible = st.views.filter(function (view) {
       return AIAE.workspaceAccess.canView(ctx, st, view.key) && (single || AIAE.tour.allows(st.page, {view:view.key}, ctx));
-    }).map(function (view) {
+    });
+    var mapping = visible.find(function (view) { return view.key === 'mapping'; });
+    var model = visible.find(function (view) { return view.key === 'model'; });
+    var combinedMapping = st.key === 'data' && mapping && model;
+    var links = st.key === 'data' ? [mapping || model, visible.find(function (view) { return view.key === 'flow'; })].filter(Boolean) : visible;
+    return links.map(function (view) {
       var state = single ? {status:info.status, reason:info.blockers && info.blockers[0]} :
         viewStatus(ctx, st.key, view.key, st.views.indexOf(view), info, bestIdx);
       var label = lifecycleLinkLabels[view.key] || (single ? stageLabel(st.key, ctx.sys) : view.label);
-      var active = onStage && (single || view.key === best);
+      var active = onStage && (single || view.key === best || combinedMapping && view.key === 'mapping' && best === 'model');
+      if (combinedMapping && view.key === 'mapping' && state.status === 'done') {
+        state = viewStatus(ctx, st.key, 'model', st.views.findIndex(function (tab) { return tab.key === 'model'; }), info, bestIdx);
+      }
       var preview = single && AIAE.preview && AIAE.tour.stagePreviewHref(ctx, st.key);
       var route = preview || (single ? nav().stageHref(ctx.sys, st.key) : pageViewHref(ctx, st.page, view.key));
       var marker = state.status === 'done' ? icon('check', {size:12}) :
@@ -445,7 +456,6 @@
     var statusLine = inUse ? 'Sample release · Version ' + (live || 1) : 'Overall progress';
     var R = ui();
     var logViews = AIAE.workspaceAccess.visible(ctx,AIAE.workspaceAccess.stageFor('improvements'));
-    var onSettings = ctx.pageKey === 'system' && ctx.view === 'settings';
     return h`<a class="s-back" href="${href('systems')}" title="My projects">${icon('arrow-left', { size: 16 })}<span class="s-nav__label">My projects</span></a>
       <a class="s-mini" href="${nav().systemHref(sys, { view: 'overview' })}" title="${sys.name}"${raw(ctx.pageKey === 'system' && ctx.view === 'overview' ? ' aria-current="page"' : '')}>
         <span class="s-mini__ring" aria-hidden="true">${R.progressRing ? R.progressRing(inUse ? 100 : prog.overallPct, { size: 32, tone: inUse ? 'success' : null, valueLabel: inUse ? '' : String(prog.overallPct), checkAtFull: true }) : ''}</span>
@@ -463,13 +473,7 @@
         <h2 class="s-nav__heading">Improvements</h2>
         <ul class="s-nav__list">${navItem({href:href('improvements',{sys:sys.id,view:logViews[0].key,tour:null,tourId:null,demo:null}), icon:'sparkles',
           label:'Logs & recommendations',active:ctx.pageKey==='improvements'})}</ul>
-      </nav>` : ''}
-
-      <div class="s-sidebar__foot">
-        <ul class="s-nav__list">
-          ${projectTool(ctx,'settings') ? navItem({ href: nav().systemHref(sys, { view: 'settings' }), icon: 'settings', label: 'Settings', active: onSettings }) : ''}
-        </ul>
-      </div>`;
+      </nav>` : ''}`;
   }
   function sidebarCollapseControl() {
     if (width() < 1280) return '';
@@ -499,23 +503,40 @@
     var txt = info.status === 'done' ? 'Done' : info.status === 'locked' ? 'Locked' : info.status === 'invalidated' ? 'Needs redo' : (info.pct || 0) + '%';
     return { label: stageLabel(key, sys) + ' · ' + txt, name: stageLabel(key, sys), value: txt, pct: info.status === 'done' ? 100 : (info.pct || 0), tone: info.status === 'done' ? 'success' : running ? 'ai' : info.status === 'invalidated' ? 'warning' : null, icon: info.status === 'locked' ? 'lock' : null, spin: running };
   }
-  function renderSysHeader(ctx, versions) {
+  function stageHeading(ctx) {
+    var headings = {
+      context: {conversation:'Answer clarification questions', analysis:'Review project context', package:'Review project context'},
+      requirements:'Review business requirements',
+      data: {mapping:'Review field mapping', flow:'Review the business flow', model:'Review the ER diagram'},
+      design:'Review solution architecture',
+      cases:'Review test cases',
+      'interactive-prototype':'Explore the interactive preview',
+      'synthetic-data':'Prepare test data',
+      plan:'Review the implementation plan',
+      build:'Monitor the code build',
+      test:{final:'Review application test results', handover:'Review the handover pack', 'uat-responses':'Record UAT responses'},
+      system:{overview:'Review project progress', settings:'Manage project settings', audit:'Review audit logs'},
+      improvements:'Review logs and recommendations'
+    };
+    var heading = headings[ctx.pageKey];
+    return (typeof heading === 'string' ? heading : heading?.[ctx.view]) || call(viewDef(ctx)?.title, [ctx], '') || AIAE.stage(ctx.page?.stage || ctx.pageKey)?.label || 'Review project progress';
+  }
+  function renderSysHeader(ctx) {
     var sys = ctx.sys;
     if (!isSystemMode(ctx)) return '';
     var R = ui();
     var ss = stageStatus(ctx);
-    var onOverview = ctx.pageKey === 'system' && ctx.view === 'overview';
-    var nameInner = h`<span class="s-sysheader__nametext">${sys.shortName || sys.name}</span><span class="sr-only">${sys.shortName && sys.shortName !== sys.name ? ' · ' + sys.name : ''}</span>`;
+    var onSettings = ctx.pageKey === 'system' && ctx.view === 'settings';
+    var settings = { view: 'settings' };
     var files = filesCount(sys);
     return h`<div class="s-sysheader__main">
-        ${onOverview ? h`<span class="s-sysheader__name" title="${sys.name}">${nameInner}</span>` : h`<a class="s-sysheader__name" href="${nav().systemHref(sys, { view: 'overview' })}" title="${sys.name} (open system home)">${nameInner}</a>`}
+        <span class="s-sysheader__name">${stageHeading(ctx)}</span>
       </div>
       <div class="s-sysheader__end">
         <span class="s-stagestat" title="${ss.label}">${R.progressRing ? R.progressRing(ss.pct, { size: 24, tone: ss.tone, icon: ss.icon, spin: ss.spin, showValue: false, label: ss.label }) : ''}<span class="s-stagestat__label" aria-hidden="true"><span class="s-stagestat__name">${ss.name} · </span>${ss.value}</span></span>
-        ${AIAE.stageVersions?.picker(versions) || ''}
         ${projectTool(ctx,'files') ? h`<button type="button" class="s-hbtn" data-action="shell-toggle-explorer" data-tour="explorer" aria-label="${files ? 'Files, ' + U.plural(files, 'document') : 'Files'}" aria-expanded="${S.explorer ? 'true' : 'false'}" aria-controls="s-explorer" title="Files: inputs and generated documents">${icon('folder', { size: 16 })}<span class="s-hbtn__label">Files</span>${files ? h`<span class="s-hbtn__count">${files}</span>` : ''}</button>` : ''}
         <button type="button" class="s-hbtn s-hbtn--ai" data-action="shell-toggle-ask" data-tour="ask-aiae" aria-label="Conversation" aria-expanded="${S.ask ? 'true' : 'false'}" aria-controls="s-conversation-drawer" title="System conversation">${icon('chat', { size: 16 })}<span class="s-hbtn__label">Conversation</span></button>
-        <button type="button" class="s-iconbtn" data-action="shell-sys-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for this system" title="More">${icon('more-horizontal', { size: 20 })}</button>
+        ${projectTool(ctx, 'settings') && AIAE.tour.allows('system', settings, ctx) ? h`<a class="s-iconbtn" href="${nav().systemHref(sys, settings)}" aria-label="Project settings" title="Project settings"${raw(onSettings ? ' aria-current="page"' : '')}>${icon('settings', { size: 20 })}</a>` : ''}
       </div>`;
   }
 
@@ -532,6 +553,7 @@
   function renderTabs(ctx) {
     if (!wantsTabs(ctx)) return '';
     var views = pageViews(ctx), view = viewDef(ctx);
+    if (!views.length) return '';
     if (view && view.headerTabs && views.some(function (v) { return v.key === ctx.view; }) && !stageLock(ctx)) {
       var options = view.headerTabs(ctx);
       if (options) return headerTabBar(options);
@@ -601,8 +623,19 @@
       : def.compactHead !== undefined ? !!def.compactHead : !!S.cache.tabs;
     return { title: pageTitle(ctx), sub: sub, actions: actions, eyebrow: eyebrow, compact: compact, tabs: !!S.cache.tabs };
   }
-  function renderSubHead(ctx) {
+  function renderSubHead(ctx, picker, historical) {
     var p = pageHeadParts(ctx);
+    if (picker) {
+      var description = call(viewDef(ctx)?.stageDescription, [ctx], null) || p.sub || p.eyebrow;
+      var actions = p.compact && !historical ? p.actions : '';
+      return h`<header class="s-stage-description">
+        <div class="s-stage-description__context">
+          ${description ? h`<p class="s-subhead__sub">${description}</p>` : ''}
+          ${actions ? h`<div class="s-subhead__actions">${actions}</div>` : ''}
+        </div>
+        ${picker}
+      </header>`;
+    }
     if (!p.compact || !(p.eyebrow || p.sub || p.actions)) return '';
     return h`<header class="s-subhead__inner">
       ${p.eyebrow ? h`<p class="s-subhead__stage">${p.eyebrow}</p>` : ''}
@@ -610,7 +643,7 @@
       ${p.actions ? h`<div class="s-subhead__actions">${p.actions}</div>` : ''}
     </header>`;
   }
-  function renderPageHead(ctx) {
+  function renderPageHead(ctx, hasVersion) {
     var def = ctx.page || {}, v = viewDef(ctx);
     if (def.header === false || (v && v.header === false)) return '';
     var p = pageHeadParts(ctx);
@@ -619,7 +652,7 @@
       <div class="s-pagehead__text">
         ${p.eyebrow ? h`<p class="s-pagehead__eyebrow">${p.eyebrow}</p>` : ''}
         <h1 class="s-pagehead__title" id="s-page-title">${p.title}</h1>
-        ${p.sub ? h`<p class="s-pagehead__sub">${p.sub}</p>` : ''}
+        ${p.sub && !hasVersion ? h`<p class="s-pagehead__sub">${p.sub}</p>` : ''}
       </div>
       ${p.actions ? h`<div class="s-pagehead__actions">${p.actions}</div>` : ''}
     </header>`;
@@ -840,11 +873,11 @@
     return h`<div class="s-task-review${conversation ? ' s-task-review--split' : ''}" id="s-ask">
       <section class="s-ask s-task-review__details" aria-labelledby="ask-task-heading">
         <div class="s-ask__head">
-          <div class="s-ask__headtext"><h2 class="s-ask__title" id="ask-task-heading" tabindex="-1">Task details</h2><p class="s-ask__sub">${AIAE.chat.documentMeta(ctx,opts.document)}</p></div>
-          <button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close task details">${icon('x',{size:18})}</button>
+          <div class="s-ask__headtext"><h2 class="s-ask__title" id="ask-task-heading" tabindex="-1">${opts.detailsTitle || 'Task details'}</h2><p class="s-ask__sub">${AIAE.chat.documentMeta(ctx,opts.document)}</p></div>
+          <button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close details">${icon('x',{size:18})}</button>
         </div>
         <div class="s-ask__body" data-preserve-scroll="task-${opts.document.targetId}">${opts.taskDetails}</div>
-        ${conversation ? '' : h`<div class="s-ask__foot">${ui().button({label:'Request changes',icon:'chat',variant:'secondary',action:'shell-task-conversation'})}</div>`}
+        ${conversation || opts.detailsReadOnly ? '' : h`<div class="s-ask__foot">${ui().button({label:'Request changes',icon:'chat',variant:'secondary',action:'shell-task-conversation'})}</div>`}
       </section>
       ${conversation || ''}
     </div>`;
@@ -1187,21 +1220,22 @@
       renderBare(ctx, app);
     } else {
       ensureFrame(app, 'full');
-      var versions = AIAE.stageVersions?.state(ctx);
+      var versions = stageLock(ctx) ? null : AIAE.stageVersions?.state(ctx);
       var historical = AIAE.stageVersions?.historical(versions);
+      var picker = AIAE.stageVersions?.picker(versions) || '';
       if (!isSystemMode(ctx)) { S.explorer = false; S.ask = false; }
       setRegion('appbar', renderAppbar(ctx), false);
       setRegion('sidebar', renderSidebar(ctx), false);
       setRegion('sbcollapse', sidebarCollapseControl(), false);
-      setRegion('sysheader', renderSysHeader(ctx, versions));
+      setRegion('sysheader', renderSysHeader(ctx));
       setRegion('tabs', renderTabs(ctx));
-      setRegion('pagehead', historical ? '' : renderPageHead(ctx), false);
-      setRegion('subhead', historical ? '' : renderSubHead(ctx));
+      setRegion('pagehead', historical ? '' : renderPageHead(ctx, !!picker), false);
+      setRegion('subhead', renderSubHead(ctx, picker, historical));
       setRegion('explorer', renderExplorer(ctx));
       setRegion('drawer', renderAsk(ctx));
       var viewKey = ctx.pageKey + '|' + (ctx.view || '');
       if (S.viewKey !== viewKey) { S.cache.view = null; S.viewKey = viewKey; }
-      var replaced = setRegion('view', historical ? AIAE.stageVersions.render(ctx,versions) : renderViewBody(ctx), false);
+      var replaced = setRegion('view', h`${historical ? AIAE.stageVersions.render(ctx,versions) : renderViewBody(ctx)}${AIAE.stageVersions?.decision(ctx, versions) || ''}`, false);
       if (!historical) mountView(ctx, replaced);
       applyFrameAttrs(ctx);
       afterRender(ctx);
@@ -1257,7 +1291,7 @@
     var ctx = AIAE.ctx();
     if (!ctx.sys) return;
     S.explorer = on === undefined ? true : !!on;
-    if (S.explorer) S.ask = false;
+    if (S.explorer && S.ask) shell.openAsk(false,{restoreFocus:false});
     savePrefs();
     rerenderNow();
     AIAE.bus.emit('shell:drawer', { name: 'explorer', open: S.explorer });
@@ -1269,8 +1303,8 @@
     var ctx = AIAE.ctx();
     if (!ctx.sys) return;
     S.ask = on === undefined ? true : !!on;
-    var previousTask=S.askOpts&&S.askOpts.taskDetails&&S.askOpts.document.targetId;
-    S.taskConversation=false;
+    var previousDetails=S.askOpts?.taskDetails && S.askOpts;
+    S.taskConversation=!!opts?.openConversation;
     S.dismissedAskItem = null;
     if (S.ask) {
       S.explorer = false;
@@ -1287,21 +1321,24 @@
       S.askOpts = null;
       S.askStageOverride = null;
     }
+    if (!S.ask) previousDetails?.onDetailsClose?.(ctx);
     savePrefs();
     rerenderNow();
     AIAE.bus.emit('shell:drawer', { name: 'ask', open: S.ask, opts: S.askOpts });
-    if (S.ask) focusLater(opts&&opts.taskDetails?'#ask-task-heading':'#s-ask-input');
+    if (S.ask) focusLater(opts?.taskDetails && !S.taskConversation ? '#ask-task-heading' : '#s-ask-input');
     else if (opts && opts.restoreFocus === false) return;
-    else if(previousTask)focusLater('[data-action="plan-task-open"][data-task="'+CSS.escape(previousTask)+'"]');
+    else if(previousDetails)focusLater(previousDetails.detailsOpener || '[data-action="plan-task-open"][data-task="'+CSS.escape(previousDetails.document.targetId)+'"]');
     else focusLater('.s-sysheader [data-action="shell-toggle-ask"]');
   };
   shell.toggleAsk = function () { shell.openAsk(!S.ask); };
   shell.isRequestChanges = function(){return !!(S.askOpts&&S.askOpts.mode==='request-changes');};
   shell.isAskOpen = function () { return S.ask; };
+  shell.detailsTarget = function () { return S.ask && S.askOpts?.taskDetails ? S.askOpts.document.targetId : null; };
   shell.isExplorerOpen = function () { return S.explorer; };
   shell.closeDrawers = function () {
     if (!S.ask && !S.explorer) return;
-    S.ask = false; S.explorer = false;
+    S.explorer = false;
+    if (S.ask) { shell.openAsk(false,{restoreFocus:false}); return; }
     savePrefs();
     rerenderNow();
   };
@@ -1542,10 +1579,12 @@
     if (!versions || !versions.latest) return;
     var selected = versions.versions.find(function (v) { return el.value === versions.key + ':' + v.id; });
     if (selected) {
+      if (shell.detailsTarget()) shell.openAsk(false);
       ctx.nav.setView(null,{stageVersion:selected === versions.latest ? null : el.value});
       window.scrollTo(0,0);
     }
   };
+  SA['shell-use-stage-version'] = function (ctx) { return AIAE.stageVersions.use(ctx); };
   SA['shell-toggle-lifecycle-group'] = function (ctx, el) {
     var key = el.dataset.group;
     if (sidebarMode(ctx).mode === 'rail') {
@@ -1779,20 +1818,6 @@
     pop(el, h`<div class="s-flowpop"><p class="c-popover__title">Data flow · ${arr(sys.flow).length} steps</p><p class="s-flowpop__sub">How one lead moves through ${sys.shortName || 'this system'}, from sign-up to handoff.</p>${ui().flowStrip(sys.flow, { size: 'md' })}
       ${dataInfo && dataInfo.status !== 'locked' ? h`<div class="c-popover__foot"><a class="c-link-btn" href="${href('data', { sys: sys.id, view: 'flow' })}"><span>See the data flow in detail</span>${icon('arrow-right', { size: 14 })}</a></div>` : ''}</div>`, { label: 'Data flow', className: 's-pop s-pop--flow' });
   };
-  SA['shell-sys-menu'] = function (ctx, el) {
-    var sys = ctx.sys;
-    if (!sys) return;
-    menuPop(el, [
-      { label: 'System home', icon: 'home', href: nav().systemHref(sys, { view: 'overview' }) },
-      { label: 'System settings', icon: 'settings', href: nav().systemHref(sys, { view: 'settings' }) },
-      { label: 'Code repository', icon: 'git-branch', href: nav().systemHref(sys, { view: 'settings', section: 'repository' }) },
-      projectTool(ctx,'audit') ? { label: 'Audit logs', icon: 'history', href: nav().systemHref(sys, { view: 'audit' }) } : null,
-      '-',
-      { label: S.explorer ? 'Hide files' : 'Show files', icon: 'folder', action: 'shell-toggle-explorer' },
-      { label: 'Conversation history', icon: 'history', action: 'conversation-history' }
-    ].filter(Boolean), { label: 'System actions' });
-  };
-
   /* ------------------------------------------------------------------ global listeners */
   var installed = false;
   function installGlobal() {

@@ -6,7 +6,7 @@
   var AIAE = window.AIAE;
   var U = AIAE.util, h = U.html, raw = U.raw;
   var LAYOUT_KEY = 'aiae.v2.systemsLayout';
-  var F = { q: '', stage: '', journey: '', channel: '', owner: '' };
+  var F = { project: '', stage: '', journey: '', owner: '' };
   var layout = (function () { try { return localStorage.getItem(LAYOUT_KEY) || 'grid'; } catch (e) { return 'grid'; } })();
 
   /* ---------------------------------------------------------------- journey content */
@@ -170,54 +170,160 @@
     </section>`;
   }
   function stageOptions(ctx, list) {
-    var seen = {}, out = [{ value: '', label: 'All stages' }];
-    list.forEach(function (s) { var k = stageKeyOf(ctx, s); if (!seen[k]) { seen[k] = 1; out.push({ value: k, label: k === 'monitor' ? 'Business outcomes' : AIAE.stageLabel(k, s.market) }); } });
-    return out;
+    var marketsByStage = new Map(list.map(function (sys) { return [stageKeyOf(ctx, sys), sys.market]; }));
+    return [{ value: '', label: 'All stages' }].concat(AIAE.stages.filter(function (stage) {
+      return marketsByStage.has(stage.key);
+    }).map(function (stage) {
+      return { value: stage.key, label: stage.key === 'monitor' ? 'Business outcomes' : AIAE.stageLabel(stage, marketsByStage.get(stage.key)) };
+    }));
   }
   function distinct(list, fn, allLabel) {
     var seen = {}, out = [{ value: '', label: allLabel }];
     list.forEach(function (s) { fn(s).forEach(function (v) { if (v && !seen[v.value]) { seen[v.value] = 1; out.push(v); } }); });
     return out;
   }
+  function filterOptions(ctx, list) {
+    return {
+      project: [{ value: '', label: 'All projects' }].concat(list.map(function (sys) {
+        var stage = stageKeyOf(ctx, sys);
+        return { value: sys.id, label: sys.name, detail: [ctx.regionalAdmin ? sys.market : '',
+          stage === 'monitor' ? 'Business outcomes' : AIAE.stageLabel(stage, sys.market), U.fmtDate(sys.updatedAt || sys.createdAt, sys.market)].filter(Boolean).join(' · ') };
+      })),
+      stage: stageOptions(ctx, list),
+      journey: distinct(list, function (sys) { return arr(sys.journeys).map(function (journey) { return { value: journey, label: journey }; }); }, 'All journeys'),
+      owner: distinct(list, function (sys) { var owner = ownerId(sys); return owner ? [{ value: owner, label: personName(owner) }] : []; }, 'All owners')
+    };
+  }
+  var filterNames = { project: 'Projects', stage: 'Stages', journey: 'Journeys', owner: 'Owners' };
   function filters(ctx, list) {
-    var ui = ctx.ui;
+    var ui = ctx.ui, groups = filterOptions(ctx, list);
     return h`<div class="p-systems-filters" role="search" aria-label="Filter projects">
-      ${ui.input({ name: 'p-q', label: 'Search projects', hideLabel: true, icon: 'search', type: 'search', placeholder: 'Search projects', value: F.q, data: { pfilter: 'q' }, className: 'p-systems-filters__q' })}
-      ${ui.select({ name: 'p-stage', label: 'Stage', hideLabel: true, value: F.stage, options: stageOptions(ctx, list), data: { pfilter: 'stage' } })}
-      ${ui.select({ name: 'p-journey', label: 'Journey', hideLabel: true, value: F.journey, options: distinct(list, function (s) { return arr(s.journeys).map(function (j) { return { value: j, label: j }; }); }, 'All journeys'), data: { pfilter: 'journey' } })}
-      ${ui.select({ name: 'p-channel', label: 'Channel', hideLabel: true, value: F.channel, options: distinct(list, function (s) { return arr(s.channels).filter(function (c) { return c.tier !== 'future'; }).map(function (c) { return { value: c.label, label: c.label }; }); }, 'All channels'), data: { pfilter: 'channel' } })}
-      ${ui.select({ name: 'p-owner', label: 'Owner', hideLabel: true, value: F.owner, options: distinct(list, function (s) { var o = ownerId(s); return o ? [{ value: o, label: personName(o) }] : []; }, 'All owners'), data: { pfilter: 'owner' } })}
-      <span class="p-systems-filters__sp"></span>
+      ${Object.keys(groups).map(function (key) {
+        var current = groups[key].find(function (item) { return item.value === F[key]; }) || groups[key][0];
+        F[key] = current.value;
+        return h`<button type="button" class="p-systems-filter-trigger" data-action="p-systems-filter-open" data-pfilter="${key}" aria-haspopup="dialog" aria-expanded="false" aria-label="${filterNames[key]}, ${current.label}" title="${current.label}"><span>${current.label}</span>${ui.icon('chevron-down', { size: 16 })}</button>`;
+      })}
       ${ui.segmented({ name: 'p-layout', label: 'Layout', size: 'sm', active: layout, action: 'p-systems-layout', items: [{ key: 'grid', label: 'Cards', icon: 'grid' }, { key: 'table', label: 'Table', icon: 'list' }] })}
     </div>`;
   }
+  function openFilter(ctx, trigger) {
+    var key = trigger.dataset.pfilter;
+    var options = filterOptions(ctx, systemsHere(ctx))[key];
+    var searchLabel = 'Search ' + filterNames[key].toLowerCase();
+    var popup = ctx.ui.popover(trigger, h`
+      ${ctx.ui.input({ name: 'filter-search', label: searchLabel, hideLabel: true, icon: 'search', type: 'search', placeholder: searchLabel, autocomplete: 'off' })}
+      <div class="p-systems-filter-options" role="group" aria-label="${filterNames[key]}">${options.map(function (item) {
+        return h`<button type="button" class="p-systems-filter-option" data-filter-value="${item.value}" aria-pressed="${item.value === F[key]}"><span>${item.label}${item.detail ? h`<small>${item.detail}</small>` : ''}</span>${item.value === F[key] ? ctx.ui.icon('check', { size: 16 }) : ''}</button>`;
+      })}</div><p class="p-systems-filter-empty" role="status" hidden>No matches</p>`,
+    { label: 'Filter by ' + filterNames[key].toLowerCase(), className: 'p-systems-filter-popover', placement: 'bottom-start', focusFirst: true });
+    if (!popup) return;
+    var search = popup.el.querySelector('input');
+    var buttons = Array.from(popup.el.querySelectorAll('[data-filter-value]'));
+    search.addEventListener('input', function () {
+      var query = search.value.trim().toLowerCase();
+      buttons.forEach(function (button) { button.hidden = !button.textContent.toLowerCase().includes(query); });
+      popup.el.querySelector('.p-systems-filter-empty').hidden = buttons.some(function (button) { return !button.hidden; });
+    });
+    popup.el.addEventListener('keydown', function (event) {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      var visible = [search].concat(buttons.filter(function (button) { return !button.hidden; }));
+      var index = visible.indexOf(document.activeElement);
+      var next = visible[index + (event.key === 'ArrowDown' ? 1 : -1)];
+      if (next) { event.preventDefault(); next.focus(); }
+    });
+    popup.el.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-filter-value]');
+      if (!button) return;
+      F[key] = button.dataset.filterValue;
+      popup.close(true);
+      ctx.rerender();
+      document.querySelector('[data-pfilter="' + key + '"]')?.focus({ preventScroll: true });
+    });
+  }
   function dataAttrsFor(ctx, s) {
-    var text = [s.name, s.shortName, s.description, arr(s.journeys).join(' '), arr(s.channels).map(function (c) { return c.label; }).join(' ')].join(' ').toLowerCase();
-    return raw(' data-pf-text="' + U.esc(text) + '" data-pf-stage="' + U.esc(stageKeyOf(ctx, s)) + '" data-pf-journey="' + U.esc('|' + arr(s.journeys).join('|') + '|') + '" data-pf-channel="' + U.esc('|' + arr(s.channels).filter(function (c) { return c.tier !== 'future'; }).map(function (c) { return c.label; }).join('|') + '|') + '" data-pf-owner="' + U.esc(ownerId(s) || '') + '"');
+    return h` data-pf-project="${s.id}" data-pf-stage="${stageKeyOf(ctx, s)}" data-pf-journey="${'|' + arr(s.journeys).join('|') + '|'}" data-pf-owner="${ownerId(s) || ''}"`;
+  }
+  var CARD_PHASES = [
+    { label: 'Requirements', stages: ['context', 'requirements'] },
+    { label: 'Design', stages: ['data', 'design'] },
+    { label: 'Validation', stages: ['cases', 'prototype', 'synthetic'] },
+    { label: 'Build & Handover', stages: ['plan', 'build', 'test'] }
+  ];
+  function failedStages(sys, progress) {
+    var failed = Object.entries(sys.jobs || {}).filter(function (entry) {
+      return entry[1].status === 'failed';
+    }).map(function (entry) { return AIAE.model.jobStage(entry[0]); });
+    var run = AIAE.deliveryBuild.current(sys);
+    if (run && run.tasks.some(function (task) {
+      return arr(task.checks).some(function (check) { return check.status === 'failed'; });
+    })) failed.push('build');
+    var final = sys.deliveryFinal;
+    if (run && final && final.buildId === run.id && final.sourceHash === run.sourceHash && final.basis === run.basis && final.status === 'failed') failed.push('test');
+    return failed.filter(function (key) { return progress.stages[key] && progress.stages[key].status !== 'done'; });
+  }
+  function cardStatus(ctx, sys, progress, next, inUse, failed) {
+    if (inUse) return { label: 'Sample data' };
+    var stage = progress.currentStage;
+    var info = progress.stages[stage];
+    var gate = info.gate;
+    var handover = stage === 'test' && info.gateStatus === 'approved' && sys.gates.golive.status !== 'approved';
+    if (handover) gate = 'golive';
+    if (failed.includes(stage) || stage === 'test' && failed.includes('build') && progress.stages.build.status !== 'done') {
+      return { label: 'Stage failed', tone: 'danger' };
+    }
+    var approval = handover || info.gateStatus === 'awaiting' || next.kind === 'approve';
+    var awaitingPerson = next.ownerType === 'human' && next.kind !== 'nav';
+    if (approval || awaitingPerson) {
+      var names = next.ownerNames || [];
+      if (approval && gate) {
+        names = L(ctx).approversFor(sys, gate).filter(function (approver) { return !approver.signed; }).flatMap(function (approver) {
+          return approver.people.map(function (person) { return person.name; });
+        });
+      }
+      names = Array.from(new Set(names));
+      var assigned = new Intl.ListFormat('en').format(names);
+      var label = approval ? (names.length === 1 ? 'Waiting for ' + assigned + '’s approval' : 'Waiting for approval' + (assigned ? ' from ' + assigned : ''))
+        : (assigned ? 'Waiting for ' + assigned : 'Waiting for input');
+      return { label: label, tone: 'warning' };
+    }
+    return { label: next.kind === 'nav' ? '' : next.ownerType === 'system' ? 'Automatic checks' : 'Next: AIAE' };
+  }
+  function cardProgress(ui, progress, status, failed) {
+    return h`<ul class="p-systems-card__phases" role="list" aria-label="Lifecycle progress">${CARD_PHASES.map(function (phase) {
+      var weight = 0, completed = 0;
+      phase.stages.forEach(function (key) {
+        var stageWeight = AIAE.STAGE_WEIGHTS[key];
+        completed += stageWeight * (progress.stages[key].pct || 0);
+        weight += stageWeight;
+      });
+      var pct = Math.round(completed / weight);
+      var current = phase.stages.includes(progress.currentStage);
+      var hasFailure = phase.stages.some(function (key) { return failed.includes(key); });
+      var tone = hasFailure ? 'danger' : current && status.tone ? status.tone : pct || current ? 'success' : 'neutral';
+      var description = { danger: 'Failed', warning: 'Waiting', success: pct === 100 ? 'Complete' : 'In progress', neutral: 'Not started' }[tone];
+      return h`<li class="p-systems-card__phase">${ui.progressRing(pct, { size: 40, tone: tone, checkAtFull: false, label: phase.label + ' · ' + description })}<span aria-hidden="true">${phase.label}</span></li>`;
+    })}</ul>`;
   }
   function card(ctx, s, i) {
     var ui = ctx.ui;
     var prog = L(ctx).progress(s);
     var inUse = s.status === 'in-use';
     var next = inUse ? { href: ctx.nav.systemHref(s, { view: 'overview' }), label: 'Open project', ownerShort: '', ownerType: 'human' } : L(ctx).nextStep(s, ctx.user);
-    var needs = next.ownerType === 'human' && next.kind !== 'wait';
-    var ownerState = next.ownerType === 'aiae' ? 'Next: AIAE' : next.ownerType === 'system' ? 'Automatic checks'
-      : next.kind === 'wait' ? (next.ownerShort === 'Needs you' ? 'Needs you' : 'Waiting for a person')
-      : next.kind === 'approve' ? (next.ownerShort === 'Needs you' ? 'Ready for your approval' : 'Waiting for approval')
-      : next.ownerShort === 'Needs you' ? 'Needs you' : 'Needs a person';
+    var failed = failedStages(s, prog);
+    var status = cardStatus(ctx, s, prog, next, inUse, failed);
     var stageKey = prog.currentStage;
-    var owner = ownerId(s);
     var body = inUse
       ? h`<div class="p-systems-card__live">
           <div class="p-systems-card__livegrid"><span class="p-systems-card__stat"><span class="p-systems-card__statv">${handoffs(s).toLocaleString('en-US')}</span><span class="p-systems-card__statl">Advisor handoffs · Sample data</span></span>
           <span class="p-systems-card__spark">${AIAE.widgets && AIAE.widgets.charts ? AIAE.widgets.charts.sparkline(spark(s), { width: 120, height: 32, label: 'Illustrative trend' }) : ''}<span>Illustrative trend</span></span></div>
         </div>`
-      : h`<div class="p-systems-card__prog"><div class="p-systems-card__progrow"><span>Overall progress</span><span class="p-systems-card__pct">${prog.overallPct}%</span></div>${ui.progressBar(prog.overallPct, { size: 4, label: 'Sample progress', autoTone: false })}</div>`;
-    return h`<li class="p-systems-cell"${dataAttrsFor(ctx, s)}><article class="p-systems-card${needs ? ' is-needs' : ''}"${raw(i === 0 ? ' data-tour="system-card"' : '')} aria-labelledby="p-sc-${s.id}">
-      <div class="p-systems-card__top"><span class="p-systems-card__stage" data-live="${inUse ? '1' : '0'}">${inUse ? 'Business outcomes' : AIAE.stageLabel(stageKey, s.market)}</span><span class="p-systems-card__state">${inUse ? 'Sample data' : ownerState}</span></div>
+      : '';
+    return h`<li class="p-systems-cell"${dataAttrsFor(ctx, s)}><article class="p-systems-card"${raw(i === 0 ? ' data-tour="system-card"' : '')} aria-labelledby="p-sc-${s.id}">
+      <div class="p-systems-card__top"><span class="p-systems-card__stage" data-live="${inUse ? '1' : '0'}">${inUse ? 'Business outcomes' : AIAE.stageLabel(stageKey, s.market)}</span>${status.label ? h`<span class="p-systems-card__state" data-tone="${status.tone || ''}">${status.label}</span>` : ''}</div>
       <h3 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}">${projectName(ctx,s)}</a></h3>
       <p class="p-systems-card__desc">${inUse ? String(s.description || '').replace(/ Running in the Japan POC environment on sample traffic\.$/, '') + ' · Sample data' : s.description}</p>
       ${body}
+      ${cardProgress(ui, prog, status, failed)}
       <div class="p-systems-card__foot">
         <a class="p-systems-card__next" href="${next.href}"><span class="p-systems-card__nextv">${next.label}</span>${ui.icon('arrow-right', { size: 14 })}</a>
         <span class="p-systems-card__meta">${s.fixture ? 'Sample state' : 'Updated ' + U.relTime(s.updatedAt || s.createdAt)}</span>
@@ -305,10 +411,9 @@
     var cells = U.qsa('.p-systems-cell', el);
     var n = 0;
     cells.forEach(function (c) {
-      var ok = (!F.q || c.getAttribute('data-pf-text').indexOf(F.q.toLowerCase()) !== -1) &&
+      var ok = (!F.project || c.getAttribute('data-pf-project') === F.project) &&
         (!F.stage || c.getAttribute('data-pf-stage') === F.stage) &&
         (!F.journey || c.getAttribute('data-pf-journey').indexOf('|' + F.journey + '|') !== -1) &&
-        (!F.channel || c.getAttribute('data-pf-channel').indexOf('|' + F.channel + '|') !== -1) &&
         (!F.owner || c.getAttribute('data-pf-owner') === F.owner);
       c.hidden = !ok;
       if (ok) n += 1;
@@ -346,14 +451,6 @@
   function mount(ctx, el) {
     if (!el.__pSystems) {
       el.__pSystems = true;
-      el.addEventListener('input', function (ev) {
-        var k = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-pfilter');
-        if (k) { F[k] = ev.target.value; applyFilters(el); }
-      });
-      el.addEventListener('change', function (ev) {
-        var k = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-pfilter');
-        if (k) { F[k] = ev.target.value; applyFilters(el); }
-      });
       el.addEventListener('click', function (ev) {
         var b = ev.target && ev.target.closest && ev.target.closest('[data-p-download]');
         if (b) { ev.preventDefault(); downloadChecklist(AIAE.ctx()); }
@@ -382,15 +479,11 @@
         try { localStorage.setItem(LAYOUT_KEY, layout); } catch (e) { /* storage blocked */ }
         ctx.rerender();
       },
+      'p-systems-filter-open': openFilter,
       'p-systems-clear': function (ctx) {
-        F = { q: '', stage: '', journey: '', channel: '', owner: '' };
-        U.qsa('[data-pfilter]').forEach(function (i) { i.value = ''; });
-        var el = U.qs('[data-region="view"]');
-        if (el) {
-          applyFilters(el);
-          var search = el.querySelector('[data-pfilter="q"]');
-          if (search) search.focus();
-        }
+        Object.keys(F).forEach(function (key) { F[key] = ''; });
+        ctx.rerender();
+        document.querySelector('[data-pfilter="project"]')?.focus({ preventScroll: true });
       },
       'p-systems-retry': function () { AIAE.nav.setView(null, { sim: '' }); }
     }
