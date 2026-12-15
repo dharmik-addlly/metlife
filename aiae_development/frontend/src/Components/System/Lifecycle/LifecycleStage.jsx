@@ -620,7 +620,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       {centeredFailure && <div className="flex min-h-full items-center justify-center px-4 py-6">
         <EmptyState icon={ExclamationTriangleIcon} size="sm" className="w-full max-w-xl"
           title={`${view.title} could not be completed`}
-          description="AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained."
+          description={latest?.message || "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained."}
           action={editable && (!technicalBuildPause || mayInspectBuild) && retryCommand && !repositoryNeeded ? <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry</button> : undefined} />
       </div>}
       {!isDataSources && !isHandover && !historical && !artifact && !workingHere && !failedHere && !repositoryNeeded && !showBuildTasks && (
