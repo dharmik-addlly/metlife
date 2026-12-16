@@ -571,7 +571,7 @@ def validate_fixture_coverage(
             error = _fixture_count_error(
                 item.test_id,
                 check,
-                table,
+                tables.get(check.entity_id),
                 case_text,
                 selected_by_entity.get(check.entity_id, set())
                 if item.seed_mode == "isolated"
@@ -601,6 +601,12 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
                 "message": "Include every ER entity exactly once; no extra tables.",
             }
         )
+    # An isolated fixture catalog contains alternative database snapshots.
+    # Non-primary uniqueness is checked below on each snapshot, not their union.
+    isolated_catalog = bool(output.scenario_coverage) and all(
+        isinstance(case, CaseFixture) and case.seed_mode == "isolated"
+        for case in output.scenario_coverage
+    )
     values = {}
     for key, table in tables.items():
         if key not in entities:
@@ -624,7 +630,8 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
         unique = {
             n: set()
             for n, f in fields.items()
-            if f.unique or (f.primary_key and len(primary) == 1)
+            if (f.unique and not isolated_catalog)
+            or (f.primary_key and len(primary) == 1)
         }
         for index, row in enumerate(table.rows, 1):
             checks += 1

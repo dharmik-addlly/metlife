@@ -42,4 +42,4 @@ CMD ["python", "-m", "scripts.run_agent_worker"]
 
 FROM runtime AS api
 EXPOSE 8000
-CMD ["uvicorn", "fastapi_application:application", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "fastapi_application:application", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "5"]

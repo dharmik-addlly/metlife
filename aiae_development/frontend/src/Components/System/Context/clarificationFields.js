@@ -51,3 +51,8 @@ export function answerFromDraft(question, draft) {
     ? { question_id: question.id, not_sure: true }
     : { question_id: question.id, custom_answer: text };
 }
+
+/** Context drafting starts only after clarification has completed. */
+export function hasNoClarificationQuestions({ batch, loading, error, contextFailure, contextDraftId, preparingPackage }) {
+  return Boolean(contextDraftId || preparingPackage) && !batch && !loading && !error && !contextFailure;
+}

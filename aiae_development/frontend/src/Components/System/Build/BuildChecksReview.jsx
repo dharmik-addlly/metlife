@@ -8,7 +8,10 @@ import BoundedTable from "../Lifecycle/BoundedTable";
 import { useState } from "react";
 import StatusIndicator from "../../../util/StatusIndicator";
 import { LoaderStatus } from "../../../util/Loader";
-import { CheckLogOutput } from "./LiveBuildTasks";
+import { BuildDiagnosisSummary, CheckLogOutput } from "./LiveBuildTasks";
+import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../../../features/context/contextApi";
+import useRunProgress from "../../../features/context/useRunProgress";
+import Dropdown from "../../../util/Dropdown";
 import { checkOutcome, latestBaseline, reviewForCheck } from "./buildPresentation";
 import "./LiveBuildTasks.css";
 
@@ -109,6 +112,50 @@ function CodeReviewDetails({ review, onClose }) {
   </Drawer>;
 }
 
+export function BuildValidationResults({ systemId, run, ...props }) {
+  const running = ["queued", "running"].includes(run?.status);
+  useRunProgress(systemId, running ? run.id : null);
+  const activity = useGetBuildTaskActivityQuery(systemId, {
+    skip: props.historical,
+    pollingInterval: running ? 2500 : 0,
+    skipPollingIfUnfocused: true,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+    refetchOnMountOrArgChange: true,
+  });
+  const [selection, setSelection] = useState(null);
+  const tasks = (activity.currentData?.tasks ?? []).filter((task) => task.artifact_id);
+  const blocked = tasks.findLast((task) => ["needs_attention", "awaiting_repair", "stopped"].includes(task.status));
+  const selected = selection ?? blocked?.task_id ?? (props.value?.checks?.length ? "baseline" : tasks.at(-1)?.task_id);
+  const task = tasks.find((item) => item.task_id === selected);
+  const evidence = useGetBuildTaskEvidenceQuery({ systemId, artifactId: task?.artifact_id }, { skip: !task });
+  if (props.historical) return <BuildChecksReview {...props} running={false} />;
+  if (activity.isError && !activity.currentData) return <section className="card p-5" role="alert">
+    <p className="text-sm">Could not load task validation results.</p>
+    <button type="button" className="btn btn--secondary btn--sm mt-3" onClick={activity.refetch}>Retry</button>
+  </section>;
+  if (task && evidence.isError && !evidence.currentData) return <section className="card p-5" role="alert">
+    <p className="text-sm">Could not load the saved checks for {task.task_id}.</p>
+    <button type="button" className="btn btn--secondary btn--sm mt-3" onClick={evidence.refetch}>Retry</button>
+  </section>;
+  const options = [
+    ...(props.value?.checks?.length ? [{ value: "baseline", label: "Overall build" }] : []),
+    ...tasks.map((item) => ({ value: item.task_id, label: item.task_id, detail: item.title })),
+  ];
+  return <div className="space-y-4">
+    {!!options.length && <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0"><h3 className="type-section-title">Validation results</h3>
+        {task && <p className="type-subtitle mt-1">{task.title}</p>}</div>
+      <Dropdown field ariaLabel="Validation scope" label={options.find((item) => item.value === selected)?.label ?? "Choose task"}
+        selected={selected} items={options.map((item) => ({ id: item.value, label: item.label, detail: item.detail, onSelect: () => setSelection(item.value) }))} />
+    </div>}
+    <BuildChecksReview {...props} value={task ? evidence.currentData : props.value}
+      loading={Boolean(activity.isLoading || (task ? evidence.isFetching && !evidence.currentData : props.loading))}
+      error={task ? evidence.isError ? "Could not load the saved task checks. Switch tasks or reopen Validation results to try again." : null : props.error}
+      running={running} />
+  </div>;
+}
+
 export default function BuildChecksReview({ value, loading, error, historical = false, revision, running = false }) {
   const [selected, setSelected] = useState(null);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -124,6 +171,7 @@ export default function BuildChecksReview({ value, loading, error, historical = 
       description={running ? "Results will appear after the build saves its first check run." : "There are no recorded check results for this build version."} />
   </section>;
   return <section className="card build-checks-review shrink-0" aria-label="Build check results">
+    <BuildDiagnosisSummary value={value} />
     <header className="build-checks__overview">
       <div className="build-checks__outcome">
         <h3 className="type-section-title">Latest baseline</h3>

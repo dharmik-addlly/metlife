@@ -380,6 +380,11 @@ def acceptance_argv(
     profile: dict, argv: list[str], selected: list[str], *, isolated: bool
 ) -> list[str]:
     """Keep custom selectors and bind the built-in pytest filter to exact names."""
+    if isolated:
+        # Preserve the first concrete failure and write JUnit before subsequent
+        # browser waits exhaust the outer container budget. Partial runs still
+        # fail the native coverage gate and can never authorize delivery.
+        argv = [*argv, "--maxfail=1"]
     filters = profile.get("acceptance_filter_args", [])
     joiner = profile.get("acceptance_filter_joiner", " or ")
     if (

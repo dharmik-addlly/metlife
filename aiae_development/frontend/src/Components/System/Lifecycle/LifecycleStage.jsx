@@ -16,7 +16,7 @@ import Dropdown from "../../../util/Dropdown";
 import EmptyState from "../../../util/EmptyState";
 import LiveBuildTasks from "../Build/LiveBuildTasks";
 import BuildViewTabs from "../Build/BuildViewTabs";
-import BuildChecksReview from "../Build/BuildChecksReview";
+import { BuildValidationResults } from "../Build/BuildChecksReview";
 import LiveHandover from "../Handover/LiveHandover";
 import { selectAuthUser } from "../../../features/auth/authSlice";
 import { getErrorMessage, unwrapApi } from "../../../features/auth/authUtils";
@@ -511,7 +511,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           (isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled")) ||
           (isHandover && approved && build) || latestArtifact) && <>
         {buildingHere && editable &&
-          <button type="button" className="btn btn--secondary" disabled={cancellingRun.isLoading} onClick={stop}>Stop Build</button>}
+          <button type="button" className="btn btn--secondary" disabled={cancellingRun.isLoading || Boolean(latest?.cancel_requested_at)} onClick={stop}>
+            {cancellingRun.isLoading || latest?.cancel_requested_at ? "Stopping build…" : "Stop Build"}
+          </button>}
         {isHandover && approved && build && <a className="btn btn--primary"
           href={`${previewBase}${base}/builds/${build.artifact_id}/handover.zip`}>Download complete ZIP</a>}
         {latestArtifact && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
@@ -659,7 +661,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         <div id={`${buildTabsId}-panel-${buildDetail}`} role="tabpanel" aria-labelledby={`${buildTabsId}-tab-${buildDetail}`}
           tabIndex={-1} className={`min-w-0 ${["activity", "checks"].includes(buildDetail) ? "flex min-h-0 flex-1 flex-col" : ""}`}>
           {buildDetail === "checks" ? <div className="flex min-h-0 flex-1 flex-col">
-            <BuildChecksReview key={artifactId ?? "pending"} value={saved?.data} loading={Boolean(artifact && !saved)}
+            <BuildValidationResults systemId={system.id} run={state.runs.find(isBuildExecution)} key={artifactId ?? "pending"} value={saved?.data} loading={Boolean(artifact && !saved)}
               error={saved?.error} historical={historical} revision={artifact?.revision} running={workingHere} />
           </div> : showBuildTasks ? <LiveBuildTasks systemId={system.id} run={state.runs.find(isBuildExecution)} candidate={saved?.data}
             showActivity={buildDetail === "activity"} failureMessage={buildRecovery ? undefined : buildFailureMessage}

@@ -13,6 +13,7 @@ import StatusIndicator from "../../../util/StatusIndicator";
 import { LoaderStatus, Spinner } from "../../../util/Loader";
 import CodeReview from "./CodeReview";
 import { describeRun, isActiveRun } from "../Lifecycle/stages";
+import useRunProgress from "../../../features/context/useRunProgress";
 
 const statuses = {
   not_started: { label: "Not started" },
@@ -63,6 +64,25 @@ export function CheckLogOutput({ check }) {
   </pre>;
 }
 
+export function BuildDiagnosisSummary({ value }) {
+  const diagnosis = value?.diagnoses?.at(-1);
+  if (!diagnosis) return null;
+  return <section className="rounded-ctl border border-line bg-surface p-5" aria-label="Saved failure diagnosis">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h3 className="type-section-title">Why validation stopped</h3>
+      <StatusIndicator status="needs-attention" label={`${diagnosis.category === "environment" ? "Environment" : diagnosis.category === "verification" ? "Acceptance tests" : diagnosis.category === "application" ? "Application" : "Execution"} needs attention`} />
+    </div>
+    <p className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-ink-2">{diagnosis.explanation}</p>
+    <h4 className="mt-4 text-sm font-semibold text-ink">Next step</h4>
+    <p className="mt-1 text-sm leading-6 text-ink-2">Review the recorded evidence and correct the reported issue before selecting Retry Build. Completed tasks are retained.</p>
+    {!!diagnosis.affected_paths?.length && <p className="mt-3 break-words font-mono text-xs text-ink-3">{diagnosis.affected_paths.join(", ")}</p>}
+    {diagnosis.evidence && <details className="mt-4 border-t border-line pt-3">
+      <summary className="cursor-pointer text-sm font-medium text-ink">Diagnostic evidence</summary>
+      <p className="mt-2 whitespace-pre-line break-words text-sm leading-6 text-ink-2">{diagnosis.evidence}</p>
+    </details>}
+  </section>;
+}
+
 function BuildTaskDetail({ systemId, task, artifactId = task.artifact_id, onClose }) {
   const evidence = useGetBuildTaskEvidenceQuery({ systemId, artifactId }, {
     skip: !artifactId,
@@ -75,6 +95,7 @@ function BuildTaskDetail({ systemId, task, artifactId = task.artifact_id, onClos
     (task.status !== "completed" || !task.revision_selected);
   return <Drawer title={task.title} description={`${task.task_id} · ${state.label}`} onClose={onClose}>
     <p className="type-paragraph whitespace-pre-wrap">{task.description}</p>
+    <div className="mt-4"><BuildDiagnosisSummary value={evidence.currentData} /></div>
     {review && <details className="mt-4 rounded-ctl border border-line p-3 text-sm">
       <summary className="cursor-pointer font-semibold">
         {priorDelivery ? "Previously delivered code review" : "Saved code review"} · {review.assessment.verdict === "ready" ? "Passed" :
@@ -187,6 +208,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   const runId = run?.id;
   const runStatus = run?.status;
   const running = Boolean(run && isActiveRun(run));
+  useRunProgress(systemId, running ? runId : null);
   const technicalPause = isTechnicalBuildPause(run);
   const activity = useGetBuildTaskActivityQuery(systemId, {
     pollingInterval: running ? 2500 : 0,

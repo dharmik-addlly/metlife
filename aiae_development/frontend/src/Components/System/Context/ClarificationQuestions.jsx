@@ -18,7 +18,7 @@ import { isUsable } from "../../../util/intake";
 import { isContextReviewRun } from "../Lifecycle/stages";
 import FilePreview from "../FilePreview";
 import { contextProgress } from "./contextProgress";
-import { answerFromDraft, clarificationSourceFiles, readClarificationList, updatedAnswer } from "./clarificationFields";
+import { answerFromDraft, clarificationSourceFiles, hasNoClarificationQuestions, readClarificationList, updatedAnswer } from "./clarificationFields";
 import {
   useCreateAgentRunMutation,
   useLazyGetAgentRunQuery,
@@ -472,7 +472,7 @@ function ClarificationQuestionsContent({
   const busy = Boolean(runId || activeContextRun) || starting || submitting;
   const reviewing = !editable || !editing && (Boolean(batch?.answered) || Boolean(contextDraftId) || Boolean(batch && !canStart));
   const showBatch = batch && !reviewing;
-  const noQuestions = reviewing && Boolean(contextDraftId) && !batch && !loading && !error && !contextFailure;
+  const noQuestions = hasNoClarificationQuestions({ batch, loading, error, contextFailure, contextDraftId, preparingPackage });
   const sourcesChanged = showBatch && files.some(
     (file) => Date.parse(file.uploadedAt) > Date.parse(activeQuestions[0]?.createdAt),
   );

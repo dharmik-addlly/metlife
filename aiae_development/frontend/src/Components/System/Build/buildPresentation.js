@@ -28,6 +28,7 @@ export function buildTaskPercent(tasks) {
 }
 
 export function buildRunStatus(run, candidate, blockedTask, deliveryBlocked, allComplete) {
+  if (run?.status === "running" && run.cancel_requested_at) return { label: "Stopping build…", status: "running" };
   if (run?.status === "queued") {
     return { label: run.current_step === "build_retry_scheduled" ? "Retry scheduled" : "Build queued", status: "running" };
   }
@@ -99,7 +100,7 @@ export function buildActivity(tasks, logs) {
 export function logSeverity(message, { expectedFailure = false, earlierAttempt = false } = {}) {
   if (earlierAttempt) return "neutral";
   const text = String(message ?? "").replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g"), "").trim();
-  if (/^Identifying the source, test or environment failure\b|^Checking that acceptance tests detect\b|^Retrying the saved application after a failed check\b|^Applying a targeted repair from failed checks\b/i.test(text) || /^AIAE_NATIVE_REPORT=/.test(text)) return "neutral";
+  if (/^Identifying the source, test or environment failure\b|^Checking that acceptance tests detect\b|^Retrying the saved application after a failed check\b|^Applying a targeted repair from failed checks\b|^Applying the saved failure diagnosis(?: before checking again)?$/i.test(text) || /^AIAE_NATIVE_REPORT=/.test(text)) return "neutral";
   if (expectedFailure && /\b(?:failed|failures?|AssertionError)\b/i.test(text) && !/\b(?:TimeoutError|ConnectionError|ImportError|ModuleNotFoundError|RuntimeError)\b/.test(text)) return "neutral";
   const meaningful = text.replace(/\b(?:0|no)\s+(?:errors?|failures?|failed|warnings?)\b/gi, "");
   if (/\b(?:unavailable|failed|failure|errors?|exceptions?|traceback|[A-Za-z]+Error|[A-Za-z]+Exception)\b|could not|unable to/i.test(meaningful)) return "error";

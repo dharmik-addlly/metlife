@@ -65,6 +65,7 @@ export const contextApi = baseApi.injectEndpoints({
 
     getBuildTaskActivity: builder.query({
       query: (systemId) => ({ url: `/systems/${systemId}/build/task-activity`, method: "GET" }),
+      providesTags: (result, error, systemId) => [{ type: "Build", id: systemId }],
     }),
 
     getBuildTaskEvidence: builder.query({
@@ -205,7 +206,11 @@ export const contextApi = baseApi.injectEndpoints({
         url: `/systems/${systemId}/agent-runs/${runId}/cancel`,
         method: "POST",
       }),
-      invalidatesTags: (result, error, { runId }) => [{ type: "AgentRun", id: runId }],
+      invalidatesTags: (result, error, { runId, systemId }) => [
+        { type: "AgentRun", id: runId },
+        { type: "Lifecycle", id: systemId },
+        { type: "Build", id: systemId },
+      ],
     }),
 
     getAgentRun: builder.query({

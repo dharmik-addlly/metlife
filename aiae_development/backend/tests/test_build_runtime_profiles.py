@@ -45,6 +45,21 @@ from utils.v1.errors import ConflictError
 
 
 class RuntimeContractTests(unittest.TestCase):
+    def test_isolated_acceptance_stops_at_first_failure_and_keeps_report(self):
+        command = [
+            "python",
+            "-m",
+            "pytest",
+            "/verification",
+            "--junitxml=/reports/acceptance.xml",
+        ]
+        profile = {"acceptance_filter_args": ["-k", "${TEST_NAMES}"]}
+        for selected in ([], ["test_create_lead"]):
+            args = acceptance_argv(profile, command, selected, isolated=True)
+            self.assertIn("--maxfail=1", args)
+            self.assertIn("--junitxml=/reports/acceptance.xml", args)
+        self.assertEqual(acceptance_argv(profile, command, [], isolated=False), command)
+
     def test_custom_acceptance_selectors_keep_their_configured_arguments(self):
         command = ["node", "--test", "/verification/acceptance.js"]
         profile = {

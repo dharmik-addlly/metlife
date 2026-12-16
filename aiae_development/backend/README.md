@@ -20,11 +20,20 @@ cd aiae_development/backend
 cp .env.sample .env
 # Set POSTGRES_PASSWORD in .env to your local PostgreSQL password.
 uv sync --locked
-uv run uvicorn fastapi_application:application --env-file .env --reload --host 127.0.0.1 --port 8000
+uv run uvicorn fastapi_application:application --env-file .env --reload --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 5
 ```
 
 Run Uvicorn from the backend directory because the current imports are relative
 to that directory. Stop the server with `Ctrl+C`.
+
+Keep `--timeout-graceful-shutdown 5` when using your own launch command. Open
+notification and build event streams can otherwise keep the old server waiting
+indefinitely during a reload. The reloader stops accepting requests while it
+waits, so status requests queue and eventually time out. The five-second bound
+lets the old streams close so a replacement server can start; browser event
+streams reconnect and replay saved build progress. Durable builds continue in
+the separate agent worker. Apply this setting once by restarting the API with
+the command above; the worker does not need to be restarted.
 
 ### Run the agent worker
 
