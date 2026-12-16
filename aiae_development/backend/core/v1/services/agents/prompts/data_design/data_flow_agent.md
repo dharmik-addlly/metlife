@@ -29,6 +29,13 @@ For resumable work, show the thread identity, checkpoint write and subsequent re
 - Keep independent arrivals separate until an evidenced matching rule joins them.
   For several independent starts, use one neutral arrival router as a diagram-only construct (`kind: router`)
   with no inputs or outputs. Its transition labels name the triggers.
+- On every path to a protected read, write, or other effect, show the evidenced
+  access preconditions before the effect. For an independent arrival, route through an
+  access decision or state the already-validated access condition on the entry edge,
+  with a denial path for missing or insufficient access. If an operator must sign in,
+  show where their session is checked or already validated. A role label or separate
+  sign-in branch does not guard that arrival. Denial prevents disclosure and the
+  protected effect. A valid existing session need not sign in again.
 - Use an `action` for one continuation, a `decision` for explicit alternatives, and an
   `outcome` for the end of a path. Label an unconditional edge “Continue”. Use
   “Yes” and “No” only when the question makes the choices exhaustive. Add wording

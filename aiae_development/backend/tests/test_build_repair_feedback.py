@@ -8,6 +8,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.build.model_generation import check_feedback, generate_checked
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildCheck
@@ -52,6 +54,7 @@ class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=[
                     SimpleNamespace(output=project()),
                     ProviderUnavailableError("provider_invalid_response"),
+                    ProviderUnavailableError("provider_invalid_response"),
                     SimpleNamespace(output=project()),
                 ]
             )
@@ -67,10 +70,12 @@ class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
         request = replace(
             initial_request(build_evidence()), response_schema=type(project())
         )
-        await generate_checked(provider, request, validate)
+        await generate_checked(provider, request, validate, max_attempts=4)
         final = provider.generate.call_args.args[0]
         self.assertIn("Preserve the exact approved scope", final.system_instruction)
-        self.assertIn("provider", final.messages[-1].text.lower())
+        self.assertEqual(
+            sum("The provider rejected" in msg.text for msg in final.messages), 1
+        )
 
     async def test_unfinished_draft_resumes_with_real_candidate_and_all_corrections(
         self,
@@ -123,11 +128,65 @@ class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
                     }
                 )
             )
-            with self.assertRaises(ProviderUnavailableError):
+            with self.assertRaises(ProviderUnavailableError) as failure:
                 await generate_checked(
                     provider, request, reject, repair_checkpoint=checkpoint
                 )
+            self.assertIsNotNone(failure.exception.rejected_build_checkpoint)
         provider.generate.assert_awaited_once()
+
+    async def test_repeated_review_rejection_keeps_findings_and_retry_identity(self):
+        candidate = project()
+        request = replace(
+            initial_request(build_evidence()), response_schema=type(candidate)
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=SimpleNamespace(output=candidate))
+        )
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="TC-001",
+                    candidate_location="app.py",
+                    status="missing",
+                    explanation="The required outcome is absent.",
+                )
+            ],
+            decision_checks=[],
+            findings=[
+                dict(
+                    item_key="TC-001",
+                    location="app.py",
+                    issue="Missing outcome",
+                    evidence="No code implements the approved outcome.",
+                    correction="Implement the approved outcome.",
+                    severity="material",
+                    confidence="high",
+                )
+            ],
+        )
+
+        async def reject(*_):
+            raise QualityReviewError(review)
+
+        with TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "part.repair.json"
+            identities = []
+            for _ in range(2):
+                with self.assertRaises(QualityReviewError) as failure:
+                    await generate_checked(
+                        provider,
+                        request,
+                        lambda _: None,
+                        review=reject,
+                        repair_checkpoint=checkpoint,
+                    )
+                self.assertEqual(failure.exception.detail, review.model_dump_json())
+                identities.append(failure.exception.rejected_build_checkpoint)
+
+        self.assertIsNotNone(identities[0])
+        self.assertEqual(identities[0], identities[1])
+        self.assertEqual(provider.generate.await_count, 3)
 
     async def test_durable_source_repair_requeues_only_for_new_feedback(self):
         candidate = project()

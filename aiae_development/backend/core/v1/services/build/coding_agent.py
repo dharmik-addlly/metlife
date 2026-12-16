@@ -32,6 +32,7 @@ from core.v1.services.build.coding_contracts import (
 )
 from core.v1.services.build.coding_tools import (
     check_changed_python,
+    read_evidence,
     read_source,
     replace_source_lines,
     search_source,
@@ -61,8 +62,8 @@ class CodingStalled(ConflictError):
 
 
 def coding_progress(session: CodingSession) -> list[bool]:
-    """Count committed source changes and new check outcomes, never read requests."""
-    sources, checks, progress = set(), set(), []
+    """Count source changes, new check outcomes, and newly retrieved evidence."""
+    sources, checks, evidence_pages, progress = set(), set(), set(), []
     for observation in session.observations:
         result = json.loads(observation.observations_json)
         source = observation.source_sha256
@@ -75,8 +76,16 @@ def coding_progress(session: CodingSession) -> list[bool]:
             (source, "command", command["index"], command["exit_code"])
             for command in execution.get("commands", [])
         }
-        progress.append(changed or bool(outcomes - checks))
+        pages = {
+            (page["artifact_id"], page["section"], page["offset"], page["text"])
+            for page in result.get("evidence_reads", [])
+            if page["text"]
+        }
+        progress.append(
+            changed or bool(outcomes - checks) or bool(pages - evidence_pages)
+        )
         checks.update(outcomes)
+        evidence_pages.update(pages)
     return progress
 
 
@@ -101,6 +110,28 @@ def _repeated_source_rejection(session: CodingSession, stalled: int) -> bool:
         )
         for prior in session.observations[-stalled:-1]
     )
+
+
+def _repeated_static_failure(
+    session: CodingSession, stalled: int, static_commands: set[int]
+) -> bool:
+    """Detect repeated lint or type-check failures during a no-progress window."""
+    if stalled < 2:
+        return False
+    failures = set()
+    for observation in session.observations[-stalled:]:
+        execution = json.loads(observation.observations_json).get("execution", {})
+        if execution.get("timed_out"):
+            continue
+        current = {
+            (observation.source_sha256, command["index"], command["exit_code"])
+            for command in execution.get("commands", [])
+            if command["index"] in static_commands and command["exit_code"] > 0
+        }
+        if current & failures:
+            return True
+        failures.update(current)
+    return False
 
 
 def rejected_edit_feedback(journal_path: Path) -> str:
@@ -140,40 +171,71 @@ def inspection_streak(session: CodingSession, source_sha256: str | None) -> int:
     return count
 
 
-def _coding_source(source: AISource) -> AISource:
-    """Keep all design values while dropping JSON formatting from coding inputs."""
+_ON_DEMAND_EVIDENCE = {
+    "data_mapping_feasibility",
+    "data_flow_design",
+    "entity_relationship_design",
+    "synthetic_dataset",
+}
+
+
+def _coding_source(
+    source: AISource, evidence: dict[str, str | dict], *, scoped_task: bool
+) -> AISource:
+    """Preserve full design evidence behind a stable, request-scoped reference."""
     if source.category == "repository_baseline":
         return replace(
             source,
             content="Pinned repository files are available through "
             "the source inventory, reads and searches; inspect relevant files.",
         )
-    if source.category in {
-        "data_mapping_feasibility",
-        "data_flow_design",
-        "entity_relationship_design",
-    } and isinstance(source.content, str):
+    lazy = source.category in _ON_DEMAND_EVIDENCE or (
+        scoped_task and source.category == "implementation_plan"
+    )
+    if lazy and isinstance(source.content, str):
         try:
             design = json.loads(source.content)
         except json.JSONDecodeError:
-            return source  # Older artifacts may be plain-text design documents.
-        compact = json.dumps(design, ensure_ascii=False, separators=(",", ":"))
-        if len(compact) < len(source.content):
-            return replace(source, content=compact)
+            design = source.content
+        # A short artifact costs less inline than an extra discovery turn.
+        if len(source.content) <= 2000:
+            if isinstance(design, dict):
+                compact = json.dumps(design, ensure_ascii=False, separators=(",", ":"))
+                return (
+                    replace(source, content=compact)
+                    if len(compact) < len(source.content)
+                    else source
+                )
+            return source
+        artifact_id = str(source.artifact_id)
+        evidence[artifact_id] = design if isinstance(design, dict) else source.content
+        reference = {
+            "artifact_id": artifact_id,
+            "sha256": hashlib.sha256(source.content.encode()).hexdigest(),
+            "sections": list(design) if isinstance(design, dict) else [],
+            "retrieve_with": "evidence_reads",
+        }
+        return replace(source, content=json.dumps(reference, separators=(",", ":")))
     return source
 
 
-def _coding_request(request: AIRequest) -> AIRequest:
+def _coding_request(request: AIRequest, evidence: dict[str, str | dict]) -> AIRequest:
     """Apply the coding contract and expose repository bytes through tools only."""
     request = coding_context(request)
+    scoped_task = any(
+        source.category == "build_task_scope" for source in request.sources
+    )
     return replace(
         request,
-        sources=tuple(_coding_source(source) for source in request.sources),
+        sources=tuple(
+            _coding_source(source, evidence, scoped_task=scoped_task)
+            for source in request.sources
+        ),
         response_schema=CodingTurn,
         system_instruction=request.system_instruction
         + "\n\n"
         + load_agent_prompt(AgentPromptName.BUILD_CODING_TOOLS),
-        prompt_version=request.prompt_version + "-tools-v3",
+        prompt_version=request.prompt_version + "-tools-v4",
     )
 
 
@@ -225,7 +287,8 @@ async def code_with_tools(
         if journal_path.exists()
         else CodingSession()
     )
-    request = _coding_request(request)
+    evidence: dict[str, str | dict] = {}
+    request = _coding_request(request, evidence)
     if recover_edits:
         request = replace(
             request,
@@ -271,6 +334,11 @@ async def code_with_tools(
         for i, command in enumerate(profile.commands)
         if command.stage not in {"setup", "install", "acceptance"}
     }
+    static_commands = {
+        i
+        for i, command in enumerate(profile.commands)
+        if command.stage in {"lint", "typecheck"}
+    }
     executor_sha = executor_identity()
     inspection_limit = max(2, min(6, settings.AIAE_BUILD_AGENT_STALL_TURNS // 2))
     # Only the live repair workspace can reuse its immediately preceding check.
@@ -286,6 +354,11 @@ async def code_with_tools(
                 raise CodingStalled(
                     "Coding agent repeated rejected edits to the same file on "
                     "unchanged source. Recover using the saved snapshot."
+                )
+            if _repeated_static_failure(session, stalled, static_commands):
+                raise CodingStalled(
+                    "Coding agent repeated static check failures on unchanged source. "
+                    "Recover using the saved source and check results."
                 )
             if stalled >= 2 and all(
                 json.loads(row.observations_json).get("inspection_rejected")
@@ -375,7 +448,7 @@ async def code_with_tools(
             try:
                 if (
                     streak >= inspection_limit
-                    and (turn.reads or turn.searches)
+                    and (turn.reads or turn.searches or turn.evidence_reads)
                     and not (
                         turn.draft
                         or turn.patch
@@ -389,6 +462,10 @@ async def code_with_tools(
                         "Repeated inspection of unchanged source is exhausted; "
                         "patch, run a targeted check, or explain a concrete blocker."
                     )
+                if turn.evidence_reads:
+                    observed["evidence_reads"] = [
+                        read_evidence(evidence, item) for item in turn.evidence_reads
+                    ]
                 if turn.draft is not None:
                     if project is not None:
                         raise ValueError(
@@ -539,6 +616,7 @@ async def code_with_tools(
                 "source": files_hash(project.files) if project else None,
                 "reads": [read.model_dump() for read in turn.reads],
                 "searches": [search.model_dump() for search in turn.searches],
+                "evidence_reads": [item.model_dump() for item in turn.evidence_reads],
                 "commands": turn.commands,
                 "diagnostics": [command.model_dump() for command in turn.diagnostics],
                 "tool_error": observed.get("tool_error"),
@@ -557,7 +635,9 @@ async def code_with_tools(
                 sequence=sequence,
                 source_sha256=files_hash(project.files) if project else None,
                 decision=turn.decision,
-                observations_json=json.dumps(observed),
+                observations_json=json.dumps(
+                    observed, ensure_ascii=False, separators=(",", ":")
+                ),
                 latency_ms=int((perf_counter() - started) * 1000),
                 model_latency_ms=model_latency_ms,
                 rationale=turn.rationale,

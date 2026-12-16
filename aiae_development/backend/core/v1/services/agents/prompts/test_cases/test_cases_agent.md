@@ -17,6 +17,22 @@
 - Requirements define the behavior to prove. Approved mapping, feasibility, flow,
   entity and architecture evidence define the relevant data, constraints and boundaries.
   Preserve unresolved or proposed choices without treating them as approved behavior.
+- Cover distinct binding outcomes stated in the approved requirement even when its
+  scenarios combine them. Link a focused case to an approved scenario of the same
+  requirement whose setup or outcome relies on that rule. Keep its original scenario
+  ID. Use multiple cases for that scenario when the proofs require different setup.
+- When sign-in is required, use standalone mandatory cases to prove that a valid
+  identity obtains a usable session and that protected access without one is denied
+  without disclosure or a state change. Use an authorized test identity and verify
+  session behavior at the evidenced identity boundary independently of downstream
+  role journeys and unresolved provisioning policy. If denial is observable only at
+  a downstream feature, give that denial its own case and state the prerequisite.
+  When a feature-specific case already proves denial at one route, choose a
+  different evidenced protected action for general session coverage when possible.
+- To verify an explicit identifier uniqueness rule, create multiple valid records
+  in the same scope where IDs must be unique. Obtain each assigned ID and assert that
+  all are distinct. Keep any unresolved ID format optional or conditional so the
+  uniqueness proof can run independently.
 - Keep Build acceptance executable in an isolated, short-lived test environment.
   A complete period of real service operation, such as monthly availability, is a
   post-deployment measurement. When an approved scenario explicitly requires it,
@@ -26,7 +42,12 @@
   measurement with brief health probes, fabricated telemetry, or fixture results.
   Apply the same rule when a latency or load target requires deployment telemetry
   or an approved operational load profile that the isolated Build does not have.
-  Do not assume that a proposed monitoring integration is available to Build.
+  Apply it to live infrastructure verification as well, including provisioned
+  networking, workload identity, secret retrieval, ingress and telemetry ingestion.
+  A deployment target in the design does not make that environment available to Build.
+  Test application-owned log emission and redaction locally with captured output
+  or runner-verified developer results. Test transport and collection in the deployed
+  environment. Do not require deployed monitoring for the local application proof.
   Keep independent application behavior checks executable in Build.
 
 ## Write each case
@@ -75,6 +96,8 @@ decisions do not belong in this output.
   call APIs, inspect source, mock responses or simulate a server fault. Keep the
   complete automated steps and expectations separately. Technical cases have no
   business UAT view. A draft UAT view never claims business sign-off or execution.
+  If the approved case requires surviving a browser refresh, put the reload and
+  same-record observation in the executable steps as well as the business view.
 
 For evidenced restart or replay behavior, use the approved flow and ER recovery
 records to choose an interruption point, capture the business and workflow

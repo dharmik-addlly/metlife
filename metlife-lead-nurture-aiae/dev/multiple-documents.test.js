@@ -61,7 +61,7 @@ test('multiple intake documents survive adding, removing, samples and system cre
       sources: sys.context.sources.map(s => s.name), creatorSaved: sys.createdBy === A.ctx().session.userId,
       ownerSaved: sys.ownerName === 'Meera Kapoor' && !sys.ownerId };
   })()`;
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9339', '--wait', '700', '--eval', expression,
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--acknowledge-setup', '--port', '9339', '--wait', '700', '--eval', expression,
     'new-system.html?step=start&u=1'],
     { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   assert.equal(run.status, 0, run.stdout + run.stderr);

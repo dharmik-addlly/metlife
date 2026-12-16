@@ -5,7 +5,11 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
+from config.v1.build_config import (
+    FULLSTACK_BUILD_IMAGE,
+    RUNTIME_PROFILES_DIR,
+    BuildConfig,
+)
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.native_contract import executed_acceptance_names
 from core.v1.services.build.runner import DockerBuildRunner, image_identity
@@ -51,7 +55,7 @@ class WebRuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
             provider, initial_request(build_evidence()), settings, None
         )
         self.assertEqual(selected.id, "react-fastapi")
-        self.assertEqual(selected.image, "aiae-react-fastapi:build")
+        self.assertEqual(selected.image, FULLSTACK_BUILD_IMAGE)
         self.assertTrue(
             any(command.stage == "typecheck" for command in selected.commands)
         )

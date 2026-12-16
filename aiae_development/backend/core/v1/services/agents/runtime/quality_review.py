@@ -29,6 +29,10 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     AISource,
 )
+from core.v1.services.agents.runtime.decision_evidence import (
+    answered_question_keys,
+    question_key,
+)
 from core.v1.services.agents.runtime.quality_review_models import (
     ArtifactQualityReview,
     ReviewFinding,
@@ -122,8 +126,70 @@ def _candidate_locations(value: object) -> dict[str, object]:
     return locations
 
 
+def _check_repeated_open_questions(request: AIRequest, output: BaseModel) -> None:
+    """Require an existing reply to be applied or narrowed to the unresolved detail."""
+    answered = answered_question_keys(request.messages)
+    if not answered:
+        return
+    repeated = {}
+    for path, value in _candidate_locations(output.model_dump()).items():
+        if not path.startswith("/"):
+            continue
+        field = path.rsplit("/", 1)[-1]
+        if field in {
+            "blockers",
+            "open_questions",
+            "open_decisions",
+            "unresolved_decisions",
+            "unresolved_questions",
+            "unresolved_inputs",
+        } and isinstance(value, list):
+            repeated.update(
+                (f"{path}/{index}", item)
+                for index, item in enumerate(value)
+                if isinstance(item, str) and question_key(item) in answered
+            )
+        elif isinstance(value, dict) and value.get("classification") == "open_item":
+            item = value.get("text")
+            if isinstance(item, str) and question_key(item) in answered:
+                repeated[f"{path}/text"] = item
+    if repeated:
+        raise QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence=f"Recorded project reply to {question}",
+                        candidate_location=location,
+                        status="conflict",
+                        explanation="The candidate repeats the original question.",
+                    )
+                    for location, question in repeated.items()
+                ],
+                decision_checks=[],
+                findings=[
+                    ReviewFinding(
+                        location=location,
+                        evidence=question,
+                        issue="A saved reply exists for this repeated question.",
+                        correction=(
+                            "Apply the supported answer. If a detail is still missing "
+                            "or conflicts with evidence, ask for that detail only."
+                        ),
+                        severity="material",
+                        confidence="high",
+                    )
+                    for location, question in repeated.items()
+                ],
+            )
+        )
+
+
 def _candidate_pointer(location: str) -> str:
-    """Normalize simple absolute or relative indexed paths to JSON Pointer."""
+    """Normalize pointer fragments and simple indexed paths to JSON Pointer."""
+    if location.startswith("candidate-for-review.json#/"):
+        location = location.removeprefix("candidate-for-review.json")
+    if location.startswith("#/"):
+        return location[1:]
     path = (
         "$." + location
         if "[" in location and re.match(r"^[A-Za-z_]", location)
@@ -135,8 +201,9 @@ def _candidate_pointer(location: str) -> str:
     return "/" + "/".join(field or index for field, index in parts)
 
 
-_CASE_SELECTOR = re.compile(
-    r"""\$\.cases\[\?\(@\.case_id\s*==\s*(?P<quote>['"])(?P<case_id>TC-[0-9]+)(?P=quote)\)\]"""
+_ITEM_SELECTOR = re.compile(
+    r"""\$\.(?P<array>cases|stories|requirements)\[\?\(@\.(?P<field>case_id|requirement_id)"""
+    r"""\s*==\s*(?P<quote>['"])(?P<item_id>(?:TC|REQ)-[0-9]+)(?P=quote)\)\]"""
     r"(?P<tail>(?:\.[A-Za-z_][A-Za-z0-9_]*|\[(?:0|[1-9][0-9]*)\])*)"
 )
 
@@ -151,23 +218,41 @@ def _quote_location(
     needle = " ".join(quote.split())
     if not needle:
         return None
-    if selector := _CASE_SELECTOR.fullmatch(location):
-        cases = locations.get("/cases")
+    if selector := _ITEM_SELECTOR.fullmatch(location):
+        array = selector["array"]
+        field, prefix = (
+            ("case_id", "TC-") if array == "cases" else ("requirement_id", "REQ-")
+        )
+        if selector["field"] != field or not selector["item_id"].startswith(prefix):
+            return None
+        items = locations.get(f"/{array}")
         indices = [
             index
-            for index, case in enumerate(cases if isinstance(cases, list) else [])
-            if isinstance(case, dict) and case.get("case_id") == selector["case_id"]
+            for index, item in enumerate(items if isinstance(items, list) else [])
+            if isinstance(item, dict) and item.get(field) == selector["item_id"]
         ]
         if len(indices) != 1:
             return None
-        location = _candidate_pointer(f"$.cases[{indices[0]}]{selector['tail']}")
-    requirement, _, field = location.partition("/")
-    if field and re.fullmatch(r"REQ-[0-9]+", requirement):
-        item = locations.get(requirement)
-        for root, value in locations.items():
-            if value is item and re.fullmatch(r"/requirements/[0-9]+", root):
-                location = f"{root}/{field}"
-                break
+        location = _candidate_pointer(f"$.{array}[{indices[0]}]{selector['tail']}")
+    if location not in locations and (
+        alias := re.fullmatch(r"((?:REQ|TC)-[0-9]+(?:-SC-[0-9]+)?)([./].+)", location)
+    ):
+        item = locations.get(alias[1])
+        if isinstance(item, dict):
+            suffix = alias[2]
+            pointer = (
+                _candidate_pointer(f"${suffix}") if suffix.startswith(".") else suffix
+            )
+            root = next(
+                (
+                    path
+                    for path, value in locations.items()
+                    if path.startswith("/") and value is item
+                ),
+                None,
+            )
+            if root is not None and pointer.startswith("/"):
+                location = root + pointer
     claimed = locations.get(location)
     quoted_at_claim = any(
         needle in " ".join(text.split()) for text in _text_values(claimed)
@@ -293,6 +378,7 @@ async def review_artifact(
     storage: ArtifactStorage | None = None,
 ) -> AIResult:
     """Run one complete evidence comparison and identify repairable item findings."""
+    _check_repeated_open_questions(request, output)
     started = perf_counter()
     candidate = output.model_dump_json()
     inventory = (
@@ -510,7 +596,8 @@ async def review_artifact(
         except (ProviderUnavailableError, ValidationError) as exc:
             if not retry_invalid_response or (
                 isinstance(exc, ProviderUnavailableError)
-                and exc.error_code != "provider_invalid_response"
+                and exc.error_code
+                not in {"provider_invalid_response", "provider_output_truncated"}
             ):
                 raise
             if isinstance(exc, ValidationError):
@@ -520,6 +607,10 @@ async def review_artifact(
                 )
             else:
                 detail = getattr(exc, "detail", "")
+                if exc.error_code == "provider_output_truncated":
+                    detail = render_prompt(
+                        "shared/quality_review_messages", "complete_truncated_review"
+                    )
             schema_issues = (
                 [
                     {
@@ -529,7 +620,7 @@ async def review_artifact(
                     for error in exc.errors(include_input=False, include_url=False)[:12]
                 ]
                 if isinstance(exc, ValidationError)
-                else [{"code": "provider_invalid_response"}]
+                else [{"code": exc.error_code}]
             )
             diagnostic = {"attempt": attempt + 1, "issues": schema_issues}
             diagnostics["attempts"].append(diagnostic)

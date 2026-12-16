@@ -119,6 +119,16 @@ class AgentRunWorkerState:
             run = await AgentRunStore.lock(session, run_id)
             self._require_live_lease(run)
             assert run is not None
+            message = "Your request is complete"
+            if waiting:
+                awaiting_review = (run.current_step or "").endswith("approval")
+                message = (
+                    "Ready for your approval"
+                    if awaiting_review
+                    else "Your input is needed"
+                )
+            elif run.current_step == "source_already_covered":
+                message = run.current_message
             await AgentRunStore.append(
                 session,
                 run,
@@ -127,13 +137,7 @@ class AgentRunWorkerState:
                     "system_id": str(run.system_id),
                     "run_id": str(run.id),
                     "status": status,
-                    "message": (
-                        "Your input is needed"
-                        if waiting
-                        else run.current_message
-                        if run.current_step == "source_already_covered"
-                        else "Your request is complete"
-                    ),
+                    "message": message,
                 },
             )
             await AgentRunStore.finish(session, run, status)
@@ -228,19 +232,20 @@ class AgentRunWorkerState:
                 run.action != "decide_build"
                 or await recorded_build_revision(session, run) is not None
             )
-            if is_build and isinstance(error, ConversationBusyError):
-                retries = await _scheduled_retries(session, run.id, "build_resumed")
-                if retries < _AUTOMATIC_RETRY_LIMIT:
-                    delay = uniform(1, 2) * (2**retries)
-                    await AgentRunStore.requeue(
-                        session,
-                        run,
-                        "build_resumed",
-                        "Waiting for the previous worker to release the build.",
-                        eligible_at=datetime.now(UTC) + timedelta(seconds=delay),
-                    )
-                    await session.commit()
-                    return
+            if isinstance(error, ConversationBusyError):
+                # The lock rejected this attempt before it performed any model work.
+                event = "build_resumed" if is_build else "conversation_retry_scheduled"
+                retries = await _scheduled_retries(session, run.id, event)
+                delay = uniform(1, 2) * (2 ** min(retries, 4))
+                await AgentRunStore.requeue(
+                    session,
+                    run,
+                    event,
+                    "Continuing once the current conversation work finishes.",
+                    eligible_at=datetime.now(UTC) + timedelta(seconds=delay),
+                )
+                await session.commit()
+                return
             if is_build and isinstance(error, BuildDecisionRequired):
                 from core.v1.services.build.decisions import build_answer_messages
 
@@ -285,6 +290,11 @@ class AgentRunWorkerState:
             repair_key = candidate_key = None
             if isinstance(error, BuildChecksFailedError):
                 repair_key, candidate_key = error.repair_key, error.candidate_key
+            elif (
+                isinstance(error, ProviderUnavailableError)
+                and error.rejected_build_checkpoint is not None
+            ):
+                repair_key, candidate_key = error.rejected_build_checkpoint
             provider_retry = isinstance(error, ProviderUnavailableError) and (
                 error.recoverable
                 or error.error_code
@@ -345,7 +355,7 @@ class AgentRunWorkerState:
                         session,
                         run,
                         "build_retry_scheduled",
-                        "AIAE is continuing the build from the saved checks."
+                        "AIAE is continuing the build from saved work."
                         if repair_key
                         else "AIAE is retrying the build.",
                         error_code=error_code,

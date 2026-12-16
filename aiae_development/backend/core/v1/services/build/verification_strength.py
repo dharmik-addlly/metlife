@@ -169,6 +169,10 @@ async def assess_verification(
     previous: BuildBundle | None = None,
 ) -> list[VerificationExperiment]:
     """Require actual mapped assertion failures; crashes never establish sensitivity."""
+    if not suite.cases:
+        # Documentation and deployment tasks can have only deferred cases.
+        # Their cumulative native checks still run before this assessment.
+        return []
     request = replace(
         request,
         sources=tuple(

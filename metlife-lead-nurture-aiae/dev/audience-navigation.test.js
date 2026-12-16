@@ -27,7 +27,7 @@ const inspect=`(() => {
     tabs:[...document.querySelectorAll('a.s-rail__sub[data-stage]')]
       .filter(e=>{const stage=A.stage(e.dataset.stage);return stage.page===c.pageKey&&stage.views.length>1;})
       .map(e=>new URL(e.href).searchParams.get('view')),
-    artifacts:[...new Set([...document.querySelectorAll('.delivery-artifacts [data-kind]')].map(e=>e.dataset.kind))],
+    artifacts:[...new Set([...document.querySelectorAll('.uat-responses-page [data-kind]')].map(e=>e.dataset.kind))],
     forbidden:[...document.querySelectorAll('a[href]')].filter(visible).filter(e=>{
       const u=new URL(e.href),page=u.pathname.split('/').pop().replace('.html','');
       return u.origin===location.origin&&(A.PAGES[page]||A.stageByPage(page))&&!A.tour.allows(page,Object.fromEntries(u.searchParams),c);
@@ -136,8 +136,8 @@ test('every downstream handoff waits for its own signoff in both markets',()=>{
   }
   const rows=browser(cases.map(c=>route(c.review,c.track,c.market)+'&approvalControl='+c.control),`(async()=>{
     const A=AIAE,list=A.tour.trackSteps(),review=list.find(s=>s.id===A.tour.activeStep().id),handoff=list[list.indexOf(review)+1];
-    const before=localStorage.getItem(A.store.key),calls=[],events=[],original=A.ui.advanceAfterApproval;
-    A.ui.advanceAfterApproval=(ctx,gate)=>{events.push(gate);return original(ctx,gate);};
+    const before=localStorage.getItem(A.store.key),calls=[],events=[],original=A.ui.finishApproval;
+    A.ui.finishApproval=(ctx,gate)=>{events.push(gate);return original(ctx,gate);};
     A.nav.go=(page,params)=>calls.push({page,params});
     const action=document.querySelector('main [data-action="'+handoff.approvalAction+'"]'),button=document.querySelector('.s-tour__foot [data-action="tour-next"]');
     const beforeState={popup:!!document.querySelector('[data-tour="team-handoff"]'),disabled:action?.disabled,action:!!action,label:button.textContent.trim(),gate:A.ctx().sys.gates[handoff.afterApproval].status};
@@ -187,7 +187,7 @@ test('Business design handoff follows an explicit requirements demo approval',()
     decision:document.querySelector('[data-tour="decision-bar"]').textContent,
     approveButtons:document.querySelectorAll('main [data-action="signoff-approve"]').length
   }))()`,9995);
-  approved.forEach(r=>{assert.equal(r.popup,true);assert.equal(r.gate,'approved');assert.ok(r.header.includes('Approved'));assert.ok(r.decision.includes('Approved'));assert.equal(r.approveButtons,0);});
+  approved.forEach(r=>{assert.equal(r.popup,true);assert.equal(r.gate,'approved');assert.ok(r.header.includes('Approved'));assert.match(r.decision,/approved/i,JSON.stringify(r));assert.equal(r.approveButtons,0);});
   const [stale]=browser([route(handoff,'business').replace('at=requirements.approved','at=requirements.review')],`(async()=>{
     for(let i=0;i<60&&AIAE.tour.activeStep()?.id!=='T28';i++)await new Promise(r=>setTimeout(r,50));
     return {id:AIAE.tour.activeStep()?.id,popup:!!document.querySelector('[data-tour="team-handoff"]'),gate:AIAE.ctx().sys.gates.requirements.status};
@@ -273,9 +273,9 @@ test('every owner tour stop opens with only owned navigation in both markets',()
     assert.equal(r.track,c.track);
     assert.deepEqual(r.forbidden,[]);
     if(c.track==='business'&&r.rail.length) assert.deepEqual(r.rail,['context','requirements','prototype','test']);
-    if(c.track==='qa'&&r.page==='data') assert.deepEqual(r.tabs,['flow','model']);
-    if(c.track==='business'&&r.page==='test') assert.deepEqual(r.artifacts,['documents','prototype','uat']);
-    if(c.track==='qa'&&r.page==='test'&&r.view==='handover') assert.deepEqual(r.artifacts,['data','evidence','prototype','uat']);
+    if(c.track==='qa'&&r.page==='data') assert.deepEqual(r.tabs,['model','flow']);
+    if(c.track==='business'&&r.page==='test') assert.deepEqual(r.artifacts,['uat','documents','prototype']);
+    if(c.track==='qa'&&r.page==='test'&&r.view==='handover') assert.deepEqual(r.artifacts,['uat','data','evidence','prototype']);
     if(c.market==='JP'&&c.track==='technical'&&r.page==='prototype') assert.deepEqual(r.screens,['agents']);
   });
 });
@@ -292,8 +292,8 @@ test('direct links, closed guides, full-tour restoration and mobile navigation r
   assert.equal(rows[0].page,'context');
   assert.equal(rows[0].track,'business');
   assert.equal(rows[1].page,'data');
-  assert.equal(rows[1].view,'flow');
-  assert.deepEqual(rows[2].artifacts,['documents','prototype','uat']);
+  assert.equal(rows[1].view,'model');
+  assert.deepEqual(rows[2].artifacts,['uat','documents','prototype']);
   assert.equal(rows[3].artifacts.length,6);
   assert.ok(rows[3].rail.includes('build'));
   for(const row of rows) assert.deepEqual(row.forbidden,[]);
@@ -302,23 +302,23 @@ test('direct links, closed guides, full-tour restoration and mobile navigation r
 test('switching audience refreshes an inactive guide and its embedded preview',()=>{
   const [r]=browser([route(A.registry.tourSteps.find(s=>s.id==='T56H'),'business')],`(async()=>{
     const A=AIAE,delay=ms=>new Promise(r=>setTimeout(r,ms));
+    const artifacts=()=>[...document.querySelectorAll('.uat-responses-page [data-action="delivery-artifact-preview"]')].map(e=>e.dataset.kind);
     A.store.get().session.tour.active=false;
     A.tour.setTrack('full');
-    const full=[...document.querySelectorAll('.delivery-artifacts [data-kind]')].map(e=>e.dataset.kind);
+    const full=artifacts();
     A.tour.setTrack('qa');
-    const qa=[...document.querySelectorAll('.delivery-artifacts [data-kind]')].map(e=>e.dataset.kind);
+    const qa=artifacts();
     document.querySelector('[data-action="delivery-artifact-preview"][data-kind="prototype"]').click();
     const frame=document.querySelector('dialog iframe');
     for(let i=0;i<100&&!frame?.contentDocument?.querySelector('.jp-product');i++)await delay(80);
     const screens=[...frame.contentDocument.querySelectorAll('[data-action="jp-pick"] option')].map(e=>e.value);
     document.querySelector('dialog [data-action="close-overlay"]').click();
-    const menu=document.querySelector('[data-action="shell-sys-menu"]');menu.click();
-    const unwanted=[...document.querySelectorAll('.c-menu a[href]')].filter(e=>e.getClientRects().length&&/settings/.test(new URL(e.href).searchParams.get('view')||'')).length;
+    const unwanted=[...document.querySelectorAll('.s-sysheader__end a[href]')].filter(e=>e.getClientRects().length&&new URL(e.href).searchParams.get('view')==='settings').length;
     return {full,qa,screens,track:new URL(frame.src).searchParams.get('track'),unwanted};
   })()`,9972);
   assert.equal(r.full.length,6);
-  assert.deepEqual(r.qa,['data','evidence','prototype','uat']);
-  assert.deepEqual(r.screens,['consent','applications','scope']);
+  assert.deepEqual(r.qa,['uat','data','evidence','prototype']);
+  for (const screen of ['login','consent','applications','settings']) assert.ok(r.screens.includes(screen), screen);
   assert.equal(r.track,'qa');
   assert.equal(r.unwanted,0);
 });

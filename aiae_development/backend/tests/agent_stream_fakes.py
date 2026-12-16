@@ -146,7 +146,8 @@ class AgentStreamApiCase(unittest.IsolatedAsyncioTestCase):
 
         self.app.include_router(router, prefix="/systems")
         self.app.dependency_overrides[get_current_principal] = lambda: self.principal
-        self.app.dependency_overrides[get_db] = lambda: object()
+        self.session = SimpleNamespace(rollback=AsyncMock())
+        self.app.dependency_overrides[get_db] = lambda: self.session
         self.app.dependency_overrides[get_agent_stream_provider] = lambda: object()
         self.app.dependency_overrides[get_artifact_storage] = lambda: object()
 

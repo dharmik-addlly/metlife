@@ -171,7 +171,16 @@ def attach_data_design_workflow(builder: StateGraph) -> None:
     for step, agent, gate in entries:
         builder.add_node(f"data_{step.value}_agent", agent)
         builder.add_node(f"data_{step.value}_gate", gate)
-        builder.add_edge(f"data_{step.value}_agent", f"data_{step.value}_gate")
+        if step is DataDesignStep.MODEL:
+            builder.add_conditional_edges(
+                "data_model_agent",
+                lambda state: (
+                    "repair" if state["phase"] == "data_mapping_repair" else "review"
+                ),
+                {"repair": "data_mapping_agent", "review": "data_model_gate"},
+            )
+        else:
+            builder.add_edge(f"data_{step.value}_agent", f"data_{step.value}_gate")
         next_node = (
             f"data_{_NEXT[step].value}_agent" if step in _NEXT else "architecture_agent"
         )

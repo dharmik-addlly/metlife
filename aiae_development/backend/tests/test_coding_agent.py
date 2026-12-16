@@ -7,18 +7,23 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
-from core.v1.services.build.coding_agent import code_with_tools
+from core.v1.services.build.coding_agent import code_with_tools, coding_progress
 from core.v1.services.build.coding_contracts import (
+    CodingObservation,
+    CodingSession,
     CodingTurn,
+    EvidenceRead,
     SourceLineEdit,
     SourceRead,
     SourceSearch,
 )
 from core.v1.services.build.coding_tools import (
     check_changed_python,
+    read_evidence,
     read_source,
     search_source,
     tool_context,
@@ -36,6 +41,30 @@ from utils.v1.errors import ConflictError
 
 
 class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
+    def test_distinct_evidence_pages_count_as_discovery_but_repeats_do_not(self):
+        page = {
+            "artifact_id": "flow",
+            "section": "steps",
+            "offset": 0,
+            "text": "Approve",
+        }
+        observations = [
+            CodingObservation(
+                sequence=index,
+                decision="continue",
+                source_sha256=None,
+                latency_ms=1,
+                observations_json=json.dumps({"evidence_reads": [item]}),
+            )
+            for index, item in enumerate(
+                [page, page, {**page, "offset": 6000, "text": "Resume"}]
+            )
+        ]
+        self.assertEqual(
+            coding_progress(CodingSession(observations=observations)),
+            [True, False, True],
+        )
+
     def test_large_tool_context_is_explicitly_cropped_without_losing_status(self):
         data = {
             "reads": [{"text": "x" * 18000, "truncated": False} for _ in range(12)],
@@ -264,6 +293,39 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(item["observations"], json.loads(first["observations_json"]))
         self.assertNotIn("model_latency_ms", item)
         self.assertEqual(context["successful_developer_commands"], self.indices)
+
+    async def test_coder_requests_only_the_relevant_section_of_large_evidence(self):
+        source = replace(
+            self.request.sources[0],
+            artifact_id=uuid4(),
+            category="data_flow_design",
+            content=json.dumps(
+                {"active_flow": ["承認", "Write once"], "unrelated": "x" * 8000}
+            ),
+        )
+        key = str(source.artifact_id)
+        self.request = replace(self.request, sources=(*self.request.sources, source))
+        _, provider, _ = await self.run_agent(
+            [
+                self.turn(
+                    evidence_reads=[
+                        EvidenceRead(artifact_id=key, section="active_flow")
+                    ]
+                ),
+                CodingTurn(
+                    decision="finish",
+                    rationale="Verify the mapped flow",
+                    commands=self.indices,
+                ),
+            ]
+        )
+        reference = json.loads(provider.requests[0].sources[-1].content)
+        self.assertEqual(reference["sections"], ["active_flow", "unrelated"])
+        self.assertNotIn("Write once", provider.requests[0].sources[-1].content)
+        self.assertIn("Write once", provider.requests[1].messages[-1].text)
+        self.assertNotIn("x" * 100, provider.requests[1].messages[-1].text)
+        with self.assertRaisesRegex(ValueError, "approved artifact ID"):
+            read_evidence({key: source.content}, EvidenceRead(artifact_id=str(uuid4())))
 
     async def test_old_successful_checks_outlive_the_prompt_history(self):
         self.source.files[0].content = "\n".join(
@@ -749,6 +811,27 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.result = failure
         with self.assertRaisesRegex(ConflictError, "without progress"):
             await self.run_agent([self.turn(commands=[self.index]) for _ in range(5)])
+        self.assertEqual(count, 3)
+
+    async def test_alternating_reads_and_static_check_failures_trigger_repair(self):
+        count = 0
+        original = self.result
+
+        def failure(value, indices, timeout):
+            nonlocal count
+            count += 1
+            result = original(value, indices, timeout)
+            result.update(
+                exit_code=1, output="Static validation rejected current source"
+            )
+            result["commands"][0]["exit_code"] = 1
+            return result
+
+        self.result = failure
+        check = self.turn(commands=[self.index])
+        inspect = self.turn(reads=[SourceRead(path=self.source.files[0].path)])
+        with self.assertRaisesRegex(ConflictError, "repeated static check failures"):
+            await self.run_agent([check, inspect] * 5)
         self.assertEqual(count, 3)
 
     async def test_edit_recovery_reuses_the_last_passing_batch_after_inspection(self):

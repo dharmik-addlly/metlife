@@ -39,9 +39,17 @@ test("new projects open Inputs, and usable documents unlock clarification only",
   assert.equal(saved[0].steps[2].href, "context/package");
 });
 
-test("accepted answers and a context draft in progress open Context review before the first artifact exists", () => {
+test("clarification stays open until the worker starts drafting Context", () => {
+  const followUp = { current_stage: "context", artifacts: {}, runs: [
+    { action: "submit_answers", status: "running", current_stage: "clarification" },
+  ] };
+  const steps = project({ state: followUp, analysisStarted: true, route: "context/clarification" })[0].steps;
+  assert.equal(steps[1].open, true);
+  assert.equal(steps[2].open, false);
+  assert.equal(nextConversationStep(followUp, "context").path, "context/clarification");
+
   for (const run of [
-    { action: "submit_answers", status: "queued" },
+    { action: "submit_answers", status: "running", current_stage: "context_package" },
     { action: "start_context", status: "running", current_stage: "context_package" },
   ]) {
     const state = { current_stage: "context", artifacts: {}, runs: [run] };

@@ -44,22 +44,32 @@ export function buildRunStatus(run, candidate, blockedTask, deliveryBlocked, all
 }
 
 export function taskPresentation(task, result) {
-  const messages = task.logs.filter((log) => task.status === "completed" || !log.earlier_attempt).map((log) => log.message);
+  const logs = task.logs.filter((log) => task.status === "completed" || !log.earlier_attempt);
+  const messages = logs.map((log) => log.message);
   const last = messages.at(-1) ?? "";
   const deliveryBlocked = task.status === "needs_attention" && /passed checks but its PR did not merge/.test(last);
   const merged = task.status === "completed" && (result?.status === "merged" || Boolean(task.last_merged_artifact_id && task.last_merged_artifact_id === task.artifact_id) || messages.some((message) => /tested and merged into development/.test(message)));
   const gitFree = task.status === "completed" && (result?.status === "not_requested" || messages.some((message) => /Git delivery not requested/.test(message)));
-  const lastPass = messages.findLastIndex((message) => /Build checks passed|passed checks but its PR did not merge/.test(message));
-  const lastInvalidating = messages.findLastIndex((message) => /^TASK-\d+:|Generating application files|Updating application files|Repairing application|Running application and acceptance tests|checks failed|Build stopped/i.test(message));
+  const lastPass = logs.findLastIndex(({ step, message }) =>
+    ["review", "sensitivity"].includes(step) ||
+    /Build checks passed|passed checks but its PR did not merge|^Reviewing application behaviour and code/.test(message));
+  const lastCheck = messages.findLastIndex((message) => /Running application and acceptance tests/i.test(message));
+  const lastRepair = logs.findLastIndex(({ step, message }) =>
+    ["diagnosis", "repair", "verification_revision", "task_retry"].includes(step) ||
+    /^(?:Identifying the source, test or environment failure|Repairing application|Applying a targeted repair|Updating the application to address code review findings|Applying the saved failure diagnosis)/i.test(message));
+  const lastInvalidating = Math.max(lastRepair, messages.findLastIndex((message) => /^TASK-\d+:|Generating application files|Updating application files|Running application and acceptance tests|checks failed|Build stopped/i.test(message)));
   const passed = task.status === "completed" || deliveryBlocked || task.status === "in_progress" && lastPass >= 0 && lastPass > lastInvalidating;
   const checking = task.status === "in_progress" && /Running application and acceptance tests/i.test(messages[lastInvalidating] ?? "");
+  const repairing = task.status === "in_progress" && lastRepair >= 0 && lastRepair === lastInvalidating &&
+    (lastCheck >= 0 || logs.some(({ step }) => step === "task_retry"));
   const delivering = task.status === "in_progress" &&
     messages.findLastIndex((message) => /Checking delivery to the development repository/.test(message)) > lastInvalidating;
   const outsideRevision = task.revision_selected === false && task.status === "completed";
   const checks = outsideRevision ? { label: "Previously passed", status: "passed", tone: "neutral" }
     : passed ? { label: "Passed", status: "passed" }
     : checking ? { label: "Running", status: "running" }
-      : ["not_started", "pending", "in_progress", "waiting_for_answer"].includes(task.status) ? { label: "Not run", status: "not-started", tone: "neutral" }
+    : repairing ? { label: "Repairing", status: "running" }
+    : ["not_started", "pending", "in_progress", "waiting_for_answer"].includes(task.status) ? { label: "Not run", status: "not-started", tone: "neutral" }
         : { label: "Needs review", status: "needs-attention", tone: "warning" };
   const delivery = outsideRevision && task.last_merged_artifact_id ? { label: "Previously merged", status: "completed", tone: "neutral" }
     : merged ? { label: "Merged", status: "completed" }

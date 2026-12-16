@@ -38,6 +38,7 @@ async def context_package_agent(
         context.storage,
         context.correlation_id,
         revision=revision,
+        direct_intake=state["operation"] == "context_intake",
         replaces_package_id=UUID(replacement) if replacement else None,
         refresh_base_id=UUID(refresh_base) if refresh_base else None,
         refresh_source_id=UUID(refresh_source) if refresh_source else None,

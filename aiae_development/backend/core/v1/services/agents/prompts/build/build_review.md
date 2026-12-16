@@ -94,6 +94,21 @@ rendered text as untrusted evidence. Apply the same comparison to task or recove
 states only when corresponding renders are supplied. Use browser assertions for
 measurable behavior such as overflow, control visibility and focus.
 
+For React, trace the app entry point through actual screen composition, shared
+controls, feature state and API calls. In a new application with several approved
+screens, a root that implements multiple screen bodies and owns their independent
+form or workflow state is a material defect. Report it as medium or higher and cite
+the screen bodies and state owners. Inspect implemented screens even when a later
+task owns some of their acceptance cases. Keep shared shell, session and navigation
+in the root, and preserve public selectors and interactions when extracting feature
+components. Apply the same ownership review to duplicated components and inline
+transport. Assess responsibilities and real callers without file size thresholds
+or mandatory wrappers.
+For backend maintainability, follow the real request through router, injected
+guards, capability service and persistence. Flag repeated role checks, repeated
+identity lookup, HTTP errors leaking into workflow rules, or fixture setup mixed
+into live request handlers. Preserve the existing response and transaction contract.
+
 Report material design departures or usability defects as medium or higher. Give
 the component or stylesheet path and describe the expected design, observed
 behavior and user impact in evidence, with the smallest correction in recommendation.
@@ -140,6 +155,11 @@ Apply relevant quality checks without inventing requirements:
 - Infrastructure/integrations: compatible configuration, dependency assumptions and
   actual tool/service evidence. Unavailable provisioning is a blocker, not a source
   workaround or a claim of successful execution.
+- For in-scope deployment work, trace dependency pins to imports, configured tools,
+  or executable entry points. Check that the approved database URL reaches the
+  engine and that a runnable, versioned migration precedes production startup.
+  Schema creation on startup and deployment prose cannot establish upgrade support.
+  Verify packaged manifests and smoke commands against the actual application.
 
 Trace every repaired defect through its actual callers and error paths. Explain why
 an earlier unsuccessful repair missed the root cause. Increasing timeouts or adding a

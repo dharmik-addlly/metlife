@@ -9,6 +9,7 @@
  *                     [--full-page] [--hover selector] [--fresh] [--eval "js expr"]
  *                     [--walk-tour --walk-log PATH] <page-or-url> [<page-or-url> ...]
  *   Pages are relative to the prototype root, e.g. "index.html" or "context.html?sys=jp-newsletter&view=questions".
+ *   --acknowledge-setup opens the requested setup step after accepting preparation
  *   --fresh   clears localStorage before the first page (i.e. first-run state)
  *   --eval    extra expression evaluated on every page; its JSON result is printed
  *   --hover   move the mouse over a matching element before taking a screenshot
@@ -37,6 +38,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--hover') opt.hover = args[++i];
   else if (a === '--wait') opt.wait = Number(args[++i]);
   else if (a === '--fresh') opt.fresh = true;
+  else if (a === '--acknowledge-setup') opt.acknowledgeSetup = true;
   else if (a === '--eval') opt.evalExpr = args[++i];
   else if (a === '--walk-tour') opt.walkTour = true;
   else if (a === '--walk-log') opt.walkLog = args[++i];
@@ -151,6 +153,21 @@ async function getWsUrl(port, profile) {
         try { return JSON.parse(r.result.value); } catch (_) { return r.result.value; }
       };
       const entry = current;
+      if (opt.acknowledgeSetup && new URL(url).pathname.endsWith('/new-system.html')) {
+        const setup = await evalJson(`(async () => {
+          for (let attempt = 0; attempt < 80 && !window.AIAE?.booted; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          const A = window.AIAE;
+          if (!A?.booted || A.ctx().pageKey !== 'new-system') throw new Error('Project setup did not load');
+          const { params } = A.ctx();
+          if (!['start', 'people', 'repository'].includes(params.step)) return;
+          document.querySelector('[data-action="wz-acknowledge"]')?.click();
+          A.nav.setView('', { step: params.step, sim: params.sim });
+          if (A.ctx().view !== params.step) throw new Error('Could not open the requested project setup step');
+        })()`);
+        if (setup?.evalError) entry.errors.push(setup.evalError);
+      }
       if (opt.walkTour) {
         entry.page = await evalJson('location.href');
         entry.walk = await evalJson(`(() => {
@@ -174,8 +191,20 @@ async function getWsUrl(port, profile) {
       entry.overflowX = await evalJson('document.documentElement.scrollWidth > window.innerWidth + 1');
       entry.selftest = await evalJson('window.AIAE && typeof AIAE.selftest==="function" ? AIAE.selftest() : null');
       const hover = opt.shots && opt.hover && await evalJson(`(() => {
-        const rect = document.querySelector(${JSON.stringify(opt.hover)})?.getBoundingClientRect();
-        return rect?.width && rect.height ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
+        const element = document.querySelector(${JSON.stringify(opt.hover)});
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        const left = Math.max(0, rect.left);
+        const right = Math.min(innerWidth, rect.right);
+        const top = Math.max(0, rect.top);
+        const bottom = Math.min(innerHeight, rect.bottom);
+        if (left >= right || top >= bottom) return null;
+        const x = (left + right) / 2;
+        for (const fraction of [0.5, 0.25, 0.75]) {
+          const y = top + (bottom - top) * fraction;
+          if (element.contains(document.elementFromPoint(x, y))) return { x, y };
+        }
+        return null;
       })()`);
       if (hover) {
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...hover });

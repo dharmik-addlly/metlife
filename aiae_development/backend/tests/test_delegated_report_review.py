@@ -95,6 +95,46 @@ class DelegatedReportTests(unittest.IsolatedAsyncioTestCase):
             )
             assert_passed_developer_result("backend.xml", "test_expected_result")
 
+    def test_qualified_pytest_results_bind_exact_module_class_and_name(self):
+        report = "backend.xml"
+        xml = (
+            '<testsuite><testcase classname="backend.tests.test_logging" '
+            'name="test_saved_receipt"/>'
+            '<testcase classname="backend.tests.test_logging.TestLogging" '
+            'name="test_with_params[example::fixture]"/>'
+            '<testcase classname="backend.tests.test_other" '
+            'name="test_saved_receipt"><failure/></testcase></testsuite>'
+        )
+        output = "AIAE_NATIVE_REPORT=" + json.dumps(
+            {
+                "kind": "developer",
+                "path": report,
+                "content": base64.b64encode(xml.encode()).decode(),
+            }
+        )
+        with (
+            TemporaryDirectory() as temp,
+            patch.dict(os.environ, {"AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR": temp}),
+        ):
+            _write_developer_results(Path(temp), output, [report])
+            for qualified in (
+                "backend/tests/test_logging.py::test_saved_receipt",
+                "backend.tests.test_logging::test_saved_receipt",
+                "backend/tests/test_logging.py::TestLogging::test_with_params[example::fixture]",
+            ):
+                with self.subTest(qualified=qualified):
+                    assert_passed_developer_result(report, qualified)
+            for invalid in (
+                "test_saved_receipt",
+                "backend/tests/test_other.py::test_saved_receipt",
+                "backend/tests/test_missing.py::test_saved_receipt",
+                "test_logging.py::test_saved_receipt",
+                "backend/tests/test_logging.py::WrongClass::test_with_params[example::fixture]",
+                "backend/tests/test_logging.py::TestLogging::test_with_params[wrong]",
+            ):
+                with self.subTest(invalid=invalid), self.assertRaises(AssertionError):
+                    assert_passed_developer_result(report, invalid)
+
     def test_named_result_is_ambiguous_when_two_classes_report_the_same_name(self):
         with (
             TemporaryDirectory() as temp,

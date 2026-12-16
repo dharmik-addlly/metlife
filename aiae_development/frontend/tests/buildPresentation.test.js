@@ -57,6 +57,21 @@ test("a delivery failure does not turn passed checks into failed checks", () => 
   assert.equal(result.delivery.label, "Blocked");
 });
 
+test("automatic repair keeps a prior check visible while the new source is being prepared", () => {
+  const task = { status: "in_progress", logs: [
+    { step: "checks", message: "Running application and acceptance tests in an isolated container" },
+    { step: "diagnosis", message: "Identifying the source, test or environment failure" },
+    { step: "repair", message: "Repairing application: attempt 1" },
+  ] };
+  assert.equal(taskPresentation(task).checks.label, "Repairing");
+  task.logs.push({ step: "checks", message: "Running application and acceptance tests in an isolated container" });
+  assert.equal(taskPresentation(task).checks.label, "Running");
+  task.logs.push({ step: "review", message: "Reviewing application behaviour and code" });
+  assert.equal(taskPresentation(task).checks.label, "Passed");
+  task.logs.push({ step: "repair", message: "Repairing application: attempt 2" });
+  assert.equal(taskPresentation(task).checks.label, "Repairing");
+});
+
 test("a queued retry, a blocked build and a failed check have distinct statuses", () => {
   assert.equal(buildRunStatus({ status: "queued" }).label, "Build queued");
   assert.equal(buildRunStatus({ status: "queued", current_step: "build_retry_scheduled" }).label, "Retry scheduled");

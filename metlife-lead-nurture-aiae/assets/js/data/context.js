@@ -768,7 +768,17 @@
     var allIds = usefulSources.map(function (s) { return s.id; });
     function factIds(topicPattern) { return facts.filter(function (f) { return f.available && topicPattern.test(f.topic); }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }); }
     var answerIds = (c.clarifications || []).map(function (q) { return q.sourceRef && q.sourceRef.kind === 'file' ? q.sourceRef.id : null; }).filter(function (id, i, list) { return id && allIds.indexOf(id) !== -1 && list.indexOf(id) === i; });
-    var assumptionText = brief.assumptions.length?brief.assumptions.map(function(item){return item.label+': '+item.workingBasis+' Confirm next: '+item.impact;}).join('\n'):'No additional assumptions are needed from the recorded answers.';
+    var openItems = brief.assumptions.concat(brief.decisions || []);
+    var confirmationText = openItems.length ? openItems.map(function(item){return item.label+': '+item.impact;}).join('\n') : 'No outstanding decisions were identified in the recorded inputs.';
+    var buildAssumptions = [
+      'Lead records: Keep the original source and reference number when supplied. Send uncertain matches to review before merging records.',
+      'Contact permission: Hold outbound messages until the required permission and contact rules are confirmed.',
+      'System connections: Use agreed file layouts and interfaces. Simulate a connection for testing when access or its specification is pending.',
+      'Test data: Use synthetic or approved test records for development and validation.'
+    ];
+    brief.assumptions.forEach(function (item) {
+      if (item.workingBasis && !/^No (answer|change|numerical target) /i.test(item.workingBasis)) buildAssumptions.push(item.label+': '+item.workingBasis);
+    });
     var flow = AIAE.util.clone(sys.flow || []);
     var journeys = (sys.journeys || []).map(function (x) { return typeof x === 'string' ? x : x.label; }).filter(Boolean);
     var leadSources = (sys.leadSources || []).map(function (x) { return x.system || x.label; }).filter(Boolean);
@@ -778,13 +788,14 @@
       { key: 'summary', title: 'Business summary', text: briefText(['overview','goal','users','scope']) || content.lead || sys.description || 'Not recorded', sourceIds: facts.filter(function (f) { return f.available; }).map(function (f) { return f.sourceId; }).filter(function (id, i, list) { return id && list.indexOf(id) === i; }) },
       { key: 'source-register', title: 'Documents used', text: 'Reference files for this package.', sourceIds: allIds },
       { key: 'lead-journey', title: 'How a lead moves through the system', text: briefText(['journeys']) || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys|Handoff/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
-      { key: 'assumptions', title: 'What still needs confirmation', text: assumptionText, sourceIds: factIds(/Consent|Data sources/i) },
+      { key: 'assumptions', title: 'What still needs confirmation', text: confirmationText, sourceIds: factIds(/Consent|Data sources/i) },
       { key: 'workflows', title: 'Journey overview', text: brief.sections.filter(function(section){return section.id==='journeys';}).map(function(section){return section.steps.map(function(step){return step.title;}).join(' → ');}).filter(Boolean).join('\n') || (journeys.length ? journeys.join('; ') : 'Not recorded'), sourceIds: factIds(/Journeys/i).concat(answerIds).filter(function (id, i, list) { return list.indexOf(id) === i; }) },
       { key: 'agents', title: 'Team and AI responsibilities', text: 'The responsibilities of each team and AI assistant will be confirmed during solution design. They must support the agreed customer journey described above.', sourceIds: [] },
       { key: 'rules', title: 'Lead follow-up and advisor rules', text: briefText(['handoff','review-decisions']) || 'Not recorded', sourceIds: factIds(/Journeys|Handoff/i) },
       { key: 'controls', title: 'Permission and contact safeguards', text: briefText(['consent','channels']) || 'Not recorded', sourceIds: factIds(/Consent|contact rules/i) },
       { key: 'integrations', title: 'Information and system connections', text: briefText(['data']) || 'Not recorded', sourceIds: factIds(/Data sources/i).concat(answerIds).filter(function(id,i,list){return list.indexOf(id)===i;}) },
-      { key: 'implementation', title: 'Checks and handover', text: briefText(['tests']) || 'Not recorded', sourceIds: [] }
+      { key: 'implementation', title: 'Checks and handover', text: briefText(['tests']) || 'Not recorded', sourceIds: [] },
+      { key: 'build-assumptions', title: 'Assumptions', text: buildAssumptions.join('\n'), sourceIds: [] }
     ].map(function (area) { area.pending = area.text === 'Not recorded' ? { ownerId: null, action: null } : null; return area; });
     return { projectId: sys.id, number: 0, at: null, by: null, status: 'draft', areas: areas,
       sources: sources, sourceDetails: basis.sourceDetails, questionnaire: basis.questionnaire, gaps: basis.gaps,
@@ -792,7 +803,7 @@
       basis: basis, understandingVersion:understanding&&understanding.number||null,understanding:understanding?AIAE.util.clone({number:understanding.number,by:understanding.by,at:understanding.at,document:understanding.document}):null, approval: null };
   };
   H.savePackageVersion = function (sys, version) {
-    if(!AIAE.preview&&!AIAE.prototypeApprovalsOpen){var content=AIAE.content(sys,'context'),approved=H.currentUnderstandingApproval(sys,content);if(!approved||version.understandingVersion!==approved.number||JSON.stringify(version.basis)!==JSON.stringify(H.packageBasis(sys)))return null;}
+    if(!AIAE.preview&&JSON.stringify(version.basis)!==JSON.stringify(H.packageBasis(sys)))return null;
     var c = sys.context, list = c.packageVersions || (c.packageVersions = []);
     var next = list.length ? list[list.length - 1].number + 1 : 1;
     var saved = AIAE.util.clone(version);
@@ -808,11 +819,12 @@
     var c = sys.context || {}, sources = c.sources || [], reasons = [];
     var hold = H.clarificationHold(sys, content);
     if (hold) reasons.push(hold);
+    if (!sources.length) reasons.push('Add a project input before preparing Context Review.');
+    else if (sources.some(function (source) { return ['read','unreadable','quarantined'].indexOf(source.status) === -1; })) reasons.push('Wait for AIAE to finish reading the project inputs.');
     if (AIAE.prototypeApprovalsOpen) return reasons;
     var people = Object.keys(AIAE.registry.people || {}).map(function (id) { return AIAE.registry.people[id]; }).filter(function (p) { return p.market === sys.market || p.roles && p.roles[sys.workspaceId]; });
     function owner(id) { return people.some(function (p) { return p.id === id; }); }
     function held(s) { return !s || s.status === 'quarantined' || s.status === 'unreadable' || s.unreadable; }
-    if(!AIAE.preview&&!H.currentUnderstandingApproval(sys,content))reasons.push('Approve the current overall understanding before preparing or approving its Context Package.');
     if (sources.some(held)) reasons.push('Held or unreadable inputs need review, removal or replacement.');
     if ((content.topics || []).some(function (topic) { return (topic.facts || []).some(function (f) { return f.cite && f.cite.docId && held(sources.filter(function (s) { return s.id === f.cite.docId || s.docId === f.cite.docId; })[0]); }); })) reasons.push('Unavailable cited evidence needs review or replacement.');
     var reviewed = sources.map(function (s) { return { id: s.id, docId: s.docId || null, name: s.name, bytes: s.bytes || null, status: s.status, unreadable: !!s.unreadable, quarantineReason: s.quarantineReason || null, version: s.version || null, ownerId: s.ownerId || null, permittedUse: s.permittedUse || null, metadataPending: s.metadataPending ? { ownerId: s.metadataPending.ownerId || null, action: s.metadataPending.action || null } : null }; });
@@ -950,7 +962,7 @@
   });
   AIAE.defineJob('context.package', {
     agent: 'discovery', title: 'Drafting the context package',
-    canStart:function(sys){var content = AIAE.content(sys,'context');return !AIAE.preview&&!H.clarificationHold(sys,content)&&(AIAE.prototypeApprovalsOpen||!!H.currentUnderstandingApproval(sys,content));},
+    canStart:function(sys){return !AIAE.preview&&!H.packageReadiness(sys,AIAE.content(sys,'context')).length;},
     signature:function(sys){return JSON.stringify(H.packageBasis(sys));},
     steps: function (sys, content) {
       return content.package.map(function (d) { return { id: d.id, label: 'Drafting the ' + d.title.toLowerCase() + '…', ms: 900, detail: d.purpose }; });
@@ -961,9 +973,7 @@
       L().upsertArtifact(sys, { id: d.id, kind: d.kind, title: d.title, stage: 'context', version: 1, status: 'draft', href: H.artifactHref(sys, d.id), builtFrom: d.builtFrom.slice() });
     },
     complete: function (sys, content) {
-      var blocked = AIAE.prototypeApprovalsOpen||H.currentUnderstandingApproval(sys,content)?[]:['Approve the current overall understanding before drafting the Context Package.'];
-      var hold = H.clarificationHold(sys, content);
-      if (hold) blocked.unshift(hold);
+      var blocked = H.packageReadiness(sys,content);
       if (blocked.length) { sys.context.packageDraftHold = blocked; return; }
       H.upsertPackage(sys, content, 'draft', Date.now(), false);
       sys.context.packageDraftHold = null;
@@ -1007,10 +1017,7 @@
   /* ================================================================ view resolver & next step */
   AIAE.defineStageView('context', function (sys) {
     if (!sys || !sys.context) return null;
-    var c = sys.context;
     if (H.clarificationHold(sys, AIAE.content(sys, 'context'))) return 'conversation';
-    if ((c.package || []).length || (sys.gates && sys.gates.context && sys.gates.context.status === 'approved')) return 'analysis';
-    if ((c.clarifications || []).some(function (q) { return q.status === 'pending'; }) || c.conversation) return 'conversation';
     return 'analysis';
   });
   /* model.js (which defines AIAE.defineNextStep) loads after the data files: register as soon as it appears. */
@@ -1032,16 +1039,12 @@
   function nextStep(sys) {
     var c = sys.context;
     if (!c) return null;
-    var clarifications = H.clarificationHold(sys, AIAE.content(sys,'context')) ? H.clarificationsOpen(sys, AIAE.content(sys,'context')).length : (c.clarifications || []).filter(function (q) { return q.status === 'pending'; }).length;
+    var content = AIAE.content(sys,'context');
+    var clarifications = H.clarificationHold(sys,content) ? H.clarificationsOpen(sys,content).length : 0;
     if (clarifications) return { label: 'Continue the conversation (' + clarifications + ' questions)', view: 'conversation' };
     var running = sys.jobs && sys.jobs['context.analysis'] && sys.jobs['context.analysis'].status === 'running';
     if (running) return { label: 'AIAE is reading your documents', view: 'analysis', kind: 'wait' };
-    if (!c.conversation) return { label: 'Check what AIAE understood', view: 'analysis' };
-    if (!(c.package || []).length) {
-      var left = (c.questions || []).filter(function (x) { return x.status === 'pending'; }).length;
-      if (left) return { label: 'Continue the conversation (' + left + ' questions)', view: 'conversation' };
-      return { label: 'See what AIAE drafted', view: 'conversation' };
-    }
+    if (!(c.package || []).length) return { label: 'Open Context Review', view: 'analysis' };
     return null;
   }
 })();

@@ -8,8 +8,10 @@ const hosting = /\b(?:AKS|Azure Kubernetes Service|Azure Container Apps|(?:Azure
 
 function role(node) {
   if (gateway.test(node.label)) return "gateway";
-  if (frontend.test(node.label) || /\bReact\b/i.test(node.technology)) return "frontend";
-  if (backend.test(node.label + " " + node.technology)) return "backend";
+  if (!/^Azure\b/i.test(node.label)) {
+    if (frontend.test(node.label) || /\bReact\b/i.test(node.technology)) return "frontend";
+    if (backend.test(node.label + " " + node.technology)) return "backend";
+  }
   if (/\b(database|relational)\b/i.test(node.label)) return "database";
   return "other";
 }
@@ -22,7 +24,7 @@ export function infrastructureLabel(node, profileId) {
     case "gateway": return /\b(?:API|APIM)\b/i.test(name) ? "API gateway" : "Web traffic entry";
     case "database": return /\bprimary\b/i.test(name) ? "Application database" : name;
     default:
-      if (keyVault.test(name)) return "Azure Key Vault";
+      if (keyVault.test(name) && /\bAzure\b/i.test(`${name} ${node.technology}`)) return "Azure Key Vault";
       if (/\bnotification engine\b/i.test(name)) return "In-app notifications";
       if (/\baudit log store\b/i.test(name)) return "Activity and audit logs";
       return name;
@@ -65,57 +67,42 @@ export function primaryInfrastructureConnections(nodes, edges) {
 
 export function infrastructureStack(value) {
   if (value.build_profile_id) return value.technology_stack ?? [];
-  const nodes = value.views?.find((view) => view.kind === "infrastructure")?.nodes ?? [];
-  const web = nodes.filter((node) => role(node) === "frontend");
-  const api = nodes.filter((node) => role(node) === "backend");
-  const appIds = [...web, ...api].map((node) => node.node_id);
-  const rows = [...(value.configured_application_stack ?? [])];
-  const add = (layer, name, purpose, component_ids = []) => rows.push({ layer, name, purpose, component_ids });
+  return [...(value.configured_application_stack ?? []), ...(value.technology_stack ?? []).filter(isDeployment)];
+}
 
-  const savedAzure = (value.technology_stack ?? []).filter((item) => item.layer === "azure");
-  const explicitlyApprovedHost = nodes.find((node) => node.status === "approved" &&
-    hosting.test(node.label + " " + node.technology));
-  const approvedHost = explicitlyApprovedHost
-    ? (explicitlyApprovedHost.label + " " + explicitlyApprovedHost.technology).match(hosting)?.[0]
-    : null;
-  if (appIds.length) {
-    add("azure", approvedHost ?? "Azure Kubernetes Service (AKS)",
-      "Runs the application containers in MetLife’s production environment.", appIds);
-    add("azure", "Azure Container Registry", "Stores images used for deployment.", appIds);
-  }
+const isDeployment = ({ layer }) => layer === "deployment" || layer === "azure";
 
-  for (const row of savedAzure) {
-    if (appIds.length && (hosting.test(row.name) || registry.test(row.name))) continue;
-    if (/Application Insights|Azure Monitor/i.test(row.name) && appIds.length) {
-      add("azure", row.name, "Monitors application health, performance and errors.", appIds);
-    } else if (/\bKey Vault\b/i.test(row.name)) {
-      rows.push({ ...row, purpose: "Stores application secrets and certificates." });
-    } else {
-      rows.push(row);
-    }
-  }
+function serviceName(value) {
+  const name = value.replace(/\s*\((?:AKS|ACR)\)\s*$/i, "").trim().toLowerCase();
+  if (name === "aks") return "azure kubernetes service";
+  if (name === "acr") return "azure container registry";
+  return name.replace(/^(azure database for postgresql) flexible server$/, "$1");
+}
 
-  if (!savedAzure.length && appIds.length) {
-    add("azure", "Azure Key Vault", "Stores application secrets and certificates.", api.map((node) => node.node_id));
-    add("azure", "Azure Monitor and Application Insights", "Monitors application health, performance and errors.", appIds);
-  }
-  return rows;
+function alreadyMapped(service, nodes, edges) {
+  if (!service.component_ids.length) return false;
+  const name = serviceName(service.name);
+  const matches = [...nodes.values()].filter((node) => (
+    [node.label, ...(node.technology ?? "").split(",")].some((label) => serviceName(label) === name)
+  ));
+  const referenced = matches.filter((node) => service.component_ids.includes(node.node_id));
+  const explicit = referenced.length ? referenced : matches;
+  if (explicit.length !== 1) return false;
+  const id = explicit[0].node_id;
+  return service.component_ids.every((peer) => peer === id || edges.some(({ source, target }) => (
+    (source === id && target === peer) || (source === peer && target === id)
+  )));
 }
 
 export function azureNetworkService(row) {
   return /\b(?:api management|APIM|gateway|ingress|virtual network|VNet|private DNS|private (?:link|endpoint)|firewall|load balancer|front door|DDoS)\b/i.test(row.name);
 }
 
-export function azureStackPurpose(row) {
-  return /\b(?:API Management|APIM)\b/i.test(row.name)
-    ? "Routes API requests and applies access controls and rate limits."
-    : row.purpose;
-}
-
 export function infrastructureTopology(value, view) {
   const candidates = new Map(view.nodes.map((node) => [node.node_id, node]));
   const deploymentNodes = new Map();
-  const azureServices = infrastructureStack(value).filter((row) => row.layer === "azure");
+  const azureServices = infrastructureStack(value).filter(isDeployment);
+  const edges = view.edges ?? [];
   for (const row of azureServices) {
     if (!keyVault.test(row.name)) continue;
     for (const id of row.component_ids) {
@@ -127,14 +114,17 @@ export function infrastructureTopology(value, view) {
   const applicationNodes = view.nodes.filter((node) => !deploymentNodes.has(node.node_id));
   const visibleIds = new Set(applicationNodes.map((node) => node.node_id));
   const peers = new Map([...deploymentNodes.keys()].map((id) => [id, new Set()]));
-  for (const { source, target } of view.edges ?? []) {
+  for (const { source, target } of edges) {
     if (visibleIds.has(source)) peers.get(target)?.add(source);
     if (visibleIds.has(target)) peers.get(source)?.add(target);
   }
   return {
     applicationNodes,
     deploymentNodes,
-    azureServices: azureServices.map((service) => ({
+    hasAzureDeployment: azureServices.some((service) => service.layer === "azure"),
+    azureServices: azureServices.filter((service) => (
+      service.component_ids.some((id) => deploymentNodes.get(id) === service.name) || !alreadyMapped(service, candidates, edges)
+    )).map((service) => ({
       ...service,
       component_ids: [...new Set(service.component_ids.flatMap((id) => (
         deploymentNodes.get(id) === service.name ? [...peers.get(id)] : visibleIds.has(id) ? [id] : []
@@ -150,7 +140,7 @@ export function azureDeploymentGroups(services, nodes) {
     { key: "operations", label: "Data and operations", services: [] },
   ];
   for (const service of services) {
-    if (service.layer !== "azure") continue;
+    if (!isDeployment(service)) continue;
     const componentIds = [...new Set(service.component_ids)].filter((id) => nodes.has(id));
     const category = azureNetworkService(service) ? 0 : hosting.test(service.name) || registry.test(service.name) ? 1 : 2;
     groups[category].services.push({ service, componentIds });
@@ -163,5 +153,11 @@ export function runtimeAiStack(view) {
   const models = /\b(?:METIQ|LLM|model inference|language model|model-assisted)\b/i;
   const modelStep = view.nodes?.some((node) => models.test(`${node.label} ${node.technology}`));
   if (!view.runtime_model && !modelStep) return null;
-  return { platform: "METIQ", model: view.runtime_model?.trim() || "To be selected in METIQ" };
+  const metiq = view.nodes?.some((node) => /\bMETIQ\b/i.test(`${node.label} ${node.technology}`));
+  const langsmith = view.nodes?.some((node) => /\bLangSmith\b/i.test(`${node.label} ${node.technology}`));
+  return {
+    platform: metiq ? "METIQ" : null,
+    model: view.runtime_model?.trim() || "Pending selection",
+    ...(langsmith && { observability: "LangSmith" }),
+  };
 }

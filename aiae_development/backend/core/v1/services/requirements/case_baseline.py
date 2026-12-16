@@ -7,6 +7,17 @@ import re
 
 _CASE = re.compile(r"^(?:#{1,6}[ \t]+)?(TC-\d{3,})(?=[ \t:·]|$)")
 _FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
+_BROWSER_RELOAD = re.compile(
+    r"\b(?:browser|page|screen)\s+(?:refresh|reload)\b"
+    r"|\b(?:refresh|reload)(?:es|ed|ing)?\s+"
+    r"(?:the |this |same )?(?:browser|page|screen)\b",
+    re.I,
+)
+
+
+def has_browser_reload(text: str) -> bool:
+    """Recognize explicit browser reloads without matching token or data refresh."""
+    return bool(_BROWSER_RELOAD.search(text))
 
 
 def case_sections(text: str) -> dict[str, str]:

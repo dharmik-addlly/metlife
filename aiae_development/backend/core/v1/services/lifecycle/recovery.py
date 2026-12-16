@@ -39,11 +39,18 @@ async def saved_deliverable(
             )
         )
     )
-    if any(item.status == "changes_requested" for item in approvals):
+    if any(
+        item.status == "changes_requested" and item.invalidated_at is None
+        for item in approvals
+    ):
         return None
     if (
         approvals
-        and all(item.status in {"approved", "invalidated"} for item in approvals)
+        and all(
+            item.invalidated_at is not None
+            or item.status in {"approved", "invalidated"}
+            for item in approvals
+        )
         and any(item.input_fingerprint != evidence.fingerprint for item in approvals)
     ):
         # The lifecycle already reopened this stage after an upstream change.
@@ -83,7 +90,8 @@ async def saved_deliverable(
         execution is not None
         and approvals
         and all(
-            item.status == "pending"
+            item.invalidated_at is None
+            and item.status == "pending"
             and item.input_fingerprint == evidence.fingerprint
             and item.subject_hash == evidence.prior.checksum_sha256
             for item in approvals

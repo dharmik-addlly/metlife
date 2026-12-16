@@ -97,6 +97,82 @@ test("saved Version 1 stays readable while Version 2 continues generating", asyn
   }
 });
 
+test("Requirements hand off to review while the previous running snapshot is still visible", async () => {
+  const browser = await chromium.launch();
+  let releaseLifecycle;
+  const gate = new Promise((resolve) => { releaseLifecycle = resolve; });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8000);
+    await page.addInitScript(() => {
+      window.EventSource = class extends EventTarget {
+        constructor(url) {
+          super();
+          if (url.includes("/agent-runs/")) window.workflowStream = this;
+        }
+        close() {}
+      };
+    });
+    const run = { id: "requirements-run", action: "decide_context_package", status: "running",
+      current_stage: "requirements", message: "Saving the completed user stories", conversation_id: "requirements-thread" };
+    const saved = { artifact_id: "requirements-v1", revision: 1, conversation_id: run.conversation_id,
+      approvals: [{ role: "business_owner", assigned_user_id: "reviewer", status: "pending" }] };
+    let terminalSent = false;
+    await page.route("**/*", async (route) => {
+      const { origin: requestOrigin, pathname } = new URL(route.request().url());
+      if (requestOrigin !== origin) return route.abort();
+      if (!pathname.startsWith("/api/v1/")) {
+        const filename = resolve(dist, pathname.startsWith("/assets/") ? `.${pathname}` : "index.html");
+        assert.ok(filename.startsWith(dist + sep));
+        return route.fulfill({ path: filename });
+      }
+      const json = (value) => route.fulfill({ json: value });
+      const api = pathname.slice("/api/v1".length);
+      if (api === "/auth/me") return json({ principal: { id: "reviewer", user_id: "reviewer", is_workspace_admin: true } });
+      if (api === base) return json({ id, display_name: "Requirements handoff", status: "active",
+        current_stage: "requirements", working_version_id: "working", current_user_roles: ["business_owner"] });
+      if (api === `${base}/lifecycle`) {
+        const ready = terminalSent;
+        if (ready) await gate;
+        return json({ current_stage: "requirements", artifacts: ready ? { requirement_baseline: saved } : {},
+          runs: [ready ? { ...run, status: "waiting_human" } : run] });
+      }
+      if (api.endsWith("/requirement_baseline/versions")) return json([saved]);
+      if (api.endsWith("/artifacts/requirements-v1/content")) {
+        return route.fulfill({ contentType: "text/plain", body: "# Business requirements\n\n## REQ-001 · Save a task\n\nAs a user, I want to save a task, so that I can track it." });
+      }
+      if (api === `${base}/artifacts`) return json({ items: [], total: 0 });
+      if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
+      return json([]);
+    });
+
+    await page.goto(`${origin}${base}/requirements/review`);
+    const progress = page.locator("[data-run-progress]");
+    await progress.getByText("AIAE working", { exact: true }).waitFor();
+    await page.waitForFunction(() => window.workflowStream);
+    const refetch = page.waitForRequest((request) => request.url().endsWith(`${base}/lifecycle`));
+    terminalSent = true;
+    await page.evaluate(() => window.workflowStream.dispatchEvent(new MessageEvent("agent_run_waiting", {
+      data: JSON.stringify({ sequence: 1, payload: { message: "Ready for your approval" } }),
+    })));
+    await refetch;
+    await page.getByRole("status").filter({ hasText: "Ready for your approval" }).waitFor();
+    assert.equal(await page.locator("[data-content-page] [inert]").count(), 0);
+    assert.equal(await progress.count(), 0);
+    assert.equal(await page.getByRole("complementary", { name: "System" }).getByText("Working", { exact: true }).count(), 0);
+
+    releaseLifecycle();
+    await page.getByText("Save a task", { exact: true }).waitFor();
+    const approval = page.getByRole("button", { name: "Approve", exact: true });
+    await approval.waitFor();
+    assert.equal(await approval.isEnabled(), true);
+    assert.equal(await progress.count(), 0);
+  } finally {
+    releaseLifecycle();
+    await browser.close();
+  }
+});
+
 test("a failed worker event stops the progress panel before lifecycle polling catches up", async () => {
   const browser = await chromium.launch();
   let releaseMissingStatus;

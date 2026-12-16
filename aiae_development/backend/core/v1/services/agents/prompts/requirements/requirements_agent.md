@@ -37,9 +37,17 @@ implementation stories. Every requirement must cite that approved package.
 - Carry source-backed decision tables into the owning story. Preserve each
   predicate, precedence and result so two inputs on opposite sides of a rule
   have independently verifiable outcomes. Retain any pilot-only scope.
-- Mark a detail `specified` only when evidence decides it. Use `decision_required` and
-  name the missing decision when a product, policy, interface, threshold, mapping,
-  owner, or behavior remains open.
+- Mark a detail `specified` only when evidence decides it. Carry forward approved
+  clarification decisions into the owning story and its acceptance scenarios.
+- Use `decision_required` for implementation details and scenarios only when they
+  depend on a material owner decision explicitly recorded as an **Open item:** in
+  the approved Context Package and still unresolved in the supplied decisions.
+  Missing implementation parameters do not create new owner decisions. Leave
+  credential validation, session configuration, sorting within an equal-priority
+  group and routine UI choices to solution design unless the evidence mandates a
+  policy. Verify the evidenced outcomes independently. For example, verify that
+  higher priority tasks appear ahead of lower priority tasks when only the primary
+  order is specified, without asserting an order within a priority group.
 - Use priority `must`, `should`, or `could` only when evidence establishes relative
   priority; otherwise use `decision_required`.
 - Prototype behavior is an observation, not an approved rule. A scenario depending on
@@ -68,6 +76,12 @@ implementation stories. Every requirement must cite that approved package.
   an unusual state such as empty, duplicate, expired, revoked, interrupted, or
   concurrent behavior. Use a supported scope transition when no number exists and
   never invent a threshold, timeout, volume, or date.
+- If sign-in is required, make establishing a session and denying access without a
+  valid session independently observable, apart from downstream role comparisons.
+  Keep either outcome executable even when account provisioning policy remains open.
+- If creating records requires unique identifiers, include an outcome comparing the
+  identifiers of multiple successful creates. Keep an undecided format or assignment
+  scheme separate from the uniqueness rule.
 
 ## Final audit and output
 
@@ -75,9 +89,11 @@ Before returning, verify bidirectional traceability: every material Context capa
 journey, guardrail, exclusion, delivery obligation, and quality constraint maps to a
 story, assumption, or open question; every story has evidence; every story is a coherent capability;
 and scenarios cover every independently verifiable outcome without category quotas. Put only explicitly stated
-assumptions in `assumptions`; put missing decisions in `open_questions`. Write one
-answerable question per decision and omit duplicates. Do not approve
-or advance the lifecycle. Return only the requirement baseline schema.
+assumptions in `assumptions`. In `open_questions` carry forward only unresolved
+owner decisions already recorded as open items in the approved Context. When
+Context records no open items return an empty `open_questions` list. Omit
+duplicates. Do not approve or advance the lifecycle. Return only the requirement
+baseline schema.
 
 Keep each field focused on its evidenced obligation. Do not append internal reasoning,
 repeated schema-validation commentary, compliance assurances or conversational text to

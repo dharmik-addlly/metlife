@@ -53,7 +53,7 @@ export const moduleBackendStages = {
 export const isActiveRun = (run) => (run.status === "queued" && !run.deferred) || run.status === "running";
 export const isContextReviewRun = (run) => Boolean(run && (
   run.current_stage === "context_package" ||
-  ["submit_answers", "revise_context_package", "refresh_context"].includes(run.action)
+  ["revise_context_package", "refresh_context"].includes(run.action)
 ));
 export const isBuildExecution = (run) => run.is_build_execution ?? (
   ["start_build", "revise_build"].includes(run.action) ||
@@ -153,7 +153,7 @@ export function openLifecycleModules(progressById, buildAwaitingApproval = false
   return open;
 }
 
-export function lifecycleNavigation({ state, openModuleIds, doneViews, route, search, intakeReady, analysisStarted, canInteract = () => true }) {
+export function lifecycleNavigation({ state, openModuleIds, doneViews, route, search, intakeReady, analysisStarted, canInteract = () => true, showWorking = true }) {
   const artifacts = state?.artifacts ?? {};
   const activePath = workingRoute(state);
   const selectedRoute = route === "context/understanding" ? "context/package" : route;
@@ -174,20 +174,20 @@ export function lifecycleNavigation({ state, openModuleIds, doneViews, route, se
       if (step.path === "data/flow") open = open && (Boolean(artifact) || completed.includes("mapping"));
       if (step.path === "data/model") open = open && (Boolean(artifact) || completed.includes("flow"));
       if (step.path === "test/handover") { open = isApproved(artifact); done = open; }
-      const working = step.path === activePath;
+      const onActivePath = step.path === activePath;
       const editable = canInteract(lifecycleViews[step.path]?.kind ?? "context_package");
       if (!editable) {
         const ready = step.path === "context/inputs" ? intakeReady || analysisStarted
           : step.path === "context/clarification" ? Boolean(state?.clarification) || Boolean(artifacts.context_package)
             : step.path === "data/sources" ? Boolean(artifacts.data_source_catalog)
               : Boolean(artifact);
-        open = Boolean(working || (ready && !working));
+        open = Boolean(onActivePath || ready);
         if (step.path === "test/handover") open = isApproved(artifact);
       }
       const href = current && module === "build" ? buildPageHref(search)
         : testVersion && module === "test" ? `${step.path}?${new URLSearchParams({ version: testVersion })}`
           : step.path;
-      return { ...step, open: Boolean(open || working), done, current, href, working, readOnly: !editable };
+      return { ...step, open: Boolean(open || onActivePath), done, current, href, working: showWorking && onActivePath, readOnly: !editable };
     });
     const percent = Math.round(steps.filter((step) => step.done).length / steps.length * 100);
     return { ...section, percent, steps, current: steps.some((step) => step.current) };

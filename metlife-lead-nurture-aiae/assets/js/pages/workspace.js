@@ -14,7 +14,7 @@
     out.members = access.members(ctx.session, base);
     return out;
   }
-  function roleLabel(r) { return access.roles[r]; }
+  function roleLabel(r) { return r==='marketAdmin'?'Market Admin':access.roles[r]; }
   function override(ctx) { var o = ctx.session.p_wsApprovers || {}; return o[ws(ctx).id] || {}; }
   function approverOf(ctx, role) {
     var o = override(ctx)[role];
@@ -47,12 +47,12 @@
   }
 
   function roleSettings(ctx) {
-    var configured = ctx.session.p_wsRoleScreens?.[ws(ctx).id] || {};
+    var wid = ws(ctx).id;
     return h`<section class="p-workspace-card" aria-labelledby="role-access-title">
       <div><h2 class="p-workspace-card__title" id="role-access-title">Role access</h2>
-      <p class="p-workspace-card__sub">Choose which project screens each role can open in this workspace.</p></div>
+      <p class="p-workspace-card__sub">Addlly provides default screen access for each role. MetLife admins can override it for this market.</p></div>
       ${MEMBER_ROLES.map(function (role) {
-        var count = configured[role]?.length ?? access.stages().reduce(function (n, stage) { return n + access.screens(stage).length; }, 0);
+        var count = access.screenGrants(ctx.session,wid,role).length;
         return h`<div class="p-workspace-role-row"><div><strong>${roleLabel(role)}</strong><p class="p-workspace-card__sub">${U.plural(count,'screen')}</p></div>
           ${ctx.ui.button({label:'Edit screens',ariaLabel:'Edit screens for '+roleLabel(role),size:'sm',variant:'secondary',action:'p-workspace-role-access',data:{role:role}})}</div>`;
       })}</section>`;
@@ -60,16 +60,17 @@
   function editScreens(ctx, el) {
     var role = el.dataset.role, wid = ws(ctx).id;
     if (!admin(ctx) || !MEMBER_ROLES.includes(role)) return;
-    var grants = ctx.session.p_wsRoleScreens?.[wid]?.[role];
+    var grants = access.screenGrants(ctx.session,wid,role);
     var body = h`<div class="p-workspace-form">${access.stages().map(function (stage) {
       return h`<fieldset class="p-workspace-screen-group"><legend>${stage.label}</legend>
         ${access.screens(stage).map(function (screen) {
           var id = stage.key+'.'+screen.key;
-          return h`<label><input type="checkbox" name="screens" value="${id}" ${U.raw(!grants || grants.includes(id) ? 'checked' : '')}> ${screen.label}</label>`;
+          return h`<label><input type="checkbox" name="screens" value="${id}" ${U.raw(grants.includes(id) ? 'checked' : '')}> ${screen.label}</label>`;
         })}</fieldset>`;
     })}</div>`;
     ctx.ui.sheet.open({title:roleLabel(role)+' screen access',description:'Select the screens people with this role can open.',body:body,primary:'Save access',secondary:'Cancel',onPrimary:function (data) {
-      if (!admin(AIAE.ctx())) return false;
+      var live = AIAE.ctx();
+      if (!admin(live) || baseWs(live).id!==wid) return false;
       ctx.store.commit('Save role screen access',function (st) {
         var policies = st.session.p_wsRoleScreens ||= {};
         (policies[wid] ||= {})[role] = [].concat(data.screens || []);
@@ -79,14 +80,15 @@
   }
   function memberForm(ctx, member) {
     var ui = ctx.ui;
-    var roles = access.ownerRoles(member);
+    var roles = member?.roles.includes('admin') ? ['marketAdmin'] : access.ownerRoles(member);
+    var roleOptions = regional(ctx) ? MEMBER_ROLES.concat('marketAdmin') : MEMBER_ROLES;
     return h`<div class="p-workspace-form">
       ${!member ? h`
         ${ui.input({name:'name',label:'Name (optional)',placeholder:'Hana Mori'})}
         ${ui.input({name:'email',label:'Email address',type:'email',required:true,placeholder:'hana.mori@example.com',autocomplete:'off'})}
         ${ui.input({name:'password',label:'Password',type:'password',required:true,autocomplete:'new-password'})}
       ` : ''}
-      ${ui.select({name:'role',label:'Role',required:true,placeholder:'Select a role',value:roles.length === 1 ? roles[0] : '',options:MEMBER_ROLES.map(function (r) { return {value:r,label:roleLabel(r)}; })})}
+      ${ui.select({name:'role',label:'Role',required:true,placeholder:'Select a role',value:roles.length === 1 ? roles[0] : '',options:roleOptions.map(function (r) { return {value:r,label:roleLabel(r)}; })})}
       ${!member ? h`<p class="c-field-error" role="alert" hidden></p>` : ''}
     </div>`;
   }
@@ -96,14 +98,16 @@
     var role = data.role;
     if (!admin(live) || live.session.workspaceId !== wid) return false;
     var existing = current.find(function (m) { return m.userId === id; });
-    if (member && !existing) return false;
-    if (!MEMBER_ROLES.includes(role)) {
+    if (member && (!existing || existing.roles.includes('admin') && !regional(live))) return false;
+    if (!MEMBER_ROLES.includes(role) && !(role==='marketAdmin' && regional(live))) {
       ctx.ui.toast({tone:'warning',text:'Choose a role.'});
       return false;
     }
     ctx.store.commit(member ? 'Edit workspace member' : 'Add workspace member', function (st) {
       var next = U.clone(current).filter(function (m) { return m.userId !== id; });
-      var saved = Object.assign({}, existing, {userId:id, roles:existing?.roles || [role], screenRoles:[role]});
+      var previous = (existing?.roles || []).filter(function (r) { return r!=='admin'; });
+      var roles = role==='marketAdmin'?['admin']:account || existing?.account ? [role] : previous;
+      var saved = Object.assign({}, existing, {userId:id, roles:roles, screenRoles:role==='marketAdmin'?[]:[role]});
       if (account) saved.account = account;
       next.push(saved);
       st.session.p_wsMembers = st.session.p_wsMembers || {};
@@ -138,13 +142,71 @@
     form.reset();
     return true;
   }
+  function markets(ctx) {
+    var entries = AIAE.marketOptions.filter(function (item) { return AIAE.workspace(item.id); });
+    return h`<section class="p-workspace-card" aria-labelledby="markets-title">
+      <header class="p-workspace-card__head"><div>
+        <h2 class="p-workspace-card__title" id="markets-title">Markets</h2>
+        <p class="p-workspace-card__sub">Create a market workspace for its people and projects.</p>
+      </div>${ctx.ui.button({label:'Create market',variant:'primary',size:'sm',icon:'plus',action:'p-workspace-create-market'})}</header>
+      ${ctx.ui.table({caption:'Configured markets',captionHidden:true,columns:[
+        {key:'name',label:'Market',render:function (market) {
+          return h`<a href="${ctx.nav.href('workspace',{ws:market.id})}">${AIAE.market(market.market)?.name || market.name}</a>`;
+        }},
+        {key:'market',label:'Code'}
+      ],rows:entries})}
+    </section>`;
+  }
+  function regional(ctx) {
+    return ctx.session.signedIn && ctx.regionalAdmin && !AIAE.preview;
+  }
+  function createMarket(ctx) {
+    if (!regional(ctx)) return;
+    var ui = ctx.ui;
+    ui.sheet.open({
+      title:'Create market', description:'Set up a market workspace with the default roles and screen access.',
+      body:h`<div class="p-workspace-form">
+        ${ui.input({name:'name',label:'Market name',required:true,placeholder:'Singapore',maxlength:80})}
+        ${ui.input({name:'code',label:'Two-letter market code',required:true,placeholder:'SG',maxlength:2})}
+        ${ui.input({name:'timeZone',label:'Time zone (optional)',placeholder:'Asia/Singapore',help:'Defaults to UTC.'})}
+        <p class="c-field-error" role="alert" hidden></p>
+      </div>`, primary:'Create market', secondary:'Cancel',
+      onPrimary:function (data, dialog) {
+        var live = AIAE.ctx();
+        if (!regional(live)) return false;
+        var form = dialog.querySelector('form');
+        var name = String(data.name || '').trim();
+        var code = String(data.code || '').trim().toUpperCase();
+        var timeZone = String(data.timeZone || '').trim() || 'UTC';
+        function fieldError(field, message) {
+          AIAE.a11y.fieldError(form,form.elements[field],message);
+          return false;
+        }
+        if (!name || name.length>80) return fieldError('name','Enter a market name up to 80 characters.');
+        if (!/^[A-Z]{2}$/.test(code)) return fieldError('code','Enter a two-letter market code.');
+        if (AIAE.marketOptions.some(function (item) {
+          return AIAE.workspace(item.id) && item.market===code;
+        })) return fieldError('code','This market code is already in use.');
+        try { new Intl.DateTimeFormat('en',{timeZone:timeZone}); }
+        catch (_) { return fieldError('timeZone','Enter a valid time zone, such as Asia/Singapore.'); }
+        live.store.commit('Create market',function (st) {
+          (st.session.p_markets ||= []).push({code:code,name:name,timeZone:timeZone});
+          access.restoreMarkets(st.session);
+          st.session.flash = {tone:'success',text:name+' market created.'};
+        });
+        live.nav.go('workspace',{ws:'ws-market-'+code.toLowerCase()});
+        return true;
+      }
+    });
+  }
   function render(ctx) {
     var ui = ctx.ui;
     var body;
+    if (!admin(ctx)) return ui.emptyState({title:'Admin Settings is restricted',body:'A market or regional admin can manage access for this workspace.',boxed:true});
     if (ctx.sim === 'loading') body = ui.skeleton({ kind: 'table', count: 6 });
     else if (ctx.sim === 'error') body = ui.errorState({ title: "Admin Settings didn’t load", body: 'AIAE could not read the members for this workspace. Nothing was changed. Try again.', retryAction: 'p-workspace-retry' });
     else if (ctx.sim === 'empty') body = ui.emptyState({ illustration: 'inbox', boxed: true, title: 'No access records available', body: 'An administrator can add people and assign workspace roles.' });
-    else body = h`<div class="p-workspace-stack">${people(ctx)}${admin(ctx) ? roleSettings(ctx) : ''}</div>`;
+    else body = h`<div class="p-workspace-stack">${regional(ctx) ? markets(ctx) : ''}${people(ctx)}${admin(ctx) ? roleSettings(ctx) : ''}</div>`;
     return h`<div class="p-workspace-body">${body}</div>`;
   }
 
@@ -156,6 +218,7 @@
     headerActions: function (ctx) { return ctx.ui.tag({ label: h`${ws(ctx).name}${ctx.regionalAdmin ? ' workspace' : ' · Market locked'}`, icon: ctx.regionalAdmin ? 'users' : 'lock' }); },
     render: render,
     actions: {
+      'p-workspace-create-market':createMarket,
       'p-workspace-role-access': editScreens,
       'p-workspace-retry': function () { AIAE.nav.setView(null, { sim: '' }); },
       'p-workspace-create-user': function (ctx) {
@@ -167,7 +230,7 @@
       'p-workspace-edit-member': function (ctx, el) {
         if (!admin(ctx)) return;
         var id = el.getAttribute('data-member'), member = (ws(ctx).members || []).filter(function (m) { return m.userId === id; })[0];
-        if (!member) return;
+        if (!member || member.roles.includes('admin') && !regional(ctx)) return;
         ctx.ui.sheet.open({ title: 'Edit access', description: (AIAE.person(id) || { name: id }).name, body: memberForm(ctx, member), primary: 'Save changes', secondary: 'Cancel', onPrimary: function (d) { return saveMember(ctx, member, d); } });
       },
       'p-workspace-remove-member': function (ctx, el) {

@@ -12,7 +12,10 @@ from pathlib import PurePosixPath
 
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.build.schemas import ProjectFile, VerificationSuite
-from core.v1.services.requirements.case_baseline import case_sections
+from core.v1.services.requirements.case_baseline import (
+    case_sections,
+    has_browser_reload,
+)
 
 _CALL_TOKENS = re.compile(
     r"/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'"
@@ -23,9 +26,18 @@ _DATE_LITERAL = re.compile(r"\d{4}-\d{2}-\d{2}(?:T[^\s\"']+)?\Z")
 _CALENDAR_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _RELATIVE_DATE_RULE = re.compile(
     r"\b(?:before|after|earlier than|later than|prior to|equal to|match(?:es|ing)?)"
-    r"\s+(?:(?:the|task|its)\s+)*(?:creation(?: date| timestamp)?|current time)\b",
+    r"\s+(?:(?:the|task|its)\s+)*(?:creation(?: date| timestamp)?|today|now|"
+    r"current (?:\w+ )?(?:date|time))\b"
+    r"|\b(?:days? (?:in the future|ago)|future date)\b",
     re.I,
 )
+_SCHEDULE_DATE_FIELDS = {
+    "due_date",
+    "preferred_date",
+    "appointment_date",
+    "scheduled_date",
+    "follow_up_date",
+}
 _FIXTURE_SCOPE = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 
 
@@ -341,7 +353,7 @@ def reject_duplicate_keys(files: list[ProjectFile]) -> None:
 def fixed_due_date_fixtures(
     files: list[ProjectFile], sources: tuple[AISource, ...]
 ) -> dict[str, list[str]]:
-    """Keep ordinary native task due dates valid as the execution day changes."""
+    """Keep ordinary scheduling fixtures valid as the execution day changes."""
     pinned = {
         date
         for source in sources
@@ -399,7 +411,10 @@ def _due_date_literals(tree: ast.Module) -> Iterator[ast.Constant]:
         }
         for payload in (node for node in scope if isinstance(node, ast.Dict)):
             for key, value in zip(payload.keys, payload.values, strict=True):
-                if not isinstance(key, ast.Constant) or key.value != "due_date":
+                if (
+                    not isinstance(key, ast.Constant)
+                    or key.value not in _SCHEDULE_DATE_FIELDS
+                ):
                     continue
                 if (
                     isinstance(value, ast.Name)
@@ -416,7 +431,8 @@ def _due_date_literals(tree: ast.Module) -> Iterator[ast.Constant]:
 
 
 RELATIVE_DUE_DATE_CORRECTION = (
-    "Compute due-date examples and unpinned literals relative to the test clock. "
+    "Compute scheduling dates, including due and preferred dates, "
+    "relative to the test clock. "
     "Preserve date direction and existing date relationships. Reuse computed "
     "values in assertions and filter inputs. Changing the calendar literal "
     "has the same defect."
@@ -438,7 +454,60 @@ def reject_fixed_due_date_fixtures(
         )
 
 
-def reject_placeholder_assertions(files: list[ProjectFile]) -> None:
+def missing_browser_reloads(
+    suite: VerificationSuite, sources: tuple[AISource, ...]
+) -> dict[str, list[str]]:
+    """Require a browser action inside native tests for explicit reload scenarios."""
+    required = {
+        test_id
+        for source in sources
+        if source.category == "test_case_baseline"
+        for test_id, section in case_sections(str(source.content)).items()
+        if has_browser_reload(section)
+    } & {case.test_id for case in suite.cases}
+    issues: dict[str, list[str]] = {}
+    names = {
+        case.test_id: case.test_name for case in suite.cases if case.test_id in required
+    }
+    files = {file.path: file.content for file in suite.files}
+    parsed: dict[str, ast.Module] = {}
+    for case_id, (path, body) in verification_case_citations(suite, required).items():
+        if path.endswith(".py"):
+            if path not in parsed:
+                parsed[path] = ast.parse(files[path], filename=path)
+            function = next(
+                node
+                for node in ast.walk(parsed[path])
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name == names[case_id]
+            )
+            reloaded = any(
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and (
+                    node.func.attr == "reload"
+                    or node.func.attr == "refresh"
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id in {"driver", "browser"}
+                )
+                for node in _fixture_scope_nodes(function)
+            )
+        else:
+            code = _CALL_TOKENS.sub(
+                lambda match: match[0] if match[0] in {"(", ")"} else " ", body
+            )
+            reloaded = bool(re.search(r"\.\s*reload\s*\(", code))
+        if not reloaded:
+            issues.setdefault(path, []).append(
+                f"{case_id}: reload the browser page and assert the same record "
+                "remains visible."
+            )
+    return issues
+
+
+def reject_placeholder_assertions(
+    files: list[ProjectFile], *, test_prefix: str = "test"
+) -> None:
     """Report all Python tests containing blatant pass-through assertions at once."""
     invalid = []
     for file in files:
@@ -488,7 +557,7 @@ def reject_placeholder_assertions(files: list[ProjectFile]) -> None:
         for node in ast.walk(tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            if not node.name.startswith("test"):
+            if not node.name.startswith(test_prefix):
                 continue
             for child in ast.walk(node):
                 value = child.test if isinstance(child, ast.Assert) else None

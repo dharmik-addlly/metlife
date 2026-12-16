@@ -29,10 +29,79 @@ from core.v1.services.agents.runtime.schemas import (
 )
 from tests.agent_stream_results import requirements_result
 from tests.agent_stream_results import test_cases_result as case_fixture
+from tests.planning_results import task_plan
 from utils.v1.errors import ProviderUnavailableError
 
 
 class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_task_cannot_reopen_a_scope_decision_with_a_saved_reply(self):
+        plan = task_plan()
+        question = "Which market is in scope?"
+        plan.tasks[0].open_decisions = [question]
+        plan.tasks[0].blockers = [question]
+        provider = AsyncMock()
+        request = AIRequest(
+            "Review",
+            (AIMessage("user", "The owner selected Japan.", (question,)),),
+            (),
+            type(plan),
+            "test",
+            "v1",
+            "low",
+        )
+        with self.assertRaises(QualityReviewError) as error:
+            await review_artifact(provider, request, plan)
+        self.assertIn("/tasks/0/open_decisions/0", error.exception.detail)
+        self.assertIn("/tasks/0/blockers/0", error.exception.detail)
+        provider.generate.assert_not_awaited()
+
+    async def test_reopened_question_requires_repair_before_artifact_review(self):
+        candidate = requirements_result(uuid4()).output
+        candidate.open_questions = ["WHICH MARKET IS IN SCOPE."]
+        provider = AsyncMock()
+        request = AIRequest(
+            "Review",
+            (
+                AIMessage(
+                    "user", "The owner answered Japan.", ("Which market is in scope?",)
+                ),
+            ),
+            (),
+            type(candidate),
+            "test",
+            "v1",
+            "low",
+        )
+        with self.assertRaises(QualityReviewError) as failure:
+            await review_artifact(provider, request, candidate)
+        self.assertIn("/open_questions/0", failure.exception.detail)
+        self.assertIn("ask for that detail only", failure.exception.detail)
+        provider.generate.assert_not_awaited()
+
+        candidate.open_questions = ["Which Japanese regions are in scope?"]
+        provider.generate.return_value = AIResult(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="Market scope",
+                        candidate_location="/open_questions/0",
+                        status="covered",
+                        explanation="Only the remaining geographic detail is open.",
+                    )
+                ],
+                decision_checks=[],
+                findings=[],
+            ),
+            "fake",
+            "test",
+            1,
+            1,
+            1,
+            "a" * 64,
+        )
+        await review_artifact(provider, request, candidate)
+        provider.generate.assert_awaited_once()
+
     async def test_revised_cases_use_stable_ids_for_scenario_citations(self):
         candidate = case_fixture().output
         candidate.cases.reverse()
@@ -109,22 +178,56 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             requirements=[
                 {
                     "requirement_id": "REQ-001",
+                    "description": "First outcome",
                     "implementation_details": [{"detail": "First rule"}],
+                    "acceptance_scenarios": [
+                        {"scenario_id": "REQ-001-SC-01", "then": "First result"}
+                    ],
                 },
                 {
                     "requirement_id": "REQ-002",
+                    "description": "Second outcome",
                     "implementation_details": [{"detail": "Second rule"}],
                 },
             ]
         )
         request = AIRequest("Review", (), (), Baseline, "test", "v1", "low")
-        for quote, valid in [("First rule", True), ("Second rule", False)]:
-            with self.subTest(quote=quote):
+        examples = (
+            (
+                "REQ-001/implementation_details/0",
+                "First rule",
+                "/implementation_details/0",
+            ),
+            (
+                "REQ-001.implementation_details[0].detail",
+                "First rule",
+                "/implementation_details/0/detail",
+            ),
+            (
+                "candidate-for-review.json#/requirements/0/description",
+                "First outcome",
+                "/description",
+            ),
+            ("approved-input.json#/requirements/0/description", "First outcome", None),
+            (
+                "candidate-for-review.json#/requirements/0/description",
+                "Second outcome",
+                None,
+            ),
+            ("REQ-001.description", "First outcome", "/description"),
+            ("REQ-001-SC-01.then", "First result", "/acceptance_scenarios/0/then"),
+            ("REQ-001/implementation_details/0", "Second rule", None),
+            ("REQ-001.implementation_details[0].detail", "Second rule", None),
+            ("REQ-001.description", "First rule", None),
+            ("REQ-001-SC-02.then", "First result", None),
+        )
+        for citation, quote, suffix in examples:
+            with self.subTest(citation=citation, quote=quote):
                 review = ArtifactQualityReview(
                     coverage=[
                         dict(
                             evidence="REQ-001",
-                            candidate_location="REQ-001/implementation_details/0",
+                            candidate_location=citation,
                             candidate_quote=quote,
                             status="covered",
                             explanation="Check the cited requirement",
@@ -140,13 +243,13 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                     )
                     for _ in range(3)
                 ]
-                if valid:
+                if suffix:
                     result = await review_artifact(
                         provider, request, candidate, require_candidate_quotes=True
                     )
                     self.assertEqual(
                         result.output.coverage[0].candidate_location,
-                        "/requirements/0/implementation_details/0",
+                        f"/requirements/0{suffix}",
                     )
                     provider.generate.assert_awaited_once()
                 else:
@@ -258,6 +361,42 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                     await review_artifact(
                         provider, request, candidate, require_candidate_quotes=True
                     )
+
+    async def test_json_pointer_fragment_keeps_the_quote_at_the_claimed_location(self):
+        candidate = requirements_result(uuid4()).output
+        request = AIRequest("Review", (), (), type(candidate), "test", "v1", "low")
+        scenario = candidate.requirements[0].acceptance_scenarios[0]
+        pointer = "/requirements/0/acceptance_scenarios/0"
+        for path, valid in [(pointer, True), (f"{pointer}/when", False)]:
+            with self.subTest(path=path):
+                review = ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="AC-001",
+                            candidate_location=f"#{path}",
+                            candidate_quote=scenario.then,
+                            status="covered",
+                            explanation="Inspect the acceptance scenario",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                )
+                provider = AsyncMock()
+                provider.generate.return_value = AIResult(
+                    review, "fake", "test", 1, 1, 1, "a" * 64
+                )
+                if valid:
+                    result = await review_artifact(
+                        provider, request, candidate, require_candidate_quotes=True
+                    )
+                    self.assertEqual(result.output.coverage[0].candidate_location, path)
+                    provider.generate.assert_awaited_once()
+                else:
+                    with self.assertRaises(InvalidReviewResponseError):
+                        await review_artifact(
+                            provider, request, candidate, require_candidate_quotes=True
+                        )
 
     async def test_invalid_citations_retain_safe_diagnostics_after_retry_exhaustion(
         self,
@@ -506,6 +645,57 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                         result.output.coverage[0].candidate_location, pointer
                     )
                     self.assertEqual(provider.generate.await_count, 1)
+
+    async def test_story_selector_reuses_exact_citation_without_an_extra_review(self):
+        class Inventory(BaseModel):
+            stories: list[dict]
+
+        candidate = Inventory(
+            stories=[
+                {
+                    "requirement_id": "REQ-001",
+                    "outcome": "Operators see allowed records",
+                },
+                {
+                    "requirement_id": "REQ-002",
+                    "outcome": "The register persists approvals",
+                },
+            ]
+        )
+        request = AIRequest("Review", (), (), Inventory, "test", "v1", "low")
+        for identifier, accepted in (("REQ-002", True), ("REQ-001", False)):
+            with self.subTest(identifier=identifier):
+                review = ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="Supported outcome",
+                            candidate_location=f"$.stories[?(@.requirement_id=='{identifier}')].outcome",
+                            candidate_quote="The register persists approvals",
+                            status="covered",
+                            explanation="The story captures persistence.",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                )
+                provider = AsyncMock()
+                provider.generate.return_value = AIResult(
+                    review, "fake", "test", 1, 1, 1, "a" * 64
+                )
+                if accepted:
+                    result = await review_artifact(
+                        provider, request, candidate, require_candidate_quotes=True
+                    )
+                    self.assertEqual(
+                        result.output.coverage[0].candidate_location,
+                        "/stories/1/outcome",
+                    )
+                    provider.generate.assert_awaited_once()
+                else:
+                    with self.assertRaises(InvalidReviewResponseError):
+                        await review_artifact(
+                            provider, request, candidate, require_candidate_quotes=True
+                        )
 
     async def test_covered_quote_must_come_from_the_named_candidate_field(self):
         candidate = GroundedChatOutput(answer="Saved draft", evidence_basis="documents")

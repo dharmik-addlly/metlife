@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import {
@@ -205,7 +205,7 @@ function ClarificationQuestionsContent({
       if (mountedRef.current) {
         setBatch(nextBatch);
         setConversationAuthor(conv.created_by_id);
-        if (nextBatch?.answered) {
+        if (contextDraftId && nextBatch?.answered) {
           contextProgress.write(systemId, (current) =>
             current.finished?.includes("clarification")
               ? current
@@ -267,17 +267,17 @@ function ClarificationQuestionsContent({
     }
   }, [resolveConversation, runId]);
 
+  const refreshOnEntry = useEffectEvent(() => {
+    void refresh();
+  });
   useEffect(() => {
     mountedRef.current = true;
-    const t = setTimeout(() => {
-      void refresh();
-    }, 0);
+    const t = setTimeout(() => refreshOnEntry(), 0);
     return () => {
       mountedRef.current = false;
       clearTimeout(t);
       if (pollingRef.current) clearTimeout(pollingRef.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [systemId]);
 
   useEffect(() => {
@@ -491,12 +491,17 @@ function ClarificationQuestionsContent({
         <div role="alert" className="card flex items-start gap-3 border-danger-200 bg-danger-50 px-5 py-4 text-[13px] text-danger-700">
           <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
           <div className="min-w-0 flex-1">
-            <p className="font-medium">{loadError ? "Could not load clarification questions" : answerEditFailure ? "Could not update the Context Package" : "Context action failed"}</p>
+            <p className="font-medium">{loadError ? "Could not load Context progress" : answerEditFailure ? "Could not update the Context Package" : "Context action failed"}</p>
             <p className="mt-0.5 break-words">{error || answerEditFailure}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn btn--secondary" onClick={refresh}>Refresh</button>
             {canEdit && answerEditFailure && <button type="button" className="btn btn--secondary" onClick={() => submitAnswers(true)}>Retry update</button>}
+            {canStart && failedContextRun?.conversation_id && batch?.answered && !contextDraftId && (
+              <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => startContext()}>
+                Retry clarification
+              </button>
+            )}
             {editable && showBatch && !editing && !sourcesChanged && (
               <button
                 type="button"
@@ -504,7 +509,7 @@ function ClarificationQuestionsContent({
                 disabled={filesLoading || filesError}
                 onClick={() => startContext()}
               >
-                Regenerate questions
+                Prepare Context again
               </button>
             )}
           </div>
@@ -514,21 +519,22 @@ function ClarificationQuestionsContent({
         <section className="card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
           <p className="text-[13px] text-ink-2">{editing
             ? "New documents were uploaded after these questions. Request changes from the Context review to include them."
-            : "New documents were uploaded. Regenerate the questions to include them."}</p>
+            : "New documents were uploaded. Prepare an updated Context Package to include them."}</p>
           {editable && !editing && <button type="button" className="btn btn--secondary" onClick={() => startContext()}>
-            Regenerate questions
+            Prepare updated Context
           </button>}
         </section>
       )}
       <section className={`flex min-h-0 flex-1 flex-col overflow-hidden ${noQuestions ? "bg-canvas" : "bg-surface"}`}>
-        <PageHeader compact localControls title="Clarification questions" subtitle="Resolve missing or unclear information before reviewing the project context." />
+        <PageHeader compact localControls title={batch ? "Clarification questions" : "Prepare Context"}
+          subtitle={batch ? "AIAE checks your answers and asks about any remaining gaps." : "AIAE reviews your documents for gaps before preparing the Context Package."} />
 
 
 
         {!noQuestions && batch && (
           <div className="shrink-0 border-b border-line bg-panel px-4 py-3">
             <p className="type-subtitle">
-              {reviewing ? batch?.answered ? "The saved answers informed the Context review." : "Clarification answers are awaiting submission by the assigned reviewer." : editing ?
+              {reviewing ? busy && !contextDraftId ? "AIAE is checking your saved answers." : "Your answers have been saved." : editing ?
                 "Change only the answers you need to update. Saving creates a new Context Package for approval. To withdraw an answer, write “Not sure”." : <>
                 {requiredCount > 0
                   ? `Answer the ${requiredCount} required ${requiredCount === 1 ? "question" : "questions"} (*).`
@@ -545,8 +551,8 @@ function ClarificationQuestionsContent({
           <div className="flex min-h-full items-center justify-center px-4 py-6">
             <EmptyState icon={contextFailure || error || workflowFailed || filesError ? ExclamationTriangleIcon : ClockIcon}
               size="sm" className="w-full max-w-xl"
-              title={contextFailure ? "Context analysis could not be completed" : workflowFailed || filesError || error ? "Clarification questions could not be loaded" : "No clarification questions available yet"}
-              description={contextFailure || error || (workflowFailed ? "Project progress could not be loaded. Refresh its status to try again." : filesError ? "Project documents could not be loaded. Refresh to try again." : hasFiles ? "Questions will appear here once the project inputs have been processed." : "Add project documents in Inputs to prepare the clarification questions.")}
+              title={contextFailure ? "Context analysis could not be completed" : workflowFailed || filesError || error ? "Context progress could not be loaded" : "Context Package is pending"}
+              description={contextFailure || error || (workflowFailed ? "Project progress could not be loaded. Refresh its status to try again." : filesError ? "Project documents could not be loaded. Refresh to try again." : hasFiles ? "AIAE will open the review when it starts preparing the package." : "Add project documents in Inputs to prepare the Context Package.")}
               action={workflowFailed ? {label: "Retry status check", onClick: onRetryWorkflow}
                 : canStart && (contextFailure || error) ? <button type="button" className="btn btn--primary" disabled={busy} onClick={() => startContext()}>Retry analysis</button>
                   : canStart && !hasFiles ? {label:"Open Inputs", onClick:onInputs} : undefined} />
@@ -644,13 +650,13 @@ function ClarificationQuestionsContent({
             <div className="flex flex-wrap gap-2">
               {reviewing ? <>
                 {canEdit && <button type="button" className="btn btn--secondary" disabled={busy} onClick={startEditing}>Edit answers</button>}
-                {(editable || guidance?.canContinue) && <button type="button" className="btn btn--primary" disabled={contextReviewAction?.disabled || Boolean(canEdit && answerEditFailure)} onClick={onContinue}>
-                  {!editable ? guidance.label : contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
-                </button>}
+                <button type="button" className="btn btn--primary" disabled={busy || contextReviewAction?.disabled || Boolean(canEdit && answerEditFailure)} onClick={onContinue}>
+                  {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
+                </button>
               </> : <>
                 {editing && <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => { setEditing(false); setError(""); }}>Cancel</button>}
                 <button type="button" className="btn btn--primary" disabled={busy || sourcesChanged || (editing && (!canEdit || (!edits.length && !unanswered.length)))} onClick={() => submitAnswers()}>
-                  {submitting ? "Saving answers…" : editing ? "Save and update Context" : "Save answers"}
+                  {submitting ? "Checking answers…" : editing ? "Save and update Context" : "Submit answers"}
                 </button>
               </>}
             </div>

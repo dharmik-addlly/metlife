@@ -183,6 +183,7 @@ class ProviderUnavailableError(DomainError):
     status_code = 503
     recovery_checkpoint_id: str | None = None
     recoverable_response = False
+    rejected_build_checkpoint: tuple[str, str] | None = None
 
     @property
     def recoverable(self) -> bool:

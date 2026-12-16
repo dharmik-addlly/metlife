@@ -6,7 +6,7 @@
   function reports(sys){return sys.uatResponses || [];}
   function canWrite(ctx){
     if(A.preview||!ctx.session.signedIn||!ctx.sys||!ctx.ws||!ctx.user||
-      !A.workspaceAccess.canView(ctx,A.stage('test'),'uat-responses'))return false;
+      !A.workspaceAccess.canView(ctx,A.stage('test'),'handover'))return false;
     if(A.prototypeApprovalsOpen)return !!A.person(ctx.user.id);
     var member=A.workspaceAccess.members(ctx.session,ctx.ws).find(function(m){return m.userId===ctx.user.id;});
     var approvers=ctx.sys.approvers || {};
@@ -14,20 +14,12 @@
     return owners.includes(ctx.user.id)||(member?.screenRoles || member?.roles || []).some(function(role){return role==='businessOwner'||role==='productOwner';});
   }
   function source(sys){
-    var approval=sys.handover?.approval;
-    if(approval?.basis){
-      try {
-        var saved=JSON.parse(approval.basis), rows=saved.pack?.businessUat;
-        if(rows?.length)return {key:saved.final ? deliveryKey(saved.final) : 'handover-'+approval.at,at:approval.at,rows:rows};
-      } catch (e) { /* Older packs may not store a readable delivery snapshot. */ }
-    }
     if(!A.deliveryArtifacts.handoverAvailable(sys))return null;
-    var rows=A.workflow.businessUat(sys);
-    return rows.length && sys.deliveryFinal ? {key:deliveryKey(sys.deliveryFinal),at:sys.deliveryFinal.finishedAt,rows:rows} : null;
+    var rows=A.workflow.businessUat(sys), final=A.deliveryBuild.sample(sys)?.final || sys.deliveryFinal;
+    return rows.length && final ? {key:A.workflow.deliveryKey(final),at:final.finishedAt,rows:rows} : null;
   }
-  function deliveryKey(final){return 'delivery-'+final.buildId+'-'+final.finishedAt;}
   function recorded(sys){
-    var key=sys.deliveryFinal && deliveryKey(sys.deliveryFinal), rows=new Map();
+    var key=sys.deliveryFinal && A.workflow.deliveryKey(sys.deliveryFinal), rows=new Map();
     if(!A.preview&&key)reports(sys).filter(function(report){return !report.sample&&report.delivery.key===key;}).forEach(function(report){
       report.entries.forEach(function(entry){rows.set(entry.id,entry);});
     });
@@ -80,7 +72,7 @@
     }));
   }
   function save(ctx,name,grid,basis,options){
-    if(!canWrite(ctx))throw Error('You need permission to record UAT responses for this project.');
+    if(!canWrite(ctx))throw Error('You need permission to upload test results for this delivery.');
     var current=source(ctx.sys);
     if(!current||current.key!==basis)throw Error('The delivery changed while the file was being uploaded. Check the Business UAT sheet and try again.');
     if(options?.sample){
@@ -92,10 +84,11 @@
       delivery:{key:current.key,at:current.at},entries:parse(grid,current.rows),requests:{}};
     if(options?.sample)report.sample=true;
     (ctx.sys.uatResponses || (ctx.sys.uatResponses=[])).push(report);
+    if(!report.sample && ctx.sys.handover?.approval?.reportId)A.model.refreshGates(ctx.sys);
     return report;
   }
   function start(ctx,reportId,caseId,type,request,expected){
-    if(!canWrite(ctx))throw Error('You need permission to request UAT follow-up work for this project.');
+    if(!canWrite(ctx))throw Error('You need permission to request UAT follow-up work for this delivery.');
     var sys=ctx.sys, report=reports(sys).find(function(r){return r.id===reportId;}), row=report?.entries.find(function(r){return r.id===caseId;});
     if(!row||row.result==='Not run')throw Error('Select a tested case with a recorded result.');
     if(report.requests[row.id])return report.requests[row.id];

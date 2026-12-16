@@ -32,13 +32,18 @@ for review of the generated HTML.
 Trace distinct acceptance outcomes even when they share a citation. Allow
 synthetic credential entry for an approved sign-in journey. Flag invented setup
 screens, operator tools or claims that a simulated action ran in production.
+For timestamp evidence, trace one event instant to what the preview displays or logs.
+Reject relabeling a UTC clock reading with a different offset without converting it.
+Check approved date-only boundaries using the named time zone and stated inclusivity.
+Reject timestamps for newly performed actions that reuse a seed record or a literal
+date from reviewer feedback unless the approved scenario prescribes that clock.
 
 Check actual rendered behavior when browser evidence is supplied. Otherwise identify static observations as static, and do not count a tour or inspection overlay as a verified state change.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews story evidence for the selected candidate. -->
 <!-- prompt: stories -->
-Stories: check one coherent, independently deliverable capability per story, stable evidence links, concrete inputs and observable results, and conditional outcomes for decisions still open. Do not demand unknown parameters.
+Check one coherent capability per story, stable evidence links, concrete inputs and observable results. For each open question or `decision_required` implementation detail or scenario, require a matching unresolved **Open item:** in approved Context. Flag answered questions and routine engineering or design choices presented as owner decisions, even if Context records one. Preserve evidenced mandates and check their outcomes without demanding unknown implementation parameters.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews test-case evidence for the selected candidate. -->

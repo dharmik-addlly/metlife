@@ -16,6 +16,7 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 
 AgentOperation = Literal[
+    "context_intake",
     "context_refresh",
     "lifecycle",
     "revision",
@@ -72,6 +73,7 @@ AgentPhase = Literal[
     "data_mapping_started",
     "waiting_for_data_mapping_approval",
     "data_mapping_revision",
+    "data_mapping_repair",
     "data_flow_started",
     "waiting_for_data_flow_approval",
     "data_flow_revision",
@@ -102,6 +104,7 @@ class ContextAgentState(TypedDict, total=False):
     artifact_ids: list[str]
     data_design_source_ids: list[str] | None
     data_mapping_blocker: str | None
+    data_mapping_repair_sha256: str
     question_batch_id: str
     context_package_artifact_id: str
     replaces_context_package_id: str | None

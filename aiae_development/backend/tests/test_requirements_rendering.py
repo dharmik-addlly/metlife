@@ -5,6 +5,7 @@ from uuid import UUID
 
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.agents.runtime.schemas import (
+    BusinessUATView,
     RequirementImplementationDetailOutput,
     RequirementOutput,
     RequirementsBaselineOutput,
@@ -13,6 +14,10 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseOutput,
 )
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
+from core.v1.services.requirements.baseline_contract import (
+    require_business_views,
+    scenario_heading_ids,
+)
 from core.v1.services.requirements.rendering import RequirementsRenderer
 from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ProviderUnavailableError
@@ -20,6 +25,20 @@ from utils.v1.errors import ProviderUnavailableError
 
 class RequirementsRenderingTests(unittest.TestCase):
     """Verify complete requirement-to-test traceability."""
+
+    def test_browser_reload_is_present_in_the_executable_steps(self):
+        case = self._baseline("REQ-001").cases[0]
+        case.business_uat = BusinessUATView(
+            scenario="A saved record stays visible",
+            steps=["Save the record.", "Refresh the page."],
+            expected_result="The record stays visible after the page refresh.",
+        )
+        baseline = TestCaseBaselineOutput(cases=[case])
+        with self.assertRaises(ProviderUnavailableError) as rejected:
+            require_business_views(baseline)
+        self.assertIn("TC-001", rejected.exception.detail)
+        case.steps.append("Reload the page and verify that the same record is listed.")
+        require_business_views(baseline)
 
     def test_story_format_requires_user_story_and_scenario_criteria(self) -> None:
         """Accept atomic user-story syntax."""
@@ -52,6 +71,21 @@ class RequirementsRenderingTests(unittest.TestCase):
         self.assertIn("Identity Security (decision required)", rendered.markdown)
         for category in ("Positive", "Negative", "Boundary", "Edge"):
             self.assertIn(f"· {category} ·", rendered.markdown)
+
+    def test_scenario_inventory_uses_headings_owned_by_the_approved_story(self):
+        criteria = "\n".join(
+            (
+                "### REQ-001-SC-01 · Valid outcome",
+                "- **Given:** An earlier draft mentioned REQ-001-SC-99.",
+                "REQ-001-SC-98: see the old draft for this example.",
+                "### REQ-002-SC-01 · Outcome owned by another story",
+                "### REQ-001-SC-02: Valid rejection",
+            )
+        )
+        self.assertEqual(
+            scenario_heading_ids(criteria, "REQ-001"),
+            ("REQ-001-SC-01", "REQ-001-SC-02"),
+        )
 
     def test_requirement_can_have_one_evidenced_acceptance_scenario(self) -> None:
         """Do not force artificial scenario categories onto a simple obligation."""

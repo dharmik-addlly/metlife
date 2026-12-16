@@ -4,6 +4,7 @@ Profile commands define the tools; this module checks their observable artifacts
 counts executed JUnit cases instead of trusting model-written pass claims.
 """
 
+import ast
 import base64
 import hashlib
 import json
@@ -14,6 +15,7 @@ from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
 from core.v1.services.build.schemas import BuildProject, VerificationSuite
+from core.v1.services.build.verification_integrity import reject_placeholder_assertions
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
 
@@ -60,8 +62,73 @@ def validate_native_project(
             "Include real developer tests matching these profile paths: "
             + str(profile.developer_test_globs)
         )
+    if profile.id == "react-fastapi":
+        for file in project.files:
+            if file.path.startswith("backend/") and file.path.endswith(".py"):
+                issues.extend(_fastapi_response_unions(file.path, file.content))
+    delegated_tests = [
+        file
+        for file in project.files
+        if file.path.endswith(".py")
+        and "test_tc_" in file.content
+        and any(
+            PurePosixPath(file.path).match(pattern)
+            for pattern in profile.developer_test_globs
+        )
+    ]
+    reject_placeholder_assertions(delegated_tests, test_prefix="test_tc_")
     if issues:
         raise ValueError("\n".join(issues))
+
+
+def _fastapi_response_unions(path: str, content: str) -> list[str]:
+    """Report route signatures that would fail while constructing FastAPI."""
+    try:
+        tree = ast.parse(content, filename=path)
+    except SyntaxError:
+        return []  # Native checks report Python syntax diagnostics.
+    responses = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and node.level == 0
+        and node.module in {"fastapi", "fastapi.responses", "starlette.responses"}
+        for alias in node.names
+        if alias.name.endswith("Response")
+    }
+    methods = {"get", "post", "put", "patch", "delete", "head", "options", "api_route"}
+    issues = []
+    for node in ast.walk(tree):
+        if (
+            not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            or not (
+                isinstance(node.returns, ast.BinOp)
+                and isinstance(node.returns.op, ast.BitOr)
+            )
+            or not any(
+                isinstance(member, ast.Name) and member.id in responses
+                for member in ast.walk(node.returns)
+            )
+        ):
+            continue
+        for decorator in node.decorator_list:
+            if (
+                isinstance(decorator, ast.Call)
+                and isinstance(decorator.func, ast.Attribute)
+                and isinstance(decorator.func.value, ast.Name)
+                and decorator.func.value.id in {"app", "router"}
+                and decorator.func.attr in methods
+                and not any(
+                    arg.arg == "response_model" or arg.arg is None
+                    for arg in decorator.keywords
+                )
+            ):
+                issues.append(
+                    f"{path}:{node.lineno}: declare response_model=None for "
+                    f"{node.name} or annotate the common Response base class."
+                )
+                break
+    return issues
 
 
 def validate_native_suite(
@@ -80,6 +147,27 @@ def validate_native_suite(
             f"Missing exact executable names: {missing}"
         )
     paths = {file.path for file in suite.files}
+    if profile.acceptance_server:
+        for file in suite.files:
+            if not file.path.endswith(".py") or "AIAE_PROJECT_DIR" not in file.content:
+                continue
+            for node in ast.walk(ast.parse(file.content, filename=file.path)):
+                key = None
+                if isinstance(node, ast.Subscript):
+                    key = node.slice
+                elif (
+                    isinstance(node, ast.Call)
+                    and node.args
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in {"get", "getenv"}
+                ):
+                    key = node.args[0]
+                if isinstance(key, ast.Constant) and key.value == "AIAE_PROJECT_DIR":
+                    issues.append(
+                        f"{file.path}:{node.lineno}: AIAE_PROJECT_DIR is unavailable "
+                        "in isolated acceptance. Use the public application or the "
+                        "trusted developer result for source-only assertions."
+                    )
     for path in paths:
         relative = path
         if path.startswith("part-") and path.partition("/")[0][5:].isdigit():

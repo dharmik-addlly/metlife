@@ -88,7 +88,7 @@ async def preview_prototype(
     storage: Storage,
     tour: bool = False,
 ) -> HTMLResponse:
-    """Render a trusted navigator with opaque-origin sandboxed business screens."""
+    """Serve an opaque-origin preview, including direct navigation and tours."""
     bundle = await PrototypeReader.bundle(
         session, principal, system_id, artifact_id, storage
     )
@@ -98,7 +98,8 @@ async def preview_prototype(
             "Content-Security-Policy": (
                 "default-src 'none'; script-src 'unsafe-inline'; "
                 "style-src 'unsafe-inline'; frame-src 'self' about:; "
-                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; "
+                "sandbox allow-scripts allow-forms"
             ),
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",

@@ -436,12 +436,29 @@
     return {
       id: src.id, title: src.title, statement: src.statement, acceptance: src.acceptance, flowStage: src.flowStage,
       type: src.type || 'Functional', priority: priorityLabel(src.priority), exclusions: U.clone(src.exclusions || []),
+      assumptions: U.clone(src.assumptions || []),
       dependencies: U.clone(src.dependencies || []),
       businessReason: src.businessReason || null, dependencyNote: src.dependencyNote || null,
       markets: src.markets || null, cites: U.clone(src.cites || []), status: 'drafted', pendingReview: false,
       revisedFrom: null, revisedBy: null, revisionNote: null, removed: false, notes: [], origin: 'ai',
       ownerId: null, sourceRefs: [], pending: { ownerId: null, action: null }, review: null
     };
+  }
+  function acceptanceCriteria(item) {
+    return String(item.acceptance || '').split(/\n+/).map(function (line) {
+      return line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim();
+    }).filter(Boolean);
+  }
+  function requirementAssumptions(sys, item, historical) {
+    var assumptions = item.assumptions, reference = false;
+    if (assumptions == null && !historical && item.origin === 'ai') {
+      var match = (AIAE.content(sys,'requirements').items || []).find(function (entry) {
+        return entry.id === item.id && entry.title === item.title && entry.statement === item.statement && entry.acceptance === item.acceptance;
+      });
+      assumptions = match?.assumptions;
+      reference = true;
+    }
+    return {items:Array.isArray(assumptions) ? assumptions.filter(text=>typeof text === 'string' && text.trim()) : [],reference:reference};
   }
   function build(content) {
     var items = (content.items || []).map(freshItem);
@@ -718,10 +735,27 @@
     { key: 'recovery', label: 'Recovery', suffix: 'R' }
   ];
   function planContent(sys) { return AIAE.content(sys, 'plan') || {}; }
+  // Older sample projects saved the approval status without an approved version.
+  function restoreSampleApproval(sys) {
+    var r = slice(sys), g = sys.gates && sys.gates.requirements;
+    if (!AIAE.prototypeApprovalsOpen || !sys.fixture || !g?.sample || g.status !== 'approved' ||
+      g.approvedBy || g.approvedAt || g.history?.length || Object.keys(g.signoffs || {}).length ||
+      !r?.items?.length || g.version !== r.version || r.approvals?.[g.version] || readiness(sys).length) return;
+    var version = r.versions?.length ? latestVersion(sys) : captureInitial(sys, sys.updatedAt);
+    if (version.legacy || version.projectId !== sys.id || version.number !== g.version ||
+      JSON.stringify(version.items) !== JSON.stringify(r.items) ||
+      JSON.stringify(version.questions) !== JSON.stringify(r.questions)) return;
+    r.approvals = r.approvals || {};
+    r.approvals[g.version] = {
+      sample:true, projectId:sys.id, number:version.number, by:null, at:null,
+      basis:U.clone(version.basis), items:U.clone(version.items), questions:U.clone(version.questions), signoffs:{}
+    };
+  }
   function currentRequirementsApproval(sys) {
     var r = slice(sys), g = sys.gates && sys.gates.requirements || {}, v = latestVersion(sys);
     var a = r && r.approvals && r.approvals[g.version];
     return !!(g.status === 'approved' && v && !v.legacy && a && a.projectId === sys.id &&
+      (!a.sample || AIAE.prototypeApprovalsOpen && sys.fixture && g.sample && !readiness(sys).length) &&
       g.version === v.number && a.number === v.number && JSON.stringify(a.basis) === JSON.stringify(v.basis) &&
       JSON.stringify(a.items) === JSON.stringify(r.items) && JSON.stringify(a.questions) === JSON.stringify(r.questions) &&
       JSON.stringify(a.signoffs) === JSON.stringify(g.signoffs) &&
@@ -742,7 +776,7 @@
     var v = latestVersion(sys);
     return !!(v && !v.legacy && v.projectId === sys.id && (AIAE.prototypeApprovalsOpen || JSON.stringify(v.basis) === JSON.stringify(inputBasis(sys)) && !readiness(sys).length));
   }
-  function caseInputReady(sys) { return caseDraftReady(sys) && currentRequirementsApproval(sys) && AIAE.design.currentSignoff(sys); }
+  function caseInputReady(sys) { return caseDraftReady(sys) && currentRequirementsApproval(sys) && AIAE.design.currentSignoff(sys) && sys.gates.data.status==='approved'; }
   function caseRecord(sys, groups, by, reason, basis) {
     var old = latestCaseVersion(sys);
     return { projectId:sys.id, number:old ? old.number + 1 : 1, at:Date.now(), by:by || 'aiae',
@@ -937,6 +971,7 @@
 
   AIAE.requirementsModel = {
     PRIORITIES: PRIORITIES, priorityLabel: priorityLabel,
+    acceptanceCriteria: acceptanceCriteria, assumptions: requirementAssumptions,
     flowKind: flowKind, flowFor: flowFor, KIND_LABEL: KIND_LABEL,
     active: active, isReviewed: isReviewed, counts: counts, sync: sync, ensure: ensure, build: build, findItem: findItem,
     inputBasis: inputBasis, sourceChoices: sourceChoices, readiness: readiness, latestVersion: latestVersion,
@@ -945,7 +980,8 @@
     questionContent: qContent, answer: answer, skip: skip, reopenQuestion: reopenQuestion, markAllReviewed: markAllReviewed,
     nextId: nextId, snapshot: snapshot, artifact: artifact, href: href, reviseTargets: reviseTargets, sentence: sentence,
     CASE_TYPES: CASE_TYPES, casesForScenario: casesForScenario, casesState: casesState, casesLocked: casesLocked, caseRequirements: caseRequirements, caseGroups: caseGroups,
-    currentRequirementsApproval:currentRequirementsApproval, currentCasesApproval:currentCasesApproval, caseBasis:caseBasis, latestCaseVersion:latestCaseVersion,
+    restoreSampleApproval:restoreSampleApproval, currentRequirementsApproval:currentRequirementsApproval,
+    currentCasesApproval:currentCasesApproval, caseBasis:caseBasis, latestCaseVersion:latestCaseVersion,
     caseItems:caseItems, draftCaseGroups:draftCaseGroups, saveCaseVersion:saveCaseVersion, markCaseReviewed:markCaseReviewed, caseApprovalState:caseApprovalState, caseUatChoices:caseUatChoices,
     caseCounts: caseCounts, caseCoverage: caseCoverage, markDrafted: markDrafted, lockCases: lockCases
   };
@@ -972,10 +1008,11 @@
   /* Flow stage 6 replay: the QA Lead and Business Owner approve the cases at the checkpoint after the data design, so Design is unlocked on seeded systems. */
   AIAE.onCheckpoint('data.cases', function (sys, content, market, t) { lockCases(sys, 'testCases', t); });
   AIAE.onGateApproved('testCases', lockCases);
-  /* Once the data design is approved, the stage's open work is the QA review of the cases. */
   AIAE.defineStageView('data', function (sys) {
-    var g = sys && sys.gates;
-    return g && g.data && g.data.status === 'approved' ? 'model' : null;
+    var DM = AIAE.dataDesignModel;
+    if (!sys || !DM) return 'mapping';
+    if (sys.gates.data.status === 'approved' || DM.currentModelApproval(sys)) return 'flow';
+    return DM.currentMappingApproval(sys) ? 'model' : 'mapping';
   });
   AIAE.GATES.testCases.ready = function (sys) { return casesState(sys).drafted ? null : 'The test and UAT cases are still being drafted.'; };
   AIAE.GATES.testCases.notReadyLabel = 'AIAE is drafting the test and UAT cases';

@@ -3,19 +3,19 @@ const test=require('node:test'),assert=require('node:assert/strict'),{spawnSync}
 const root=path.resolve(__dirname,'..');
 function browser(expression,pages,port,width=1440){const run=spawnSync(process.execPath,['dev/smoke.js','--fresh','--port',String(port),'--width',String(width),'--height','900','--wait','650','--shots','/tmp/metlife-context-package-verified','--eval',expression,...pages],{cwd:root,encoding:'utf8',maxBuffer:16e6});assert.equal(run.status,0,run.stdout+run.stderr);return JSON.parse(run.stdout).map(r=>{assert.equal(r.eval.evalError,undefined,JSON.stringify(r.eval));assert.equal(r.overflowX,false);return r.eval;});}
 const packagePage=sys=>'context.html?sys='+sys+'&view=package&at=context.documents&u=1&coach=0';
-test('Review opens and exports the package, with both decision bars visible before scrolling',()=>{
+test('Context Review exports the package and keeps its single decision bar visible',()=>{
  const expression=`(async()=>{
   const tabs=[...document.querySelectorAll('.s-viewtabs [role=tab]')].map(el=>el.textContent.trim());
   const active=document.querySelector('.s-viewtabs [aria-selected=true]')?.textContent.trim();
-  const footer=document.querySelector('.u-document-decision, .p-context-package-doc__review');
+  const footer=document.querySelector('.p-context-package-doc__review.c-review-footer');
   const approve=footer.querySelector('[data-action$="-approve"]');
   const bounds=()=>{const r=approve.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.top>=0&&r.bottom<=innerHeight&&approve.contains(hit) || {top:r.top,bottom:r.bottom,hit:hit?.outerHTML.slice(0,120),position:getComputedStyle(footer).position};};
   const initiallyVisible=bounds();
   window.scrollBy(0,400);await new Promise(resolve=>requestAnimationFrame(resolve));
   const staysVisible=bounds();
-  if(AIAE.ctx().view==='package') return {tabs,active,initiallyVisible,staysVisible,back:new URL([...document.querySelectorAll('.ctx-pkg-document-actions a')].find(el=>el.textContent.includes('Back to Review')).href).searchParams.get('view')};
-  const actions=document.querySelector('[aria-label="Context package actions"]');
-  const link=new URL(actions.querySelector('a').href);
+  const actions=document.querySelector('.ctx-pkg-document-actions');
+  const noShortcut=!actions.querySelector('a');
+  const clarifications=new URL(document.querySelector('.s-rail__sub[href*="view=conversation"]').href).searchParams.get('view');
   const exportButton=actions.querySelector('[data-action="ctx-pkg-export"]');
   let exportBlob,download;
   const create=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;
@@ -23,7 +23,7 @@ test('Review opens and exports the package, with both decision bars visible befo
   HTMLAnchorElement.prototype.click=function(){download=this.download;};
   try{exportButton.click();}finally{URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;}
   const pack=JSON.parse(await exportBlob.text());
-  return {tabs,active,initiallyVisible,staysVisible,packageView:link.searchParams.get('view'),download,project:pack.package.projectId,schema:pack.schema};
+  return {tabs,active,initiallyVisible,staysVisible,noShortcut,clarifications,download,project:pack.package.projectId,schema:pack.schema};
  })()`;
  for(const [width,port] of [[1440,9762],[390,9763]]) {
   const pack=packagePage('jp-newsletter'),[review,opened]=browser(expression,[pack.replace('view=package','view=analysis'),pack],port,width);
@@ -32,18 +32,18 @@ test('Review opens and exports the package, with both decision bars visible befo
    assert.equal(result.active,'Review');
    assert.equal(result.initiallyVisible,true,JSON.stringify(result));
    assert.equal(result.staysVisible,true,JSON.stringify(result));
+   assert.equal(result.noShortcut,true);
+   assert.equal(result.clarifications,'conversation');
+   assert.match(result.download,/^aiae-context-jp-newsletter-v.+\.json$/);
+   assert.equal(result.project,'jp-newsletter');
+   assert.equal(result.schema,'aiae.context.package.v1');
   }
-  assert.equal(review.packageView,'package');
-  assert.match(review.download,/^aiae-context-jp-newsletter-v.+\.json$/);
-  assert.equal(review.project,'jp-newsletter');
-  assert.equal(review.schema,'aiae.context.package.v1');
-  assert.equal(opened.back,'analysis');
  }
 });
 test('Context Package is a document with TOC and final decisions, without question forms, input review, counters or repository review',()=>{
  for(const [width,port]of [[1440,9742],[390,9743]]){
   const rs=browser(`(()=>{const main=document.querySelector('main'),doc=main.querySelector('.ctx-pkg-clean');return {document:!!doc,links:[...doc.querySelectorAll('.p-context-package-toc a')].every(a=>!!doc.querySelector(a.getAttribute('href'))),noQuestions:!main.querySelector('textarea,.p-context-package-pending,.p-context-package-input-review,.ctx-reference-stats,#p-context-baseline'),noOpenCounts:!main.textContent.includes('Open items'),title:doc.querySelector('#ctx-package-title').textContent,actions:[...doc.querySelectorAll('.u-pkg-actions button')].map(b=>b.textContent.trim()).filter(Boolean),brand:document.title.includes('AIAE Lead Management')};})()`,['jp-newsletter','in-lead-nurturing'].map(packagePage),port,width);
-  rs.forEach(r=>{for(const key of ['document','links','noQuestions','noOpenCounts','brand'])assert.equal(r[key],true,key);assert.equal(r.title,'Context package');assert.deepEqual(r.actions,['Request changes','Approve']);});
+  rs.forEach(r=>{for(const key of ['document','links','noQuestions','noOpenCounts','brand'])assert.equal(r[key],true,key);assert.equal(r.title,'Context Review');assert.deepEqual(r.actions,['Request changes','Approve']);});
  }
 });
 test('Context Package formats clarification answers from new and saved versions consistently', () => {
@@ -73,7 +73,7 @@ test('Context Package formats clarification answers from new and saved versions 
       created, legacy: readAnswer(), savedPreserved: JSON.stringify(version) === saved,
       numbersMatch: nav.every(link => link.querySelector('.p-context-package-toc__num').textContent ===
         document.querySelector(link.hash + ' .p-context-package-section__num').textContent),
-      subtitle: document.querySelector('.u-pkg-cover__sub').textContent
+      subtitle: document.querySelector('.s-stage-description .s-subhead__sub').textContent
     };
   })()`, [packagePage('jp-newsletter')], 9626);
   const expected = ['Systems and connections', 'Clarification answer', 'Salesforce holds lead records.\n\nPolicy outcomes are synced daily.'];
@@ -81,7 +81,7 @@ test('Context Package formats clarification answers from new and saved versions 
   assert.deepEqual(result.legacy, expected);
   assert.equal(result.savedPreserved, true);
   assert.equal(result.numbersMatch, true);
-  assert.equal(result.subtitle, 'Scope, lead workflows, business rules, and decisions to confirm.');
+  assert.equal(result.subtitle, 'Confirm what AIAE understood about your goals, lead workflows and business rules before it drafts the business requirements.');
 });
 test('package change requests open Conversation, record document links and preserve the saved package',()=>{
  const [r]=browser(`(async()=>{const A=AIAE,K=A.contextKit;A.preview=false;const actor=A.ctx().user.id,s=A.ctx().sys;
@@ -131,13 +131,10 @@ test('legacy and outdated packages recover to an approvable saved version withou
 
 test('presentation updates retain the approved Understanding snapshot while real input changes require review',()=>{
  const [r]=browser(`(()=>{const A=AIAE,K=A.contextKit;A.preview=false;const s=A.ctx().sys;${confirmedClarifications}const content=A.content(s,'context');K.approveUnderstanding(s,content,A.ctx().user.id);
-  A.rerender();
-  const overview=()=>document.querySelector('#understanding-overview').textContent;
-  const shown=overview(),record=s.context.understandingApproval,snapshot=JSON.stringify(record.document),original=K.understandingDocument;
+  const record=s.context.understandingApproval,snapshot=JSON.stringify(record.document),original=K.understandingDocument;
   K.understandingDocument=(...args)=>{const doc=A.util.clone(original(...args));doc.summary='Updated presentation';doc.sections[0].paragraphs=[doc.summary];return doc;};
   const retained=K.currentUnderstandingApproval(s,content)===record;A.rerender();
-  const originalShown=!!shown && overview()===shown;
-  s.context.sources[0].text='Changed source contents';return {retained,preserved:JSON.stringify(record.document)===snapshot,originalShown,changedInputsBlocked:!K.currentUnderstandingApproval(s,A.content(s,'context'))};
+  s.context.sources[0].text='Changed source contents';return {retained,preserved:JSON.stringify(record.document)===snapshot,changedInputsBlocked:!K.currentUnderstandingApproval(s,A.content(s,'context'))};
  })()`,['context.html?sys=jp-newsletter&view=analysis&at=context.ready&u=1&coach=0'],9761);
  for(const [key,value]of Object.entries(r))assert.equal(value,true,key);
 });

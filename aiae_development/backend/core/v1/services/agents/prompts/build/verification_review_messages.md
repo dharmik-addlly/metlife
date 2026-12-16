@@ -22,8 +22,22 @@ their own test body. Source reference values contain the file path and statement
 <!-- Purpose: Checks shared setup, fixtures, and interfaces after independently reviewed test partitions are assembled. -->
 <!-- prompt: focus_when -->
 The independent partition reviews already checked each native test against its original case. Review the assembled suite for cross-partition problems in the shared setup, routes, fixture contract, and test isolation. Report each material defect once with the affected test ID and file path.
+Separate partitions may use local helper functions against the same fixture contract. Flag actual differences in observable setup and contract violations. Keep each partition self-contained. Resolve fixture mismatches by using the exact configured identity and credential source. Do not ask tests to standardize or expand lists of guessed passwords.
+Compare overlapping cases across partitions. A generic access-control case can
+use a different approved protected action when a feature case already verifies
+denial on a specific route. Preserve each distinct outcome, including the
+feature's own UI denial and absence of disclosure. Sharing a prerequisite setup
+does not require repeating an assertion about the prerequisite in each case.
 
 For this assembly review, the general coverage instructions apply only to the cross-partition contract and any individual cases explicitly requested below. Use one assembly coverage entry. For a covered verdict, cite a short exact quote from the shared contract (`/contract`) or a test file that demonstrates the point. Include specific remaining defects in findings. Leave already reviewed cases out of coverage unless requested.
+<!-- /prompt -->
+
+## Assembly runner
+
+<!-- Purpose: Resolves cross-partition module collection using the trusted runner. -->
+<!-- prompt: assembly_runner -->
+
+The configured acceptance commands are {acceptance_commands}. Assess file discovery using these commands. Pytest with `--import-mode=importlib` collects equal basenames at distinct paths independently. Flag a duplicate full path or an import that actually conflicts.
 <!-- /prompt -->
 
 ## Focus otherwise
@@ -38,6 +52,9 @@ For setup that requires a successful action, trace the helper and each invocatio
 Earlier findings are a checklist, not proof of current failure. Recheck every prior finding against the current test bodies; retain unfixed clauses even when a different clause has been repaired.
 
 Check setup inputs that depend on the application's current date. A fixture that needs an ordinary valid future date should derive it from the same current clock as the application. A case that depends on an exact time boundary should set the documented test clock before creating its dependent records. Flag calendar literals that can silently become past or future dates and change the intended setup.
+When the approved outcome requires a browser refresh, require the case to reload
+the page and verify the same record through the browser after reload. An API
+readback can supplement the browser evidence and does not cover this step.
 <!-- /prompt -->
 
 ## Also audit complete coverage for the current
@@ -53,7 +70,7 @@ Also audit complete coverage for the current task's original cases: {sorted_revi
 <!-- Purpose: Defines what an isolated HTTP verifier can observe and flags checks that depend on unavailable files. -->
 <!-- prompt: the_isolated_http_verifier_can_call_the -->
 
-Flag direct reads of private application files and expectations that AIAE_DATA_DIR is set in the verifier. Check that the mapped developer assertions cover the specific private outcome and that the public assertions cover what this runner can observe.
+Flag direct reads of private application files, subprocess launches of application-local commands, and expectations that AIAE_DATA_DIR is set in the verifier. Use the configured startup account through its public sign-in when the case needs a privileged session. Check that the mapped developer assertions cover the specific private outcome and that the public assertions cover what this runner can observe.
 
 The trusted pytest runner resets the app process and clears its disposable datastore before each native acceptance test function, across every partition. Within one function, a test-triggered restart preserves its records. Evaluate whether each function creates the records it needs. Reusing a sample email across separate functions does not share account state or carry over a lockout. Pytest imports readable test modules and discovers their test functions. A file's `executable` flag controls its filesystem execute permission and does not determine collection or execution by pytest.
 <!-- /prompt -->

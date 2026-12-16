@@ -1413,3 +1413,142 @@ body:has(main .c-btn--approve) .s-tour[data-dock^="b"] {
 main :is(.p-reqcases-document, .p-context-package-doc, .c-signoff):has(> :is(footer, .p-reqcases-decision) .c-btn--approve) {
   overflow: clip;
 }
+
+/* Common lifecycle footer, including the alternative version and continue actions. */
+.s-main .s-content .s-view .c-review-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-flow: row wrap;
+  gap: var(--sp-2) var(--sp-4);
+  min-height: var(--decision-h);
+  padding: var(--sp-4) var(--s-pad);
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--bg-surface);
+}
+.s-main .s-content .s-view:has(> .s-stage-version-choice) .c-review-footer:not(.s-stage-version-choice) {
+  display: none;
+}
+.s-main .s-view .c-review-footer:has(.c-btn),
+.s-main .s-view .s-stage-version-choice {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-decision);
+  anchor-name: --lifecycle-review;
+  box-shadow: var(--sh-up);
+}
+.c-review-footer > :is(.c-review-footer__summary, p, div:not(.c-review-footer__actions, :has(.c-btn))) {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-13);
+}
+.c-review-footer > div:not(.c-review-footer__actions, :has(.c-btn)) {
+  display: grid;
+  gap: var(--sp-1);
+}
+.c-review-footer > div:not(.c-review-footer__actions, :has(.c-btn)) > strong {
+  color: var(--text);
+  font-size: var(--fs-14);
+}
+.s-main .s-view .c-review-footer > .c-review-footer__actions {
+  display: flex;
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  margin-inline-start: auto;
+  align-items: center;
+  justify-content: flex-end;
+  flex-flow: row wrap;
+  gap: var(--sp-3);
+}
+.s-main .s-view .c-review-footer :is(.c-btn, .c-context-help) {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+.s-main:has(.s-view > .c-review-footer, .s-view > * > .c-review-footer:last-child) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+.s-main:has(.s-view > .c-review-footer, .s-view > * > .c-review-footer:last-child)
+  :is(.s-content, .s-view, .s-view > :has(> .c-review-footer:last-child)) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.s-main .s-view > .c-review-footer,
+.s-main .s-view > * > .c-review-footer:last-child {
+  margin: auto calc((100% - var(--s-mainw, 100%)) / 2) 0;
+}
+.s-main .s-view > :has(> .c-review-footer:last-child) { padding-bottom: 0; }
+body:has(main .c-review-footer:has(.c-btn)) .s-tour[data-dock^="b"] {
+  bottom: calc(var(--decision-h) + var(--sp-2));
+  bottom: calc(anchor-size(--lifecycle-review height, var(--decision-h)) + var(--sp-2));
+}
+
+/* Details use the same typography and spacing in the plan, requirement and case drawers. */
+#s-ask .c-review-detail {
+  display: grid;
+  gap: 26px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  line-height: 1.75;
+}
+#s-ask .c-review-detail :is(header, section) > :is(h3, h4) {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  color: var(--text);
+  font-size: var(--fs-14);
+  font-weight: var(--fw-semibold);
+}
+#s-ask .c-review-detail p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-14);
+  line-height: 1.75;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+#s-ask .c-review-detail p + p { margin-top: var(--sp-2); }
+#s-ask .c-review-detail .c-review-detail__meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-5);
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--n-25);
+}
+#s-ask .c-review-detail__meta dt { color: var(--text-2); font-size: var(--fs-12); }
+#s-ask .c-review-detail__meta dd { margin: var(--sp-1) 0 0; font-size: var(--fs-14); overflow-wrap: anywhere; }
+#s-ask .c-review-detail .test-case-expected { padding: 0; border: 0; background: none; }
+#s-ask .c-review-detail .c-review-detail__list {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0;
+  padding-inline-start: 22px;
+  color: var(--text-2);
+  font-size: var(--fs-14);
+  line-height: 1.8;
+}
+#s-ask .c-review-detail__list li { padding: 0; }
+#s-ask ol.c-review-detail__list { list-style: decimal; }
+#s-ask ul.c-review-detail__list { list-style: disc; }
+
+@media (max-width: 767px) {
+  .s-main .s-view .c-review-footer { min-height: 0; }
+  .s-main .s-view .c-review-footer > .c-review-footer__actions { gap: var(--sp-2); }
+  #s-ask .c-review-detail .c-review-detail__meta { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+}

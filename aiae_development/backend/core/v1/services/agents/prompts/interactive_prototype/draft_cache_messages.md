@@ -49,3 +49,15 @@ inputs. If a complete prior document is supplied, keep its unrelated screens and
 behavior intact. Use shared styles and interaction helpers to keep the document
 compact. Close the HTML document and the structured response.
 <!-- /prompt -->
+
+## Regenerate a rejected draft
+
+<!-- Purpose: Changes the repair strategy when the same candidate fails for the same reason. -->
+<!-- prompt: regenerate_rejected_draft -->
+The last repair reproduced the same validation findings. Produce a fresh complete
+candidate from the approved evidence and original output contract. Preserve the
+approved scope and any unaffected behavior in the supplied revision base. Resolve
+these findings before returning the candidate.
+
+{findings}
+<!-- /prompt -->

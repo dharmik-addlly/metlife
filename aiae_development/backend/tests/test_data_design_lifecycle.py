@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
-from core.v1.services.agents.jobs import AgentRunWorker
+from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
@@ -43,6 +43,7 @@ from core.v1.services.data_design.schemas import (
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
+from model.api.v1.data_design import StartDataDesignAction
 from model.api.v1.system import SystemMemberCreateRequest, SystemUpdateRequest
 from model.api.v1.workspace import WorkspaceMemberCreateRequest
 from model.database.v1 import (
@@ -63,7 +64,7 @@ from tests.agent_stream_results import (
     requirements_result,
     test_cases_result,
 )
-from tests.delivery_stage_results import architecture
+from tests.delivery_stage_results import azure_architecture
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from utils.v1.connections import database
 from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
@@ -367,6 +368,49 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(len(drafts), 2)
         self.assertIn("unknown_field", drafts[1].messages[-2].text)
         self.assertIn("unknown source field", drafts[1].messages[-1].text)
+
+    async def test_durable_mapping_review_timeout_does_not_redraft_the_mapping(self):
+        from tests.test_stage_job_recovery import isolated_stage_worker
+
+        thread = await self._complete_requirements()
+        worker, events = isolated_stage_worker(self)
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        reviewed = []
+
+        async def review(provider, request, candidate, **kwargs):
+            if isinstance(candidate, MappingFeasibilityDesign):
+                reviewed.append(candidate.model_dump())
+                if len(reviewed) == 1:
+                    raise ProviderUnavailableError("provider_timeout")
+            return await review_artifact(provider, request, candidate, **kwargs)
+
+        admitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartDataDesignAction(action="start_data_design", conversation_id=thread),
+            uuid4(),
+        )
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            side_effect=review,
+        ):
+            self.assertTrue(await worker.run_once())
+            run = await self.session.get(AgentRun, admitted.id, populate_existing=True)
+            self.assertEqual(run.status, "queued")
+            self.assertTrue(await worker.run_once())
+            await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human", run.error_code)
+        self.assertIn("waiting_for_data_mapping_approval", events)
+        self.assertEqual(len(reviewed), 2)
+        self.assertEqual(reviewed[0], reviewed[1])
+        self.assertEqual(
+            sum(
+                request.response_schema is MappingFeasibilityDesign
+                for request in self.provider.requests
+            ),
+            1,
+        )
 
     async def test_mapping_stops_if_same_draft_never_gets_a_usable_review(self) -> None:
         await self._complete_requirements()
@@ -1284,7 +1328,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 mapping_result(),
                 flow_result(self.requirement_baseline_id),
                 model_result(),
-                _agent_result(architecture(), "a"),
+                _agent_result(azure_architecture(), "a"),
             ]
         )
         response = await self.client.post(
@@ -1328,7 +1372,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             any(comment in m.text for r in self.provider.requests for m in r.messages)
         )
 
-        self.provider = LifecycleProvider([_agent_result(architecture(), "a")])
+        self.provider = LifecycleProvider([_agent_result(azure_architecture(), "a")])
         new_er = self._event_data(revision, "data_model_completed")[
             "data_design_artifact_id"
         ]
@@ -1349,7 +1393,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 mapping_result(),
                 flow_result(self.requirement_baseline_id),
                 model_result(),
-                _agent_result(architecture(), "a"),
+                _agent_result(azure_architecture(), "a"),
             ]
         )
         response = await self.client.post(
@@ -1426,7 +1470,33 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
 
     async def test_source_inventory_advances_to_three_review_gates(self) -> None:
-        await self._complete_requirements()
+        original_requirements = requirements_result
+
+        def requirements_with_scenario_reference(package_id):
+            result = original_requirements(package_id)
+            result.output.assumptions.append(
+                "An earlier draft mentioned REQ-001-SC-99."
+            )
+            return result
+
+        with patch(
+            "tests.test_data_design_lifecycle.requirements_result",
+            side_effect=requirements_with_scenario_reference,
+        ):
+            await self._complete_requirements()
+        self.session.add(
+            WorkItem(
+                system_version_id=self.system.working_version_id,
+                item_revision=0,
+                item_type="requirement",
+                item_key="REQ-099",
+                title="Removed story",
+                description="Earlier approved requirement omitted from this revision.",
+                acceptance_criteria="### REQ-099-SC-01 · Earlier outcome",
+                status="approved",
+            )
+        )
+        await self.session.commit()
         invalid_model = model_result()
         invalid_model.output.entities[0].entity_id = "ENT-999"
         self.provider = LifecycleProvider(
@@ -1436,7 +1506,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 flow_result(self.requirement_baseline_id),
                 invalid_model,
                 model_result(),
-                _agent_result(architecture(), "a"),
+                _agent_result(azure_architecture(), "a"),
                 test_cases_result(),
             ]
         )
@@ -1490,6 +1560,11 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             "Finish reviewing the entire candidate", review.system_instruction
         )
         self.assertIn("report the root defect once", review.system_instruction)
+        self.assertIn("before the effect", draft.system_instruction)
+        self.assertIn("each independent arrival", review.system_instruction)
+        self.assertIn(
+            "cannot establish a guard on a bypass path", review.system_instruction
+        )
         self.assertFalse(
             any(draft.system_instruction in message.text for message in review.messages)
         )
@@ -1568,6 +1643,11 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
         self.assertIs(draft.response_schema, TestCaseBaselineOutput)
         self.assertIs(first_review.response_schema, ArtifactQualityReview)
+        self.assertIn("standalone mandatory cases", draft.system_instruction)
+        self.assertIn("all are distinct", draft.system_instruction)
+        review_instruction = " ".join(first_review.system_instruction.split())
+        self.assertIn("establishing a usable session", review_instruction)
+        self.assertIn("multiple successful creates", review_instruction)
         self.assertEqual(first_review, second_review)
         case_event = self._event_data(cases, "test_cases_completed")
         test_id = UUID(str(case_event["test_case_baseline_artifact_id"]))

@@ -350,7 +350,26 @@ def assert_passed_developer_result(report: str, name: str) -> None:
     """Require one unambiguous passing JUnit entry from the runner-owned report."""
     path = Path(os.environ["AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR"]) / "results.json"
     rows = json.loads(path.read_bytes())
-    matches = [row for row in rows if row["report"] == report and row["name"] == name]
+    selector, params_start, params = name.partition("[")
+    qualifier, separator, test_name = selector.rpartition("::")
+    module, *classes = qualifier.split("::")
+    if module.endswith(".py"):
+        module = module.removesuffix(".py").replace("/", ".")
+    classname = ".".join((module, *classes))
+    qualified = bool(separator and test_name) and all(
+        part.isidentifier() for part in classname.split(".")
+    )
+    matches = [
+        row
+        for row in rows
+        if row["report"] == report
+        and (
+            row["name"] == name
+            or qualified
+            and row.get("classname") == classname
+            and row["name"] == test_name + params_start + params
+        )
+    ]
     if not name or not report or len(matches) != 1 or matches[0]["passed"] is not True:
         raise AssertionError(
             f"Expected one passing developer test {name!r} in {report!r}."

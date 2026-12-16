@@ -33,6 +33,29 @@ class StreamRequest:
 
 
 class AgentStreamResilienceTests(AgentStreamApiCase):
+    async def test_workflow_failure_rolls_back_after_graph_cleanup(self) -> None:
+        order = []
+
+        async def updates():
+            try:
+                yield {"__progress__": {"stage": "prototype", "step": "draft"}}
+                raise RuntimeError("Generation failed")
+            finally:
+                order.append("graph closed")
+
+        async def rollback():
+            order.append("rollback")
+
+        interrupted = FakeGraph([])
+        interrupted.prepare_stream = AsyncMock(side_effect=lambda *_: updates())
+        self.session.rollback.side_effect = rollback
+        result = await self._post({"action": "start_context"}, interrupted)
+        self.assertIn("event: workflow_failed", result.text)
+        self.assertEqual(order, ["graph closed", "rollback"])
+        followup = await self._post({"action": "start_context"}, FakeGraph([]))
+        self.assertIn("event: clarification_started", followup.text)
+        self.assertNotIn("workflow_failed", followup.text)
+
     async def test_long_step_sends_keepalive_until_next_event(self) -> None:
         release = asyncio.Event()
 

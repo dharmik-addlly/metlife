@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 function browser(expression, page, port) {
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--fresh', '--port', String(port), '--wait', '500', '--eval', expression, page],
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--acknowledge-setup', '--fresh', '--port', String(port), '--wait', '500', '--eval', expression, page],
     { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: 60000 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const report = JSON.parse(run.stdout)[0];

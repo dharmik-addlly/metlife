@@ -189,6 +189,14 @@ class BuildReview(BuildModel):
         default=None, exclude_if=lambda v: v is None
     )
     correction_checks: list[dict] = Field(default_factory=list)
+    evidence_sha256: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    visual_sha256: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    outcome_basis: dict[str, str] = Field(
+        default_factory=dict, exclude_if=lambda v: not v
+    )
+    reused_outcome_ids: list[str] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
 
 
 class VerificationControlEvidence(BuildModel):
@@ -265,9 +273,16 @@ class ReadinessDecision(BuildModel):
     """Explain a note's effect on implementation, with approved source evidence."""
 
     decision_id: str
+    canonical_decision_id: str | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    inferred_task_ids: list[str] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
     disposition: Literal[
         "blocking",
         "engineering_choice",
+        "review_assumption",
         "stakeholder_answer",
         "out_of_scope",
         "deferred",

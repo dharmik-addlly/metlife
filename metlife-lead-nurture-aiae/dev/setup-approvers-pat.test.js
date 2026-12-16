@@ -4,7 +4,7 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
 function browser(expression, pages, port, width = 1440) {
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--fresh', '--port', String(port), '--width', String(width),
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--acknowledge-setup', '--fresh', '--port', String(port), '--width', String(width),
     '--wait', '650', '--eval', expression, ...pages], {cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 60000, maxBuffer: 12 * 1024 * 1024});
   assert.equal(run.status, 0, run.stdout + run.stderr);
   return JSON.parse(run.stdout).map(report => report.eval);

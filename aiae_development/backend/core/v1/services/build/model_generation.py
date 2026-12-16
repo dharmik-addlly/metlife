@@ -8,6 +8,8 @@ import hashlib
 import json
 import re
 from dataclasses import replace
+from difflib import unified_diff
+from itertools import islice
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 from xml.etree.ElementTree import ParseError
@@ -29,22 +31,26 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.build.outcome_review import (
     build_review_scope,
+    inherited_outcomes,
     review_build_outcomes,
+    validate_outcome_review,
 )
 from core.v1.services.build.prompt_context import (
     native_acceptance_instruction,
     runtime_instruction,
     verification_context,
 )
-from core.v1.services.build.runtime_seeds import prompt_project
+from core.v1.services.build.runtime_seeds import host_preserved_file
 from core.v1.services.build.runtime_selection import build_review_feedback
 from core.v1.services.build.schemas import (
+    BuildBundle,
     BuildCheck,
     BuildProject,
     BuildReview,
     TaskBuildExecution,
     VerificationSuite,
 )
+from core.v1.services.build.source_evidence import SourceEvidence
 from core.v1.services.build.structured_generation import BuildProvider as BuildProvider
 from core.v1.services.build.structured_generation import (
     generate_checked as generate_checked,
@@ -53,6 +59,7 @@ from core.v1.services.build.task_scope import coding_verification
 from core.v1.services.build.verification_integrity import (
     developer_report_sites,
     discarded_setup_calls,
+    missing_browser_reloads,
     validate_case_links,
     verification_case_citations,
     verification_case_references,
@@ -72,7 +79,7 @@ def check_feedback(result: BuildCheck) -> str:
     return json.dumps(data)
 
 
-def review_feedback(result: BuildCheck) -> str:
+def review_feedback(result: BuildCheck, *, stable: bool = False) -> str:
     """Keep verified outcomes and hashes without repeating passing report bodies."""
     if not result.passed:
         return check_feedback(result)
@@ -84,11 +91,19 @@ def review_feedback(result: BuildCheck) -> str:
                 records.append(json.loads(line.partition("=")[2]))
             except ValueError:
                 records.append({"unparsed_record": line[:500]})
+    if stable:
+        data.pop("attempt")
+        data.pop("latency_ms")
+        records = [
+            {key: value for key, value in row.items() if key != "latency_ms"}
+            for row in records
+        ]
+    else:
+        data["log_sha256"] = hashlib.sha256(result.log.encode()).hexdigest()
     data["reported_command_records"] = records
-    data["log_sha256"] = hashlib.sha256(result.log.encode()).hexdigest()
     data["native_reports"] = {
         path: {
-            "sha256": hashlib.sha256(raw.encode()).hexdigest(),
+            **({} if stable else {"sha256": hashlib.sha256(raw.encode()).hexdigest()}),
             "executed_cases": [
                 {"name": case.get("name"), "class": case.get("classname")}
                 for case in fromstring(raw).iter("testcase")
@@ -100,7 +115,7 @@ def review_feedback(result: BuildCheck) -> str:
         "These reports passed host native-evidence validation. Complete logs and "
         "original report bytes remain in the immutable BuildCheck and QA export."
     )
-    return json.dumps(data)
+    return json.dumps(data, sort_keys=stable)
 
 
 def repeated_failures(previous: BuildCheck, current: BuildCheck) -> bool:
@@ -185,6 +200,7 @@ async def review_candidate(
     visual_evidence: Path | None = None,
     cache_root: Path | None = None,
     prior_assessment: BuildReview | None = None,
+    previous: BuildBundle | None = None,
 ) -> tuple[BuildReview, bool]:
     """Review the exact checked project and reject unsupported finding paths."""
     task_scope = next(
@@ -196,7 +212,134 @@ async def review_candidate(
         None,
     )
     scope = TaskBuildExecution.model_validate_json(task_scope) if task_scope else None
-    outcomes, task_cases = build_review_scope(request, project, scope)
+    outcomes, task_cases, review_visuals = build_review_scope(request, project, scope)
+    review_rules = load_agent_prompt(AgentPromptName.BUILD_REVIEW)
+    runtime_rules = runtime_instruction(profile)
+    model = gemini_config.GEMINI_REVIEW_MODEL or request.model
+    thinking = gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+    images = (
+        visual_review_sources(visual_evidence, result.project_sha256)
+        if visual_evidence is not None
+        else ()
+    )
+    visual_sha256 = (
+        hashlib.sha256(
+            json.dumps([str(source.artifact_id) for source in images]).encode()
+        ).hexdigest()
+        if images
+        else None
+    )
+    evidence_sha256 = hashlib.sha256(
+        json.dumps(
+            [
+                "cumulative-review-v1",
+                request.prompt_version,
+                model,
+                thinking,
+                review_rules,
+                runtime_rules,
+                verification.model_dump_json(),
+                [
+                    (
+                        str(source.artifact_id),
+                        source.category,
+                        hashlib.sha256(
+                            source.content.encode()
+                            if isinstance(source.content, str)
+                            else source.content
+                        ).hexdigest()
+                        if source.category != "implementation_plan"
+                        else "scoped plan",
+                    )
+                    for source in request.sources
+                    if source.category != "build_task_scope"
+                ],
+            ]
+        ).encode()
+    ).hexdigest()
+    basis = {
+        key: hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+        for key, value in outcomes.items()
+    }
+    inherited = (
+        inherited_outcomes(
+            previous, project, result, evidence_sha256, visual_sha256, outcomes, basis
+        )
+        if scope
+        and scope.mode == "implementation"
+        and not review_messages
+        and not prior_assessment
+        and not scope.revision_review
+        else {}
+    )
+    requested_outcomes = {
+        key: value for key, value in outcomes.items() if key not in inherited
+    }
+    # The fresh assessment must own at least one outcome and can still report a
+    # material finding anywhere in the active application.
+    if (
+        not requested_outcomes
+        or scope
+        and any(key.startswith(scope.task_id + "-OUT-") for key in inherited)
+    ):
+        inherited = {}
+        requested_outcomes = outcomes
+    evidence = SourceEvidence(project)
+    current_paths = (
+        path
+        for task in project.tasks
+        if scope and task.task_id == scope.task_id
+        for path in task.paths
+    )
+    old_files = {file.path: file for file in previous.project.files} if previous else {}
+    if previous:
+        new_files = {file.path: file for file in project.files}
+        changed = [
+            path
+            for path in sorted(old_files.keys() | new_files.keys())
+            if old_files.get(path) != new_files.get(path)
+        ]
+    else:
+        new_files, changed = {}, []
+    diff = []
+    for path in changed:
+        before, after = old_files.get(path), new_files.get(path)
+        if host_preserved_file(before or after):
+            continue
+        lines = unified_diff(
+            before.content.splitlines() if before else [],
+            after.content.splitlines() if after else [],
+            fromfile=path if before else "/dev/null",
+            tofile=path if after else "/dev/null",
+            n=2,
+            lineterm="",
+        )
+        diff.extend(line[:500] for line in islice(lines, max(0, 75 - len(diff))))
+    source_context = evidence.initial_context(
+        (
+            *changed,
+            *current_paths,
+            *(
+                path
+                for outcome in requested_outcomes.values()
+                for path in outcome["paths"]
+            ),
+        ),
+        diagnostics="\n".join(message.text for message in review_messages),
+    )
+    if changed:
+        source_context += "\n" + render_prompt(
+            "build/model_generation_messages",
+            "review_changed_source",
+            paths=json.dumps(changed[:200]),
+            preview="\n".join(diff)[:6000],
+        )
+    if inherited:
+        source_context += "\n" + render_prompt(
+            "build/model_generation_messages",
+            "review_inherited_outcomes",
+            outcome_ids=json.dumps(sorted(inherited)),
+        )
     active_cases = set(scope.active_test_ids) if scope else None
     retry_context = ()
     if prior_assessment and prior_assessment.assessment.verdict == "needs_attention":
@@ -243,25 +386,22 @@ async def review_candidate(
             if scope.task_id in tasks or (not tasks and task_cases & references):
                 targeted.append(message)
         correction_messages = tuple(targeted)
-    context = verification_context(request, active_cases, include_visual_reference=True)
-    images = (
-        visual_review_sources(visual_evidence, result.project_sha256)
-        if visual_evidence is not None
-        else ()
+    review_cases = task_cases if inherited and task_cases else active_cases
+    include_visual = not inherited or review_visuals
+    context = verification_context(
+        request, review_cases, include_visual_reference=include_visual
     )
     review_request = replace(
         context,
-        sources=(*context.sources, *images),
+        sources=(*context.sources, *images) if include_visual else context.sources,
         response_schema=CodeReviewAssessment,
-        model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
-        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        model=model,
+        thinking_level=thinking,
         system_instruction=render_prompt(
             "build/model_generation_messages",
             "instruction",
-            agentpromptname_build_review=load_agent_prompt(
-                AgentPromptName.BUILD_REVIEW
-            ),
-            runtime_instruction_profile=runtime_instruction(profile),
+            agentpromptname_build_review=review_rules,
+            runtime_instruction_profile=runtime_rules,
             optional_detail=(
                 render_prompt(
                     "build/model_generation_messages",
@@ -278,10 +418,10 @@ async def review_candidate(
                 text=render_prompt(
                     "build/model_generation_messages",
                     "real_checks",
-                    prompt_project_project=prompt_project(project, number_lines=True),
-                    review_feedback_result=review_feedback(result),
+                    prompt_project_project=source_context,
+                    review_feedback_result=review_feedback(result, stable=True),
                     exclude_files=coding_verification(
-                        verification, active_cases
+                        verification, review_cases
                     ).model_dump_json(exclude={"files"}),
                 ),
             ),
@@ -456,9 +596,7 @@ async def review_candidate(
                     text=render_prompt(
                         "build/model_generation_messages",
                         "current_source_and_task_mappings_seek_counterexamples",
-                        prompt_project_project=prompt_project(
-                            project, number_lines=True
-                        ),
+                        prompt_project_project=source_context,
                     ),
                 ),
                 *correction_messages,
@@ -481,7 +619,7 @@ async def review_candidate(
             assessment.verdict = reconciled.verdict
             assessment.findings = reconciled.findings
 
-        correction = await generate_checked(
+        correction = await evidence.generate(
             provider, correction_request, check_corrections
         )
         correction_checks.extend(
@@ -509,7 +647,14 @@ async def review_candidate(
             ), False
 
     assessment = await review_build_outcomes(
-        provider, review_request, outcomes, project, check_paths
+        provider,
+        review_request,
+        requested_outcomes,
+        evidence,
+        check_paths,
+        cache_root=cache_root
+        if result.passed and not correction_messages and not retry_context
+        else None,
     )
     ready = (
         result.passed
@@ -518,6 +663,15 @@ async def review_candidate(
             finding.severity in {"high", "medium"} for finding in assessment.findings
         )
     )
+    if inherited and ready:
+        evaluated = {row.outcome_id: row for row in assessment.outcome_checks}
+        combined = inherited | evaluated
+        assessment = assessment.model_copy(
+            update={
+                "outcome_checks": [combined[key] for key in outcomes],
+            }
+        )
+        validate_outcome_review(assessment, outcomes, project)
     return BuildReview(
         attempt=result.attempt,
         project_sha256=result.project_sha256,
@@ -526,6 +680,10 @@ async def review_candidate(
         revision_contract_sha256=allocation.receipt_identity(result.verification_sha256)
         if allocation
         else None,
+        evidence_sha256=evidence_sha256,
+        visual_sha256=visual_sha256,
+        outcome_basis=basis if ready else {},
+        reused_outcome_ids=list(inherited) if ready else [],
     ), ready
 
 
@@ -546,6 +704,14 @@ async def check_verification(
 
     validate_suite(suite, cases, requirements, profile)
     validate_case_links(suite, request.sources)
+    if profile and profile.id in {"react-fastapi", "python-browser"}:
+        issues = missing_browser_reloads(suite, request.sources)
+        if issues:
+            raise ValueError(
+                "\n".join(
+                    f"{path}: {' '.join(entries)}" for path, entries in issues.items()
+                )
+            )
     required_cases = (review_case_ids or set()) if partitions_reviewed else cases
     citations = verification_case_citations(suite, required_cases)
     report_sites = (
@@ -602,6 +768,18 @@ async def check_verification(
         )
     if profile:
         focus += "\n\n" + native_acceptance_instruction(profile)
+        if partitions_reviewed:
+            focus += render_prompt(
+                "build/verification_review_messages",
+                "assembly_runner",
+                acceptance_commands=json.dumps(
+                    [
+                        command.argv
+                        for command in profile.commands
+                        if command.stage == "acceptance"
+                    ]
+                ),
+            )
     if profile and profile.acceptance_server:
         focus += render_prompt(
             "build/verification_review_messages",

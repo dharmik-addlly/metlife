@@ -110,7 +110,10 @@
     var stage = AIAE.workspaceAccess.stageFor(ctx.pageKey);
     function allowed(v) { return AIAE.workspaceAccess.canView(ctx, stage, v.key); }
     var base = registryViews(ctx.pageKey).filter(allowed);
-    if(ctx.pageKey==='design'||ctx.pageKey==='data')return base.filter(function (v) { return AIAE.tour.allows(ctx.pageKey, {view:v.key}, ctx); });
+    if (ctx.pageKey === 'data') return base.filter(function (v) {
+      return ctx.view !== 'flow' && v.key !== 'flow' && AIAE.tour.allows('data', {view:v.key}, ctx);
+    });
+    if(ctx.pageKey==='design')return base.filter(function (v) { return AIAE.tour.allows(ctx.pageKey, {view:v.key}, ctx); });
     if (def.views && Object.keys(def.views).length) {
       return Object.keys(def.views).filter(function (k) { return def.views[k].tab !== false; }).map(function (k) {
         var known = base.filter(function (b) { return b.key === k; })[0];
@@ -213,6 +216,7 @@
     root.setAttribute('data-sys', hasSys ? '1' : '');
     root.setAttribute('data-tabs', S.cache.tabs ? '1' : '');
     root.setAttribute('data-page', ctx.pageKey || '');
+    root.setAttribute('data-view', ctx.view || '');
     measureMain(root);
     if (document.body) {
       document.body.setAttribute('data-s-drawer', hasSys && S.ask ? 'ask' : '');
@@ -318,9 +322,9 @@
         </ul>
         ${recent.length ? h`<div class="s-nav__section"><h2 class="s-nav__heading">Recent projects</h2><ul class="s-nav__list s-nav__list--recent">${recent}</ul></div>` : ''}
       </nav>
-      <div class="s-sidebar__foot">
+      ${ctx.session.signedIn && AIAE.workspaceAccess.isAdmin(ctx.user,ctx.ws?.id,ctx.session) ? h`<div class="s-sidebar__foot">
         <ul class="s-nav__list">${navItem({ href: href('workspace'), icon: 'settings', label: 'Admin Settings', active: pk === 'workspace' })}</ul>
-      </div>`;
+      </div>` : ''}`;
   }
 
   /* ------------------------------------------------------------------ sidebar: system mode */
@@ -340,6 +344,9 @@
   }
   function viewStatus(ctx, stageKey, viewKey, idx, info, bestIdx) {
     if (info.tourViews && info.tourViews[viewKey]) return { status: info.tourViews[viewKey] };
+    if (!AIAE.preview && stageKey === 'data' && viewKey === 'flow' && ctx.sys.gates.design.status !== 'approved') {
+      return {status:'locked', reason:'Approve Architecture before reviewing Business flow.'};
+    }
     var isPage = pageStage(ctx) === stageKey && ctx.page && ctx.page.views && ctx.page.views[viewKey];
     if (isPage) {
       var vd = ctx.page.views[viewKey];
@@ -362,27 +369,39 @@
   var lifecycleGroups = [
     {key:'requirements', label:'Requirements', stages:['context','requirements']},
     {key:'design', label:'Design', stages:['data','design']},
-    {key:'testing', label:'Validation', stages:['cases','prototype','synthetic']},
-    {key:'build', label:'Build', stages:['plan','build']},
-    {key:'handover', label:'Handover', stages:['test']}
+    {key:'testing', label:'Validation', stages:['cases','synthetic','prototype']},
+    {key:'build', label:'Build', stages:['plan','build','test'], testViews:['final']},
+    {key:'handover', label:'Handover', stages:['test'], testViews:['handover']}
   ];
   var lifecycleLinkLabels = {
-    analysis:'Context review', review:'Business requirements', sources:'Data sources',
-    model:'ER diagram', architecture:'Architecture', build:'Code build', handover:'Handover pack'
+    analysis:'Context review', review:'Business requirements', mapping:'Data mapping',
+    model:'Data mapping', architecture:'Architecture', build:'Code build'
   };
   function projectTool(ctx, key) { return AIAE.workspaceAccess.canView(ctx, AIAE.workspaceAccess.stageFor('system'), key); }
-  function groupLinks(ctx, st, info) {
+  function visibleRailViews(ctx, st, onlyViews) {
+    return st.views.filter(function (view) {
+      return (!onlyViews || onlyViews.includes(view.key)) && AIAE.workspaceAccess.canView(ctx, st, view.key) &&
+        (st.views.length === 1 || AIAE.tour.allows(st.page, {view:view.key}, ctx));
+    });
+  }
+  function groupLinks(ctx, st, info, onlyViews) {
     var onStage = pageStage(ctx) === st.key;
     var best = onStage ? activeTab(ctx) : nav().bestView(ctx.sys, st.key);
     var bestIdx = st.views.findIndex(function (view) { return view.key === best; });
     var single = st.views.length === 1;
-    return st.views.filter(function (view) {
-      return AIAE.workspaceAccess.canView(ctx, st, view.key) && (single || AIAE.tour.allows(st.page, {view:view.key}, ctx));
-    }).map(function (view) {
-      var state = single ? {status:info.status, reason:info.blockers && info.blockers[0]} :
+    var visible = visibleRailViews(ctx, st, onlyViews);
+    var mapping = visible.find(function (view) { return view.key === 'mapping'; });
+    var model = visible.find(function (view) { return view.key === 'model'; });
+    var combinedMapping = st.key === 'data' && mapping && model;
+    var links = st.key === 'data' ? [mapping || model, visible.find(function (view) { return view.key === 'flow'; })].filter(Boolean) : visible;
+    return links.map(function (view) {
+      var state = single || st.key === 'test' && info.status === 'locked' ? {status:info.status, reason:info.blockers && info.blockers[0]} :
         viewStatus(ctx, st.key, view.key, st.views.indexOf(view), info, bestIdx);
       var label = lifecycleLinkLabels[view.key] || (single ? stageLabel(st.key, ctx.sys) : view.label);
-      var active = onStage && (single || view.key === best);
+      var active = onStage && (single || view.key === best || combinedMapping && view.key === 'mapping' && best === 'model');
+      if (combinedMapping && view.key === 'mapping' && state.status === 'done') {
+        state = viewStatus(ctx, st.key, 'model', st.views.findIndex(function (tab) { return tab.key === 'model'; }), info, bestIdx);
+      }
       var preview = single && AIAE.preview && AIAE.tour.stagePreviewHref(ctx, st.key);
       var route = preview || (single ? nav().stageHref(ctx.sys, st.key) : pageViewHref(ctx, st.page, view.key));
       var marker = state.status === 'done' ? icon('check', {size:12}) :
@@ -393,16 +412,33 @@
         <span class="s-rail__subicon" aria-hidden="true">${marker}</span><span class="s-rail__sublabel">${label}</span></a></li>`;
     });
   }
+  function testGroupInfo(ctx, group, info) {
+    var finalGate = ctx.sys.gates.uatRelease;
+    var status = info.tourViews?.[group.testViews[0]];
+    if (group.key === 'build') {
+      if (finalGate.status === 'approved' || status === 'done') return {...info,status:'done',pct:100};
+      return info;
+    }
+    if (!AIAE.preview && finalGate.status !== 'approved') {
+      return {...info,status:'locked',pct:0,blockers:['Approve Application Testing before opening Handover.']};
+    }
+    return info;
+  }
   function lifecycleGroup(ctx, group, visible, progress, running) {
-    var stages = group.stages.map(function (key) { return visible[key]; }).filter(Boolean);
+    var stages = group.stages.map(function (key) { return visible[key]; }).filter(function (st) {
+      return st && (st.key !== 'test' || visibleRailViews(ctx, st, group.testViews).length);
+    });
     if (!stages.length) return '';
     var infos = stages.map(function (st) {
-      return progress.stages[st.key] || safeStage(ctx.sys, st.key) || {status:'locked', pct:0};
+      var info = progress.stages[st.key] || safeStage(ctx.sys, st.key) || {status:'locked', pct:0};
+      return st.key === 'test' ? testGroupInfo(ctx, group, info) : info;
     });
-    var active = stages.some(function (st) { return pageStage(ctx) === st.key; });
+    var active = stages.some(function (st) {
+      return pageStage(ctx) === st.key && (st.key !== 'test' || group.testViews.includes(activeTab(ctx)));
+    });
     var done = infos.every(function (info) { return info.status === 'done'; });
     var needs = !done && stages.some(function (st, idx) {
-      return !infos[idx].sampleOnly && infos[idx].status !== 'locked' && L().needsYou(ctx.sys, st.key, ctx.user);
+      return !infos[idx].sampleOnly && !['done','locked'].includes(infos[idx].status) && L().needsYou(ctx.sys, st.key, ctx.user);
     });
     var pct = Math.round(infos.reduce(function (total, info) { return total + (info.pct || 0); }, 0) / infos.length);
     var status = done ? 'done' :
@@ -410,7 +446,14 @@
       infos.every(function (info) { return info.status === 'locked'; }) ? 'locked' : active ? 'current' : 'available';
     var working = stages.some(function (st, idx) { return running[st.key] && infos[idx].status !== 'done' && infos[idx].status !== 'locked'; });
     var expanded = sidebarMode(ctx).mode !== 'rail' && railExpanded[group.key] !== false;
-    var items = stages.map(function (st, idx) { return groupLinks(ctx, st, infos[idx]); });
+    var items = stages.map(function (st, idx) {
+      var views = st.key === 'data' ? ['mapping','model'] : st.key === 'test' ? group.testViews : null;
+      return groupLinks(ctx, st, infos[idx], views);
+    });
+    // Mapping and Business flow share a page, with Architecture reviewed between them.
+    if (group.key === 'design' && stages.includes(visible.data)) {
+      items.push(groupLinks(ctx, visible.data, infos[stages.indexOf(visible.data)], ['flow']));
+    }
     var inputs = group.key === 'requirements' && visible.context && projectTool(ctx,'files');
     var hasInputs = arr(ctx.sys.context && ctx.sys.context.sources).length > 0;
     return h`<li class="s-rail__group" data-group="${group.key}" data-status="${status}" data-active="${active ? '1' : '0'}">
@@ -444,8 +487,6 @@
     var rows = lifecycleGroups.map(function (group) { return lifecycleGroup(ctx, group, visible, prog, running); });
     var statusLine = inUse ? 'Sample release · Version ' + (live || 1) : 'Overall progress';
     var R = ui();
-    var logViews = AIAE.workspaceAccess.visible(ctx,AIAE.workspaceAccess.stageFor('improvements'));
-    var onSettings = ctx.pageKey === 'system' && ctx.view === 'settings';
     return h`<a class="s-back" href="${href('systems')}" title="My projects">${icon('arrow-left', { size: 16 })}<span class="s-nav__label">My projects</span></a>
       <a class="s-mini" href="${nav().systemHref(sys, { view: 'overview' })}" title="${sys.name}"${raw(ctx.pageKey === 'system' && ctx.view === 'overview' ? ' aria-current="page"' : '')}>
         <span class="s-mini__ring" aria-hidden="true">${R.progressRing ? R.progressRing(inUse ? 100 : prog.overallPct, { size: 32, tone: inUse ? 'success' : null, valueLabel: inUse ? '' : String(prog.overallPct), checkAtFull: true }) : ''}</span>
@@ -457,19 +498,7 @@
       </a>
       <nav class="s-rail" aria-label="Lifecycle" data-tour="lifecycle-rail">
         <ol class="s-rail__list">${rows}</ol>
-      </nav>
-
-      ${logViews.length ? h`<nav class="s-nav__section s-improvements-nav" aria-label="Improvements">
-        <h2 class="s-nav__heading">Improvements</h2>
-        <ul class="s-nav__list">${navItem({href:href('improvements',{sys:sys.id,view:logViews[0].key,tour:null,tourId:null,demo:null}), icon:'sparkles',
-          label:'Logs & recommendations',active:ctx.pageKey==='improvements'})}</ul>
-      </nav>` : ''}
-
-      <div class="s-sidebar__foot">
-        <ul class="s-nav__list">
-          ${projectTool(ctx,'settings') ? navItem({ href: nav().systemHref(sys, { view: 'settings' }), icon: 'settings', label: 'Settings', active: onSettings }) : ''}
-        </ul>
-      </div>`;
+      </nav>`;
   }
   function sidebarCollapseControl() {
     if (width() < 1280) return '';
@@ -499,23 +528,40 @@
     var txt = info.status === 'done' ? 'Done' : info.status === 'locked' ? 'Locked' : info.status === 'invalidated' ? 'Needs redo' : (info.pct || 0) + '%';
     return { label: stageLabel(key, sys) + ' · ' + txt, name: stageLabel(key, sys), value: txt, pct: info.status === 'done' ? 100 : (info.pct || 0), tone: info.status === 'done' ? 'success' : running ? 'ai' : info.status === 'invalidated' ? 'warning' : null, icon: info.status === 'locked' ? 'lock' : null, spin: running };
   }
-  function renderSysHeader(ctx, versions) {
+  function stageHeading(ctx) {
+    var headings = {
+      context: {conversation:'Answer clarification questions', analysis:'Review project context', package:'Review project context'},
+      requirements:'Review business requirements',
+      data: {mapping:'Review field mapping', flow:'Review the business flow', model:'Review the ER diagram'},
+      design:'Review solution architecture',
+      cases:'Review test cases',
+      'interactive-prototype':'Explore the interactive preview',
+      'synthetic-data':'Prepare test data',
+      plan:'Review the Build Plan',
+      build:'Monitor the code build',
+      test:{final:'Review application test results', handover:'Business Sign-Off'},
+      system:{overview:'Review project progress', settings:'Manage project settings', audit:'Review audit logs', logs:'Review AI recommendations'},
+      improvements:'Review AI recommendations'
+    };
+    var heading = headings[ctx.pageKey];
+    return (typeof heading === 'string' ? heading : heading?.[ctx.view]) || call(viewDef(ctx)?.title, [ctx], '') || AIAE.stage(ctx.page?.stage || ctx.pageKey)?.label || 'Review project progress';
+  }
+  function renderSysHeader(ctx) {
     var sys = ctx.sys;
     if (!isSystemMode(ctx)) return '';
     var R = ui();
     var ss = stageStatus(ctx);
-    var onOverview = ctx.pageKey === 'system' && ctx.view === 'overview';
-    var nameInner = h`<span class="s-sysheader__nametext">${sys.shortName || sys.name}</span><span class="sr-only">${sys.shortName && sys.shortName !== sys.name ? ' · ' + sys.name : ''}</span>`;
+    var onSettings = ctx.pageKey === 'system' && ctx.view === 'settings';
+    var settings = { view: 'settings' };
     var files = filesCount(sys);
     return h`<div class="s-sysheader__main">
-        ${onOverview ? h`<span class="s-sysheader__name" title="${sys.name}">${nameInner}</span>` : h`<a class="s-sysheader__name" href="${nav().systemHref(sys, { view: 'overview' })}" title="${sys.name} (open system home)">${nameInner}</a>`}
+        <span class="s-sysheader__name">${stageHeading(ctx)}</span>
       </div>
       <div class="s-sysheader__end">
         <span class="s-stagestat" title="${ss.label}">${R.progressRing ? R.progressRing(ss.pct, { size: 24, tone: ss.tone, icon: ss.icon, spin: ss.spin, showValue: false, label: ss.label }) : ''}<span class="s-stagestat__label" aria-hidden="true"><span class="s-stagestat__name">${ss.name} · </span>${ss.value}</span></span>
-        ${AIAE.stageVersions?.picker(versions) || ''}
         ${projectTool(ctx,'files') ? h`<button type="button" class="s-hbtn" data-action="shell-toggle-explorer" data-tour="explorer" aria-label="${files ? 'Files, ' + U.plural(files, 'document') : 'Files'}" aria-expanded="${S.explorer ? 'true' : 'false'}" aria-controls="s-explorer" title="Files: inputs and generated documents">${icon('folder', { size: 16 })}<span class="s-hbtn__label">Files</span>${files ? h`<span class="s-hbtn__count">${files}</span>` : ''}</button>` : ''}
         <button type="button" class="s-hbtn s-hbtn--ai" data-action="shell-toggle-ask" data-tour="ask-aiae" aria-label="Conversation" aria-expanded="${S.ask ? 'true' : 'false'}" aria-controls="s-conversation-drawer" title="System conversation">${icon('chat', { size: 16 })}<span class="s-hbtn__label">Conversation</span></button>
-        <button type="button" class="s-iconbtn" data-action="shell-sys-menu" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for this system" title="More">${icon('more-horizontal', { size: 20 })}</button>
+        ${projectTool(ctx, 'settings') && AIAE.tour.allows('system', settings, ctx) ? h`<a class="s-iconbtn" href="${nav().systemHref(sys, settings)}" aria-label="Project settings" title="Project settings"${raw(onSettings ? ' aria-current="page"' : '')}>${icon('settings', { size: 20 })}</a>` : ''}
       </div>`;
   }
 
@@ -532,11 +578,13 @@
   function renderTabs(ctx) {
     if (!wantsTabs(ctx)) return '';
     var views = pageViews(ctx), view = viewDef(ctx);
+    if (!views.length) return '';
     if (view && view.headerTabs && views.some(function (v) { return v.key === ctx.view; }) && !stageLock(ctx)) {
       var options = view.headerTabs(ctx);
       if (options) return headerTabBar(options);
     }
     var st = AIAE.stageByPage(ctx.pageKey);
+    if (views.length === 1 && st?.views.length === 1 && AIAE.aiaeStages().includes(st)) return '';
     var info = st && ctx.sys ? safeStage(ctx.sys, st.key) : null;
     var best = st && ctx.sys ? nav().bestView(ctx.sys, st.key) : null;
     var bestIdx = views.map(function (v) { return v.key; }).indexOf(best);
@@ -569,14 +617,17 @@
     if (AIAE.preview && ctx.pageKey === 'test' && AIAE.deliveryBuild.sample(ctx.sys)) return null;
     var info = safeStage(ctx.sys, key);
     if (!info || info.status !== 'locked') return null;
+    var title = stageLabel(key, ctx.sys) + ' is locked';
+    var reason = (info.blockers && info.blockers[0]) || 'It unlocks when the previous stage is approved.';
+    if (AIAE.aiaeStages().some(function (stage) { return stage.key === key; })) return { title: title, reason: reason };
     var prog = safeProgress(ctx.sys);
     var cur = prog ? prog.currentStage : null;
     var preceding = AIAE.aiaeStages().slice(0, AIAE.aiaeStages().map(function (stage) { return stage.key; }).indexOf(key));
     var missing = preceding.find(function (stage) { return safeStage(ctx.sys, stage.key).status !== 'done'; });
     if (missing) cur = missing.key;
     return {
-      title: stageLabel(key, ctx.sys) + ' is locked',
-      reason: (info.blockers && info.blockers[0]) || 'It unlocks when the previous stage is approved.',
+      title: title,
+      reason: reason,
       href: cur && cur !== key ? nav().stageHref(ctx.sys, cur) : nav().systemHref(ctx.sys, { view: 'overview' }),
       hrefLabel: cur && cur !== key ? 'Go to ' + stageLabel(cur, ctx.sys) : 'Open system home'
     };
@@ -601,8 +652,22 @@
       : def.compactHead !== undefined ? !!def.compactHead : !!S.cache.tabs;
     return { title: pageTitle(ctx), sub: sub, actions: actions, eyebrow: eyebrow, compact: compact, tabs: !!S.cache.tabs };
   }
-  function renderSubHead(ctx) {
+  function renderSubHead(ctx, picker, historical) {
     var p = pageHeadParts(ctx);
+    var view = viewDef(ctx);
+    var stageDescription = call(view?.stageDescription, [ctx], null);
+    if (picker || stageDescription) {
+      var description = stageDescription || p.sub;
+      var actions = !historical && !stageLock(ctx) ? p.actions : '';
+      var tourKey = call(view?.stageIntroTour, [ctx], view?.stageIntroTour) || '';
+      return h`<header class="s-stage-description" data-tour="${tourKey}" data-context-help="off">
+        <div class="s-stage-description__context">
+          ${description ? h`<p class="s-subhead__sub">${description}</p>` : ''}
+          ${actions ? h`<div class="s-subhead__actions">${actions}</div>` : ''}
+        </div>
+        ${picker}
+      </header>`;
+    }
     if (!p.compact || !(p.eyebrow || p.sub || p.actions)) return '';
     return h`<header class="s-subhead__inner">
       ${p.eyebrow ? h`<p class="s-subhead__stage">${p.eyebrow}</p>` : ''}
@@ -610,9 +675,9 @@
       ${p.actions ? h`<div class="s-subhead__actions">${p.actions}</div>` : ''}
     </header>`;
   }
-  function renderPageHead(ctx) {
+  function renderPageHead(ctx, hasVersion) {
     var def = ctx.page || {}, v = viewDef(ctx);
-    if (def.header === false || (v && v.header === false)) return '';
+    if (hasVersion || v?.stageDescription || def.header === false || v?.header === false) return '';
     var p = pageHeadParts(ctx);
     if (p.compact) return '';   /* rendered by renderSubHead, outside the max-width content column */
     return h`<header class="s-pagehead">
@@ -840,11 +905,11 @@
     return h`<div class="s-task-review${conversation ? ' s-task-review--split' : ''}" id="s-ask">
       <section class="s-ask s-task-review__details" aria-labelledby="ask-task-heading">
         <div class="s-ask__head">
-          <div class="s-ask__headtext"><h2 class="s-ask__title" id="ask-task-heading" tabindex="-1">Task details</h2><p class="s-ask__sub">${AIAE.chat.documentMeta(ctx,opts.document)}</p></div>
-          <button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close task details">${icon('x',{size:18})}</button>
+          <div class="s-ask__headtext"><h2 class="s-ask__title" id="ask-task-heading" tabindex="-1">${opts.detailsTitle || 'Task details'}</h2><p class="s-ask__sub">${AIAE.chat.documentMeta(ctx,opts.document)}</p></div>
+          <button type="button" class="s-iconbtn" data-action="shell-close-ask" aria-label="Close details">${icon('x',{size:18})}</button>
         </div>
         <div class="s-ask__body" data-preserve-scroll="task-${opts.document.targetId}">${opts.taskDetails}</div>
-        ${conversation ? '' : h`<div class="s-ask__foot">${ui().button({label:'Request changes',icon:'chat',variant:'secondary',action:'shell-task-conversation'})}</div>`}
+        ${conversation || opts.detailsReadOnly ? '' : h`<div class="s-ask__foot">${opts.detailsSecondaryAction ? h`<div class="s-task-review__secondary-action">${opts.detailsSecondaryAction}</div>` : ''}${ui().button({label:'Request changes',icon:'chat',variant:'secondary',action:'shell-task-conversation'})}</div>`}
       </section>
       ${conversation || ''}
     </div>`;
@@ -1187,21 +1252,22 @@
       renderBare(ctx, app);
     } else {
       ensureFrame(app, 'full');
-      var versions = AIAE.stageVersions?.state(ctx);
+      var versions = stageLock(ctx) ? null : AIAE.stageVersions?.state(ctx);
       var historical = AIAE.stageVersions?.historical(versions);
+      var picker = AIAE.stageVersions?.picker(versions) || '';
       if (!isSystemMode(ctx)) { S.explorer = false; S.ask = false; }
       setRegion('appbar', renderAppbar(ctx), false);
       setRegion('sidebar', renderSidebar(ctx), false);
       setRegion('sbcollapse', sidebarCollapseControl(), false);
-      setRegion('sysheader', renderSysHeader(ctx, versions));
+      setRegion('sysheader', renderSysHeader(ctx));
       setRegion('tabs', renderTabs(ctx));
-      setRegion('pagehead', historical ? '' : renderPageHead(ctx), false);
-      setRegion('subhead', historical ? '' : renderSubHead(ctx));
+      setRegion('pagehead', historical ? '' : renderPageHead(ctx, !!picker), false);
+      setRegion('subhead', renderSubHead(ctx, picker, historical));
       setRegion('explorer', renderExplorer(ctx));
       setRegion('drawer', renderAsk(ctx));
       var viewKey = ctx.pageKey + '|' + (ctx.view || '');
       if (S.viewKey !== viewKey) { S.cache.view = null; S.viewKey = viewKey; }
-      var replaced = setRegion('view', historical ? AIAE.stageVersions.render(ctx,versions) : renderViewBody(ctx), false);
+      var replaced = setRegion('view', h`${historical ? AIAE.stageVersions.render(ctx,versions) : renderViewBody(ctx)}${AIAE.stageVersions?.decision(ctx, versions) || ''}`, false);
       if (!historical) mountView(ctx, replaced);
       applyFrameAttrs(ctx);
       afterRender(ctx);
@@ -1257,7 +1323,7 @@
     var ctx = AIAE.ctx();
     if (!ctx.sys) return;
     S.explorer = on === undefined ? true : !!on;
-    if (S.explorer) S.ask = false;
+    if (S.explorer && S.ask) shell.openAsk(false,{restoreFocus:false});
     savePrefs();
     rerenderNow();
     AIAE.bus.emit('shell:drawer', { name: 'explorer', open: S.explorer });
@@ -1269,8 +1335,8 @@
     var ctx = AIAE.ctx();
     if (!ctx.sys) return;
     S.ask = on === undefined ? true : !!on;
-    var previousTask=S.askOpts&&S.askOpts.taskDetails&&S.askOpts.document.targetId;
-    S.taskConversation=false;
+    var previousDetails=S.askOpts?.taskDetails && S.askOpts;
+    S.taskConversation=!!opts?.openConversation;
     S.dismissedAskItem = null;
     if (S.ask) {
       S.explorer = false;
@@ -1287,21 +1353,24 @@
       S.askOpts = null;
       S.askStageOverride = null;
     }
+    if (!S.ask) previousDetails?.onDetailsClose?.(ctx);
     savePrefs();
     rerenderNow();
     AIAE.bus.emit('shell:drawer', { name: 'ask', open: S.ask, opts: S.askOpts });
-    if (S.ask) focusLater(opts&&opts.taskDetails?'#ask-task-heading':'#s-ask-input');
+    if (S.ask) focusLater(opts?.taskDetails && !S.taskConversation ? '#ask-task-heading' : '#s-ask-input');
     else if (opts && opts.restoreFocus === false) return;
-    else if(previousTask)focusLater('[data-action="plan-task-open"][data-task="'+CSS.escape(previousTask)+'"]');
+    else if(previousDetails)focusLater(previousDetails.detailsOpener || '[data-action="plan-task-open"][data-task="'+CSS.escape(previousDetails.document.targetId)+'"]');
     else focusLater('.s-sysheader [data-action="shell-toggle-ask"]');
   };
   shell.toggleAsk = function () { shell.openAsk(!S.ask); };
   shell.isRequestChanges = function(){return !!(S.askOpts&&S.askOpts.mode==='request-changes');};
   shell.isAskOpen = function () { return S.ask; };
+  shell.detailsTarget = function () { return S.ask && S.askOpts?.taskDetails ? S.askOpts.document.targetId : null; };
   shell.isExplorerOpen = function () { return S.explorer; };
   shell.closeDrawers = function () {
     if (!S.ask && !S.explorer) return;
-    S.ask = false; S.explorer = false;
+    S.explorer = false;
+    if (S.ask) { shell.openAsk(false,{restoreFocus:false}); return; }
     savePrefs();
     rerenderNow();
   };
@@ -1429,7 +1498,7 @@
     return [
       { label: 'Sign in with email and password', ok: !!s.signedIn, detail: 'Use your email address and password.' },
       { label: 'Open your assigned region', ok: !!s.signedIn && !!s.workspaceId, detail: 'Assigned to your account for this deployment.' },
-      { label: 'Create your first lead management system', ok: !!sys, detail: 'Pick a type, add what you have and connect a repository.', href: href('new-system', { step: 'start' }) },
+      { label: 'Create your first lead management system', ok: !!sys, detail: 'Review what to prepare, then add your project inputs and connect a repository.', href: href('new-system', { step: 'prepare' }) },
       { label: 'Check what AIAE understood from your documents', ok: ms('context', 'analysisDone'), detail: 'Source-linked facts, conflicts and what is still missing.', href: sys ? href('context', { sys: sys.id, view: 'analysis' }) : null },
       { label: "Answer AIAE's questions", ok: ms('context', 'questionsResolved'), detail: 'One question at a time; skip anything you are unsure about.', href: sys ? href('context', { sys: sys.id, view: 'questions' }) : null },
       { label: 'Get your first approval', ok: anyGate, detail: 'A named person approves required gates in the decision bar.', href: sys ? nav().systemHref(sys, { view: 'overview' }) : null }
@@ -1542,10 +1611,12 @@
     if (!versions || !versions.latest) return;
     var selected = versions.versions.find(function (v) { return el.value === versions.key + ':' + v.id; });
     if (selected) {
+      if (shell.detailsTarget()) shell.openAsk(false);
       ctx.nav.setView(null,{stageVersion:selected === versions.latest ? null : el.value});
       window.scrollTo(0,0);
     }
   };
+  SA['shell-use-stage-version'] = function (ctx) { return AIAE.stageVersions.use(ctx); };
   SA['shell-toggle-lifecycle-group'] = function (ctx, el) {
     var key = el.dataset.group;
     if (sidebarMode(ctx).mode === 'rail') {
@@ -1581,10 +1652,10 @@
   SA['shell-new-project-market'] = function (ctx, el) {
     if (!ctx.regionalAdmin) return;
     var markets = AIAE.marketOptions.filter(function (option) {
-      return L().roleOf(ctx.user, option.id).includes('admin');
+      return !!AIAE.workspace(option.id);
     });
     menuPop(el, markets.map(function (option) {
-      return {label:option.name,href:href('new-system',{step:'start',ws:option.id})};
+      return {label:option.name,href:href('new-system',{step:'prepare',ws:option.id})};
     }), {label:'Project market',placement:'bottom-end'});
   };
   SA['shell-search'] = function (ctx, el) { openSearch(el); };
@@ -1624,7 +1695,8 @@
     var u = ctx.user || {};
     var ws = AIAE.workspace(ctx.session.workspaceId) || {};
     var role = AIAE.model && AIAE.model.primaryRoleLabel ? AIAE.model.primaryRoleLabel(u, ws.id) : '';
-    var items = [{ label: 'Admin Settings', icon: 'settings', href: href('workspace') }, { label: 'Approvals', icon: 'approvals', href: href('approvals') }];
+    var items = [{ label: 'Approvals', icon: 'approvals', href: href('approvals') }];
+    if (ctx.session.signedIn && AIAE.workspaceAccess.isAdmin(u,ws.id,ctx.session)) items.unshift({ label: 'Admin Settings', icon: 'settings', href: href('workspace') });
     if (width() < 480) items = items.concat('-', { heading: 'Help' }, helpItems());
     items.push('-', { label: 'Sign out', icon: 'logout', action: 'shell-sign-out' });
     menuPopover(el, h`<div class="s-acct">
@@ -1655,7 +1727,7 @@
     var artId = el.getAttribute('data-id');
     var artKind = el.getAttribute('data-kind');
     if (artKind === 'improvement-report') {
-      ctx.nav.go('improvements', {sys:sys.id,view:'recommendations',report:artId,tour:null,tourId:null,demo:null});
+      ctx.nav.go('system', {sys:sys.id,view:'logs',report:artId,tour:null,tourId:null,demo:null});
       return;
     }
     var art = L().artifact(sys, artId || artKind);
@@ -1779,20 +1851,6 @@
     pop(el, h`<div class="s-flowpop"><p class="c-popover__title">Data flow · ${arr(sys.flow).length} steps</p><p class="s-flowpop__sub">How one lead moves through ${sys.shortName || 'this system'}, from sign-up to handoff.</p>${ui().flowStrip(sys.flow, { size: 'md' })}
       ${dataInfo && dataInfo.status !== 'locked' ? h`<div class="c-popover__foot"><a class="c-link-btn" href="${href('data', { sys: sys.id, view: 'flow' })}"><span>See the data flow in detail</span>${icon('arrow-right', { size: 14 })}</a></div>` : ''}</div>`, { label: 'Data flow', className: 's-pop s-pop--flow' });
   };
-  SA['shell-sys-menu'] = function (ctx, el) {
-    var sys = ctx.sys;
-    if (!sys) return;
-    menuPop(el, [
-      { label: 'System home', icon: 'home', href: nav().systemHref(sys, { view: 'overview' }) },
-      { label: 'System settings', icon: 'settings', href: nav().systemHref(sys, { view: 'settings' }) },
-      { label: 'Code repository', icon: 'git-branch', href: nav().systemHref(sys, { view: 'settings', section: 'repository' }) },
-      projectTool(ctx,'audit') ? { label: 'Audit logs', icon: 'history', href: nav().systemHref(sys, { view: 'audit' }) } : null,
-      '-',
-      { label: S.explorer ? 'Hide files' : 'Show files', icon: 'folder', action: 'shell-toggle-explorer' },
-      { label: 'Conversation history', icon: 'history', action: 'conversation-history' }
-    ].filter(Boolean), { label: 'System actions' });
-  };
-
   /* ------------------------------------------------------------------ global listeners */
   var installed = false;
   function installGlobal() {

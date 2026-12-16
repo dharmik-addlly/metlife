@@ -14,7 +14,7 @@ test('four stakeholder tracks cover the lifecycle and Full demo uses an interact
  for(const market of ['JP','IN']) {
   const full=A.tourStepsFor('full',market);
   assert.equal(full.length,26);
-  assert.deepEqual(Array.from(full.slice(16,19),s=>s.id),['T40I','T43E','T52BI']);
+  for(const track of ['full','qa']){const ordered=A.tourStepsFor(track,'JP').map(step=>step.id);assert.ok(ordered.indexOf('T30A')<ordered.indexOf('T52BI')&&ordered.indexOf('T52BI')<ordered.indexOf('T40I'));}
  }
  const required={business:['T07I','T77I','T22','T28','T40I','T43E','T56H'],technical:['T11I','T13','T28','T31','T32','T34','T35I','T38II','T43BI','TEAM-TECHNICAL-REVIEW','T52BI','T45','T48','T51','T53I','T56EI','T56H'],qa:['T77I','T28','T34','T35I','T30A','T40I','T52BI','T48T','T55','T56EI','T56H']};
  for(const [track,ids] of Object.entries(required)){const actual=A.tourStepsFor(track,'JP');for(const id of ids)assert.ok(actual.some(s=>s.id===id),track+' '+id);}
@@ -51,10 +51,10 @@ test('sample snapshots include authentication, populated evidence and an honest 
 test('Explore opens real requirement, case, task, code, result and UAT previews and closes back to the guide',()=>{
  const pages=['T28','T30A','T45','T51','T56EI','T56H'].map(id=>url(id,'full'));
  const rs=browser(pages,`
- const id=A.tour.activeStep().id,before=localStorage.getItem(A.store.key);document.querySelector('[data-action="tour-explore"]').click();const surface=id==='T30A'?'.cases-entry:has(.cases-row[aria-expanded="true"])':id==='T45'?'#s-ask':'dialog[open]';for(let i=0;i<120&&!document.querySelector(surface);i++)await delay(40);let d=document.querySelector(surface);if(id==='T51')for(let i=0;i<120&&!document.querySelector('[data-editor="monaco"]');i++)await delay(60);await delay(200);
+ const id=A.tour.activeStep().id,before=localStorage.getItem(A.store.key);document.querySelector('[data-action="tour-explore"]').click();const surface=id==='T30A'?'.s-task-review__details':id==='T45'?'#s-ask':'dialog[open]';for(let i=0;i<120&&!document.querySelector(surface);i++)await delay(40);let d=document.querySelector(surface);if(id==='T51')for(let i=0;i<120&&!document.querySelector('[data-editor="monaco"]');i++)await delay(60);await delay(200);
  const content=d?.innerText||'',code=!!document.querySelector('[data-editor="monaco"]'),frame=d?.querySelector('iframe');if(frame)for(let i=0;i<80&&!frame.contentDocument?.querySelector('.jp-product');i++)await delay(50);
  const preview=!!d&&((id==='T28'&&content.includes('Acceptance criteria'))||(id==='T30A'&&content.includes('Expected result'))||(id==='T45'&&content.includes('Libraries and tools'))||(id==='T51'&&code)||(id==='T56EI'&&content.includes('Result'))||(id==='T56H'&&content.includes('Actual results, tester and sign-off remain blank')));
- let maximized=false;if(id==='T30A'){d.querySelector('.cases-row').click();}else if(id==='T45'){d.querySelector('[data-action="shell-close-ask"]').click();}else{d.querySelector('[data-action="overlay-maximize"]').click();maximized=d.classList.contains('is-maximized');d.querySelector('[data-action="close-overlay"]').click();}await delay(300);return {id,preview,maximized,returned:!document.querySelector(surface)&&A.tour.activeStep().id===id,readOnly:before===localStorage.getItem(A.store.key),overflow:document.documentElement.scrollWidth>innerWidth};
+ let maximized=false;if(id==='T30A'||id==='T45'){d.querySelector('[data-action="shell-close-ask"]').click();}else{d.querySelector('[data-action="overlay-maximize"]').click();maximized=d.classList.contains('is-maximized');d.querySelector('[data-action="close-overlay"]').click();}await delay(300);return {id,preview,maximized,returned:!document.querySelector(surface)&&A.tour.activeStep().id===id,readOnly:before===localStorage.getItem(A.store.key),overflow:document.documentElement.scrollWidth>innerWidth};
  `,{port:9883});
  for(const r of rs){for(const key of ['preview','returned','readOnly'])assert.equal(r[key],true,r.id+' '+key);assert.equal(r.maximized,!['T30A','T45'].includes(r.id));}assert.ok(rs.every(r=>!r.overflow));
 });
@@ -68,12 +68,12 @@ test('full tour keeps every optional handover preview without adding tour stops'
   const dialog=document.querySelector('dialog[open]');
   if(kind==='code')for(let i=0;i<100&&!dialog.querySelector('[data-editor="monaco"]');i++)await delay(60);
   const frame=dialog.querySelector('iframe');if(frame)for(let i=0;i<80&&!frame.contentDocument?.querySelector('.jp-product');i++)await delay(50);
-  previews.push({kind,content:kind==='code'?!!dialog.querySelector('[data-editor="monaco"]'):kind==='documents'?!!dialog.querySelector('[data-preview-document]'):kind==='data'?!!dialog.querySelector('tbody tr'):kind==='evidence'?!!dialog.querySelector('[data-result-rows] tr'):kind==='prototype'?!!frame.contentDocument?.querySelector('.jp-product'):dialog.innerText.includes('Actual results, tester and sign-off remain blank')});
+  previews.push({kind,content:kind==='code'?!!dialog.querySelector('[data-editor="monaco"]'):kind==='documents'?!!dialog.querySelector('[data-preview-document]'):kind==='data'?!!dialog.querySelector('tbody tr'):kind==='evidence'?!!dialog.querySelector('[data-result-rows] tr'):kind==='prototype'?!!frame.contentDocument?.querySelector('.jp-product'):!!dialog.querySelector('[data-preview-grid] tbody tr')&&dialog.innerText.includes('Business UAT sheet')});
   dialog.querySelector('[data-action="close-overlay"]').click();await delay(250);
  }
  return {previews,count:A.tour.trackSteps().length,active:A.tour.activeStep().id,readOnly:before===localStorage.getItem(A.store.key)};
  `,{port:9884});
- assert.equal(r.count,26);assert.equal(r.active,'T56H');assert.equal(r.readOnly,true);for(const p of r.previews)assert.equal(p.content,true,p.kind);
+ assert.equal(r.count,A.tourStepsFor('full','JP').length);assert.equal(r.active,'T56H');assert.equal(r.readOnly,true);for(const p of r.previews)assert.equal(p.content,true,p.kind);
 });
 
 test('old long-tour links resume in the shortened itinerary with a canonical URL',()=>{

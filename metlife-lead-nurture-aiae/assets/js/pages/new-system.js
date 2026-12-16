@@ -1,5 +1,5 @@
 /* AIAE Lead Management — pages/new-system.js. Owner: package B2.
- * The 3-step create wizard: inputs · approvers · repository (?step=).
+ * Preparation screen followed by the 3-step create wizard: inputs · approvers · repository (?step=).
  * The draft lives in session.wizard (autosaved on every change). Finishing creates the system with
  * AIAE.model.createSystem (the market's hero template: India 'in-lead-nurturing', Japan 'jp-newsletter' → same id), starts the context.analysis job and opens
  * context.html?view=clarify. Files are read locally with FileReader for a text preview; nothing is sent anywhere. */
@@ -24,9 +24,9 @@
     { key: 'data', label: 'Data Design', role: 'dataOwner', help: 'Mappings, data flows and the ER model.' },
     { key: 'design', label: 'Solution Design', role: 'designReviewers', help: 'System, infrastructure and AI architecture.' },
     { key: 'cases', label: 'Test Cases', role: 'qaLead', help: 'Requirement coverage, cases and expected results.' },
+    { key: 'synthetic', label: 'Synthetic Data', role: 'qaLead', help: 'Generated test records, ER validation and dataset approval.' },
     { key: 'prototype', label: 'Interactive preview', role: 'businessOwner', help: 'Interactive screens and workflow review.' },
-    { key: 'synthetic', label: 'Synthetic Test Data', role: 'qaLead', help: 'Generated or uploaded records, ER validation and dataset approval.' },
-    { key: 'plan', label: 'Implementation Plan', role: 'designReviewers', help: 'Build tasks, dependencies and estimates.' },
+    { key: 'plan', label: 'Build Plan', role: 'designReviewers', help: 'Build tasks, dependencies and estimates.' },
     { key: 'test', label: 'Application Testing & Handover', role: 'qaLead', help: 'Regression, test evidence, the handover pack and Business UAT sheet.' }
   ];
   var INPUT_SECTIONS = [
@@ -36,6 +36,29 @@
     { id: 'reports', label: 'Reports & supporting notes', icon: 'folder', examples: 'Performance reports, meeting notes or existing test cases', description: 'Current results, success measures, meeting decisions and examples of expected behaviour. Examples: performance reports, meeting notes or test cases.' },
     { id: 'other', label: 'Other documents', icon: 'file', examples: 'Additional reference material that does not fit another category', description: 'Add relevant reference documents here when none of the other categories fits. Explain their purpose in the description.' }
   ];
+  var PREPARE = {
+    deployment: [
+      { label: 'Hosting and deployment', detail: 'Ask IT to arrange approved hosting with enough capacity to run the full Lead Management system. Name a MetLife owner to coordinate deployment and launch.' },
+      { label: 'Deployment team access', detail: 'Make sure the delivery team can access the code repository, approved software and deployment tools, with permission to install and release the system.' },
+      { label: 'Database and file storage', detail: 'Ask IT to set up a secure database for lead information and storage for files, with backups and permission for the system to save and update records.' },
+      { label: 'Secure access for users and connected systems', detail: 'Arrange a secure web address and staff sign-in. Ask IT to connect the services the system uses and keep passwords and access details safe.' },
+      { label: 'AI service access (MetIQ)', detail: 'Ask IT to connect the Lead Management system to MetIQ, the AI service. Confirm access is approved and the usage allowance supports the expected workload.' },
+      { label: 'Lead source and advisor integrations', detail: 'Arrange connections to the tools that supply leads and receive advisor assignments. Use approved test records to check that leads reach advisors and their updates come back.' },
+      { label: 'Messaging service accounts', detail: 'For each channel you plan to use, arrange an approved messaging account and sender. Make sure the system can send test messages to approved recipients and check delivery status.' }
+    ],
+    useful: [
+      { label: 'Business requirements and workflows', detail: 'Goals, scope, journeys and expected results.' },
+      { label: 'Permitted sources and field mappings', detail: 'Approved test data, source fields and their meanings.' },
+      { label: 'Consent and business rules', detail: 'Consent by channel, contact limits and routing decisions.' },
+      { label: 'Supplied API contracts', detail: 'Interfaces and data contracts where relevant.' }
+    ],
+    helpful: [
+      { label: 'Meeting notes, call transcripts and chat exports' },
+      { label: 'Approved message templates' },
+      { label: 'KPIs and baseline' },
+      { label: 'Existing test cases and expected outcomes' }
+    ]
+  };
   var timers = [];
 
   /* ------------------------------------------------------------------ state */
@@ -72,7 +95,7 @@
     APPROVAL_STAGES.forEach(function (stage) { out[stage.key] = w.approvalMode === 'single' ? w.singleApprover : (w.stageApprovers || {})[stage.key]; });
     return out;
   }
-  function reviewPeople(ctx, w) { return ownerPeople(ctx, w).filter(function (person) { var roles = person.roles && person.roles[w.workspaceId] || []; return !person.admin && roles.some(function (role) { return role !== 'viewer'; }); }); }
+  function reviewPeople(ctx, w) { return ownerPeople(ctx, w).filter(function (person) { var roles = AIAE.model.roleOf(person,w.workspaceId); return (!person.admin || wsOf(ctx).customMarket) && roles.some(function (role) { return role !== 'viewer'; }); }); }
   function blankWizard(ctx) {
     var ws = wsOf(ctx);
     var tpl = heroTemplate(marketOf(ctx));
@@ -82,7 +105,7 @@
       ownerId: owner.id || ctx.session.userId || null, ownerName: owner.name || '',
       setup: { sources: [], channels: [], scenarios: [], products: [], handoff: '', goal: '', kpis: [], notSure: {}, docs: {}, text: {} },
       approvers: U.clone(ws.approverDefaults || {}),
-      approvalMode: 'stages', stageApprovers: defaultStageApprovers(ws), singleApprover: owner.id || '',
+      approvalMode: ws.customMarket?'single':'stages', stageApprovers: defaultStageApprovers(ws), singleApprover: owner.id || '',
       repo: { provider: 'github', authMethod: 'pat', status: 'idle', authorized: false, repoName: '', branch: 'main' },
       tried: {}, savedAt: null
     };
@@ -96,6 +119,7 @@
     var tplId = ctx.params.template;
     var w = wiz(ctx);
     var tpl = tplId ? AIAE.registry.templates[tplId] : null;
+    if (tpl?.market !== marketOf(ctx)) tpl = null;
     if (w && (!tpl || w.template === tplId)) {
       if (!w.stageApprovers || APPROVAL_STAGES.some(function(stage){return !w.stageApprovers[stage.key];}) || w.repo.provider !== 'github') {
         AIAE.store.commit('Update setup draft', function () {
@@ -174,9 +198,11 @@
   function nameOf(w, L) { return w.nameEdited ? w.name : (suggestName(w, L) || w.name); }
   function ownerPeople(ctx, w) {
     var ws = wsOf(ctx);
-    return Object.keys(AIAE.registry.people || {}).map(function (id) { return AIAE.registry.people[id]; }).filter(function (p) {
-      return p.market === w.market || (p.roles && p.roles[ws.id]);
+    var people = Object.values(AIAE.registry.people).filter(function (p) {
+      return p.market === w.market || (p.roles && p.roles[ws.id]) || (ws.customMarket && p.id===ctx.user?.id && p.admin);
     });
+    return people.concat(AIAE.workspaceAccess.localUsers(ctx.session).map(function (member) { return member.account.person; })
+      .filter(function (person) { return person.workspaceId===ws.id; }));
   }
   function ownerValue(ctx, w) {
     if (w.ownerName) return w.ownerName;
@@ -371,6 +397,45 @@
       ${sectionIds.length ? h`<ul class="p-new-system-docs p-new-system-docs--compact">${sectionIds.map(function (id) { return docRow(w, id); })}</ul>` : h`<p class="p-new-system-docsection__empty">No files — ${def.examples}.</p>`}
     </section>`;
   }
+  function preparationList(items, icon) {
+    return h`<ul class="p-new-system-prep-list">${items.map(function (item) {
+      return h`<li>
+        ${AIAE.ui.icon(icon, { size: 16 })}
+        <div><strong>${item.label}</strong>${item.detail ? h`<p>${item.detail}</p>` : ''}</div>
+      </li>`;
+    })}</ul>`;
+  }
+
+  function viewPrepare(ctx) {
+    var ui = ctx.ui;
+    return h`<div class="p-new-system p-new-system--prepare" data-tour="prepare-checklist">
+      ${section({
+        id: 'wz-deployment',
+        title: 'What you need to get the system running',
+        sub: 'Work with your IT team to have these basics ready for deployment.',
+        body: h`<div class="p-new-system-prep-grid">
+          ${preparationList(PREPARE.deployment.slice(0, 4), 'check-circle')}
+          ${preparationList(PREPARE.deployment.slice(4), 'check-circle')}
+        </div>`
+      })}
+      ${section({
+        id: 'wz-preparation-docs',
+        title: 'What to bring to setup',
+        sub: 'Bring the documents you already have. AIAE will ask about anything it needs to clarify.',
+        body: h`<div class="p-new-system-prep-grid p-new-system-prep-docs">
+          <div><h3>Most useful</h3>${preparationList(PREPARE.useful, 'file-text')}</div>
+          <div><h3>Helpful if available</h3>${preparationList(PREPARE.helpful, 'file-text')}</div>
+        </div>`
+      })}
+      <div class="p-new-system-foot" role="region" aria-label="Preparation actions">
+        <div class="p-new-system-foot__inner">
+          ${ui.button({ label: 'Back to My projects', variant: 'tertiary', icon: 'arrow-left', href: ctx.nav.href('systems') })}
+          <span class="p-new-system-foot__end">${ui.button({ label: 'Acknowledge and continue', variant: 'primary', iconRight: 'arrow-right', action: 'wz-acknowledge' })}</span>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function viewStart(ctx) {
     var sim = simState(ctx, 'start'); if (sim) return sim;
     var w = ensure(ctx), ui = AIAE.ui, L = lib(w.market);
@@ -537,8 +602,8 @@
   }
   function go(step) { AIAE.nav.setView('', { step: step, view: null, template: null, sim: null }); window.scrollTo(0, 0); }
   function finish(ctx, later) {
-    var w = wiz(ctx);
-    if (!w) return;
+    var w = wiz(ctx), workspace = wsOf(ctx);
+    if (!w || !ctx.session.signedIn || !AIAE.workspace(workspace.id)) return;
     var L = lib(w.market), S = L.setup;
     var tpl = w.template ? AIAE.registry.templates[w.template] : null;
     var rd = repoDefaults(ctx, w);
@@ -556,6 +621,7 @@
     var hero = !!(tpl && tpl.hero);
     var seed = hero ? AIAE.registry.systemSeeds[tpl.id] : null;
     var overrides = {
+      workspaceId:workspace.id, market:workspace.market,
       name: name, shortName: tpl && tpl.name === name ? tpl.shortName : name.replace(/^(Japan|India)\s+/, ''), type: hero && seed ? seed.type : (t.id || 'capture'), typeLabel: hero && seed ? seed.typeLabel : t.label,
       ownerId: w.ownerId || null, ownerName: ownerValue(ctx, w),
       journeys: w.setup.scenarios.slice(), workflows: [],
@@ -595,22 +661,43 @@
   /* ------------------------------------------------------------------ page */
   AIAE.page('new-system', {
     requiresSystem: false, layout: 'form', tabs: false,
-    title: function () { return 'New project'; },
+    title: function (ctx, view) { return view === 'prepare' ? 'Prepare before you start' : 'New project'; },
     subtitle: function (ctx, view) {
       return ({
+        prepare: 'Review what to arrange and what to bring before setting up your Lead Management system.',
         start: 'Name your project and add the inputs you have.',
         people: '',
         repository: ''
       })[view] || '';
     },
     eyebrow: function () { return ''; },
-    defaultView: function () { return 'start'; },
+    resolveView: function (ctx) {
+      var requested = ctx.params.view || ctx.params.step;
+      if (!STEPS.some(function (step) { return step.key === requested; })) return 'prepare';
+      // Tour links open isolated sample steps directly.
+      if (AIAE.preview && (ctx.params.tour !== undefined || ctx.params.tourId)) return requested;
+      var draft = wiz(ctx);
+      return draft && draft.preparationAcknowledged ? requested : 'prepare';
+    },
     views: {
+      prepare: { label: 'Prepare before you start', render: viewPrepare },
       start: { label: 'What do you have?', render: viewStart, layout: 'form' },
       people: { label: 'People and approvals', render: viewPeople, layout: 'form' },
       repository: { label: 'Code repository', render: viewRepository, layout: 'form' }
     },
     actions: {
+      'wz-acknowledge': function (ctx) {
+        if (ctx.view !== 'prepare') return;
+        ctx.store.commit('Acknowledge preparation', function () {
+          ensure(ctx).preparationAcknowledged = true;
+        });
+        go('start');
+        var heading = document.getElementById('s-page-title');
+        if (heading) {
+          heading.tabIndex = -1;
+          heading.focus({ preventScroll: true });
+        }
+      },
       'wz-noop': function () {},
       'wz-pick': function (ctx, el) { var inp = document.getElementById(el.dataset.input); if (inp) inp.click(); },
       'wz-retry': function () { AIAE.nav.setView('', { sim: null }); },

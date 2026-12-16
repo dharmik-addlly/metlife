@@ -159,6 +159,8 @@ class AgentResponseContractTests(unittest.TestCase):
             AgentPromptName.DATA_SOURCES: {"tabular_profile"},
             AgentPromptName.DATA_MAPPING: {"application_created"},
             AgentPromptName.BUILD_CODING_TOOLS: {
+                "assert_developer_result",
+                "next_offset",
                 "required_finish_commands",
                 "successful_developer_commands",
             },

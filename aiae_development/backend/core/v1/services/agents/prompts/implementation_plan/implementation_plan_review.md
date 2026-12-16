@@ -44,6 +44,8 @@ Review the plan after test placement. Each task's test_ids should match the
 approved cases assigned to it by the prerequisite audit.
 Return exactly one verdict per supplied TC ID, prefixed by that ID in evidence.
 Check its prerequisite mapping against the original setup, actions and results.
+Keep post-deployment cases linked to tasks when staging verifies their deliverables.
+The mapping traces ownership. It does not require live staging evidence during Build.
 Mark a correctly unmapped case covered for this prerequisite audit only when its source conflict or missing capability is evidenced, no task claims the test, and the plan exposes the decision. A case
 with valid owners is not unmapped. Do not treat an unmapped case as passed testing.
 For a mapping-only finding use location exactly test_dependencies[TC-NNN], with
@@ -52,8 +54,10 @@ using the case evidence. Use a task location for defects in task scope or depend
 
 Check both directions: link applicable cases, and reject unrelated links or links
 that need capabilities beyond the task's dependency chain. A cross-feature case
-belongs at the task that completes its required scope. Accept a genuine coverage gap
-as an open decision rather than inventing tests or scope. If no approved case can
+belongs at the task that completes its required scope. If an existing executable
+case depends on a later task and leaves an earlier delivery task unverifiable, flag
+the task boundaries for correction. Preserve the original case and assertions.
+Accept a genuine coverage gap as an open decision rather than inventing tests or scope. If no approved case can
 verify a delivery task when it completes, check that the gap is recorded and the task
 is blocked. Reject a gap when an applicable approved case can run at that point.
 
@@ -100,6 +104,14 @@ Compare each claimed blocker with the mapped test's action and expected result.
 If the test proves that a request is rejected while a sign-off is missing, the
 missing sign-off cannot be a prerequisite to implementing or testing that rejection.
 Do not confuse UI presence, project approval and implementation readiness.
+
+Compare each ready task's persistence and integration steps with the configured
+Build acceptance environment in the generation contract. Flag steps or tests that
+require connecting to deployment-only infrastructure during isolated acceptance.
+Check that portable behavior has a concrete verification path and that the approved
+deployment design stays intact. If a required engine-specific operation cannot run,
+require an explicit open decision and block the affected work. A different engine
+cannot substantiate an engine-specific claim. Locate each defect on the affected task.
 
 ## Verdict and repair
 

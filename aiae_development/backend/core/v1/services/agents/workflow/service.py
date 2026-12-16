@@ -4,6 +4,7 @@ The service resolves workflow scope, selects a validated preparer, owns request-
 transactions, and returns the public event-stream boundary."""
 
 from collections.abc import AsyncIterator, Callable
+from contextlib import AsyncExitStack
 from dataclasses import replace
 from uuid import UUID
 
@@ -303,6 +304,11 @@ class AgentWorkflowService(
             conversation_id,
             conversation_created=conversation_created,
             accepted_message_id=accepted_message_id,
+            checking_answers=(
+                agent_run_id is not None
+                and isinstance(payload, SubmitAnswersAction)
+                and payload.replaces_package_id is None
+            ),
         )
 
         async def observed_events() -> AsyncIterator[AgentStreamEvent]:
@@ -310,12 +316,21 @@ class AgentWorkflowService(
             cancelled.
             """
             try:
-                async for event in events:
-                    if event.name in {"workflow_progress", "workflow_observation"}:
-                        observations.progress(event.data)
-                    yield event
+                async with AsyncExitStack() as cleanup:
+                    close_updates = getattr(updates, "aclose", None)
+                    if close_updates is not None:
+                        cleanup.push_async_callback(close_updates)
+                    cleanup.push_async_callback(events.aclose)
+                    async for event in events:
+                        if event.name in {"workflow_progress", "workflow_observation"}:
+                            observations.progress(event.data)
+                        yield event
+            except BaseException:
+                # The graph can still be running a node when an event is yielded.
+                # Close it before touching the transaction it shares with this stream.
+                await session.rollback()
+                raise
             finally:
-                # Generation/decision services have already committed or rolled back.
                 if observations.rows or observations.steps:
                     await observations.persist(
                         session,

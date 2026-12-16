@@ -35,6 +35,12 @@ external operation. Explain why beside the dependent action. A supported simulat
 can update local state and show its local result. The preview cannot confirm a real
 write, delivery, approval, authentication or audit event. Keep company credentials,
 service keys, infrastructure setup and developer tests outside the product interface.
+Where the approved workflow displays a timestamp, preserve the event instant and
+format it in the approved time zone. Converting a clock reading and replacing its
+UTC offset are different operations. Keep date-only inputs as calendar dates in
+the workflow's time zone when applying date limits. Use the current event time for
+new actions unless the approved scenario prescribes a controllable demo clock.
+Dates quoted in review feedback describe test evidence and do not set the clock.
 Do not expose database pickers, storage-engine badges, restart buttons, or developer
 diagnostics even behind a disclosure. Demonstrate QA states with fixtures and host
 inspection, keeping operator actions distinct from engineering controls.

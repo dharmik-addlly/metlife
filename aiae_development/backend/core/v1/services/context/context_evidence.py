@@ -34,6 +34,7 @@ class GroundingRecord:
     sequence_no: int
     body: str
     sender_type: MessageSenderType
+    answered_question: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,7 +69,9 @@ class ContextEvidence:
     async def load_current_clarification(
         session: AsyncSession,
         conversation: Conversation,
-    ) -> _ClarificationState:
+        *,
+        required: bool = True,
+    ) -> _ClarificationState | None:
         """Load the latest clarification batch and require all mandatory answers."""
         execution = await session.scalar(
             select(Execution)
@@ -87,6 +90,8 @@ class ContextEvidence:
             .limit(1)
         )
         if execution is None:
+            if not required:
+                return None
             raise ConflictError(
                 "Complete the current clarification questions before drafting Context."
             )
@@ -137,6 +142,8 @@ class ContextEvidence:
             question.id for question in questions if question.is_required is not False
         }
         if not required_ids.issubset(answer.reply_to_message_id for answer in answers):
+            if not required:
+                return None
             raise ConflictError(
                 "Complete the required clarification answers before drafting Context."
             )
@@ -340,6 +347,7 @@ class ContextEvidence:
                 f"Answer: {answer.body}"
             ),
             sender_type=MessageSenderType.USER,
+            answered_question=question_body,
         )
 
     @staticmethod

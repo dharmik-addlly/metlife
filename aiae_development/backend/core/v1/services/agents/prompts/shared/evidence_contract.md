@@ -20,6 +20,13 @@ declared by their own response schema.
 For example, “identity provider to be selected” documents the need and leaves the
 provider unknown; it does not approve a commonly used provider.
 
+Check every proposed open question against approved evidence and recorded answers
+for the same decision and scope, including when the wording differs. Carry a
+complete answer into the relevant behavior or design and leave the decision closed.
+When evidence answers only part of a question, retain what is known and ask only
+for the remaining detail. If applicable evidence conflicts, ask which specific
+conflict to resolve and preserve the evidenced alternatives.
+
 When the approved request asks to reproduce or extend a reference application,
 preserve every evidenced in-scope capability, branch, role, background operation,
 configuration, integration boundary and recovery behavior. Keep observed compatibility

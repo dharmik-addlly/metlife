@@ -77,6 +77,12 @@ Every covered item outside the listed coverage subjects needs candidate_quote co
 Return the complete review of the same candidate. Preserve valid verdicts and findings. Correct these response fields against the supplied schema: {issues}. Include coverage, decision_checks and findings. Keep the evidence and citation requirements from the original request.
 <!-- /prompt -->
 
+<!-- Purpose: Retries a truncated review without lowering the evidence standard. -->
+<!-- prompt: complete_truncated_review -->
+The previous review ended before the complete response. Use concise explanations and
+short evidence excerpts. Include every required subject and every material finding.
+<!-- /prompt -->
+
 <!-- Purpose: Repairs the review findings without editing the candidate or fabricating supporting quotes. -->
 <!-- prompt: correct_the_review_not_the_candidate -->
 Correct the REVIEW, not the candidate. {optional_detail}Do not invent a supporting quote or use the source requirement as candidate text. Mark absent operations as missing and contradictory operations as conflict; a generic screen/category does not implement its operations. Invalid covered evidence items: {dumps_invalid}. Explicit source need IDs omitted from coverage.evidence: {dumps_missing_review_ids}. Prefix each applicable evidence field with the original need ID before its quoted clause; IDs in explanations or candidate quotations do not supply that evidence link.
@@ -85,8 +91,10 @@ Correct the REVIEW, not the candidate. {optional_detail}Do not invent a supporti
 <!-- Purpose: Binds covered quotes to their exact structured candidate location. -->
 <!-- prompt: candidate_locations -->
 For a covered item, use the assigned citation format when supplied. Otherwise
-set candidate_location to an exact JSON pointer into the candidate, or a unique case, scenario or requirement ID if it unambiguously identifies the quoted text. Quote text from that location. For missing
-items, name the expected location and leave candidate_quote null.
+set candidate_location to an exact JSON pointer such as /requirements/0/description,
+or a unique case, scenario or requirement ID if it identifies the quoted text.
+Quote text from that location. For missing items, name the expected location and
+leave candidate_quote null.
 <!-- /prompt -->
 
 ## Test case locations

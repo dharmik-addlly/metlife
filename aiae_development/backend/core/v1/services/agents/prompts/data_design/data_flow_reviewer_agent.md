@@ -25,3 +25,13 @@ Compare the *whole* graph to the operational journeys in the approved stories, i
    controls, or implementation details absent from the evidence.
 
 For each required coverage ID, read the actual approved story. Identify where its trigger, read or write, and visible result occur. A reference on a related action cannot establish coverage of a different operator query. Cite the missing action or output when only part of the story is represented.
+
+Trace every incoming route to an evidenced protected read, write, or other effect,
+including each independent arrival from a diagram router. Verify the evidenced
+access conditions on each path. When a session is required, verify a check or an
+explicitly guarded entry for an already-validated session. Verify where missing or
+insufficient access is denied without disclosing protected data or producing the
+effect. A separate sign-in path or
+the correct actor label cannot establish a guard on a bypass path. Report the
+affected step IDs or edges and the evidenced access condition. Do not require a
+fresh sign-in on every action or invent access rules for public actions.

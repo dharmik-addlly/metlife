@@ -11,6 +11,7 @@ from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.api.agents.delivery_stage_api import architecture as read_architecture
 from core.v1.services.build.runtime_selection import initial_request, select_runtime
 from core.v1.services.delivery_stages.architecture_profile import (
+    acceptance_environment,
     architecture_profile_id,
     planned_profile,
     record_architecture_profile,
@@ -18,10 +19,8 @@ from core.v1.services.delivery_stages.architecture_profile import (
 from core.v1.services.delivery_stages.project_dependencies import project_dependencies
 from core.v1.services.delivery_stages.schemas import ArchitectureStackItem
 from core.v1.services.delivery_stages.validation import validate_architecture
-from model.api.v1.build_runtime import BuildRuntimeSelection
-from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
-from tests.delivery_stage_results import architecture
+from tests.delivery_stage_results import architecture, azure_architecture
 from utils.v1.errors import ConflictError
 
 
@@ -36,7 +35,30 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
             AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "python-browser.json",
         ).AIAE_BUILD_PROFILES[0]
 
-    def test_plan_comes_from_profile_and_corrects_the_azure_mapping(self):
+    def test_acceptance_environment_uses_the_pinned_profiles_capabilities(self):
+        profiles = [self.python, self.react]
+        isolated = acceptance_environment(profiles, pinned_id=self.react.id)
+        self.assertIn("SQLite", isolated)
+        self.assertIn("provides no PostgreSQL service or driver", isolated)
+        self.assertNotIn(
+            "SQLite", acceptance_environment(profiles, pinned_id=self.python.id)
+        )
+        custom = self.react.model_copy(
+            update={
+                "image": "custom-build:latest",
+                "description": "PostgreSQL available",
+            }
+        )
+        self.assertNotIn("provides no PostgreSQL", acceptance_environment([custom]))
+        self.assertIn(
+            "no pinned or sole fixed profile", acceptance_environment(profiles)
+        )
+        self.assertIn(
+            "no longer available",
+            acceptance_environment([self.python], pinned_id=self.react.id),
+        )
+
+    def test_profile_does_not_override_the_reviewed_deployment(self):
         draft = architecture()
         draft.build_profile_id = "invented"
         draft.views[0].nodes[0].technology = "Node / Express"
@@ -53,8 +75,8 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
             ArchitectureStackItem(
                 layer="azure",
                 name="Application Insights",
-                purpose="audit store",
-                component_ids=["db"],
+                purpose="Monitors application request latency",
+                component_ids=["api"],
             ),
         ]
         saved = record_architecture_profile(draft, planned_profile([self.react]))
@@ -69,13 +91,38 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
             set(names),
             {
                 "Python and FastAPI",
-                "Azure Kubernetes Service (AKS)",
-                "Azure Container Registry",
+                "Azure Container Apps",
                 "Application Insights",
             },
         )
         self.assertEqual(names["Application Insights"].component_ids, ["api"])
         self.assertEqual(draft.views[0].nodes[0].technology, "Node / Express")
+
+    def test_profile_does_not_invent_a_cloud_and_preserves_generic_deployment(self):
+        draft = architecture()
+        saved = record_architecture_profile(draft, self.react)
+        self.assertTrue(all(row.layer == "backend" for row in saved.technology_stack))
+        deployment = ArchitectureStackItem(
+            layer="deployment",
+            name="Existing private platform",
+            purpose="Hosts the API on the approved internal platform",
+            component_ids=["api"],
+        )
+        draft.technology_stack = [deployment]
+        saved = record_architecture_profile(draft, self.react)
+        self.assertEqual(saved.technology_stack[-1], deployment)
+
+    def test_profile_preserves_azure_nodes_that_describe_their_workloads(self):
+        draft = azure_architecture()
+        aks = next(node for node in draft.views[0].nodes if node.node_id == "aks")
+        aks.technology = "AKS hosting the React frontend and FastAPI backend"
+
+        saved = record_architecture_profile(draft, self.react)
+
+        self.assertEqual(
+            next(node for node in saved.views[0].nodes if node.node_id == "aks"), aks
+        )
+        validate_architecture(saved, {"REQ-001"}, require_deployment=True)
 
     def test_workflow_libraries_require_selection_and_verified_provisioning(self):
         draft = architecture()
@@ -144,7 +191,8 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
         frontend = json.loads((inputs / "package.json").read_text())
         backend = dict(
             line.split("==", 1)
-            for line in (inputs / "requirements.txt").read_text().splitlines()
+            for manifest in ("requirements.txt", "requirements-features.txt")
+            for line in (inputs / manifest).read_text().splitlines()
             if "==" in line
         )
         self.assertEqual(
@@ -198,11 +246,8 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bundle.technology_stack, [])
 
     async def test_build_keeps_the_plan_even_with_another_provisioned_runtime(self):
-        answer = BuildRuntimeSelection(
-            profile_id=self.react.id, rationale="Selected in Architecture", blockers=[]
-        )
         provider = AsyncMock()
-        provider.generate.return_value = _agent_result(answer, "runtime")
+        request = initial_request(build_evidence())
         with TemporaryDirectory() as tmp:
             settings = BuildConfig(
                 _env_file=None,
@@ -211,16 +256,14 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
             )
             result = await select_runtime(
                 provider,
-                initial_request(build_evidence()),
+                request,
                 settings,
                 None,
                 planned_profile_id=self.react.id,
             )
             self.assertEqual(result.id, self.react.id)
-            (request,) = provider.generate.call_args.args
-            self.assertNotIn(self.python.id, request.messages[0].text)
             with self.assertRaisesRegex(ConflictError, "recorded in Architecture"):
                 await select_runtime(
                     provider, request, settings, None, planned_profile_id="missing"
                 )
-            provider.generate.assert_awaited_once()
+            provider.generate.assert_not_awaited()

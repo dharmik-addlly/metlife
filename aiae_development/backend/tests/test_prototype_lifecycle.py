@@ -40,9 +40,15 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
         self.assertNotIn('<iframe id="preview"', preview.text)
         self.assertNotIn("allow-same-origin", preview.text)
         self.assertIn("prototype-screen-changed", preview.text)
-        self.assertIn(
-            "frame-ancestors 'none'", preview.headers["content-security-policy"]
-        )
+        for response in (
+            preview,
+            await self.client.get(f"{path}/{artifact_id}/preview?tour=true"),
+        ):
+            self.assertEqual(response.status_code, 200, response.text)
+            policy = response.headers["content-security-policy"]
+            self.assertIn("frame-ancestors 'none'", policy)
+            self.assertIn("sandbox allow-scripts allow-forms", policy)
+            self.assertNotIn("allow-same-origin", policy)
         decision = await self._stream(
             {
                 "action": "decide_prototype",

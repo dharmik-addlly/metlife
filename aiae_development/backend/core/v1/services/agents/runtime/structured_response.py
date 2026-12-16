@@ -18,6 +18,8 @@ from utils.v1.errors import ProviderUnavailableError
 class StructuredResponseError(ProviderUnavailableError):
     """Preserve the stable API code and a bounded, safe description of the failure."""
 
+    recoverable_response = True
+
     def __init__(
         self,
         schema: type[BaseModel],

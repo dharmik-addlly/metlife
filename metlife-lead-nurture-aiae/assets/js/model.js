@@ -183,7 +183,7 @@
   var MILESTONE_VIEW = {
     context: { requiredCovered: 'analysis', analysisDone: 'analysis', questionsResolved: 'questions', documentsChecked: 'documents' },
     requirements: { reviewed: 'review', questionsResolved: 'review' },
-    data: { sourcesConfirmed: 'sources', fieldsMapped: 'mapping', conflictsResolved: 'mapping', protectionChecked: 'model', mappingApproved: 'mapping', flowApproved: 'flow', erApproved: 'model' },
+    data: { sourcesConfirmed: 'mapping', fieldsMapped: 'mapping', conflictsResolved: 'mapping', protectionChecked: 'model', mappingApproved: 'mapping', flowApproved: 'flow', erApproved: 'model' },
     design: { architectureReady: 'start', prototypeReady: 'prototype', commentsResolved: 'review', coverage: 'review', prototypeApproved: 'prototype', systemApproved: 'architecture', aiApproved: 'architecture' },
     plan: { planCreated: 'plan' },
     budget: { estimateReviewed: 'budget' },
@@ -197,7 +197,7 @@
   var NEXT_LABEL = {
     context: { requiredCovered: 'Add your starting documents', analysisDone: 'Check what AIAE understood', questionsResolved: 'Answer AIAE’s questions', documentsChecked: 'Check the documents AIAE drafted' },
     requirements: { reviewed: 'Check your requirements', questionsResolved: 'Resolve the open questions' },
-    data: { sourcesConfirmed: 'Confirm your lead data sources', fieldsMapped: 'Check the field mapping', conflictsResolved: 'Resolve the mapping conflict', protectionChecked: 'Check the data protection items', mappingApproved: 'Approve the field mapping', flowApproved: 'Approve the data-flow diagram', erApproved: 'Approve the ER diagram' },
+    data: { sourcesConfirmed: 'Confirm sources for field mapping', fieldsMapped: 'Check the field mapping', conflictsResolved: 'Resolve the mapping conflict', protectionChecked: 'Check the data protection items', mappingApproved: 'Approve the field mapping', flowApproved: 'Approve the data-flow diagram', erApproved: 'Approve the ER diagram' },
     design: { architectureReady: 'Start design', prototypeReady: 'Try the clickable prototype', commentsResolved: 'Resolve the design comments', coverage: 'Check requirement coverage', prototypeApproved: 'Approve the prototype', systemApproved: 'Approve the system and infrastructure architecture', aiApproved: 'Approve the AI architecture' },
     plan: { planCreated: 'Wait for the Build plan' },
     budget: { estimateReviewed: 'Review the time and budget estimate' },
@@ -248,14 +248,14 @@
       { id: 'approve-requirements', label: 'Approve the requirements', gate: 'requirements', view: 'review' }
     ],
     data: [
-      { id: 'confirm-sources', label: 'Confirm the lead data sources', ms: 'sourcesConfirmed', view: 'sources' },
+      { id: 'confirm-sources', label: 'Confirm sources for field mapping', ms: 'sourcesConfirmed', view: 'mapping' },
       { id: 'map-fields', label: 'Map the required fields', ms: 'fieldsMapped', view: 'mapping' },
       { id: 'resolve-mapping', label: 'Resolve the mapping conflict', ms: 'conflictsResolved', view: 'mapping' },
-      { id: 'check-protection', label: 'Check the data protection items', ms: 'protectionChecked', view: 'model' },
       { id: 'approve-mapping', label: 'Approve the field mapping', ms: 'mappingApproved', view: 'mapping' },
-      { id: 'approve-flow', label: 'Approve the data-flow diagram', ms: 'flowApproved', view: 'flow' },
+      { id: 'check-protection', label: 'Check the data protection items', ms: 'protectionChecked', view: 'model' },
       { id: 'approve-er', label: 'Approve the ER diagram', ms: 'erApproved', view: 'model' },
-      { id: 'approve-data', label: 'Approve the data design', gate: 'data', view: 'model' }
+      { id: 'approve-flow', label: 'Approve the business flow', ms: 'flowApproved', view: 'flow' },
+      { id: 'approve-data', label: 'Approve the data design', gate: 'data', view: 'flow' }
     ],
     design: [
       { id: 'architecture', label: 'Prepare component reference notes', ms: 'architectureReady', view: 'architecture' },
@@ -267,7 +267,7 @@
     ],
     cases: [{id:'draft-test-cases',label:'Generate test cases',ms:'drafted',view:'cases'},{id:'approve-test-cases',label:'Review and approve Test Cases',gate:'testCases',view:'cases'}],
     prototype:[{id:'prepare-prototype',label:'Prepare the Interactive preview',ms:'created',view:'prototype'},{id:'approve-prototype',label:'Approve the Interactive preview',gate:'preview',view:'prototype'}],
-    synthetic:[{id:'prepare-data',label:'Generate or upload test data',ms:'prepared',view:'data'},{id:'validate-data',label:'Preview ER-checked data',ms:'validated',view:'data'},{id:'approve-test-data',label:'Approve Synthetic Test Data',gate:'synthetic',view:'data'}],
+    synthetic:[{id:'prepare-data',label:'Generate test data',ms:'prepared',view:'data'},{id:'validate-data',label:'Preview ER-checked data',ms:'validated',view:'data'},{id:'approve-test-data',label:'Approve Synthetic Data',gate:'synthetic',view:'data'}],
     plan: [
       { id: 'build-plan', label: 'Create the Build plan', ms: 'planCreated', view: 'plan' },
       { id: 'approve-plan', label: 'Approve the Build plan, linked to the locked test cases', gate: 'plan', view: 'plan' }
@@ -283,12 +283,12 @@
       { id: 'resolve-issue', label: 'Decide what to do about a failed test', ms: 'issuesResolved', view: 'final' },
       { id: 'final-tests', label: 'Run the final system tests', ms: 'finalChecks', view: 'final' },
       { id: 'approve-evidence', label: 'Approve the final test evidence', gate: 'uatRelease', view: 'evidence' },
-      { id: 'accept-handover', label: 'Approve the handover pack and Business UAT sheet', gate: 'golive', view: 'handover' }
+      { id: 'accept-handover', label: 'Upload the completed Business UAT sheet and sign off', gate: 'golive', view: 'handover' }
     ],
     golive: [
       { id: 'handover-pack', label: 'Prepare the handover package', stageOpen: true, view: 'readiness' },
       { id: 'readiness', label: 'Finish the handover checklist', ms: 'readiness', view: 'readiness' },
-      { id: 'accept-handover', label: 'Accept the handover', gate: 'golive', view: 'readiness' }
+      { id: 'accept-handover', label: 'Complete business sign-off', gate: 'golive', view: 'readiness' }
     ],
     enterprise: [
       { id: 'enterprise-pr', label: 'Run MetLife’s own PR checks', ms: 'enterprisePr', view: 'delivery' },
@@ -307,18 +307,18 @@
       { id: 'accept-poc', label: 'Accept the POC', gate: 'acceptance', view: 'decision' }
     ]
   };
-  var GATE_VIEW = { context: 'documents', repoBaseline: 'package', requirements: 'review', testCases: 'cases', data: 'model', design: 'architecture', arb: 'governance', preview: 'prototype', synthetic: 'data', plan: 'plan', budget: 'budget', code: 'build', uatRelease: 'evidence', golive: 'handover', enterprise: 'delivery', uat: 'testing', acceptance: 'decision' };
+  var GATE_VIEW = { context: 'analysis', repoBaseline: 'package', requirements: 'review', testCases: 'cases', data: 'flow', design: 'architecture', arb: 'governance', preview: 'prototype', synthetic: 'data', plan: 'plan', budget: 'budget', code: 'build', uatRelease: 'evidence', golive: 'handover', enterprise: 'delivery', uat: 'testing', acceptance: 'decision' };
   var APPROVE_LABEL = {
-    context: 'Approve the context package', repoBaseline: 'Verify the repository baseline', requirements: 'Approve requirements', testCases: 'Approve and lock the test and UAT cases', data: 'Approve data design', design: 'Approve design', arb: 'Record the registration and ARB approval', preview: 'Approve the Interactive preview', synthetic:'Approve Synthetic Test Data',
+    context: 'Approve the context package', repoBaseline: 'Verify the repository baseline', requirements: 'Approve requirements', testCases: 'Approve and lock the test and UAT cases', data: 'Approve data design', design: 'Approve design', arb: 'Record the registration and ARB approval', preview: 'Approve the Interactive preview', synthetic:'Approve Synthetic Data',
     plan: 'Approve the Build plan', code: 'Task checks pass automatically', uatRelease: 'Approve the final test evidence',
-    uat: 'Sign off user testing', golive: 'Accept the handover', budget: 'Approve time and budget',
+    uat: 'Sign off user testing', golive: 'Complete business sign-off', budget: 'Approve time and budget',
     enterprise: 'Approve the MetLife UAT deployment', acceptance: 'Accept the POC'
   };
   var SEND_LABEL = {
     context: 'Send the context for data approval', repoBaseline: 'Send the baseline for verification', requirements: 'Send requirements for approval', testCases: 'Send the test and UAT cases for approval', data: 'Send the data design for approval',
     arb: 'Send the SAD and registration to the Governance Owner', preview: 'Send the prototype for approval', synthetic:'Send test data for approval',
     design: 'Send the design for review', plan: 'Send the plan for review', code: 'Run task checks',
-    uatRelease: 'Send the final evidence for approval', uat: 'Send for user testing sign-off', golive: 'Send the handover for acceptance',
+    uatRelease: 'Send the final evidence for approval', uat: 'Send for user testing sign-off', golive: 'Request business sign-off',
     budget: 'Send time and budget for approval', enterprise: 'Send the UAT deployment for approval', acceptance: 'Send for the acceptance decision'
   };
   var HERO_STEP_MIN = 150;          // hero timeline spacing when it is created by ?at= (minutes per checkpoint)
@@ -336,6 +336,13 @@
   function personLabel(id, role) { return personName(id) + (role ? ' · ' + roleLabel(role) : ''); }
   function gateIndex(k) { return AIAE.GATE_ORDER.indexOf(k); }
   // Business requirements depend on approved context; repository evidence is checked by Build.
+  // The data gate closes with Business flow. Architecture only needs the approved mapping and ER diagram.
+  function prerequisitesMet(sys,key) {
+    var prior=previousGate(key);
+    if(key==='design' && !AIAE.preview && AIAE.design?.inputReady)return AIAE.design.inputReady(sys);
+    if(key==='testCases' && sys.gates.data.status!=='approved')return false;
+    return !prior || sys.gates[prior].status==='approved';
+  }
   function previousGate(k) { var i = gateIndex(k); return k === 'requirements' ? 'context' : i > 0 ? AIAE.GATE_ORDER[i - 1] : null; }
   function gateStage(k) { return AIAE.GATES[k] ? AIAE.GATES[k].stage : null; }
   function stageGate(stageKey) { var st = AIAE.stage(stageKey); return st ? st.gate : null; }
@@ -447,7 +454,7 @@
     if(stageKey==='requirements' && AIAE.requirementsModel){var rv=AIAE.requirementsModel.latestVersion(sys);vals.generated=rv&&!rv.legacy&&JSON.stringify(rv.basis)===JSON.stringify(AIAE.requirementsModel.inputBasis(sys))?1:0;}
     if(stageKey==='cases' && AIAE.requirementsModel){var cv=AIAE.requirementsModel.latestCaseVersion(sys);vals.drafted=cv?1:0;vals.reviewed=AIAE.requirementsModel.caseApprovalState(sys,null,null).ok?1:0;}
     if(stageKey==='prototype' && AIAE.workflow){var pv=sys.interactivePrototype;vals.created=pv&&pv.basis===AIAE.workflow.prototypeBasis(sys)?1:0;vals.reviewed=AIAE.workflow.currentPrototypeApproval(sys)?1:0;}
-    if(stageKey==='synthetic' && AIAE.syntheticData){var sv=AIAE.syntheticData.current(sys),sc=sys.syntheticData&&sys.syntheticData.validation;vals.prepared=sv&&sv.basis===AIAE.syntheticData.basis(sys)?1:0;vals.validated=sv&&sc&&sc.ok&&sc.version===sv.id&&sc.signature===AIAE.syntheticData.signature(sv)&&vals.prepared?1:0;}
+    if(stageKey==='synthetic' && AIAE.syntheticData){var sv=AIAE.syntheticData.current(sys),sc=sys.syntheticData&&sys.syntheticData.validation;vals.prepared=AIAE.syntheticData.basisCurrent(sys,sv)?1:0;vals.validated=sv&&sc&&sc.ok&&sc.version===sv.id&&sc.signature===AIAE.syntheticData.signature(sv)&&vals.prepared?1:0;}
     if(stageKey==='golive' && AIAE.workflow)vals.readiness=AIAE.workflow.handoverReady(sys)?1:0;
     return milestoneDefs(stageKey).map(function (m) { return { id: m.id, label: m.label, weight: m.weight, value: U.clamp(Number(vals[m.id]) || 0, 0, 1) }; });
   }
@@ -505,8 +512,7 @@
       var g = sys.gates[k];
       if (!g) { g = sys.gates[k] = newGate(k); }
       if (['approved', 'awaiting', 'changes-requested'].concat(isAutoGate(k) ? [] : ['invalidated']).indexOf(g.status) !== -1) return;
-      var previous = previousGate(k);
-      var prevOk = !previous || sys.gates[previous].status === 'approved';
+      var prevOk = prerequisitesMet(sys,k);
       if (!prevOk) g.status = 'locked';
       /* A substage gate (01c baseline, 02a cases) opens once its parent gate is approved; the parent stage's milestones were met then. */
       else g.status = (AIAE.GATES[k].substage || milestonesComplete(sys, gateStage(k))) ? 'ready' : 'not-ready';
@@ -641,6 +647,14 @@
     var uid = userIdOf(user);
     var clarificationHold = gateKey === 'context' && AIAE.contextKit.clarificationHold(sys,AIAE.content(sys,'context'));
     if (clarificationHold) { res.reasons.push(clarificationHold); return res; }
+    if (gateKey === 'testCases' && !prerequisitesMet(sys,gateKey)) {
+      res.reasons.push('Approve Architecture and Business flow first.'); return res;
+    }
+    if (gateKey === 'data' && g.status !== 'approved') {
+      var data = AIAE.dataDesignModel;
+      if (!data || !data.currentModelApproval(sys)) { res.reasons.push('Approve the current ER diagram first.'); return res; }
+      if (!data.currentFlowApproval(sys)) { res.reasons.push('Approve the current Business flow first.'); return res; }
+    }
     // Prototype reviews are acknowledgements; they do not alter execution/check results.
     if (AIAE.prototypeApprovalsOpen && !def.auto && gateKey !== 'code') {
       res.approved = g.status === 'approved';
@@ -669,7 +683,6 @@
       res.reasons = res.reasons.concat(casesCheck ? casesCheck.reasons : ['Case-set review is unavailable.']);
       if (g.status === 'approved' && (!AIAE.requirementsModel || !AIAE.requirementsModel.currentCasesApproval(sys))) return res;
     }
-    if(gateKey==='data'&&AIAE.prototypeApprovalsOpen&&(!AIAE.dataDesignModel||!AIAE.dataDesignModel.currentModelApproval(sys)))res.reasons.push('Approve the current ER diagram first.');
     if(gateKey==='plan'){res.reasons=res.reasons.concat(AIAE.planModel?AIAE.planModel.reasons(sys):['Plan review unavailable.']);if(!AIAE.canApproveAs(uid,approverIds(sys,'designReviewers','plan')))res.reasons.push('Only the configured Plan reviewer may approve.');}
     if (g.status === 'approved') {
       res.approved = true;
@@ -975,7 +988,7 @@
     if(key==='build'&&!AIAE.preview&&AIAE.planModel&&AIAE.planModel.currentApproval(sys)){res.status=AIAE.buildModel&&AIAE.buildModel.current(sys)?'current':'available';res.pct=0;res.blockers=AIAE.buildModel?AIAE.buildModel.executionReasons(sys):['Prepare the current Build candidate.'];return res;}
     var idx = gateIndex(st.gate);
     var prevKey = previousGate(st.gate);
-    var prevOk = !prevKey || sys.gates[prevKey].status === 'approved';
+    var prevOk = prerequisitesMet(sys,st.gate);
     var held = g.status === 'approved' ? heldBy(sys, key) : null;
     if (held) {
       res.status = 'current'; res.pct = 90;
@@ -990,14 +1003,18 @@
     }
     if (!prevOk) {
       res.status = 'locked'; res.pct = 0;
+      if (key==='design') {res.blockers.push('Approve the ER diagram before reviewing Architecture.');return res;}
+      if (key==='cases') {res.blockers.push('Approve Architecture and Business flow before reviewing Test Cases.');return res;}
       res.blockers.push(prevKey === 'repoBaseline'
         ? 'Repository baseline must be verified (Repository Owner) before requirements begin.'
         : prevKey === 'testCases'
-          ? 'Test and UAT cases must be approved and locked (QA Lead and Business Owner) before the Interactive preview begins.'
+          ? 'Approve Test Cases before generating Synthetic Data.'
+          : prevKey === 'synthetic'
+            ? 'Approve Synthetic Data before reviewing the Interactive preview.'
           : prevKey === 'arb'
             ? 'Registration and ARB approval (Governance Owner) must be recorded before the plan is final.'
             : prevKey === 'preview'
-              ? 'Approve the Interactive preview before preparing Synthetic Test Data.'
+              ? 'Approve the Interactive preview before preparing the Build Plan.'
               : 'Unlocks when ' + AIAE.GATES[prevKey].label.toLowerCase() + ' ' + (/s$/.test(AIAE.GATES[prevKey].label) ? 'are' : 'is') + ' approved.');
       return res;
     }
@@ -1035,6 +1052,11 @@
      * repoBaseline must not pin currentStage back to its parent stage once that stage is done). */
     var guided = active.some(function (st) { return out.stages[st.key].tourViews; });
     var firstOpenStage = active.filter(function (st) { return guided ? out.stages[st.key].status !== 'done' : st.gate && sys.gates[st.gate] && (sys.gates[st.gate].status !== 'approved' || heldBy(sys, st.key)); })[0];
+    if (!guided && firstOpenStage?.key==='data' && out.stages.design.status==='available') {
+      firstOpenStage=AIAE.stage('design');
+      out.stages.design.status='current';
+      out.stages.data.status='available';
+    }
     out.currentStage = out.current = firstOpenStage ? firstOpenStage.key : 'test';
     return out;
   }
@@ -1262,7 +1284,7 @@
   function computeNextStep(sys, user) {
     if (!sys) return { label: 'Open a lead management system', href: AIAE.nav.href('systems', {}), stage: null, kind: 'nav' };
     var nav = AIAE.nav;
-    if (sys.gates.uatRelease && sys.gates.uatRelease.status === 'approved') return {label:'Open the Handover Pack',href:nav.href('test',{sys:sys.id,view:'handover'}),stage:'test',view:'handover',kind:'nav'};
+    if (sys.gates.uatRelease && sys.gates.uatRelease.status === 'approved') return {label:'Open Business Sign-Off',href:nav.href('test',{sys:sys.id,view:'handover'}),stage:'test',view:'handover',kind:'nav'};
     var p = progress(sys);
     var open = (sys.changes || []).filter(function (c) { return ['released', 'rolled-back', 'cancelled'].indexOf(c.status) === -1; })[0];
     if (p.currentStage === 'monitor') {
@@ -1306,7 +1328,10 @@
       var rv = AIAE.nav.bestView(sys, stageKey);
       return { label: (running.title || 'AIAE is working') + ' (in progress)', href: link(rv), stage: stageKey, view: rv, kind: 'wait' };
     }
-    var todo = milestonesOf(sys, stageKey).filter(function (m) { return m.value < 0.999; })[0];
+    var reviewedMapping = stageKey === 'data' && AIAE.prototypeApprovalsOpen && AIAE.dataDesignModel.currentMappingApproval(sys);
+    var todo = milestonesOf(sys, stageKey).filter(function (m) {
+      return m.value < 0.999 && (!reviewedMapping || m.id === 'erApproved' || m.id === 'flowApproved');
+    })[0];
     if (todo) {
       var label = (NEXT_LABEL[stageKey] || {})[todo.id] || todo.label;
       if (stageKey === 'context' && todo.id === 'questionsResolved') {
@@ -1327,7 +1352,7 @@
     return { label: SEND_LABEL[gk] || 'Send for approval', href: link(gateView), stage: stageKey, view: gateView, kind: 'send' };
   }
   function approveLabel(gk, market) {
-    if (gk === 'golive') return 'Accept the handover';
+    if (gk === 'golive') return 'Complete business sign-off';
     return APPROVE_LABEL[gk] || 'Approve';
   }
 
@@ -1418,6 +1443,10 @@
   }
   function roleOf(user, wsId) {
     var p = typeof user === 'string' ? AIAE.person(user) : user;
+    if (p?.admin && AIAE.workspace(wsId)) return ['admin'];
+    var workspace = AIAE.workspace(wsId);
+    var membership = workspace && p?.workspaceId===wsId && AIAE.workspaceAccess.members(store().get().session,workspace).find(function (member) { return member.userId===p.id; });
+    if (membership) return membership.roles.slice();
     return (p && p.roles && p.roles[wsId]) ? p.roles[wsId].slice() : [];
   }
   function primaryRoleLabel(user, wsId) {

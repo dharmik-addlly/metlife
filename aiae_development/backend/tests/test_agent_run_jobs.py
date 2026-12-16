@@ -4,13 +4,18 @@ import asyncio
 from collections.abc import Mapping
 from contextlib import asynccontextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from sqlalchemy import func, select, update
+from fastapi import UploadFile
+from sqlalchemy import event, func, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import Headers
 
 from core.v1.api.agents.agent_run_api import router as agent_run_router
+from core.v1.services.agents.graph.streaming import AgentGraphStreaming
 from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
@@ -18,12 +23,16 @@ from core.v1.services.agents.jobs.worker_state import (
     AgentRunCancellationRequested,
     AgentRunLeaseLost,
 )
+from core.v1.services.agents.runtime.schemas import ClarificationBatchOutput
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.lifecycle import load_lifecycle_summary
+from core.v1.services.source.artifact_service import ArtifactService
 from model.api.v1.context import ChatAction, StartContextAction
 from model.database.v1 import AgentRun, AgentRunEvent
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
+from tests.agent_stream_results import LifecycleProvider, _agent_result, _package_result
 from utils.v1.connections import database
+from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ConflictError
 
 
@@ -36,8 +45,44 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.app.include_router(agent_run_router, prefix="/systems")
 
     async def test_submit_worker_execution_and_event_replay(self) -> None:
-        """Run queued Clarification to its human gate with replayable progress."""
+        """Draft Context when clarification finds no questions."""
         await self._submit_worker_execution_and_event_replay()
+
+    async def test_cancelled_graph_releases_its_postgres_session_for_next_work(self):
+        async with AsyncSession(self.engine) as session:
+            connection = await session.connection()
+            in_flight = asyncio.Event()
+
+            def observe_query(_conn, _cursor, statement, *_args):
+                if "pg_sleep" in statement:
+                    in_flight.set()
+
+            event.listen(
+                connection.sync_connection, "before_cursor_execute", observe_query
+            )
+
+            async def astream(*args, **kwargs):
+                query = asyncio.create_task(
+                    session.execute(text("SELECT pg_sleep(20)"))
+                )
+                try:
+                    await in_flight.wait()
+                    yield "custom", {"stage": "prototype", "step": "draft"}
+                finally:
+                    query.cancel()
+                    await asyncio.gather(query, return_exceptions=True)
+
+            updates = AgentGraphStreaming._updates(
+                SimpleNamespace(astream=astream),
+                None,
+                {},
+                SimpleNamespace(correlation_id=uuid4()),
+            )
+            async with asyncio.timeout(5):
+                self.assertIn("__progress__", await anext(updates))
+                await updates.aclose()
+                await session.rollback()
+                self.assertEqual(await session.scalar(text("SELECT 1")), 1)
 
     async def test_plain_chat_keeps_the_worker_payload_compatible(self) -> None:
         submitted = await AgentRunService.submit(
@@ -149,6 +194,27 @@ class DurableAgentRunTests(AgentLifecycleCase):
     async def _submit_worker_execution_and_event_replay(
         self, conversation_id=None
     ) -> None:
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(ClarificationBatchOutput(), "c"),
+                _package_result("before review"),
+            ]
+        )
+        await ArtifactService.upload(
+            self.session,
+            self.principal,
+            self.system.id,
+            UploadFile(
+                BytesIO(b"The India team manages lead nurturing."),
+                filename="project-brief.md",
+                headers=Headers({"content-type": "text/markdown"}),
+            ),
+            "general_document",
+            self.system.working_version_id,
+            ArtifactClassification.INTERNAL,
+            uuid4(),
+            self.storage,
+        )
         request = StartContextAction(
             action="start_context", conversation_id=conversation_id
         )
@@ -158,7 +224,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
             self.system.id,
             request,
             uuid4(),
-            "clarification-1",
+            "context-1",
         )
         self.assertEqual(submitted.status, "queued")
         self.assertFalse(submitted.reused)
@@ -168,7 +234,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
             self.system.id,
             request,
             uuid4(),
-            "clarification-1",
+            "context-1",
         )
         self.assertTrue(repeated.reused)
         self.assertEqual(repeated.id, submitted.id)
@@ -253,6 +319,10 @@ class DurableAgentRunTests(AgentLifecycleCase):
             list(range(1, len(events) + 1)),
         )
         self.assertIn("workflow_progress", {event.event_type for event in events})
+        self.assertIn("clarification_completed", {event.event_type for event in events})
+        self.assertNotIn("waiting_for_answers", {event.event_type for event in events})
+        self.assertEqual(events[-2].event_type, "waiting_for_approval")
+        self.assertEqual(len(self.provider.requests), 2)
         self.assertEqual(events[-1].event_type, "agent_run_waiting")
         penultimate_sequence = events[-2].sequence
         final_sequence = events[-1].sequence
@@ -510,9 +580,43 @@ class DurableAgentRunTests(AgentLifecycleCase):
         await self.session.commit()
         claimed = await AgentRunQueue.claim(self.session, "first", 120)
         self.assertEqual(claimed.id, other.id)
+        self.assertIsNone(await AgentRunQueue.claim(self.session, "second", 120))
+        await AgentRunStore.finish(self.session, claimed, "completed")
         claimed = await AgentRunQueue.claim(self.session, "second", 120)
         self.assertEqual(claimed.id, retry.id)
         self.assertIsNone(await AgentRunQueue.claim(self.session, "third", 120))
+
+    async def test_deferred_refresh_does_not_block_recovering_an_expired_run(self):
+        now = datetime.now(UTC)
+        runs = [
+            AgentRun(
+                system_id=self.system.id,
+                system_version_id=self.system.working_version_id,
+                created_by_id=self.principal.user_id,
+                action="refresh_context",
+                request_payload={},
+                request_hash="a" * 64,
+                correlation_id=uuid4(),
+                status="queued",
+                created_at=now - timedelta(minutes=age),
+                updated_at=now - timedelta(minutes=age),
+            )
+            for age in (3, 2)
+        ]
+        deferred, abandoned = runs
+        abandoned.status = "running"
+        abandoned.attempt_count = 1
+        abandoned.lease_owner = "old-worker"
+        abandoned.lease_expires_at = now - timedelta(minutes=1)
+        self.session.add_all(runs)
+        await self.session.commit()
+
+        claimed = await AgentRunQueue.claim(self.session, "next-worker", 120)
+
+        self.assertIsNotNone(claimed)
+        self.assertEqual(claimed.id, abandoned.id)
+        self.assertEqual(claimed.attempt_count, 2)
+        self.assertEqual(deferred.status, "queued")
 
     async def test_expired_lease_is_recovered_without_duplicate_run(self) -> None:
         """Reclaim one abandoned run and preserve its ordered event history."""

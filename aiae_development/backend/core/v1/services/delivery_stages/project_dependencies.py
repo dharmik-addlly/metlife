@@ -8,10 +8,12 @@ import json
 import re
 from pathlib import Path
 
+from config.v1.build_config import FULLSTACK_BUILD_IMAGE, LEGACY_FULLSTACK_BUILD_IMAGE
 from core.v1.services.delivery_stages.schemas import ProjectDependency
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
 _MANIFESTS = Path(__file__).resolve().parents[4] / "dockerfiles/fullstack"
+_FEATURE_MANIFEST = _MANIFESTS / "requirements-features.txt"
 _PIN = re.compile(r"([\w.-]+)(?:\[[\w,-]+\])?==([^\s;]+)")
 _BACKEND_TOOLS = {"ruff", "pytest", "playwright", "mypy"}
 _FEATURES = {
@@ -37,6 +39,27 @@ _CORE = {
 }
 
 
+def bundled_fullstack(profile: BuildRuntimeProfile) -> bool:
+    """Identify the operator's built-in dependency catalogue."""
+    return (
+        profile.id == "react-fastapi"
+        and profile.image in {FULLSTACK_BUILD_IMAGE, LEGACY_FULLSTACK_BUILD_IMAGE}
+        and profile.managed_files.get("frontend/package.json")
+        == "/opt/aiae-fullstack/package.json"
+        and profile.managed_files.get("backend/requirements.txt")
+        == "/opt/aiae-fullstack/requirements.txt"
+    )
+
+
+def optional_backend_packages() -> set[str]:
+    """Read the package names cached for opt-in installation."""
+    return {
+        match[1].lower()
+        for line in _FEATURE_MANIFEST.read_text(encoding="utf-8").splitlines()
+        if (match := _PIN.fullmatch(line.split("#", 1)[0].strip()))
+    }
+
+
 def project_dependencies(profile: BuildRuntimeProfile) -> list[ProjectDependency]:
     """Read manifests from the same source that builds the application image."""
     if profile.id == "python-browser" and profile.image == "aiae-python-browser:build":
@@ -47,7 +70,7 @@ def project_dependencies(profile: BuildRuntimeProfile) -> list[ProjectDependency
             for arg in command.argv
             if (match := _PIN.fullmatch(arg))
         ]
-    if profile.id != "react-fastapi" or profile.image != "aiae-react-fastapi:build":
+    if not bundled_fullstack(profile):
         return [
             ProjectDependency(
                 name=name,
@@ -57,17 +80,11 @@ def project_dependencies(profile: BuildRuntimeProfile) -> list[ProjectDependency
             )
             for name, version in profile.backend_feature_versions.items()
         ]
-    if any(
-        profile.managed_files.get(path) != source
-        for path, source in {
-            "frontend/package.json": "/opt/aiae-fullstack/package.json",
-            "backend/requirements.txt": "/opt/aiae-fullstack/requirements.txt",
-        }.items()
-    ):
-        return []
     try:
         package = json.loads((_MANIFESTS / "package.json").read_text(encoding="utf-8"))
-        requirements = (_MANIFESTS / "requirements.txt").read_text(encoding="utf-8")
+        requirements = (_MANIFESTS / "requirements.txt").read_text(
+            encoding="utf-8"
+        ).splitlines() + _FEATURE_MANIFEST.read_text(encoding="utf-8").splitlines()
     except OSError, ValueError:
         return []
     rows = [
@@ -80,7 +97,7 @@ def project_dependencies(profile: BuildRuntimeProfile) -> list[ProjectDependency
         )
         for name, version in package[key].items()
     ]
-    for line in requirements.splitlines():
+    for line in requirements:
         match = _PIN.fullmatch(line.split("#", 1)[0].strip())
         if match is None:
             continue

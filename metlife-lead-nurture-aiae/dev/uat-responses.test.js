@@ -24,8 +24,8 @@ for(const width of [1440,390])test(`signed-in prototype users can upload UAT and
   const expression=`(async()=>{
     const app=AIAE, before=app.ctx(), M=app.uatResponses;
     const wait=async(predicate)=>{for(let i=0;i<100;i++){if(predicate())return true;await new Promise(r=>setTimeout(r,30));}return false;};
-    const tab=[...document.querySelectorAll('[role=tab]')].find(el=>el.textContent.trim()==='UAT responses');
-    const uatTab=tab?.getAttribute('aria-selected')==='true';
+    const signOffPage=before.view==='handover' && !document.querySelector('.s-viewtabs [role=tab]') &&
+      document.querySelector('.s-sysheader__name')?.textContent.trim()==='Business Sign-Off';
     app.preview=false;app.jobs.stopTimers();
     const sys=before.sys, version=app.requirementsModel.ensureVersion(sys).number;
     // Reproduce a signed-in project user who is not a business/product owner.
@@ -33,12 +33,13 @@ for(const width of [1440,390])test(`signed-in prototype users can upload UAT and
     before.session.p_wsMembers={...before.session.p_wsMembers,[before.ws.id]:app.workspaceAccess.members(before.session,before.ws).map(member=>member.userId===before.user.id?{...member,roles:['designReviewer'],screenRoles:['technicalOwner']}:member)};
     const final={buildId:'uat-build-1',finishedAt:Date.now()-86400000};
     const cases=[{testCase:'TC-UAT-1',requirement:'REQ-01',scenario:'Repeat lead submission',expected:'Keep one lead.'},{testCase:'TC-UAT-2',requirement:'REQ-01',scenario:'Valid enquiry',expected:'Save the enquiry.'}];
-    sys.handover={approval:{at:Date.now(),basis:JSON.stringify({pack:{businessUat:cases},final})}};
-    // This fixture has a handover snapshot but no executable candidate to review.
-    const currentApproval=app.workflow.currentHandoverApproval;
-    app.workflow.currentHandoverApproval=project=>project.id===sys.id&&project.gates.golive.status==='approved'||currentApproval(project);
+    sys.deliveryFinal=final;
+    app.workflow.businessUat=()=>cases;
+    app.deliveryArtifacts.handoverAvailable=()=>true;
+    app.requirementsModel.currentCasesApproval=app.workflow.currentPrototypeApproval=app.syntheticData.currentApproval=app.planModel.currentApproval=app.buildModel.canRelease=app.design.currentSignoff=()=>true;
     app.model.refreshGates(sys);
-    sys.gates.requirements.status='approved';sys.gates.golive.status='approved';
+    sys.gates.uatRelease.status='approved';
+    sys.gates.requirements.status='approved';
     app.model.refreshGates(sys);
     app.rerender();
     if(!document.querySelector('#uat-response-file'))return {uploadVisible:false};
@@ -52,7 +53,7 @@ for(const width of [1440,390])test(`signed-in prototype users can upload UAT and
     const invalid=await wait(()=>document.querySelector('[data-uat-error]').textContent.includes('Row 2'));
     const invalidRejected=invalid&&M.reports(sys).length===0;
     document.querySelector('[data-action=uat-response-sample]').click();
-    const sampleLoaded=await wait(()=>document.querySelector('#uat-response-heading')?.textContent==='Sample responses');
+    const sampleLoaded=await wait(()=>document.querySelector('#uat-response-heading')?.textContent==='Sample results');
     const sample=M.reports(sys).find(report=>report.sample);
     const sampleCasesMatch=sample?.entries.map(row=>row.id).join(',')==='TC-UAT-1,TC-UAT-2'&&sample.entries[0].result==='Failed'&&sample.entries[1].result==='Passed';
     const sampleExcluded=M.recorded({...sys,deliveryFinal:final}).size===0;
@@ -85,7 +86,7 @@ for(const width of [1440,390])test(`signed-in prototype users can upload UAT and
     const strictRoleDenied=!M.canWrite(current);
     const strictOwnerAllowed=M.canWrite({...current,sys:{...sys,approvers:{...sys.approvers,businessOwner:current.user.id}}});
     app.prototypeApprovalsOpen=true;
-    const oldPackKept=JSON.parse(sys.handover.approval.basis).pack.businessUat.length===2;
+    const linkedDelivery=report.delivery.key===app.workflow.deliveryKey(final);
     const noDuplicate=duplicate===follow&&app.requirementsModel.ensureVersion(sys).number===version+1;
     const change=M.start(current,report.id,'TC-UAT-2','change','Show the enquiry reference after saving.','The confirmation displays the reference.');
     const changeDraft=change.type==='change'&&change.requirementsVersion===version+2&&app.requirementsModel.findItem(sys,change.requirementId).uatOrigin.type==='change';
@@ -93,7 +94,7 @@ for(const width of [1440,390])test(`signed-in prototype users can upload UAT and
     const history=document.querySelector('[name=uat-response-history]');
     history.value=sample.id;
     history.dispatchEvent(new Event('change',{bubbles:true}));
-    await wait(()=>document.querySelector('#uat-response-heading')?.textContent==='Sample responses');
+    await wait(()=>document.querySelector('#uat-response-heading')?.textContent==='Sample results');
     document.querySelector('[data-action=uat-response-follow-up][data-case=TC-UAT-1]').click();
     const sampleDialog=document.querySelector('dialog[open]');
     sampleDialog.querySelector('[name=request]').value='Investigate the discrepancy shown in the sample.';
@@ -103,7 +104,7 @@ for(const width of [1440,390])test(`signed-in prototype users can upload UAT and
     const sampleDraft=sample.requests['TC-UAT-1']&&app.requirementsModel.findItem(sys,sample.requests['TC-UAT-1'].requirementId);
     const sampleProvenance=sampleDraft?.uatOrigin?.sample===true&&sampleDraft.title.startsWith('Sample UAT bug');
     const actualResultKept=M.recorded({...sys,deliveryFinal:final}).get('TC-UAT-1')?.actual==='Two leads were saved';
-    return {uatTab,invalidRejected,sampleLoaded,sampleCasesMatch,sampleExcluded,sampleReused,sampleLinked,sampleProvenance,actualResultKept,uploaded,uploadKeptApprovals,recorded,excel,defaultsToBug,linked,draft,reporterKept,signedOutDenied,screenDenied,previewDenied,strictRoleDenied,strictOwnerAllowed,oldPackKept,noDuplicate,changeDraft};
+    return {signOffPage,invalidRejected,sampleLoaded,sampleCasesMatch,sampleExcluded,sampleReused,sampleLinked,sampleProvenance,actualResultKept,uploaded,uploadKeptApprovals,recorded,excel,defaultsToBug,linked,draft,reporterKept,signedOutDenied,screenDenied,previewDenied,strictRoleDenied,strictOwnerAllowed,linkedDelivery,noDuplicate,changeDraft};
   })()`;
   const run=spawnSync(process.execPath,['dev/smoke.js','--fresh','--port',String(width===1440?14981:14982),'--width',String(width),'--wait','750','--eval',expression,
     'test.html?sys=jp-newsletter&view=uat-responses&at=test.evidence&u=1&coach=0'],{cwd:path.resolve(__dirname,'..'),encoding:'utf8',maxBuffer:8e6});

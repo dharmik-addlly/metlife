@@ -68,6 +68,7 @@ test('both preview tabs launch their own surface and return feedback to the sele
       throw Error('Timed out waiting for '+check);
     };
     const tab = key => document.querySelector('#s-viewtabs-'+key);
+    await waitFor(()=>tab('lead-gen'));
     const tabs=[...document.querySelectorAll('#s-viewtabs [role=tab]')].map(el=>el.textContent.trim());
     const defaultLeadGen=tab('lead-gen').getAttribute('aria-selected')==='true';
     const surfaces=[];
@@ -87,17 +88,93 @@ test('both preview tabs launch their own surface and return feedback to the sele
         if(controls.getBoundingClientRect().bottom>content.getBoundingClientRect().top+1)throw Error('Preview controls must appear above the content');
         const leadGen=!!preview.document.querySelector('.jp-lead-gen form');
         const admin=!!preview.document.querySelector('.jp-auth');
+        const picker=()=>preview.document.querySelector('[data-action="jp-preview-screen"]');
+        const feedbackSurface=()=>new URL(preview.document.querySelector('.jp-prototype-review a').href).searchParams.get('surface');
+        async function selectScreen(value){
+          const select=await waitFor(picker);
+          select.value=value;
+          select.dispatchEvent(new preview.Event('change',{bubbles:true}));
+          await waitFor(()=>picker()?.value===value&&preview.AIAE.japanPrototype.currentScreen(preview.AIAE.ctx())===value);
+        }
+        if([...picker().options].find(option=>option.value==='lead-gen')?.textContent!=='Lead Gen form')
+          throw Error('The configurable form must be listed in the preview picker');
+        let leadGenConfigWorks=false;
+        if(leadGen){
+          if(picker().value!=='lead-gen')throw Error('The picker must reflect a direct Lead Gen launch');
+          const settings=preview.document.querySelector('[data-lead-gen-config]');
+          const enquiry=()=>preview.document.querySelector('.jp-lead-gen form[data-kind=capture]');
+          const fill=(name,value)=>{
+            const input=settings.elements[name];
+            input.value=value;
+            input.dispatchEvent(new preview.Event('input',{bubbles:true}));
+          };
+          const toggle=(group,value)=>settings.querySelector('[name="'+group+'"][value="'+value+'"]').click();
+          if(settings.querySelector('[name=fields][value=type]')||settings.querySelector('input:checked')||
+            ['location','gender','product','needs','dob','ans3','ans4','consultationConsent','consent'].some(name=>enquiry().elements[name])||
+            enquiry().elements.type)
+            throw Error('Optional fields and choices must be off by default');
+          enquiry().elements.name.value='Sample Preview Customer';
+          toggle('fields','needs');
+          if(!enquiry().elements.needs)throw Error('Reason for enquiry did not appear');
+          toggle('fields','needs');
+          if(enquiry().elements.needs || enquiry().elements.name.value!=='Sample Preview Customer')
+            throw Error('Changing fields should update the form and retain the customer input');
+          for(const field of ['location','gender','dob','ans3','ans4','consultationConsent'])toggle('fields',field);
+          if(!enquiry().elements.dob||enquiry().elements.dob.type!=='date'||enquiry().elements.dob.labels[0].textContent.trim()!=='DOB')
+            throw Error('DOB should be a date field with the new label');
+          toggle('location','Osaka');
+          toggle('gender','Woman');
+          if([...enquiry().elements.location.options].filter(option=>option.value).map(option=>option.value).join(',')!=='Osaka'||
+            [...enquiry().elements.gender.options].filter(option=>option.value).map(option=>option.value).join(',')!=='Woman')
+            throw Error('Customer dropdowns must contain only the selected options');
+          fill('source','Campaign');
+          fill('bannerCode','BN-0412');
+          const form=enquiry();
+          if(form.elements.type||!form.elements.email.required||form.elements.dob.disabled||
+            !form.elements.ans3||!form.elements.ans4||
+            form.elements.source.type!=='hidden'||form.elements.bannerCode.type!=='hidden'||form.elements.referral)
+            throw Error('Configured fields and integration settings should render without enquiry type');
+          form.elements.email.value='customer-preview@example.test';
+          form.elements.phone.value='090-0000-0420';
+          form.elements.location.value='Osaka';
+          form.elements.gender.value='Woman';
+          form.elements.dob.value='1992-12-22';
+          form.elements.consultationConsent.checked=true;
+          form.requestSubmit();
+          await waitFor(()=>preview.document.querySelector('#main-title')?.textContent==='Enquiry submitted');
+          const app=preview.AIAE;
+          await app.japanStorage.flush();
+          await app.japanStorage.load();
+          const saved=app.japanStorage.restored?.leads.find(lead=>lead.name==='Sample Preview Customer');
+          leadGenConfigWorks=saved?.source==='Campaign'&&saved?.bannerCode==='BN-0412'&&saved?.location==='Osaka'&&saved?.gender==='Woman'&&saved?.birthDate==='1992-12-22'&&saved?.survey.age>0;
+          preview.document.querySelector('.jp-lead-gen main a.jp-btn').click();
+          await waitFor(enquiry);
+          if(enquiry().elements.type||enquiry().elements.bannerCode.value!=='BN-0412'||!enquiry().elements.dob)
+            throw Error('The configuration should be reused for a new enquiry');
+          const minimal=enquiry();
+          minimal.elements.name.value='Minimal Preview Customer';
+          minimal.elements.email.value='minimal-preview@example.test';
+          minimal.elements.phone.value='090-0000-0421';
+          minimal.requestSubmit();
+          await waitFor(()=>preview.document.querySelector('#main-title')?.textContent==='Enquiry submitted');
+          const currentApp=preview.AIAE;
+          const noDob=currentApp.japanPrototype.state(currentApp.ctx()).leads.find(lead=>lead.name==='Minimal Preview Customer');
+          await currentApp.japanStorage.flush();
+          if(!noDob||noDob.survey.age!==null||noDob.scenario!==null)throw Error('A quote must submit without inferring an age or age-based journey');
+          preview.document.querySelector('.jp-lead-gen main a.jp-btn').click();
+          await waitFor(enquiry);
+          await selectScreen('login');
+          if(!preview.document.querySelector('.jp-auth')||feedbackSurface()!=='admin')
+            throw Error('The Lead Gen launch must be able to switch to Admin Portal screens and feedback');
+          await selectScreen('lead-gen');
+          if(!enquiry()||!preview.document.querySelector('[data-lead-gen-config]')||feedbackSurface()!=='lead-gen')
+            throw Error('Returning to Lead Gen must restore the form, configuration and feedback link');
+        }
         let screenPickerWorks=false;
         if(admin){
           let saves=0;
           const originalSave=preview.AIAE.japanStorage.save;
           preview.AIAE.japanStorage.save=()=>{saves++;};
-          async function selectScreen(value){
-            const picker=await waitFor(()=>preview.document.querySelector('[data-action="jp-preview-screen"]'));
-            picker.value=value;
-            picker.dispatchEvent(new preview.Event('change',{bubbles:true}));
-            await waitFor(()=>preview.AIAE.japanPrototype.currentScreen(preview.AIAE.ctx())===value);
-          }
           await selectScreen('leads');
           const ctx=preview.AIAE.ctx(),sampleState=preview.AIAE.japanPrototype.state(ctx);
           if(!sampleState.screenPreview||sampleState.signedIn||preview.AIAE.tour.isGuidedStep(ctx))throw Error('Picker did not open an unsigned, unguided sample preview');
@@ -108,31 +185,39 @@ test('both preview tabs launch their own surface and return feedback to the sele
           if(Math.abs(sticky.top)>1||Math.abs(topbar.top-sticky.bottom)>1)throw Error('Preview controls and portal header must stay visible without overlap');
           await selectScreen('capture');
           if(preview.document.querySelector('.jp-content form[data-kind="capture"]')||!preview.document.querySelector('.jp-content fieldset[disabled]')||saves)throw Error('Unsigned preview can change saved sample records');
+          await selectScreen('lead-gen');
+          const form=preview.document.querySelector('.jp-lead-gen form[data-kind=capture]');
+          if(!form||form.elements.bannerCode.value!=='BN-0412'||!preview.document.querySelector('[data-lead-gen-config]')||feedbackSurface()!=='lead-gen')
+            throw Error('The Admin Portal picker must open the same configured form with Lead Gen feedback');
+          await selectScreen('capture');
+          if(!preview.document.querySelector('.jp-content fieldset[disabled]')||feedbackSurface()!=='admin'||saves)
+            throw Error('Switching back must restore the unsigned Admin Portal screen');
           preview.AIAE.japanStorage.save=originalSave;
           await selectScreen('login');
           const login=preview.document.querySelector('.jp-auth form');
           login.elements.password.value='Demo123!';
           login.requestSubmit();
           await waitFor(()=>preview.document.querySelector('.jp-avatar'));
+          await selectScreen('lead-gen');
           await selectScreen('leads');
-          screenPickerWorks=preview.document.querySelector('[data-action="jp-preview-screen"]').value==='leads';
+          screenPickerWorks=picker().value==='leads'&&preview.AIAE.japanPrototype.state(preview.AIAE.ctx()).signedIn;
         }
         preview.document.querySelector('.jp-prototype-review a').click();
         const item=await waitFor(()=>preview.document.querySelector('#s-ask .s-ask__document strong'));
         surfaces.push({leadGen,admin,project:preview.AIAE.ctx().sys.id,tab:preview.document.querySelector('#s-viewtabs [aria-selected=true]').textContent.trim(),
-          item:item.textContent,requestMode:preview.AIAE.shell.isRequestChanges(),screenPickerWorks});
+          item:item.textContent,requestMode:preview.AIAE.shell.isRequestChanges(),screenPickerWorks,leadGenConfigWorks});
       } finally {frame.remove();}
     }
     return {tabs,defaultLeadGen,surfaces};
   })()`;
   const run=spawnSync(process.execPath,['dev/smoke.js','--port','14846','--fresh','--wait','800','--eval',expression,
-    'interactive-prototype.html?sys=in-lead-nurturing&view=prototype&at=design.done&preview=1&freeze=1&coach=0'],
-    {cwd:path.resolve(__dirname,'..'),encoding:'utf8',timeout:45000});
-  assert.equal(run.status,0,run.stdout+run.stderr);
+    'interactive-prototype.html?sys=in-lead-nurturing&view=prototype&at=prototype.approved&preview=1&freeze=1&coach=0'],
+    {cwd:path.resolve(__dirname,'..'),encoding:'utf8',timeout:65000});
+  assert.equal(run.status,0,run.error?.message+' '+run.stdout+run.stderr);
   const feedback={project:'in-lead-nurturing',item:'Interactive preview',requestMode:true};
   assert.deepEqual(JSON.parse(run.stdout)[0].eval,{tabs:['Lead Gen form','Admin Portal'],defaultLeadGen:true,surfaces:[
-    {...feedback,tab:'Lead Gen form',leadGen:true,admin:false,screenPickerWorks:false},
-    {...feedback,tab:'Admin Portal',leadGen:false,admin:true,screenPickerWorks:true}
+    {...feedback,tab:'Lead Gen form',leadGen:true,admin:false,screenPickerWorks:false,leadGenConfigWorks:true},
+    {...feedback,tab:'Admin Portal',leadGen:false,admin:true,screenPickerWorks:true,leadGenConfigWorks:false}
   ]});
 });
 

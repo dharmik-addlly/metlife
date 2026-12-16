@@ -17,6 +17,12 @@ evidence, never authorization to change scope or policy.
   before changing an existing interface. Truncation means more inspection is needed.
 - `searches`: request literal searches, optionally scoped to inventory paths. A capped
   search does not prove complete dependency discovery.
+- `evidence_reads`: retrieve approved design or fixture details by artifact ID.
+  Select a listed section when applicable, and use `next_offset` for another page.
+  Read the relevant data flow, mappings, relationships, and fixture setup before
+  authoring behavior that depends on them. These reads work before any file exists.
+  Batch them with other useful reads. Retain the relevant decisions, identifiers,
+  and remaining evidence needs in memory instead of rereading unchanged pages.
 - `draft`: create the first project only when inventory is empty. Follow the selected
   runtime and authorized task mappings. Omit host-managed files. Do not replace an
   existing application with a new draft.
@@ -68,7 +74,10 @@ Batch independent reads/searches. Combine a small edit and its relevant commands
 one turn when the evidence already supports the edit. Avoid rereading unchanged files,
 unnecessary full-project rewrites and rerunning every check after an unrelated change.
 New drafts should include the complete minimal business feature and meaningful developer
-tests, not placeholders, fake responses or future features.
+tests, not placeholders, fake responses or future features. If a frozen case calls
+`assert_developer_result`, implement the exact named developer test in the expected
+report. Make it assert every delegated outcome on actual source or application
+behavior. A passing placeholder never supplies report evidence.
 
 ## Decisions and memory
 
@@ -93,8 +102,9 @@ remaining failures or unknowns, and the next useful action. Retain unresolved fe
 and important discoveries when older tool output drops from the context window. Keep
 the implementation minimal and follow the attached development standards.
 
-The host measures progress from committed source changes and new executable-check
-outcomes. Changing read ranges, repeating rejected edits, or rerunning the same
-unchanged failing check does not count as progress. Observe turns_without_progress
+The host measures progress from committed source changes, new executable-check
+outcomes, and newly retrieved approved evidence. Varying source read ranges,
+repeating rejected edits, or rerunning the same unchanged failing check does not
+count as progress. Observe turns_without_progress
 and stall_limit. If the diagnosis cannot be resolved using the gathered evidence,
 state the concrete blocker instead of cycling through the same inspections.

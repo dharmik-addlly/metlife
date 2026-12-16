@@ -46,7 +46,7 @@ test('key screens expose one clear primary interaction and compact summaries', (
     }
     return result;
   })()`;
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9351', '--wait', '800', '--eval', expression,
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--acknowledge-setup', '--port', '9351', '--wait', '800', '--eval', expression,
     'new-system.html?step=people&u=1',
     'context.html?sys=in-lead-nurturing&view=questions&at=context.questions&u=1',
     'requirements.html?sys=in-lead-nurturing&view=review&at=requirements.review&u=1',

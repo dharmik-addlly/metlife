@@ -20,6 +20,7 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
     ArchitectureOmission,
+    ArchitectureStackItem,
     CaseFixture,
     SyntheticDataset,
 )
@@ -43,7 +44,12 @@ from model.database.v1 import (
 )
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import LifecycleProvider, _agent_result
-from tests.delivery_stage_results import architecture, dataset, er_model
+from tests.delivery_stage_results import (
+    architecture,
+    azure_architecture,
+    dataset,
+    er_model,
+)
 from tests.prototype_fixture import (
     PrototypeLifecycleCase,
     application_output,
@@ -296,7 +302,7 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self,
     ):
         await self.stage(LifecycleStage.SOLUTION_DESIGN)
-        candidate = architecture()
+        candidate = azure_architecture()
         context = next(a for a in self.input_artifacts if a.kind == "context_package")
         unrelated = next(
             a for a in self.input_artifacts if a.kind == "test_case_baseline"
@@ -334,7 +340,7 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             }
         )
         self.assertIn("architecture_revision_requested", changed.text)
-        revised = architecture()
+        revised = azure_architecture()
         revised.decisions = ["Owner identity is checked on every CRUD request."]
         revised.views[1].nodes = []
         revised.views[1].not_applicable = ArchitectureOmission(
@@ -431,9 +437,40 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             )
         )
 
+    async def test_architecture_repairs_a_local_only_map_before_review(self):
+        await self.stage(LifecycleStage.SOLUTION_DESIGN)
+        local_only = architecture()
+        local_only.technology_stack = [
+            ArchitectureStackItem(
+                layer="deployment",
+                name="SQLite",
+                purpose="Local data",
+                component_ids=["db"],
+            )
+        ]
+        self.provider = LifecycleProvider(
+            [_agent_result(local_only, "a"), _agent_result(azure_architecture(), "b")]
+        )
+        response = await self._stream({"action": "start_architecture"})
+        event = self._event_data(response, "architecture_completed")
+        artifact_id = event["architecture_artifact_id"]
+        self.assertEqual(len(self.provider.requests), 2)
+        self.assertIn(
+            "Azure Kubernetes Service (AKS)",
+            self.provider.requests[1].messages[-1].text,
+        )
+        saved = await self.client.get(
+            f"/systems/{self.system.id}/architectures/{artifact_id}"
+        )
+        self.assertEqual(saved.status_code, 200, saved.text)
+        nodes = {node["label"]: node for node in saved.json()["views"][0]["nodes"]}
+        self.assertEqual(nodes["Azure Kubernetes Service (AKS)"]["status"], "proposed")
+        self.assertIn("Azure Monitor", nodes)
+        self.assertIn("Azure Key Vault", nodes)
+
     async def test_architecture_retries_unusable_review_without_regenerating(self):
         await self.stage(LifecycleStage.SOLUTION_DESIGN)
-        self.provider = LifecycleProvider([_agent_result(architecture(), "a")])
+        self.provider = LifecycleProvider([_agent_result(azure_architecture(), "a")])
         generate = self.provider.generate
         incomplete = ArtifactQualityReview(
             coverage=[
@@ -467,6 +504,17 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             [request.response_schema for request in reviews],
             [ArtifactQualityReview] * 3,
         )
+        for request in (draft, *reviews):
+            for preference in (
+                "Azure Key Vault",
+                "METIQ adapter → model endpoint",
+                "record the actual llm",
+                "LangSmith for AI tracing and evaluation",
+                "only for the delivered application's runtime model use",
+            ):
+                self.assertIn(
+                    preference.casefold(), request.system_instruction.casefold()
+                )
         self.assertEqual(len({review.sources[-1].content for review in reviews}), 1)
         self.assertFalse(
             any(

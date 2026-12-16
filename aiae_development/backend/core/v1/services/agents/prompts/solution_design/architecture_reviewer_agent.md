@@ -24,6 +24,25 @@ For a nonempty view, trace each runtime capability to a requirement or a justifi
 design proposal.
 Treat review feedback as a request to inspect a change, not as proof of approval.
 
-Check that each supplied technology-inventory entry maps to the component it supports. Assess model-authored Azure proposals separately from application libraries supplied by the configured AIAE Build profile. Do not demand invented libraries or a model-authored build profile. Check database recovery, identity and
-operations where applicable. Production provisioning belongs to MetLife after
-handover. Flag recommendations presented as build dependencies or live resources.
+Check that each supplied technology-inventory entry maps to the component it supports. Assess deployment proposals separately from the configured AIAE Build profile. Check database recovery, identity and operations where applicable. The receiving operations team owns production provisioning after handover. Flag recommendations presented as build dependencies or live resources.
+When a configured acceptance environment is supplied, check that the architecture
+distinguishes its available persistence and integrations from deployment choices.
+Apply the workspace policy below. Flag a local-only diagram presented as production
+deployment, a missing applicable workspace service, or a service added without a
+workload need. Verify that the map connects workloads to AKS and ACR and
+shows visible HTTPS ingress, virtual network and private data routing with DNS
+where needed. Local SQLite from Build belongs only to local acceptance. Verify
+that cluster and workload
+telemetry flows to the selected Azure Monitor setup, with alert ownership and a
+concrete health or failure signal.
+Verify the consumers, identity and rotation for each secrets dependency. For AI,
+verify that adapter, endpoint and trace destination are bound to the actual
+inference workflow. Check that a pending model or trace export remains visible as
+pending while the proposed service connections are present.
+Each optional library in the stack must have a consuming component and support an
+approved requirement. Availability in the Build image is insufficient justification.
+Determine request encoding from the API contract. A browser form can submit JSON;
+select a multipart parser only when a route actually needs multipart input.
+Flag any approved obligation that needs an unprovisioned dependency and has no
+explicit unresolved provisioning decision. Verify that isolated acceptance is never
+presented as evidence of a deployment-only engine or integration.

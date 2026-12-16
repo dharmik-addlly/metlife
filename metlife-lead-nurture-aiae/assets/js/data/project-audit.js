@@ -41,7 +41,9 @@
     var ctx = A.ctx();
     var ids = ctx.sys ? [ctx.sys.id] : Object.keys(state.systems);
     var automatic = background[label];
-    var where = automatic ? screen(automatic[0],automatic[1],null,ctx.sys) : screen(ctx.pageKey,ctx.view,ctx.params.kind || ctx.params.surface,ctx.sys);
+    var where = ctx.pageKey==='system' && ctx.view==='logs'
+      ? screen('improvements',A.logReview.logType(ctx),null,ctx.sys)
+      : automatic ? screen(automatic[0],automatic[1],null,ctx.sys) : screen(ctx.pageKey,ctx.view,ctx.params.kind || ctx.params.surface,ctx.sys);
     return { where:where, actor:automatic || label === 'AIAE reply' ? {type:'system',id:'aiae',name:'AIAE'} : {type:'human',id:ctx.user?.id,name:ctx.user?.name},
       existing:new Set(Object.keys(state.systems)), projects:ids.map(function (id) {
         var sys = state.systems[id];
@@ -64,6 +66,12 @@
         gate:null, version:sys.revision?.working || 1, detail:'' });
     });
   }
+  var columns = [
+    {key:'time',label:'Timestamp (UTC)',className:'u-tabular'},
+    {key:'actor',label:'Changed by'},
+    {key:'screen',label:'Screen'},
+    {key:'action',label:'Change'}
+  ];
   function rows(ctx) {
     var access = A.workspaceAccess;
     if (!ctx.session.signedIn || !ctx.sys || !access.canView(ctx,access.stageFor('system'),'audit')) return [];
@@ -80,5 +88,5 @@
         actor:actorName(entry.actor), screen:where?.label || 'Project', action:entry.action || 'Change recorded'}];
     });
   }
-  A.projectAudit = {before:before,record:record,rows:rows};
+  A.projectAudit = {before:before,record:record,rows:rows,columns:columns};
 })();

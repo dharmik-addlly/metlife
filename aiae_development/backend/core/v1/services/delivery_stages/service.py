@@ -34,9 +34,11 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.architecture_profile import (
+    acceptance_environment,
     planned_profile,
     profile_instructions,
     record_architecture_profile,
+    workspace_architecture_policy,
 )
 from core.v1.services.delivery_stages.fixture_repair import (
     format_fixture_feedback,
@@ -148,15 +150,18 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
-        prompt_version = "architecture-v10" if is_architecture else "synthetic-data-v12"
-        profile = (
-            planned_profile(BuildConfig().AIAE_BUILD_PROFILES)
-            if is_architecture
-            else None
-        )
+        prompt_version = "architecture-v12" if is_architecture else "synthetic-data-v12"
+        profiles = BuildConfig().AIAE_BUILD_PROFILES if is_architecture else []
+        profile = planned_profile(profiles)
         instruction = load_agent_prompt(spec.prompt)
+        acceptance_context = ""
         if is_architecture:
-            instruction += "\n\n" + profile_instructions(profile)
+            acceptance_context = acceptance_environment(
+                profiles, pinned_id=profile.id if profile else None
+            )
+            instruction = "\n\n".join(
+                (instruction, profile_instructions(profile), acceptance_context)
+            )
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -255,6 +260,7 @@ class DeliveryStageService:
                         for item in approved_inputs
                         if isinstance(item.content, str)
                     },
+                    require_deployment=True,
                 )
             else:
                 assert data_model is not None
@@ -369,7 +375,15 @@ class DeliveryStageService:
                     request,
                     validate,
                     (
-                        load_agent_prompt(AgentPromptName.ARCHITECTURE_REVIEWER)
+                        "\n\n".join(
+                            (
+                                load_agent_prompt(
+                                    AgentPromptName.ARCHITECTURE_REVIEWER
+                                ),
+                                workspace_architecture_policy(),
+                                acceptance_context,
+                            )
+                        )
                         if is_architecture
                         else ""
                     ),

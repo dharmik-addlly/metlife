@@ -429,6 +429,7 @@ def _write_developer_results(
             {
                 "report": filename,
                 "name": node.get("name"),
+                "classname": node.get("classname"),
                 "passed": all(
                     node.find(tag) is None for tag in ("failure", "error", "skipped")
                 ),

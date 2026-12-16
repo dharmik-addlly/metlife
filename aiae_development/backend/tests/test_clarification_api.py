@@ -274,6 +274,65 @@ class ClarificationServiceTests(
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
 
+    async def test_clarification_keeps_only_the_unanswered_details(self):
+        first = await self._generate(
+            InspectingProvider(
+                self.session,
+                self._result(
+                    self._question(
+                        "market",
+                        "Which market is in scope?",
+                        QuestionAnswerMode.FREE_TEXT,
+                    ),
+                    self._question(
+                        "owner",
+                        "Who approves exceptions?",
+                        QuestionAnswerMode.FREE_TEXT,
+                    ),
+                ),
+            )
+        )
+        await self._save_answers(
+            ClarificationAnswersRequest(
+                question_batch_id=first.question_batch_id,
+                answers=[
+                    ClarificationAnswerItem(
+                        question_id=first.questions[0].id, custom_answer="Japan"
+                    ),
+                    ClarificationAnswerItem(
+                        question_id=first.questions[1].id, not_sure=True
+                    ),
+                ],
+            )
+        )
+        provider = InspectingProvider(
+            self.session,
+            self._result(
+                self._question(
+                    "market_scope",
+                    "Which market is in scope.",
+                    QuestionAnswerMode.FREE_TEXT,
+                ),
+                self._question(
+                    "market",
+                    "Which Japanese regions are in scope?",
+                    QuestionAnswerMode.FREE_TEXT,
+                ),
+                self._question(
+                    "owner", "Who approves exceptions?", QuestionAnswerMode.FREE_TEXT
+                ),
+            ),
+        )
+        updated = await self._generate(provider)
+        self.assertEqual(
+            [item.question for item in updated.questions],
+            ["Which Japanese regions are in scope?", "Who approves exceptions?"],
+        )
+        self.assertEqual(
+            provider.requests[0].messages[-1].questions_with_replies,
+            ("Which market is in scope?",),
+        )
+
     async def test_generate_persists_one_ordered_question_batch(self) -> None:
         provider = InspectingProvider(
             self.session,

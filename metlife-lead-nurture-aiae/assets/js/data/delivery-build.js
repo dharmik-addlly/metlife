@@ -50,7 +50,7 @@
   }
   function invalidate(sys,keys){keys.forEach(function(k){var g=sys.gates[k];if(g){if(g.status==='approved')(g.history||(g.history=[])).push({status:'invalidated',at:Date.now(),version:g.version,note:'Prototype source, inputs or evidence changed.'});g.status='ready';g.signoffs={};g.approvedBy=null;g.approvedAt=null;}});if(sys.handover)delete sys.handover.approval;}
   function prepare(sys){
-    if(A.preview||!actor()||!ready(sys))return {ok:false,reason:'Approve the current Implementation Plan, prototype and test data first.'};
+    if(A.preview||!actor()||!ready(sys))return {ok:false,reason:'Approve the current Build Plan, prototype and test data first.'};
     var old=state(sys);if(current(sys))return {ok:true};
     sys.build=sys.build||{};
     if(old)(sys.build.localHistory||(sys.build.localHistory=[])).push(U.clone(old));

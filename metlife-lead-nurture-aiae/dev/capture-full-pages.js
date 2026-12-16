@@ -21,20 +21,17 @@ const walkthrough = [
   ['05_Approvers', 'new-system.html?step=people', '[data-tour="approvers"]', 'Workspace/Project_setup_approvers'],
   ['06_Repository', 'new-system.html?step=repository', '[data-tour="repo-card"]', 'Workspace/Project_setup_repository'],
   ['07_Clarification_questions', 'context.html?view=conversation&at=setup.created', '[data-tour="clarification-form"]', 'Context/Clarification_questions'],
-  ['08_Review', 'context.html?view=analysis&at=context.ready', '[data-tour="understanding"]', 'Context/Review_overview'],
+  ['08_Review', 'context.html?view=analysis&at=context.documents', '[data-tour="context-package"]', 'Context/Review_overview'],
   ['09_Context_package', 'context.html?view=package&at=context.documents', '[data-tour="context-gate"]', 'Context/Context_package'],
   ['10_Requirements', 'requirements.html?view=review&at=requirements.review', '[data-tour="requirements-list"]', 'Requirements/Requirements_list'],
-  ['11_Source_systems', 'data.html?view=sources&at=data.sources', '[data-tour="source-grid"]', 'Data_design/Source_systems'],
-  ['12_Field_mapping', 'data.html?view=mapping&at=data.mapping', '[data-map-host] .d-canvas', 'Data_design/Field_mapping_diagram'],
-  ['13_Field_mapping - 1', 'data.html?view=mapping&at=data.mapping&panel=excel', '#data-mapping-panel-excel table', 'Data_design/Field_mapping_table'],
+  ['12_Field_mapping', 'data.html?view=mapping&at=data.mapping', '#data-mapping-panel-excel table', 'Data_design/Field_mapping_table'],
   ['14_Data_flow', 'data.html?view=flow&at=data.mapping', '[data-tour="lead-flow"]'],
   ['15_ER_diagram', 'data.html?view=model&at=data.model', '[data-tour="erd"]', 'Data_design/ER_diagram'],
   ['16_Infrastructure_architecture', 'design.html?view=architecture&at=design.done&kind=infra', '.architecture-modern[data-kind="infrastructure"] .d-canvas', 'Solution_design/Infrastructure_architecture'],
   ['17_AI_architecture', 'design.html?view=architecture&at=design.done&kind=ai', '.architecture-modern[data-kind="ai"] .d-canvas', 'Solution_design/AI_architecture'],
   ['18_Test_cases', 'cases.html?view=cases&at=design.done', '[data-action="cases-toggle-feature"]', 'Test_cases/Test_cases_list'],
-  ['19_Interactive_prototype', 'interactive-prototype.html?view=prototype&at=design.done&surface=admin', '.prototype-launch img[src*="admin-prototype"]', 'Interactive_preview/Admin_Portal_tab_hover'],
+  ['19_Interactive_prototype', 'interactive-prototype.html?view=prototype&at=synthetic.approved&surface=admin', '.prototype-launch img[src*="admin-prototype"]', 'Interactive_preview/Admin_Portal_tab_hover'],
   ['20_Synthetic_Test_data', 'synthetic-data.html?view=data&at=synthetic.review', '[data-tour="synthetic-preview"]', 'Synthetic_test_data/Generated_dataset'],
-  ['21_Synthetic_test_data - 1', 'synthetic-data.html?view=data&at=synthetic.review&source=uploaded', '[data-tour="synthetic-upload"]', 'Synthetic_test_data/Upload_dataset'],
   ['22_Implementation_plan', 'plan.html?view=plan&at=plan.review', '[data-tour="requirement-plan"]', 'Implementation_plan/Plan_overview'],
   ['23_Implementation_plan - 1', 'plan.html?view=plan&at=plan.review&task=T-01', '.s-task-review__details', 'Implementation_plan/Task_details'],
   ['24_Implementation_plan - 2', 'plan.html?view=plan&at=plan.review&task=T-01', '.s-task-review--split', 'Implementation_plan/Task_conversation'],
@@ -69,7 +66,9 @@ function route({ step, url }) {
 async function prepareScreenshot(scenarios) {
   const params = new URL(location.href).searchParams;
   const step = Number(params.get('capture'));
-  const { selector, actions } = scenarios[step];
+  const { name, selector, actions } = scenarios[step];
+  const planConversation = name === '24_Implementation_plan - 2';
+  const planDetails = name === '23_Implementation_plan - 1' || planConversation;
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const visible = selector => Array.from(document.querySelectorAll(selector)).find(element => element.checkVisibility());
@@ -82,12 +81,12 @@ async function prepareScreenshot(scenarios) {
     throw new Error(`Expected ${enabled ? 'enabled control' : 'visible content'} ${selector}`);
   };
   const click = async selector => (await waitFor(selector, true)).click();
-  if (step === 4) await click('[data-action="wz-samples"]');
-  if (step === 24) await click('[data-action="shell-task-conversation"]');
+  if (name === '04_Input - 1') await click('[data-action="wz-samples"]');
+  if (planConversation) await click('[data-action="shell-task-conversation"]');
   for (const [target, value] of actions || []) {
     if (target === 'aiae-admin') {
       await waitFor('main');
-      AIAE.store.session().userId = 'p-admin';
+      AIAE.store.session().userId = value || 'p-admin';
       AIAE.rerender();
     } else if (target === 'aiae-saved-project') {
       await waitFor('main');
@@ -129,13 +128,14 @@ async function prepareScreenshot(scenarios) {
       await waitFor('.uat-responses-page');
       const context = AIAE.ctx();
       const model = AIAE.uatResponses;
-      if (!model.source(context.sys)) {
-        const rows = AIAE.workflow.businessUat(context.sys);
-        if (!rows.length) throw new Error('The sample handover has no Business UAT cases');
-        const approval = { at: Date.now(), basis: JSON.stringify({ pack: { businessUat: rows } }) };
-        context.sys.handover = { ...context.sys.handover, approval };
-      }
+      const sample = AIAE.deliveryBuild.sample(context.sys);
+      const rows = AIAE.workflow.businessUat(context.sys);
+      if (!rows.length || !sample) throw new Error('The sample handover has no Business UAT cases');
       AIAE.preview = false;
+      context.sys.deliveryFinal = sample.final;
+      context.sys.gates.uatRelease.status = 'approved';
+      AIAE.deliveryArtifacts.handoverAvailable = () => true;
+      AIAE.workflow.businessUat = () => rows;
       AIAE.jobs.stopTimers();
       AIAE.rerender();
       if (value === 'upload') continue;
@@ -158,8 +158,12 @@ async function prepareScreenshot(scenarios) {
       await click(target);
     } else {
       const field = await waitFor(target, true);
-      field.value = value;
-      field.dispatchEvent(new Event(field.matches('select') ? 'change' : 'input', { bubbles: true }));
+      if (field.matches('input[type="checkbox"]')) {
+        if (field.checked !== value) field.click();
+      } else {
+        field.value = value;
+        field.dispatchEvent(new Event(field.matches('select') ? 'change' : 'input', { bubbles: true }));
+      }
     }
     await window.AIAE?.productLoading?.idle();
     await frame();
@@ -174,21 +178,23 @@ async function prepareScreenshot(scenarios) {
 
   // Let scrollable content and sticky footers take their natural place in the image.
   document.getElementById('s-tour')?.style.setProperty('display', 'none', 'important');
-  if (step === 10) document.querySelector('.s-col').style.height = 'auto';
+  if (name === '10_Requirements') document.querySelector('.s-col').style.height = 'auto';
   // Keep approval bars at the end of the content even if Chrome's capture triggers a re-render.
   const captureStyle = document.createElement('style');
   captureStyle.textContent = `
     .delivery-decision,
-    .p-plan-review, [data-tour="understanding-decision"], [data-tour="synthetic-decision"], [data-tour="prototype-decision"] {
+    .p-plan-review, [data-tour="context-gate"], [data-tour="synthetic-decision"], [data-tour="prototype-decision"] {
       position: static !important;
     }
-    .delivery-result-table {
+    .delivery-result-table, .jp-lead-config {
       max-height: none !important;
+    }
+    .jp-lead-config {
+      position: static !important;
     }`;
-  if (step === 23 || step === 24) {
-    captureStyle.textContent += '.p-plan-taskgrid { grid-template-columns: minmax(0, 1fr) !important; }';
+  if (planDetails) {
     const drawer = document.querySelector('.s-drawer');
-    Object.assign(drawer.style, { position: 'static', width: step === 24 ? '600px' : '400px', height: 'auto', animation: 'none' });
+    Object.assign(drawer.style, { position: 'static', width: planConversation ? '600px' : '400px', height: 'auto', animation: 'none' });
     for (const panel of drawer.querySelectorAll('.s-task-review, .s-ask')) panel.style.height = 'auto';
   }
   captureStyle.textContent += `
@@ -243,7 +249,7 @@ async function prepareScreenshot(scenarios) {
       throw new Error('The diagram extends outside its capture area');
     }
   }
-  if (step === 10) {
+  if (name === '10_Requirements') {
     const content = document.querySelector('.req-review-content');
     if (content.scrollHeight > content.clientHeight + 1) throw new Error('The requirements table is still clipped');
   }
@@ -252,19 +258,19 @@ async function prepareScreenshot(scenarios) {
     throw new Error('The test results table is still clipped');
   }
   const decisionSelector = {
-    8: '[data-tour="understanding-decision"]',
-    20: '[data-tour="synthetic-decision"]',
-    26: '[data-tour="test-review"]',
-    27: '[data-tour="test-review"]',
-    28: '[data-tour="handover-decision"]',
-  }[step];
+    '08_Review': '[data-tour="context-gate"]',
+    '20_Synthetic_Test_data': '[data-tour="synthetic-decision"]',
+    '26_Application_testing': '[data-tour="test-review"]',
+    '27_Application_testing - 1': '[data-tour="test-review"]',
+    '28_Handover': '[data-tour="handover-decision"]',
+  }[name];
   if (decisionSelector) {
     const footer = await waitFor(decisionSelector);
     if (footer.getBoundingClientRect().top < footer.previousElementSibling.getBoundingClientRect().bottom - 1) {
       throw new Error('The approval footer overlaps the page content');
     }
   }
-  if (step === 23 || step === 24) {
+  if (planDetails) {
     const content = document.querySelector('.s-task-review__details .s-ask__body');
     if (content.scrollHeight > content.clientHeight + 1) throw new Error('The task details are still clipped');
   }
@@ -274,9 +280,9 @@ async function prepareScreenshot(scenarios) {
 function capture(output, selected) {
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'aiae-full-pages-'));
   try {
-    const scenarios = Object.fromEntries(selected.map(({ step, selector, actions }) => [step, { selector, actions }]));
+    const scenarios = Object.fromEntries(selected.map(({ step, name, selector, actions }) => [step, { name, selector, actions }]));
     const run = spawnSync(process.execPath, [
-      path.join(__dirname, 'smoke.js'), '--port', '0', '--width', String(width), '--height', String(height),
+      path.join(__dirname, 'smoke.js'), '--acknowledge-setup', '--port', '0', '--width', String(width), '--height', String(height),
       '--shots', staging, '--full-page', '--hover', '.prototype-launch',
       '--eval', `(${prepareScreenshot})(${JSON.stringify(scenarios)})`,
       ...selected.map(route),

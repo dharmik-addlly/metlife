@@ -19,27 +19,58 @@ test('lifecycle groups link to each stage without duplicating single-view stages
   const cases = [
     ['context', 'context', 'analysis', 'context.ready', ['conversation', 'analysis']],
     ['requirements', 'requirements', 'review', 'requirements.review', []],
-    ['data', 'data', 'mapping', 'data.mapping', ['sources', 'mapping', 'flow', 'model']],
+    ['data', 'data', 'mapping', 'data.mapping', ['mapping', 'flow']],
     ['design', 'design', 'architecture', 'design.done', []],
     ['cases', 'cases', 'cases', 'data.approved', []],
     ['prototype', 'interactive-prototype', 'prototype', 'prototype.approved', []],
     ['synthetic', 'synthetic-data', 'data', 'synthetic.review', []],
     ['plan', 'plan', 'plan', 'plan.review', []],
     ['build', 'build', 'build', 'build.running', []],
-    ['test', 'test', 'final', 'test.evidence', ['final', 'handover']]
+    ['test', 'test', 'final', 'test.evidence', ['final', 'handover']],
+    ['test', 'test', 'handover', 'test.evidence', ['final', 'handover']]
   ];
   const pages = cases.map(([,page,view,at]) => page+'.html?'+new URLSearchParams({sys:'jp-newsletter',view,at,u:'1',coach:'0'}));
   const results = browser(`(async()=>{
     for(let i=0;i<150&&!window.AIAE?.booted;i++)await new Promise(r=>setTimeout(r,40));
     const link=document.querySelector('.s-rail__sub[aria-current="page"]');
     const routes=[...document.querySelectorAll('a.s-rail__sub[data-stage="'+link.dataset.stage+'"]')];
-    return {stage:link.dataset.stage,parent:new URL(link.href).pathname.split('/').pop(),
+    const groups=Object.fromEntries(['testing','build','handover'].map(group=>[group,[...document.querySelectorAll('#s-rail-group-'+group+' a')].map(a=>a.textContent.trim())]));
+    return {tabs:document.querySelectorAll('.s-viewtabs [role=tab]').length,groups,activeGroup:link.closest('.s-rail__group').dataset.group,stage:link.dataset.stage,parent:new URL(link.href).pathname.split('/').pop(),
       count:routes.length, routes:routes.length>1?routes.map(item=>new URL(item.href).searchParams.get('view')):[]};
   })()`, pages, 9450);
   results.forEach((result,i)=>{
-    const [stage,page,,,routes]=cases[i];
-    assert.deepEqual(result,{stage,parent:page+'.html',count:routes.length||1,routes},pages[i]);
+    const [stage,page,view,,routes]=cases[i];
+    const {groups,activeGroup,tabs,...route}=result;
+    if(stage==='test')assert.equal(tabs,0,pages[i]);
+    assert.deepEqual(route,{stage,parent:page+'.html',count:routes.length||1,routes},pages[i]);
+    assert.deepEqual(groups.testing,['Test Cases','Synthetic Data','Interactive preview']);
+    assert.deepEqual(groups.build,['Build Plan','Code build','Application testing']);
+    assert.deepEqual(groups.handover,['Business Sign-Off']);
+    if(stage==='test')assert.equal(activeGroup,view==='final'?'build':'handover');
   });
+});
+
+test('Design groups mapping and the ER diagram and links Business flow separately', () => {
+  const pages = ['sources', 'model', 'flow'].map(view => 'data.html?' + new URLSearchParams({
+    sys:'jp-newsletter', view, at:'data.model', preview:'1', freeze:'1', u:'1', coach:'0'
+  }));
+  const results = browser(`(async () => {
+    for (let i=0; i<100 && !document.querySelector('#s-rail-group-design a'); i++) await new Promise(resolve=>setTimeout(resolve,40));
+    const links = [...document.querySelectorAll('#s-rail-group-design a')];
+    return {view:AIAE.ctx().view, links:links.map(link => link.textContent.trim()),
+      active:links.find(link=>link.getAttribute('aria-current')==='page')?.textContent.trim(),
+      tabs:[...document.querySelectorAll('#s-viewtabs [role=tab]')].map(tab=>tab.textContent.trim()),
+      flow:!!document.querySelector('[data-application-edges]'),
+      overflow:document.documentElement.scrollWidth > innerWidth};
+  })()`, pages, 9453, 390);
+  for (const result of results) {
+    assert.deepEqual(result.links, ['Data mapping','Architecture','Business flow']);
+    assert.equal(result.overflow,false);
+    assert.equal(result.active,result.view==='flow'?'Business flow':'Data mapping');
+    assert.deepEqual(result.tabs,result.view==='flow'?[]:['Field mapping','ER Diagram']);
+  }
+  assert.deepEqual(results.map(result=>result.view), ['mapping','model','flow']);
+  assert.equal(results[2].flow,true);
 });
 
 test('Understanding uses one combined analysis loader and replaces it with a detailed summary', () => {

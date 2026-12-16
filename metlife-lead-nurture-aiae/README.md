@@ -4,7 +4,7 @@ A static, multi-page prototype of **AIAE Lead Management** (AIAE = AI-first Adap
 where people create, change and monitor lead management systems for **Japan** and **India**. AI agents do the groundwork,
 and named people approve every step.
 
-The active project workflow is **Context → Requirements → Data Design → Solution Design → Test Cases → Interactive Prototype → Synthetic Test Data → Implementation Plan → Build → Application Testing & Handover**.
+The active project workflow is **Context → Requirements → Data Design → Solution Design → Test Cases → Interactive Prototype → Synthetic Data → Implementation Plan → Build → Application Testing & Handover**.
 
 Data generation follows the approved ER model, or users can upload their own CSV/JSON records. Defaults are 50 business records and 4 authentication/reference records per table, with editable counts. Approver assignments are retained for reference. For this prototype, any signed-in user can approve a ready stage; the actual user, version and time are recorded. Changes to reviewed inputs require renewed downstream approvals and retain version history.
 

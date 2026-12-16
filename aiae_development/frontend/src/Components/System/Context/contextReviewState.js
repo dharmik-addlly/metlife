@@ -6,7 +6,11 @@ export function contextReviewState(state) {
   const active = (state?.runs ?? []).find((run) =>
     isContextReviewRun(run) && isActiveRun(run),
   );
-  const preparingQuestions = state?.runs?.some((run) => run.action === "start_context" && isActiveRun(run) && !isContextReviewRun(run));
+  const preparingQuestions = state?.runs?.some((run) =>
+    isActiveRun(run) && !isContextReviewRun(run) && (
+      ["start_context", "submit_answers"].includes(run.action) || run.current_stage === "clarification"
+    ),
+  );
   const base = { target: "package", packageApproved };
   return contextPackage
     ? { ...base, label: packageApproved ? "View Context package" : "Review Context package", disabled: false, hint: packageApproved ? "The approved Context package is available." : "Review the scope, rules and open decisions before approving." }

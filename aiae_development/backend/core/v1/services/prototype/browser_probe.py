@@ -6,6 +6,7 @@ prototype revisions from stdin and return diagnostic outcomes through stdout.
 import json
 import re
 import sys
+from html.parser import HTMLParser
 from itertools import pairwise
 
 from playwright.sync_api import (
@@ -26,25 +27,102 @@ class TransitionSetupError(Error):
     """The browser could not reach the action with its intended prerequisites."""
 
 
+class InlineScripts(HTMLParser):
+    """Collect executable inline scripts in document order."""
+
+    def __init__(self) -> None:
+        """Initialize the ordered list of executable script contents."""
+        super().__init__()
+        self.scripts: list[str] = []
+        self.collect = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Recognize inline classic JavaScript and ignore external scripts."""
+        if tag == "script":
+            attributes = dict(attrs)
+            self.collect = "src" not in attributes and attributes.get("type") in {
+                None,
+                "text/javascript",
+                "application/javascript",
+            }
+
+    def handle_data(self, data: str) -> None:
+        """Append the source of the current inline script."""
+        if self.collect:
+            self.scripts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        """Stop collecting source when the script element ends."""
+        if tag == "script":
+            self.collect = False
+
+
+def check_inline_syntax(page: Page, html: str) -> str | None:
+    """Ask Chromium for an exact source location without running candidate scripts."""
+    scripts = InlineScripts()
+    scripts.feed(html)
+    session = page.context.new_cdp_session(page)
+    try:
+        session.send("Runtime.enable")
+        for index, script in enumerate(scripts.scripts, start=1):
+            result = session.send(
+                "Runtime.compileScript",
+                {"expression": script, "sourceURL": "", "persistScript": False},
+            )
+            if detail := result.get("exceptionDetails"):
+                line = detail["lineNumber"]
+                column = detail["columnNumber"]
+                lines = script.splitlines()
+                edge = ""
+                if 0 <= line < len(lines):
+                    before = lines[line][:column].rstrip()
+                    after = re.match(r"(?:var|let|const)\b", lines[line][column:])
+                    if before.endswith(")") and after:
+                        edge = f" Check the statement separator before {after[0]}."
+                return (
+                    "The browser could not parse the preview JavaScript. "
+                    f"Check inline script {index}, line {line + 1}, "
+                    f"column {column + 1}."
+                    + edge
+                )
+    finally:
+        session.detach()
+    return None
+
+
 def script_failure(errors: list[Error]) -> str:
-    """Report an actionable name error without returning page data or a stack."""
-    for error in errors:
+    """Report known script failures without returning raw page data or stacks."""
+    messages = [str(error).strip() for error in errors]
+    diagnostics = []
+    for message in messages:
         match = re.fullmatch(
             r"(?:ReferenceError: )?([a-zA-Z_$][a-zA-Z0-9_$]{0,60}) is not defined",
-            str(error).strip(),
+            message,
         )
         if match:
-            return f"The click handler references undefined JavaScript name {match[1]}."
+            diagnostics.append(
+                f"The preview references undefined JavaScript name {match[1]}."
+            )
+            break
     if any(
-        re.search(r"invalid or unexpected token|unterminated string", str(error), re.I)
-        for error in errors
+        re.search(r"unexpected (?:token|identifier)|unterminated string", message, re.I)
+        for message in messages
     ):
-        return (
-            "The browser could not parse the preview JavaScript. Check string "
-            "delimiters and escape literal line breaks in quoted sample content. "
-            "Verify that each inline script parses before changing navigation."
+        diagnostics.append(
+            "The browser could not parse the preview JavaScript. Check missing "
+            "statement separators after function calls and verify matching braces, "
+            "parentheses and string delimiters. Escape line breaks in quoted text."
         )
-    return "The preview raised a JavaScript error."
+    if any(
+        "content security policy" in message.lower() and "unsafe-eval" in message
+        for message in messages
+    ):
+        diagnostics.append(
+            "The preview sandbox blocked dynamic JavaScript evaluation. Replace "
+            "eval, new Function, or string-based timers with ordinary functions "
+            "and event handlers. Keep the sandbox policy intact."
+        )
+    return " ".join(diagnostics) or "The preview raised a JavaScript error."
 
 
 def preview_frame(page: Page, html: str) -> Frame:
@@ -400,6 +478,11 @@ def main() -> int:
             ) as context:
                 page = context.new_page()
                 page.set_default_timeout(2500)
+                if payload.get("current") and (
+                    failure := check_inline_syntax(page, payload["current"])
+                ):
+                    print(failure)
+                    return 2
                 errors = []
                 page.on("pageerror", lambda error: errors.append(error))
                 broken = []
@@ -493,7 +576,7 @@ def main() -> int:
                             )
                         )
                         if errors:
-                            raise Error("Prototype navigation raised a script error.")
+                            raise Error(script_failure(errors))
                     except Error as error:
                         detail = str(error).partition("\n")[0][:200]
                         print(f"{key.title()} preview failed at {width}px. {detail}")

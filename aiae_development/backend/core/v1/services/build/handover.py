@@ -41,7 +41,11 @@ from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.validation import files_hash
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
-from core.v1.services.delivery_stages.schemas import CaseFixture, SyntheticDataset
+from core.v1.services.delivery_stages.schemas import (
+    ArchitectureDesign,
+    CaseFixture,
+    SyntheticDataset,
+)
 from core.v1.services.github.delivery import approved_build, delivery_status
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -254,7 +258,7 @@ async def handover_package(
             raise ConflictError("Historical task evidence is unavailable.")
     identity = json.dumps(
         {
-            "version": "handover-package-v2.6",
+            "version": "handover-package-v2.7",
             "operations_guide": hashlib.sha256(
                 AZURE_SETUP_GUIDE.read_bytes()
             ).hexdigest(),
@@ -372,6 +376,7 @@ async def _assemble_package(
     await session.commit()
     dataset_content = None
     entity_names = {}
+    azure_deployment = False
     for item in bundle.inputs:
         payload = (
             content
@@ -385,6 +390,14 @@ async def _assemble_package(
         files.append(("documents/" + item.kind + "." + extension, text, False))
         if item.kind == "synthetic_dataset":
             dataset_content = text
+        if item.kind == "architecture_design" and extension == "json":
+            try:
+                architecture = ArchitectureDesign.model_validate_json(text)
+                azure_deployment = any(
+                    row.layer == "azure" for row in architecture.technology_stack
+                )
+            except ValidationError:
+                pass  # A legacy narrative does not establish a deployment target.
         if item.kind == "entity_relationship_design" and extension == "json":
             try:
                 design = EntityRelationshipDesign.model_validate_json(text)
@@ -425,6 +438,14 @@ async def _assemble_package(
     metrics = await workflow_metrics(system_id, principal, session)
     files.append(("workflow-metrics.json", json.dumps(metrics, indent=2), False))
     files.append(("qa/final-test-report.json", final.model_dump_json(indent=2), False))
+    azure_reference = ""
+    if azure_deployment:
+        files.append(
+            ("operations/azure-setup.html", AZURE_SETUP_GUIDE.read_bytes(), False)
+        )
+        azure_reference = (
+            "Open operations/azure-setup.html for the Azure operations reference.\n"
+        )
     files.extend(
         [
             ("uat-sheet.csv", uat_csv(bundle, content, delivery, scope=scope), False),
@@ -434,15 +455,15 @@ async def _assemble_package(
                 False,
             ),
             ("qa/uat-scope.json", scope.model_dump_json(indent=2), False),
-            ("operations/azure-setup.html", AZURE_SETUP_GUIDE.read_bytes(), False),
             ("handover-summary.json", json.dumps(summary, indent=2), False),
             (
                 "README.md",
                 "# " + bundle.project.title + "\n\n"
                 "The project folder contains tested source and setup instructions. "
                 "The qa folder contains frozen tests and execution evidence.\n\n"
-                "Open operations/azure-setup.html for the proposed Azure stack and "
-                "MetLife operations responsibilities. For interactive prototypes, "
+                + azure_reference
+                + "The architecture document records the deployment decisions. "
+                "For interactive prototypes, "
                 "open prototype/tour.html to walk through the approved screens.\n\n"
                 "uat-sheet.csv contains only business user journeys. "
                 "Complete automated results are in qa/automated-test-results.csv. "

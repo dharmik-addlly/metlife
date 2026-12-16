@@ -39,6 +39,14 @@ TEST_PLACEMENT_FEEDBACK = (
 UNMAPPED_TEST_NOTE = " · Approved acceptance test has no supported task mapping. "
 
 
+def _missing_task_test_note(task_id: str) -> str:
+    return (
+        f"{task_id} · No approved acceptance test verifies this task "
+        "when it completes. Add coverage to the test case baseline and "
+        "regenerate the implementation plan before Build."
+    )
+
+
 def validate_prerequisites(value: TestPrerequisites, plan: TaskPlan, text: str) -> None:
     """Reject missing cases, invented task IDs and cross-case or fabricated quotes."""
     sections = case_sections(text)
@@ -185,11 +193,7 @@ def repair_test_placement(
         plan.open_decisions.append(f"{case.test_id}{UNMAPPED_TEST_NOTE}{reason}")
     for task in plan.tasks:
         task.test_ids = assignments[task.task_id]
-        gap = (
-            f"{task.task_id} · No approved acceptance test verifies this task "
-            "when it completes. Add coverage to the test case baseline and "
-            "regenerate the implementation plan before Build."
-        )
+        gap = _missing_task_test_note(task.task_id)
         if task.task_id in gaps:
             task.readiness = "blocked"
             if gap not in task.blockers:
@@ -206,6 +210,46 @@ def repair_test_placement(
             if task.readiness == "ready" and gaps & scopes[task.task_id]:
                 task.readiness = "proposed"
     return changed
+
+
+def require_testable_delivery_units(
+    plan: TaskPlan, cases: list[TestPrerequisite], held_ids: set[str]
+) -> None:
+    """Return a repairable plan defect when an existing case can prove combined work."""
+    gaps = {
+        task.task_id
+        for task in plan.tasks
+        if task.blockers == [_missing_task_test_note(task.task_id)]
+    }
+    if not gaps:
+        return
+    blocked = {task.task_id for task in plan.tasks if task.blockers} - gaps
+    scopes = _task_scopes(plan)
+    case_gaps = {
+        case.test_id: gaps.intersection(case.required_task_ids)
+        for case in cases
+        if case.status == "mapped" and case.test_id not in held_ids
+    }
+    findings = []
+    for task in plan.tasks:
+        if scopes[task.task_id] & blocked:
+            continue
+        for test_id in task.test_ids:
+            if missing := case_gaps.get(test_id):
+                findings.append(
+                    f"{', '.join(sorted(missing))} can be verified by {test_id}, "
+                    f"which runs after {task.task_id}."
+                )
+    if findings:
+        invalid(
+            "Approved executable tests already exist for work split across delivery "
+            "tasks. Repair the task boundaries before asking for review. Combine "
+            "the related scopes or move the minimum prerequisite capability into "
+            "the earlier task so it can be tested on completion. Preserve every "
+            "approved outcome, test assertion and genuine blocker. Keep IDs for "
+            "unaffected tasks and update dependencies and coverage.\n"
+            + "\n".join(findings)
+        )
 
 
 def validate_test_placement(

@@ -4,8 +4,9 @@ import unittest
 from uuid import UUID
 
 from core.v1.services.agents.runtime.contracts import AISource
-from core.v1.services.build.schemas import ProjectFile
+from core.v1.services.build.schemas import ProjectFile, VerificationSuite
 from core.v1.services.build.verification_integrity import (
+    missing_browser_reloads,
     reject_duplicate_keys,
     reject_fixed_due_date_fixtures,
     reject_placeholder_assertions,
@@ -13,6 +14,65 @@ from core.v1.services.build.verification_integrity import (
 
 
 class VerificationIntegrityTests(unittest.TestCase):
+    def test_api_readback_cannot_replace_an_explicit_browser_reload(self):
+        path = "test_register.py"
+        suite = VerificationSuite(
+            contract="Browser and API",
+            files=[
+                ProjectFile(
+                    path=path,
+                    content=(
+                        "def test_saved_record():\n"
+                        '    assert client.get("/records").status_code == 200\n'
+                    ),
+                )
+            ],
+            cases=[
+                dict(
+                    test_id="TC-006",
+                    requirement_ids=["REQ-001"],
+                    test_name="test_saved_record",
+                )
+            ],
+        )
+        source = AISource(
+            artifact_id=UUID(int=1),
+            display_name="Approved cases",
+            category="test_case_baseline",
+            media_type="text/markdown",
+            content="TC-006: The record remains visible after a page refresh.",
+        )
+        self.assertIn("TC-006", missing_browser_reloads(suite, (source,))[path][0])
+        suite.files[0].content = (
+            "def test_saved_record(page):\n"
+            "    page.reload()\n"
+            "    assert page.get_by_text('Saved record').is_visible()\n"
+        )
+        self.assertEqual(missing_browser_reloads(suite, (source,)), {})
+
+    def test_appointment_payload_dates_follow_the_branch_clock(self):
+        file = ProjectFile(
+            path="test_appointments.py",
+            content=(
+                "def test_list():\n"
+                '    visit = "2026-04-10"\n'
+                '    client.post("/appointments", json={"preferred_date": visit, '
+                '"birth_date": "1980-02-01"})\n'
+            ),
+        )
+        source = AISource(
+            artifact_id=UUID(int=1),
+            display_name="Approved cases",
+            category="test_case_baseline",
+            media_type="text/markdown",
+            content=(
+                "TC-001: Choose a preferred date after the current branch date. "
+                "Example: 2026-04-10."
+            ),
+        )
+        with self.assertRaisesRegex(ValueError, "line 2 \\(2026-04-10"):
+            reject_fixed_due_date_fixtures([file], (source,))
+
     def test_due_date_fixture_remains_relative_unless_case_pins_date(self):
         file = ProjectFile(
             path="test_tasks.py",

@@ -31,6 +31,14 @@ def native_acceptance_instruction(profile: BuildRuntimeProfile) -> str:
         boundary = render_prompt(
             "build/prompt_context_messages", "in_process_acceptance"
         )
+    if profile.acceptance_server and profile.id in {"react-fastapi", "python-browser"}:
+        boundary += "\n\n" + render_prompt(
+            "build/prompt_context_messages", "isolated_browser_acceptance"
+        )
+    if profile.acceptance_server and profile.id == "react-fastapi":
+        boundary += "\n\n" + render_prompt(
+            "build/prompt_context_messages", "isolated_privileged_account"
+        )
     return (
         boundary
         + "\n\n"
@@ -58,12 +66,7 @@ def runtime_instruction(profile: BuildRuntimeProfile | None) -> str:
         model_dump_json_indent=public_profile.model_dump_json(indent=2),
         profile_id=profile.id,
     )
-    acceptance = native_acceptance_instruction(profile)
-    if profile.acceptance_server and profile.id == "react-fastapi":
-        acceptance += "\n\n" + render_prompt(
-            "build/prompt_context_messages", "isolated_privileged_account"
-        )
-    return f"{runtime}\n\n{acceptance}"
+    return f"{runtime}\n\n{native_acceptance_instruction(profile)}"
 
 
 _VISUAL_REFERENCE_LIMIT = 12_000

@@ -12,7 +12,7 @@ from core.v1.services.prototype.browser_review import (
     verify_rendered_navigation,
     verify_shared_revision,
 )
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 _HTML = """<!doctype html><html><head><title>Work items</title></head><body>
 <section data-screen-id="SCR-001">
@@ -84,6 +84,20 @@ _PASSWORD_HTML = (
 
 
 class BrowserProbeStartupTests(TestCase):
+    def test_script_feedback_identifies_syntax_and_blocked_evaluation(self):
+        api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
+        with patch.dict(sys.modules, {"playwright.sync_api": api}):
+            probe = runpy.run_module("core.v1.services.prototype.browser_probe")
+        feedback = probe["script_failure"](
+            [
+                RuntimeError("Unexpected token 'var'"),
+                RuntimeError("Content Security Policy disallows 'unsafe-eval'"),
+            ]
+        )
+        self.assertIn("parse the preview JavaScript", feedback)
+        self.assertIn("Replace eval", feedback)
+        self.assertNotIn("Unexpected token 'var'", feedback)
+
     def test_only_a_pre_page_chromium_segfault_gets_one_retry(self):
         # Playwright is installed in the preview image. Simulate its launch
         # boundary here so this failure path also runs in the default suite.
@@ -126,11 +140,36 @@ class BrowserProbeStartupTests(TestCase):
         launch.assert_called_once_with()
 
 
+class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
+    async def test_browser_unavailability_is_not_a_navigation_defect(self):
+        unavailable = ConflictError("The isolated browser is unavailable.")
+        with (
+            patch(
+                "core.v1.services.prototype.browser_review._run_probe",
+                side_effect=unavailable,
+            ),
+            self.assertRaises(ConflictError) as error,
+        ):
+            await verify_rendered_navigation(_HTML, [("SCR-002", "SCR-003")])
+        self.assertIs(error.exception, unavailable)
+
+
 @skipUnless(
     os.environ.get("AIAE_RUN_CONTAINER_TESTS") == "1" and shutil.which("docker"),
     "Set AIAE_RUN_CONTAINER_TESTS=1 to run offline Chromium.",
 )
 class PrototypeNavigationTests(IsolatedAsyncioTestCase):
+    async def test_syntax_error_reports_the_missing_separator_location(self):
+        invalid = _HTML.replace("<script>", "<script>console.log('preview')var marker;")
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(
+                invalid, [], entry_transitions=[("SCR-001", "SCR-002")]
+            )
+        self.assertIn(
+            "Check inline script 1, line 1, column 23", caught.exception.detail
+        )
+        self.assertIn("statement separator before var", caught.exception.detail)
+
     async def test_multiline_string_reports_syntax_failure_before_sign_in(self):
         invalid = _HTML.replace("<script>", "<script>const draft = 'first\nsecond';")
         with self.assertRaises(ProviderUnavailableError) as caught:

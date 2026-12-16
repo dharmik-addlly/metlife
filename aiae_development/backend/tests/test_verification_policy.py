@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
-from config.v1.build_config import BuildConfig
+from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.drafting import _prepare_verification, draft_build
@@ -27,6 +27,33 @@ from utils.v1.errors import ConflictError
 
 
 class VerificationPolicyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_assembly_review_gets_the_runner_and_setup_contract(self):
+        profile = BuildConfig(
+            AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "react-fastapi.json",
+            AIAE_BUILD_PROFILES=[],
+        ).AIAE_BUILD_PROFILES[0]
+        suite = verification()
+        suite.files[0].path = "part-000/test_http.py"
+        request = initial_request(build_evidence())
+        with patch(
+            "core.v1.services.agents.runtime.quality_review.review_artifact",
+            new_callable=AsyncMock,
+        ) as reviewer:
+            await check_verification(
+                AsyncMock(),
+                request,
+                suite,
+                {"TC-001"},
+                {"REQ-001"},
+                profile,
+                partitions_reviewed=True,
+            )
+        focus = reviewer.await_args.kwargs["focus"]
+        self.assertIn('"--import-mode=importlib"', focus)
+        self.assertIn("collects equal basenames at distinct paths", focus)
+        self.assertIn("AIAE_ACCEPTANCE_ADMIN_EMAIL", focus)
+        self.assertIn("subprocess launches of application-local commands", focus)
+
     async def test_a_disputed_case_receives_a_scoped_semantic_review(self):
         evidence = build_evidence(
             cases={

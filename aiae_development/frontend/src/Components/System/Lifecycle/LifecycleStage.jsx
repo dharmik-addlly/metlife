@@ -490,6 +490,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       output = <DatasetReview value={data} entities={retained.entities} />;
     } else if (isPlan) {
       output = <TaskReview tasks={data.plan.tasks} summary={data.plan.summary}
+        testDependencies={data.test_dependencies}
+        testCasesHref={!historical && state.artifacts.test_case_baseline ? `${base}/cases/cases` : undefined}
         linkedTaskId={linkedTaskId}
         initialTaskId={new URLSearchParams(search).get("task")}
         onEdit={canEditPlan ? (taskId, patch) => editPlanTask({ systemId: system.id, artifactId, taskId, patch }).unwrap() : undefined}
@@ -628,8 +630,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       {centeredFailure && <div className="flex min-h-full items-center justify-center px-4 py-6">
         <EmptyState icon={ExclamationTriangleIcon} size="sm" className="w-full max-w-xl"
           title={`${view.title} could not be completed`}
-          description={editable ? "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained." : guidance.message}
-          action={editable && retryCommand && !repositoryNeeded ? <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry</button> : undefined} />
+          description={latest?.message || "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained."}
+          action={editable && (!technicalBuildPause || mayInspectBuild) && retryCommand && !repositoryNeeded ? <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry</button> : undefined} />
       </div>}
       {!isDataSources && !isHandover && !historical && !artifact && !workingHere && !failedHere && !repositoryNeeded && !showBuildTasks && (
         <div className="flex min-h-full items-center justify-center px-4 py-6">
@@ -708,6 +710,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {view.action && !prerequisite && !historical && !isHandover && pending.length > 0 && !hasPriorApproval && !changes && (
                 <p className="hint">One approval required · {waitingOn}</p>
               )}
+              {isPlan && reviewIsCurrent && <p className="hint">Code build opens after plan approval.</p>}
               {!isHandover && decisions.length === 1 && !reviewWaived && <p className="hint">{decisionAuthor(decisions[0])}</p>}
             </div>
               {!historical && guidance.message && <p className="hint mt-1.5 max-w-3xl">{guidance.message}</p>}

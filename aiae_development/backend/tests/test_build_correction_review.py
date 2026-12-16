@@ -1105,7 +1105,9 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(
             issubclass(correction_request.response_schema, CorrectiveReview)
         )
-        self.assertIs(outcome_request.response_schema, CodeReviewAssessment)
+        self.assertTrue(
+            issubclass(outcome_request.response_schema, CodeReviewAssessment)
+        )
         wire = correction_request.response_schema.model_json_schema()
         checks = wire["properties"]["correction_checks"]
         schema_name = checks["items"]["$ref"].split("/")[-1]

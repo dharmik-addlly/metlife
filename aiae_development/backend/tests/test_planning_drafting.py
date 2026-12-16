@@ -2,9 +2,11 @@
 
 import json
 import unittest
+from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.lifecycle.evidence_service import (
@@ -97,6 +99,30 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
         evidence = self.evidence()
+        architecture_id = uuid4()
+        architecture = PriorEvidence(
+            artifact_id=architecture_id,
+            object_id=architecture_id,
+            checksum_sha256="architecture-fixture",
+            classification=ArtifactClassification.INTERNAL,
+            source=AISource(
+                architecture_id,
+                "architecture.json",
+                "architecture_design",
+                "application/json",
+                '{"build_profile_id": "react-fastapi", "deployment": "PostgreSQL"}',
+            ),
+        )
+        evidence = replace(evidence, additional=(*evidence.additional, architecture))
+        profiles = BuildConfig(
+            _env_file=None,
+            AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "react-fastapi.json",
+        )
+        configure_build = patch(
+            "core.v1.services.planning.drafting.BuildConfig", return_value=profiles
+        )
+        configure_build.start()
+        self.addCleanup(configure_build.stop)
         plan = task_plan()
         ledger = PlanningObligations(
             criteria=[source for task in plan.tasks for source in task.source_criteria]
@@ -125,6 +151,15 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         task_request = requests[2]
         self.assertEqual(task_request.sources[-1].category, "planning_obligations")
         self.assertEqual(task_request.sources[-1].content, ledger.model_dump_json())
+        self.assertNotIn("SQLite", requests[0].system_instruction)
+        self.assertIn(
+            "Architecture pins Build profile react-fastapi",
+            task_request.system_instruction,
+        )
+        self.assertIn("SQLite", task_request.system_instruction)
+        self.assertIn(
+            "provides no PostgreSQL service or driver", task_request.system_instruction
+        )
         self.assertIn(
             "Independent implementation planning review", requests[3].system_instruction
         )
@@ -132,10 +167,12 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             "Clarify the affected permission outcome", requests[4].messages[-1].text
         )
         final_review_context = "\n".join(m.text for m in requests[5].messages)
+        self.assertIn("SQLite", final_review_context)
+        self.assertIn("provides no PostgreSQL service or driver", final_review_context)
         self.assertIn("Clarify the affected permission outcome", final_review_context)
         self.assertIn("Preserve the original scope.", final_review_context)
         self.assertEqual(requests[5].sources[-1].content, repaired.model_dump_json())
-        self.assertEqual(len(result.output.inputs), 2)
+        self.assertEqual(len(result.output.inputs), 3)
         cached_provider = AsyncMock()
         cached = await draft_implementation_plan(
             cached_provider, evidence, storage=storage
@@ -159,8 +196,8 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
                 TestPrerequisite(
                     test_id="TC-001",
                     test_quote="Check permission before contact.",
-                    required_task_ids=["TASK-001", "TASK-002"],
-                    reason="Both the UI and server guard are exercised.",
+                    required_task_ids=["TASK-001"],
+                    reason="This case verifies the UI outcome only.",
                 )
             ]
         )
@@ -194,7 +231,7 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             for s in requests[-1].sources
             if s.category == "planning_test_prerequisites"
         )
-        self.assertIn("Both the UI and server guard", audit.content)
+        self.assertIn("This case verifies the UI outcome only.", audit.content)
         reviewed = TaskPlan.model_validate_json(requests[-1].sources[-1].content)
         reviewer_instructions = " ".join(
             [requests[-1].system_instruction, *(m.text for m in requests[-1].messages)]
@@ -221,7 +258,7 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             key for key, raw in storage.values.items() if "cases" in json.loads(raw)
         )
         del storage.values[audit_key]
-        prerequisites.cases[0].reason = "Recreated audit still needs both tasks."
+        prerequisites.cases[0].reason = "Recreated audit still verifies the UI only."
         recovered_provider = AsyncMock()
         recovered_provider.generate.side_effect = [
             _agent_result(prerequisites, "audit"),
@@ -238,6 +275,73 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             [TestPrerequisites, ArtifactQualityReview],
         )
         self.assertEqual(recovered.output.test_dependencies, prerequisites.cases)
+
+    async def test_later_executable_case_triggers_replanning_before_plan_review(self):
+        evidence = self.evidence()
+        split = task_plan()
+        ui, guard = split.tasks
+        ledger = PlanningObligations(
+            criteria=[*ui.source_criteria, *guard.source_criteria]
+        )
+        combined = split.model_copy(deep=True)
+        combined.tasks = [
+            ui.model_copy(
+                update={
+                    "title": "Review and enforce contact permission",
+                    "description": f"{ui.description} {guard.description}",
+                    "acceptance_criteria": [
+                        *ui.acceptance_criteria,
+                        *guard.acceptance_criteria,
+                    ],
+                    "source_criteria": ledger.criteria,
+                    "depends_on": [],
+                }
+            )
+        ]
+        combined.coverage[0].task_ids = [ui.task_id]
+        case = TestPrerequisite(
+            test_id="TC-001",
+            test_quote="Check permission before contact.",
+            required_task_ids=[guard.task_id, ui.task_id],
+            reason="The same case checks both capabilities.",
+        )
+        combined_case = case.model_copy(update={"required_task_ids": [ui.task_id]})
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(item, "fixture")
+            for item in (
+                ledger,
+                self.verdict("REQ-001"),
+                split,
+                TestPrerequisites(cases=[case]),
+                combined,
+                TestPrerequisites(cases=[combined_case]),
+                self.verdict("OBL-001", "OBL-002", "TC-001"),
+            )
+        ]
+
+        result = await draft_implementation_plan(provider, evidence)
+
+        requests = [call.args[0] for call in provider.generate.call_args_list]
+        self.assertEqual(
+            [request.response_schema for request in requests],
+            [
+                PlanningObligations,
+                ArtifactQualityReview,
+                TaskPlan,
+                TestPrerequisites,
+                TaskPlan,
+                TestPrerequisites,
+                ArtifactQualityReview,
+            ],
+        )
+        self.assertIn("TASK-002", requests[4].messages[-1].text)
+        self.assertIn("TC-001", requests[4].messages[-1].text)
+        (task,) = result.output.plan.tasks
+        self.assertEqual(task.test_ids, ["TC-001"])
+        self.assertEqual(task.source_criteria, ledger.criteria)
+        self.assertEqual(task.blockers, [])
+        self.assertEqual(result.output.test_dependencies, [combined_case])
 
     async def test_review_omissions_retry_only_the_reviewer_and_wrong_mapping_reaudits(
         self,

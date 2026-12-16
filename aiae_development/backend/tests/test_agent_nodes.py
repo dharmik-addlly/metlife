@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import cast
 from unittest.mock import AsyncMock, patch
@@ -11,6 +12,7 @@ from core.v1.services.agents.nodes import (
     clarification_agent,
     context_chat_agent,
     context_package_agent,
+    data_model_agent,
 )
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.runtime.state import (
@@ -31,6 +33,7 @@ from model.api.v1.context import (
 )
 from model.api.v1.conversation import MessageResponse
 from utils.v1.enum import MessageKind, MessageSenderType, RoleKey
+from utils.v1.errors import MappingRevisionRequired
 
 
 class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
@@ -65,6 +68,25 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
                 results=self.results,
             )
         )
+
+    async def test_durable_er_generation_requests_a_revised_mapping_for_approval(self):
+        runtime = Runtime(
+            context=replace(self.runtime.context, agent_run_id=uuid4()),
+            stream_writer=lambda _event: None,
+        )
+        state = self._state("data_sources")
+        error = MappingRevisionRequired("STEP-002 needs a separate history record.")
+        with patch(
+            "core.v1.services.agents.nodes.data_design._generate",
+            new_callable=AsyncMock,
+            side_effect=error,
+        ):
+            update = await data_model_agent(state, runtime)
+            self.assertEqual(update["phase"], "data_mapping_repair")
+            self.assertEqual(update["data_mapping_blocker"], error.message)
+            self.assertNotIn("data_design_artifact_id", update)
+            with self.assertRaises(MappingRevisionRequired):
+                await data_model_agent({**state, **update}, runtime)
 
     async def test_clarification_agent_routes_empty_batch_to_context_draft(
         self,

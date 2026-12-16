@@ -31,11 +31,12 @@
         render: function (ctx) {
           var preview = A.japanPrototype.render(ctx);
           if (!ctx.params.aiaeReview) return preview;
-          var showPicker = ctx.params.surface!=='lead-gen' && !A.tour.isGuidedStep(ctx);
+          var showPicker = !A.tour.isGuidedStep(ctx);
+          var screen = A.japanPrototype.currentScreen(ctx);
           var query = new URLSearchParams(ctx.params.aiaeReview);
+          query.set('surface', screen==='lead-gen'?'lead-gen':'admin');
           query.set('requestChanges', '1');
           var review = '../metlife-lead-nurture-aiae/interactive-prototype.html?' + query;
-          var screen = A.japanPrototype.currentScreen(ctx);
           return A.util.html`<div class="jp-preview-layout"><header class="jp-prototype-review" aria-label="Preview controls">
             ${!showPicker?'':A.util.html`<label class="jp-preview-picker"><span>Preview screen</span><select class="c-select" data-action="jp-preview-screen">${A.japanPrototype.previewScreens(ctx).map(function(item){return A.util.html`<option value="${item[0]}"${A.util.raw(screen===item[0]?' selected':'')}>${item[1]}</option>`;})}</select></label>`}
             <a class="c-btn c-btn--secondary" href="${review}">Request changes</a>

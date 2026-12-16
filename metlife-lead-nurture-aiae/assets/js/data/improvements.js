@@ -90,7 +90,7 @@
       suggestions:suggestions, status:'review', requests:[]};
     writable(sys).reports.push(report);
     A.lifecycle.upsertArtifact(sys, {id:report.id, kind:'improvement-report', title:report.title, stage:'improvements', version:report.version,
-      status:'draft', createdAt:report.at, builtFrom:report.logIds, href:'improvements.html?sys='+encodeURIComponent(sys.id)+'&view='+logCategory+'&report='+encodeURIComponent(report.id)});
+      status:'draft', createdAt:report.at, builtFrom:report.logIds, href:'system.html?sys='+encodeURIComponent(sys.id)+'&view=logs&logType='+logCategory+'&report='+encodeURIComponent(report.id)});
     return report;
   }
   function build(sys, reportId, suggestionId, request, by) {

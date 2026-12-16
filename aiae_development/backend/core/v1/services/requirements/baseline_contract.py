@@ -8,8 +8,10 @@ from collections.abc import Iterable
 
 from pydantic import ValidationError
 
+from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.agents.runtime.schemas import (
     BusinessUATView,
+    RequirementOutput,
     TestCaseBaselineOutput,
     TestCaseOutput,
     TestCaseRetirement,
@@ -24,6 +26,16 @@ _HEADING = re.compile(
 )
 _UAT_LINE = re.compile(r"(?m)^- \*\*Business UAT:\*\* [^\n]*\n?")
 _CASE_FIELD = re.compile(r"(?m)^- \*\*([^*]+):\*\*[ \t]*")
+
+
+def scenario_heading_ids(markdown: str, requirement_id: str) -> tuple[str, ...]:
+    """Read declared acceptance scenarios owned by this story, in document order."""
+    prefix = f"{requirement_id}-SC-"
+    return tuple(
+        match[1]
+        for match in _HEADING.finditer(markdown)
+        if match[0].startswith("#") and match[1].startswith(prefix)
+    )
 
 
 def saved_cases(markdown: str) -> dict[str, TestCaseOutput]:
@@ -105,6 +117,44 @@ def _invalid(detail: str) -> None:
     raise error
 
 
+def context_has_no_open_items(sources: Iterable[AISource]) -> bool:
+    """Read the open-item classification saved by the Context Package renderer."""
+    context = next(
+        (source for source in sources if source.category == "context_package"), None
+    )
+    return (
+        context is not None
+        and isinstance(context.content, str)
+        and not any(
+            line.startswith("- **Open item:** ")
+            for line in context.content.splitlines()
+        )
+    )
+
+
+def require_no_new_owner_decisions(
+    *, has_open_questions: bool = False, stories: Iterable[RequirementOutput] = ()
+) -> None:
+    """Keep a closed Context from acquiring a new owner dependency in Requirements."""
+    if has_open_questions or any(
+        any(
+            detail.status == "decision_required"
+            for detail in story.implementation_details
+        )
+        or any(
+            scenario.coverage_status == "decision_required"
+            for scenario in story.acceptance_scenarios
+        )
+        for story in stories
+    ):
+        _invalid(
+            "The approved Context Package records no open owner decisions. Remove new "
+            "open questions and owner dependencies. Verify the evidenced outcomes "
+            "without inventing rules or testing unspecified parameters. Leave routine "
+            "engineering choices to solution design."
+        )
+
+
 def require_business_views(output: TestCaseBaselineOutput) -> None:
     """Reject new AI-authored business cases without executable UAT instructions."""
     missing = [
@@ -117,6 +167,27 @@ def require_business_views(output: TestCaseBaselineOutput) -> None:
             "Supply a business_uat projection for every business case: "
             + ", ".join(missing)
             + "."
+        )
+    from core.v1.services.requirements.case_baseline import has_browser_reload
+
+    missing_reload = [
+        case.case_id
+        for case in output.cases
+        if has_browser_reload(
+            case.expected_result
+            + " "
+            + (
+                " ".join([*case.business_uat.steps, case.business_uat.expected_result])
+                if case.business_uat
+                else ""
+            )
+        )
+        and not any(has_browser_reload(step) for step in case.steps)
+    ]
+    if missing_reload:
+        _invalid(
+            "Include the required browser reload and same-record check "
+            "in the executable steps: " + ", ".join(missing_reload) + "."
         )
 
 

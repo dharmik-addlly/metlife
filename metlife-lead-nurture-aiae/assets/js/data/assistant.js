@@ -274,23 +274,23 @@
     cases: {
       greeting:greet('cases',function(){return 'Review the scenarios, inputs and expected outcomes against the approved architecture. The assigned reviewer approves this case-set version before the Interactive preview.';}),
       chips:['What comes next?','What is locked after approval?'],
-      intents:[{keywords:['next'],reply:'Interactive preview follows approved Test Cases. Synthetic Test Data follows the prototype, before Implementation Planning.'},{keywords:['lock','approval'],reply:'Approval preserves expected outcomes for this exact case set. Corrections create a new version with renewed review.'}]
+      intents:[{keywords:['next'],reply:'Approve Test Cases to generate Synthetic Data. Dataset approval opens the Interactive preview, and preview approval opens the Build Plan.'},{keywords:['lock','approval'],reply:'Approval preserves expected outcomes for this exact case set. Corrections create a new version with renewed review.'}]
     },
     prototype:{
-      greeting:greet('prototype',function(){return 'Explore the shared Lead Management template, then select Next to continue to Synthetic Test Data.';}),
+      greeting:greet('prototype',function(){return 'Explore the shared Lead Management template, then select Next to continue to the Build Plan.';}),
       chips:['What comes next?','How do I review the template?'],
-      intents:[{keywords:['next'],reply:'Generate or upload Synthetic Test Data based on the approved ER diagram, preview and validate it, then approve it before Implementation Planning.'},{keywords:['template','review','change'],reply:'Every project uses the same Lead Management interface. Expand the preview or open it in a new tab to try the workflows, then select Next.'}]
+      intents:[{keywords:['next'],reply:'Next opens the Build Plan, where you can review tasks, dependencies and estimates.'},{keywords:['template','review','change'],reply:'Every project uses the same Lead Management interface. Expand the preview or open it in a new tab to try the workflows, then select Next.'}]
     },
     synthetic:{
-      greeting:greet('synthetic',function(){return 'Generate records from the approved ER model or upload Excel, CSV or JSON. Preview the tables, validate their constraints and approve the dataset before Implementation Planning.';}),
-      chips:['How many records?','Can I upload my data?','What does validation check?'],
-      intents:[{keywords:['count','many','records'],reply:'Business tables default to 50 rows, with a minimum of 40. Small authentication or reference tables default to 4 rows. Edit the count and table classification for each ER table.'},{keywords:['upload','own'],reply:'Upload an Excel workbook with a sheet per ER table, a JSON dataset keyed by table name, or a CSV / JSON array for the selected table. The upload creates a new version and still needs validation and approval.'},{keywords:['valid','check'],reply:'Validation checks required values, data types, primary keys, unique values and foreign-key relationships against the current ER model.'}]
+      greeting:greet('synthetic',function(){return 'AIAE generates test records from the ER diagram based on your project inputs. Preview the tables and validation results, then approve the dataset to open the Interactive preview.';}),
+      chips:['How many records?','Which inputs does AIAE use?','What does validation check?'],
+      intents:[{keywords:['count','many','records'],reply:'Business tables default to 50 rows, with a minimum of 40. Small authentication or reference tables default to 4 rows.'},{keywords:['input','source','upload','own'],reply:'AIAE uses the ER diagram derived from your project inputs and reviewed field mappings to generate synthetic records.'},{keywords:['valid','check'],reply:'Validation checks required values, data types, primary keys, unique values and foreign-key relationships against the current ER model.'}]
     },
     plan: {
       greeting: greet('plan', function (ctx, i, done) {
         var m = M(ctx);
         if (done) return 'Next, I prepare the test sandbox and start the build.';
-        if (isJP(ctx)) return 'The implementation plan groups work by requirement, with dependencies, proposed libraries and acceptance checks. Review scenarios and expected results in Test Cases. The scope follows the approved Understanding and recorded Japan decisions.';
+        if (isJP(ctx)) return 'The Build Plan groups work by requirement, with dependencies, proposed libraries and acceptance checks. Review scenarios and expected results in Test Cases. The scope follows the approved Understanding and recorded Japan decisions.';
         return 'The plan answers two plain questions: what will the system do, and what will you receive? Tests prove each requirement: ' + plural(m.scenarios || 0, 'scenario') + '.';
       }),
       chips: ['What will the system do?', 'What do you need from me?', 'How are the tests written?', 'What happens after approval?'],

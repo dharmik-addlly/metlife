@@ -24,7 +24,11 @@ def data_design_update_events(
 ) -> list[str] | None:
     """Return Data Design events or None when the node belongs elsewhere."""
     if node in _AGENTS:
-        return [f"{node.removesuffix('_agent')}_completed"]
+        return (
+            [f"{node.removesuffix('_agent')}_completed"]
+            if value.get("data_design_artifact_id")
+            else []
+        )
     if node not in _GATES:
         return None
     if not isinstance(value.get("approval_id"), str):

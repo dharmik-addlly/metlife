@@ -34,9 +34,19 @@ assertion, freeze the mapped developer test's name, report and expected behavior
 in the shared contract. The verifier reads results.json under
 AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR and requires an exact executed entry with
 the agreed report, name and passed=true. Configured developer reports: {developer_reports}.
-In isolated pytest cases, request the runner fixture assert_developer_result and call it with the agreed report filename and unique developer test name. It fails on a missing file, missing or ambiguous entry, or unsuccessful result. Review the actual developer assertions when application source is available.
+In isolated pytest cases, request the runner fixture assert_developer_result. Pass the agreed report filename and the exact JUnit testcase name, such as `test_saved_receipt`. Leave the module path, classname and `::` selector out of the name. The fixture fails on a missing file, missing or ambiguous entry, or unsuccessful result. Review the actual developer assertions when application source is available.
 An entry alone establishes execution. Exercise the observable public behavior
 under the available configuration.
+<!-- /prompt -->
+
+<!-- Purpose: Supplies the browser capabilities of the provisioned isolated runner. -->
+<!-- prompt: isolated_browser_acceptance -->
+The selected offline QA image already provisions `playwright.sync_api` and
+headless Chromium. Use them against `AIAE_ACCEPTANCE_URL` when a case requires
+browser behavior. Keep a real browser reload and a post-reload UI assertion
+when the approved case requires them. HTTP requests can set up test data.
+Use this runtime contract to assess dependency availability, including when an
+earlier finding claimed that Playwright was unavailable.
 <!-- /prompt -->
 
 <!-- Purpose: Distinguishes candidate integration evidence in the isolated runner from live service verification. -->

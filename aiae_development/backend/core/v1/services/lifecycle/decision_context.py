@@ -7,33 +7,22 @@ context when they are assembled into messages for the provider.
 import json
 from uuid import UUID
 
-from sqlalchemy import select, union_all
+from sqlalchemy import String, cast, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage
+from core.v1.services.agents.runtime.decision_evidence import (
+    question_key,
+    substantive_answer,
+)
 from core.v1.services.conversation.review_reply import RESPONSE_SEPARATOR, REVIEW_HEADER
 from core.v1.services.lifecycle.review_answers import load_project_review_answers
 from model.database.v1 import Conversation, Message
 from utils.v1.enum import LifecycleStage, MessageKind, MessageSenderType
 
 _MAX_DECISION_BYTES = 48_000
-_NON_ANSWERS = {
-    "not sure",
-    "unknown",
-    "tbd",
-    "unresolved",
-    "still open",
-    "needs confirmation",
-    "i don't know",
-    "answer provided in attached document",
-}
-
-
-def _question_key(text: str) -> str:
-    """Identify exact restatements without conflating different decisions."""
-    return " ".join(text.casefold().split()).rstrip(" ?.!。？！")
 
 
 async def load_decision_messages(
@@ -58,7 +47,13 @@ async def load_decision_messages(
     )
     replies = await session.execute(
         union_all(
-            select(Message.id, Message.created_at, question.body, Message.body)
+            select(
+                Message.id,
+                Message.created_at,
+                question.body,
+                Message.body,
+                cast(question.id, String),
+            )
             .join(Conversation, Conversation.id == Message.conversation_id)
             .join(
                 question,
@@ -71,7 +66,11 @@ async def load_decision_messages(
                 question.message_kind == MessageKind.CLARIFICATION_QUESTION,
             ),
             select(
-                Message.id, Message.created_at, Message.question_reason, Message.body
+                Message.id,
+                Message.created_at,
+                Message.question_reason,
+                Message.body,
+                Conversation.view_key + ":" + Message.question_topic,
             )
             .join(Conversation, Conversation.id == Message.conversation_id)
             .where(
@@ -84,23 +83,25 @@ async def load_decision_messages(
             ),
         )
     )
-    records.extend(
-        (created.isoformat(), str(row_id), text, answer)
-        for row_id, created, text, answer in replies
-    )
+    latest = set()
+    for row_id, created, text, answer, target in sorted(
+        replies, key=lambda row: (row[1], row[0]), reverse=True
+    ):
+        if target in latest:
+            continue
+        latest.add(target)
+        records.append((created.isoformat(), str(row_id), text, answer))
 
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     entries: list[str] = []
+    questions: list[str] = []
     remaining_bytes = _MAX_DECISION_BYTES
     for _, record_id, text, answer in sorted(records, reverse=True):
-        key = _question_key(text)
-        if not key or key in seen:
+        answer = answer.strip()
+        key = (question_key(text), answer)
+        if not key[0] or key in seen or not substantive_answer(answer):
             continue
         seen.add(key)
-        answer = answer.strip()
-        answer_key = _question_key(answer).replace("’", "'")
-        if not answer_key or answer_key in _NON_ANSWERS:
-            continue
         entry = json.dumps(
             {"id": record_id, "question": text.strip(), "answer": answer},
             ensure_ascii=False,
@@ -108,6 +109,7 @@ async def load_decision_messages(
         size = len(entry.encode()) + 2
         if size <= remaining_bytes:
             entries.append(entry)
+            questions.append(text.strip())
             remaining_bytes -= size
 
     if not entries:
@@ -120,5 +122,6 @@ async def load_decision_messages(
                 "previous_answers",
                 decisions="[\n" + ",\n".join(entries) + "\n]",
             ),
+            questions_with_replies=tuple(dict.fromkeys(questions)),
         ),
     )

@@ -33,7 +33,7 @@ from tests.build_runtime_fixture import (
     profiled_project,
 )
 from tests.native_build_fixture import native_profile
-from tests.test_build import reviewed_outcome
+from tests.test_build import reviewed_outcome, verification
 from tests.test_build_resilience import check
 from utils.v1.errors import ProviderUnavailableError
 
@@ -101,7 +101,7 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "core.v1.services.build.verification_generation.check_verification",
             new_callable=AsyncMock,
-        ):
+        ) as review:
             suite = await draft_verification(
                 provider,
                 initial_request(build_evidence(cases=cases)),
@@ -112,6 +112,12 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         self.contract_review.assert_awaited_once()
         self.assertIn("PUT /api/v1/preferences", suite.contract)
         self.assertEqual(provider.generate.await_count, 5)
+        for call in review.await_args_list:
+            _, review_request, candidate, *_ = call.args
+            self.assertIn("PUT /api/v1/preferences", candidate.contract)
+            self.assertFalse(
+                any("Timing control" in msg.text for msg in review_request.messages)
+            )
 
     async def test_task_starts_coding_before_remaining_suite_is_ready(self):
         cases = {
@@ -266,9 +272,9 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         await self._check_contract_fixtures(repair=True)
 
     async def test_unresolved_contract_blocks_every_native_batch(self):
-        await self._check_contract_fixtures(repair=False)
+        await self._check_contract_fixtures(repair=False, resume=True)
 
-    async def _check_contract_fixtures(self, *, repair):
+    async def _check_contract_fixtures(self, *, repair, resume=False):
         self.contract_review.reset_mock()
         generated = []
         contracts = 0
@@ -279,6 +285,11 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 contracts += 1
                 if contracts > 1:
                     self.assertIn("seed password", request.system_instruction)
+                if resume and contracts >= 3:
+                    self.assertIn("Build a fresh response", request.system_instruction)
+                    self.assertFalse(
+                        any(m.role == "assistant" for m in request.messages)
+                    )
                 return SimpleNamespace(
                     output=VerificationContract(
                         contract="Public API",
@@ -294,8 +305,9 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 )
             # No test batch can guess fixtures while the review is failing.
             self.assertTrue(repair)
-            self.assertEqual(contracts, 2)
-            self.assertEqual(self.contract_review.await_count, 2)
+            expected_reviews = 4 if resume else 2
+            self.assertEqual(contracts, expected_reviews)
+            self.assertEqual(self.contract_review.await_count, expected_reviews)
             key = re.search(r"TC-\d{3}", request.messages[-1].text)[0]
             generated.append(key)
             return SimpleNamespace(
@@ -349,11 +361,14 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         profile = native_profile("python")
         profile.verification_batch_size = 1
         provider = SimpleNamespace(generate=AsyncMock(side_effect=generate))
-        with patch(
-            "core.v1.services.build.verification_generation.check_verification",
-            new_callable=AsyncMock,
+        with (
+            TemporaryDirectory() as directory,
+            patch(
+                "core.v1.services.build.verification_generation.check_verification",
+                new_callable=AsyncMock,
+            ),
         ):
-            call = draft_verification(
+            args = (
                 provider,
                 initial_request(
                     build_evidence(
@@ -367,13 +382,47 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 {"REQ-001"},
                 profile,
             )
-            if repair:
-                await call
-                self.assertEqual(set(generated), {"TC-001", "TC-002"})
-            else:
+            if not repair:
                 with self.assertRaises(ProviderUnavailableError):
-                    await call
+                    await draft_verification(*args, cache_root=Path(directory))
                 self.assertEqual(generated, [])
+                self.assertEqual(contracts, 3)
+                repair = True
+            await draft_verification(*args, cache_root=Path(directory))
+            self.assertEqual(set(generated), {"TC-001", "TC-002"})
+
+    async def test_unpartitioned_suite_keeps_repair_feedback_after_interruption(self):
+        suite = verification()
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(suite, "suite"))
+        )
+        request = initial_request(build_evidence())
+        profile = native_profile("python").model_copy(
+            update={"verification_batch_size": 0}
+        )
+        with (
+            TemporaryDirectory() as directory,
+            patch(
+                "core.v1.services.build.verification_generation.check_verification",
+                AsyncMock(
+                    side_effect=[
+                        ValueError("Cover the status assertion."),
+                        ProviderUnavailableError("provider_timeout"),
+                        None,
+                    ]
+                ),
+            ),
+        ):
+            args = provider, request, {"TC-001"}, {"REQ-001"}, profile
+            with self.assertRaises(ProviderUnavailableError):
+                await draft_verification(*args, cache_root=Path(directory))
+            recovered = await draft_verification(*args, cache_root=Path(directory))
+
+        self.assertEqual(recovered, suite)
+        self.assertIn(
+            "Cover the status assertion.",
+            provider.generate.call_args.args[0].system_instruction,
+        )
 
     async def test_combined_review_repairs_only_the_identified_partition(self):
         await self.check_partition_repairs(late_finding=False)
@@ -398,13 +447,22 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 )
             selected = re.search(r"TC-\d{3}", request.messages[1].text)[0]
             generated.append(selected)
+            content = "def test_api():\n    assert status == 200\n"
+            if late_finding and generated.count(selected) > 1:
+                content += '    assert result["status"] == 200\n'
+            if late_finding and generated.count(selected) > 2:
+                content += '    assert result["path"] == "/api"\n'
+            if not late_finding and generated.count(selected) == 3:
+                self.assertIn("Build a fresh response", request.system_instruction)
+                self.assertFalse(any(m.role == "assistant" for m in request.messages))
+                content += '    assert result["status"] == 200\n'
             return SimpleNamespace(
                 output=VerificationSuite(
                     contract="Public API",
                     files=[
                         dict(
                             path="test_api.py",
-                            content="def test_api():\n    assert status == 200\n",
+                            content=content,
                         )
                     ],
                     cases=[
@@ -432,7 +490,7 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 return
             self.assertEqual({case.test_id for case in args[2].cases}, case_ids)
             combined += 1
-            if combined <= 3:
+            if combined <= (3 if late_finding else 2):
                 raise QualityReviewError(
                     ArtifactQualityReview(
                         coverage=[
@@ -478,21 +536,17 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
             ),
         ):
             args = (provider, request, case_ids, {"REQ-001"}, profile)
-            if not late_finding:
-                with self.assertRaises(QualityReviewError):
-                    await draft_verification(*args, cache_root=Path(directory))
-                self.assertEqual(len(list(Path(directory).glob("*.repair.json"))), 2)
             progress = []
             await draft_verification(
                 *args,
                 cache_root=None if late_finding else Path(directory),
                 on_repair=lambda: progress.append("repair"),
             )
-            self.assertEqual(len(progress), 3 if late_finding else 0)
-        self.assertEqual(generated.count("TC-001"), 3 if late_finding else 4)
-        self.assertEqual(generated.count("TC-002"), 2 if late_finding else 4)
+            self.assertEqual(len(progress), 3 if late_finding else 2)
+        self.assertEqual(generated.count("TC-001"), 3)
+        self.assertEqual(generated.count("TC-002"), 2 if late_finding else 3)
         self.assertEqual(generated.count("TC-003"), 1)
-        self.assertEqual(combined, 4)
+        self.assertEqual(combined, 4 if late_finding else 3)
 
     async def test_platform_cases_remain_in_full_baseline_without_native_placeholders(
         self,

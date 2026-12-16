@@ -3,10 +3,16 @@ import { useNavigate } from "react-router-dom";
 import { ArrowRightIcon, CheckIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { demonstration, directoryUsers, testingRun } from "../../../data/mockData";
 import { CandidateCard } from "../CandidateCard";
-import { demoProgress } from "./Testing";
 import Dropdown from "../../../util/Dropdown";
+import { createSessionStore } from "../../../util/sessionStore";
 
 const ICON = { strokeWidth: 1.75 };
+
+const demoProgress = createSessionStore(() => ({
+  feedback: [],
+  signoffs: [],
+  ready: false,
+}));
 
 const SIGNERS = [
   { id: "business", role: "Business Owner", personId: "dir-001" },

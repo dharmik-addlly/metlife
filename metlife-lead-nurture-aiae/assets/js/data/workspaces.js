@@ -5,9 +5,34 @@
   'use strict';
   var AIAE = window.AIAE;
 
-  var roles = {dataOwner:'Data Owner', technicalOwner:'Technical Owner', businessOwner:'Business Owner'};
+  var roles = {
+    businessOwner:'Business Owner', productOwner:'Product Owner', businessAnalyst:'Business Analyst',
+    businessDevelopmentExecutive:'Business Development Executive', requester:'Project Requester',
+    dataOwner:'Data Owner', technicalOwner:'Technical Owner', designReviewer:'Solution Architect',
+    repositoryOwner:'Repository Owner', prReviewer:'Code Reviewer', securityOwner:'Security Owner',
+    governanceOwner:'Governance Owner', compliance:'Compliance Reviewer', qaLead:'QA Lead',
+    deploymentOwner:'Release Owner',
+    opsOwner:'Operations Owner', budgetOwner:'Finance Reviewer', viewer:'Viewer'
+  };
+  var previousScreenRoles = {techLead:'technicalOwner', uatBiz:'businessAnalyst', uatTech:'qaLead'};
+  var defaultStages = {
+    businessAnalyst:['context','requirements','data','cases','prototype','test','improvements.business'],
+    businessDevelopmentExecutive:['context','requirements','prototype','test','improvements.business'],
+    requester:['context','requirements','data','prototype','test'],
+    dataOwner:['context','requirements','data','synthetic'],
+    designReviewer:['context','requirements','data','design','prototype','plan','build'],
+    repositoryOwner:['context','plan','build'],
+    prReviewer:['requirements','design','plan','build','test'],
+    securityOwner:['requirements','data','design','build','test'],
+    governanceOwner:['context','requirements','data','design','test'],
+    compliance:['context','requirements','data','design','cases','test'],
+    qaLead:['requirements','data','design','cases','synthetic','prototype','build','test'],
+    deploymentOwner:['design','plan','build','test'],
+    opsOwner:['design','build','test','improvements'],
+    budgetOwner:['requirements','plan']
+  };
   var tools = {key:'project',label:'Project tools',views:[{key:'files',label:'Inputs & files'},{key:'settings',label:'Project settings'},{key:'audit',label:'Audit logs'}]};
-  var logs = {key:'improvements',label:'Logs & recommendations',views:AIAE.PAGES.improvements.views};
+  var logs = {key:'improvements',label:'AI recommendations',views:AIAE.PAGES.improvements.views};
   function stages() { return AIAE.aiaeStages().concat([logs, tools]); }
   function stageFor(page) {
     if (page === 'system') return tools;
@@ -17,15 +42,9 @@
   }
   function ownerRoles(member) {
     if (!member) return [];
-    if (member.screenRoles) return member.screenRoles;
-    var previous = member.roles || [];
-    var owners = Object.keys(roles).filter(function (role) {
-      return previous.includes(role) || role === 'technicalOwner' && previous.includes('techLead');
-    });
-    if (owners.length) return owners;
-    if (previous.some(function (r) { return ['requester','uatBiz','budgetOwner','compliance','governanceOwner'].includes(r); })) return ['businessOwner'];
-    if (previous.some(function (r) { return ['qaLead','designReviewer','securityOwner','prReviewer','uatTech','deploymentOwner','opsOwner'].includes(r); })) return ['technicalOwner'];
-    return [];
+    return Array.from(new Set((member.screenRoles || member.roles || []).map(function (role) {
+      return previousScreenRoles[role] || role;
+    }).filter(function (role) { return Object.hasOwn(roles,role); })));
   }
   function members(session, workspace) {
     return session.p_wsMembers?.[workspace.id] || workspace.members || [];
@@ -53,6 +72,20 @@
       return member.userId===user?.id && member.roles?.includes('admin');
     }));
   }
+  function defaultScreens(role) {
+    var groups = defaultStages[role];
+    return stages().flatMap(function (stage) {
+      var ids = screens(stage).map(function (screen) { return stage.key+'.'+screen.key; });
+      if (role==='viewer') return ids.filter(function (id) { return id!=='project.settings'; });
+      if (!groups || groups.includes(stage.key)) return ids;
+      return stage.key==='project' ? ['project.files','project.audit'] : ids.filter(function (id) { return groups.includes(id); });
+    });
+  }
+  function screenGrants(session, workspaceId, role) {
+    var policy = session.p_wsRoleScreens?.[workspaceId];
+    var previous = {businessAnalyst:'uatBiz',qaLead:'uatTech'}[role];
+    return policy?.[role] ?? (previous && policy?.[previous]) ?? defaultScreens(role);
+  }
   function permits(ctx, stage, key) {
     var ws = ctx.ws;
     if (!ws) return false;
@@ -61,16 +94,16 @@
     var member = members(ctx.session, ws).find(function (m) { return m.userId === ctx.user?.id; });
     // Existing demo checkpoints can open another market before it has configured access.
     if (!member) return !!(AIAE.preview && !policy && !ctx.session.p_wsMembers?.[ws.id]);
-    if (!policy && !member.screenRoles) return true;
+    if (AIAE.preview && !policy && !member.screenRoles) return true;
     return ownerRoles(member).some(function (role) {
-      var grants = policy?.[role];
-      return !grants || grants.includes(stage.key + '.' + key);
+      return screenGrants(ctx.session,ws.id,role).includes(stage.key+'.'+key);
     });
   }
   function visible(ctx, stage) {
     return screens(stage).filter(function (screen) { return permits(ctx, stage, screen.key); });
   }
   function canView(ctx, stage, view) {
+    if (stage === tools && view === 'logs') return visible(ctx, logs).length > 0;
     if (!stages().includes(stage) || stage === tools && view === 'overview') return true;
     if (stage.key === 'data' && view === 'cases') return permits(ctx,AIAE.stage('cases'),'cases');
     var options = visible(ctx, stage);
@@ -80,7 +113,8 @@
     return options.some(function (screen) { return screen.key === key; });
   }
   AIAE.workspaceAccess = {roles:roles, ownerRoles:ownerRoles, members:members, stages:stages, stageFor:stageFor, screens:screens, visible:visible, canView:canView, isAdmin:isAdmin,
-    localUsers:localUsers, directoryEmail:directoryEmail, passwordHash:passwordHash};
+    localUsers:localUsers, directoryEmail:directoryEmail, passwordHash:passwordHash,
+    screenGrants:screenGrants, restoreMarkets:restoreMarkets};
 
   AIAE.defineWorkspaces([
     {
@@ -162,4 +196,33 @@
     { id: 'KR', market: 'KR', region: 'Korea', name: 'Korea' },
     { id: 'all', market: 'All', region: 'All', name: 'All markets' }
   ];
+  var builtInOptions = AIAE.marketOptions.slice();
+  var provisioned = [];
+  function restoreMarkets(session) {
+    provisioned.forEach(function (entry) {
+      delete AIAE.registry.markets[entry.code];
+      delete AIAE.registry.workspaces[entry.id];
+    });
+    provisioned = [];
+    var custom = (session?.p_markets || []).map(function (entry) {
+      var id = 'ws-market-'+entry.code.toLowerCase();
+      var workspace = {
+        id:id, market:entry.code, name:entry.name, region:entry.name,
+        department:'Lead Management', shortName:entry.name, instance:entry.name+' AIAE workspace',
+        members:[], approverDefaults:{}, repoDefaults:{}, customMarket:true
+      };
+      AIAE.defineMarket(entry.code, {
+        name:entry.name, label:entry.name, adjective:entry.name, tz:entry.timeZone, tzLabel:entry.timeZone,
+        locale:'en', phase:'Pilot', phaseLabel:'Pilot', goLiveMode:'pilot', goLiveLabel:'Hand over',
+        languages:[{id:'en',label:'English'}], defaultLanguages:['English'],
+        channels:[{id:'email',label:'Email',tier:'active'}], defaults:{}
+      });
+      AIAE.defineWorkspaces([workspace]);
+      provisioned.push({code:entry.code,id:id});
+      return workspace;
+    });
+    AIAE.marketOptions = builtInOptions.filter(function (option) {
+      return !custom.some(function (market) { return market.market===option.market; });
+    }).concat(custom);
+  }
 })();

@@ -966,9 +966,7 @@ async def draft_task_series(
                         progress,
                         stage="build",
                         step="task_retry",
-                        message=(
-                            "Rechecking the remaining defect using the saved repair"
-                        ),
+                        message="Applying the saved failure diagnosis",
                         task_id=ready.task_id,
                     )
                     continue

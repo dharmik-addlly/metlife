@@ -109,7 +109,7 @@ class ReviewAnswerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DecisionContextTests(unittest.IsolatedAsyncioTestCase):
-    async def test_reuses_latest_answers_and_preserves_partial_details(self):
+    async def test_preserves_conflicting_answers_and_ignores_non_answers(self):
         session = AsyncMock()
         system_id, version_id = uuid4(), uuid4()
         now = datetime.now(UTC)
@@ -128,13 +128,23 @@ class DecisionContextTests(unittest.IsolatedAsyncioTestCase):
                 (now, "Who can approve this?", "Not sure."),
             )
         ]
+        revised_question = str(uuid4())
         session.execute.return_value = [
-            (uuid4(), now, "Which market is in scope?", "Japan"),
+            (uuid4(), now, "Which market is in scope?", "Japan", str(uuid4())),
             (
                 uuid4(),
                 now,
                 "Where is the answer?",
                 "Answer provided in attached document.",
+                str(uuid4()),
+            ),
+            (uuid4(), now, "Who approves exceptions?", "Not sure.", revised_question),
+            (
+                uuid4(),
+                now - timedelta(minutes=1),
+                "Who approves exceptions?",
+                "Operations lead.",
+                revised_question,
             ),
         ]
         with patch.object(
@@ -152,10 +162,13 @@ class DecisionContextTests(unittest.IsolatedAsyncioTestCase):
             [(record["question"], record["answer"]) for record in records],
             [
                 (question.upper(), partial_answer),
+                (question, "Twenty-four hours."),
                 ("Which market is in scope?", "Japan"),
             ],
         )
         self.assertIn("ask only for the missing or conflicting detail", message.text)
+        self.assertIn("Which market is in scope?", message.questions_with_replies)
+        self.assertNotIn("Who approves exceptions?", message.questions_with_replies)
 
     async def test_no_extra_message_without_usable_answers(self):
         session = AsyncMock()

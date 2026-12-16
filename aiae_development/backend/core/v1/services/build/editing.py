@@ -20,13 +20,13 @@ from core.v1.services.agents.prompts import (
     render_prompt,
 )
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
-from core.v1.services.build.model_generation import generate_checked
 from core.v1.services.build.schemas import (
     BuildModel,
     BuildProject,
     ProjectFile,
     TaskImplementation,
 )
+from core.v1.services.build.structured_generation import generate_checked
 from utils.v1.errors import ProviderUnavailableError
 
 if TYPE_CHECKING:
@@ -451,8 +451,9 @@ async def repair_diagnosed_source(
     *,
     allowed_tasks: dict[str, set[str]],
     protected_paths: frozenset[str],
+    repair_checkpoint: Path | None = None,
 ) -> BuildProject:
-    """Recover one oversized repair with anchored edits to the checked snapshot."""
+    """Apply a focused fallback repair to files named by the checked diagnosis."""
     from core.v1.services.build.prompt_context import coding_context
 
     selected = [file for file in project.files if file.path in paths]
@@ -500,6 +501,10 @@ async def repair_diagnosed_source(
         )
 
     edits = await generate_checked(
-        provider, current, lambda value: validate(assemble(value))
+        provider,
+        current,
+        lambda value: validate(assemble(value)),
+        repair_checkpoint=repair_checkpoint,
+        regenerate_on_repeat=True,
     )
     return assemble(edits)

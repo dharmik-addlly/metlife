@@ -24,6 +24,11 @@ async def clarification_agent(
         raise RuntimeError("Agent runtime context is required.")
     selected = state.get("artifact_ids")
     artifact_ids = None if selected is None else [UUID(value) for value in selected]
+    previous_batch = (
+        state.get("question_batch_id")
+        if state["phase"] == "clarification_started"
+        else None
+    )
     response = await ClarificationService.generate(
         context.session,
         context.principal,
@@ -34,10 +39,15 @@ async def clarification_agent(
         context.storage,
         context.correlation_id,
         progress=runtime.stream_writer,
+        after_batch_id=UUID(previous_batch) if previous_batch else None,
     )
     context.results.set("clarification", response)
     return {
-        "question_batch_id": str(response.question_batch_id),
+        **(
+            {"question_batch_id": str(response.question_batch_id)}
+            if response.questions or previous_batch is None
+            else {}
+        ),
         "phase": "waiting_for_answers"
         if response.questions
         else "context_draft_started",

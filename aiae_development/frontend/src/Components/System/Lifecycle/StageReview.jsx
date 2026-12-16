@@ -156,7 +156,7 @@ export function DatasetReview({ value, entities = [] }) {
   );
 }
 
-export function TaskReview({ tasks, summary, build = false, linkedTaskId, onRequestChanges, initialTaskId, onEdit, editDisabled }) {
+export function TaskReview({ tasks, summary, testDependencies = [], testCasesHref, build = false, linkedTaskId, onRequestChanges, initialTaskId, onEdit, editDisabled }) {
   const [selectedId, setSelectedId] = useState(initialTaskId);
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -176,6 +176,7 @@ export function TaskReview({ tasks, summary, build = false, linkedTaskId, onRequ
   const needsReview = tasks.filter((task) =>
     task.readiness === "blocked" || task.blockers?.length,
   );
+  const blockedIds = new Set(needsReview.map((task) => task.task_id));
   const close = () => {
     setDraft(null);
     setSelectedId(null);
@@ -230,21 +231,36 @@ export function TaskReview({ tasks, summary, build = false, linkedTaskId, onRequ
         description={<span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="inline-flex items-center gap-1.5">{tasks.length} implementation {tasks.length === 1 ? "task" : "tasks"}{summary && <InfoButton title="Implementation plan summary" what={summary} />}</span>{reviewStatus}</span>}
         actions={<><LifecycleActions /></>}>
         <BoundedTable noun="tasks"><SettingsTable head={["Task", "Readiness", "Requirements", "Dependencies", "Actions"]}>
-          {tasks.map((task) => (
-            <tr key={task.task_id} className="border-b border-line last:border-0 hover:bg-blue-25">
+          {tasks.map((task) => {
+            const lacksTaskTests = blockedIds.has(task.task_id) && !task.test_ids?.length;
+            const relatedTestIds = new Set(lacksTaskTests ? testDependencies
+              .filter((item) => item.status === "mapped" && item.required_task_ids.includes(task.task_id))
+              .map((item) => item.test_id) : []);
+            const scheduledTasks = relatedTestIds.size ? tasks.filter((item) => item.task_id !== task.task_id &&
+              item.test_ids?.some((id) => relatedTestIds.has(id))).map((item) => item.task_id) : [];
+            const blockedDependencies = task.depends_on?.filter((id) => blockedIds.has(id)) ?? [];
+
+            return <tr key={task.task_id} className="border-b border-line last:border-0 hover:bg-blue-25">
               <th scope="row" className="px-5 py-3 text-left">
                 <p className="text-[14px] leading-5 font-semibold text-ink">{task.title}</p>
                 <span className="mt-1 block font-mono text-[12px] leading-4 font-normal text-ink-3">{task.task_id}</span>
+                {task.blockers?.length > 0 && <div className="mt-2 max-w-prose space-y-1.5 text-[13px] font-normal leading-5 text-ink-2">
+                  {task.blockers.map((blocker) => <p key={blocker}>{blocker}</p>)}
+                  {scheduledTasks.length > 0 && <p>Tests that need this task are scheduled under {scheduledTasks.join(", ")}.</p>}
+                  {lacksTaskTests && testCasesHref && <Link className="link" to={testCasesHref}>Review test cases</Link>}
+                </div>}
               </th>
               <td className="px-5 py-3 text-[13px] text-ink-2">{task.readiness ? <StatusIndicator status={task.readiness} label={titleizeKey(task.readiness)}
-                tone={task.readiness === "ready" ? "success" : task.readiness === "blocked" ? "warning" : "info"} /> : "—"}</td>
+                tone={task.readiness === "ready" ? "success" : task.readiness === "blocked" ? "warning" : "info"} /> : "—"}
+                {blockedDependencies.length > 0 && <p className="mt-1">Waiting for {blockedDependencies.join(", ")}.</p>}
+              </td>
               <td className="px-5 py-3 text-[13px] text-ink-2">{task.requirement_ids.length ? <div className="flex flex-wrap gap-1">
                 {task.requirement_ids.map((id) => <span className="tag" key={id}>{id}</span>)}
               </div> : "—"}</td>
               <td className="px-5 py-3 text-[13px] text-ink-2">{task.depends_on?.length ? <div className="flex flex-wrap gap-1">{task.depends_on.map((id) => <span key={id} className="tag font-mono">{id}</span>)}</div> : "—"}</td>
               <td className="px-5 py-3 text-right"><PreviewButton label="View details" name={task.task_id} ariaLabel={`View details for ${task.task_id}`} onClick={() => openTask(task.task_id)} /></td>
-            </tr>
-          ))}
+            </tr>;
+          })}
         </SettingsTable></BoundedTable>
       </SettingsPanel>}
       {selected && <Drawer title="Task details" description={selected.task_id} onClose={close}

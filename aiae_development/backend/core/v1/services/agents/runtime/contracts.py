@@ -20,6 +20,7 @@ class AIMessage:
 
     role: Literal["user", "assistant"]
     text: str
+    questions_with_replies: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Reject message roles outside the provider-neutral contract."""

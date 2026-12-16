@@ -86,7 +86,6 @@ async def assess_readiness(
         if refs and refs <= requirement_owners.keys():
             owners[note] = set().union(*(requirement_owners[ref] for ref in refs))
     plan_owned = set(owners)
-    shared = set()
     for screen in prototype_plan.screens:
         linked = set(screen.task_ids)
         if not linked or not linked <= tasks.keys():
@@ -99,40 +98,80 @@ async def assess_readiness(
         for note in set(screen.open_decisions) - plan_owned:
             if linked:
                 owners.setdefault(note, set()).update(linked)
-            else:
-                shared.add(note)
-    shared.update(notes - owners.keys())
     relevant = set(tasks) if task is None else set()
     while pending:
         key = pending.pop()
         if key not in relevant:
             relevant.add(key)
             pending.extend(tasks[key].depends_on)
-    scoped: dict[tuple[str, ...], set[str]] = {}
-    for note in notes - shared:
-        if owners[note] & relevant:
-            scoped.setdefault(tuple(sorted(owners[note])), set()).add(note)
-
+    catalog = {build_decision_id(note): note for note in sorted(notes)}
+    applicable = {
+        key: sorted(owners[note]) for key, note in catalog.items() if note in owners
+    }
+    value = await _assess_catalog(
+        provider, request, evidence, root, catalog, applicable, tasks, deferred_cases
+    )
+    groups = {}
+    for decision in value.decisions:
+        groups.setdefault(
+            decision.canonical_decision_id or decision.decision_id, []
+        ).append(decision)
     decisions = []
-    for batch in (shared, *(scoped[key] for key in sorted(scoped))):
-        if not batch:
-            continue
-        applicable = {
-            build_decision_id(note): sorted(owners.get(note, set()))
-            for note in batch - shared
+    saved_answers = dict(evidence.build_decision_answers)
+    for key in sorted(groups):
+        group = groups[key]
+        scope = {
+            owner for item in group for owner in applicable.get(item.decision_id, ())
         }
-        value = await _assess_catalog(
-            provider,
-            request,
-            evidence,
-            root,
-            batch,
-            applicable,
-            tasks,
-            task,
-            deferred_cases,
+        if not scope:
+            scope = {owner for item in group for owner in item.inferred_task_ids}
+        if scope and not scope & relevant:
+            continue
+        canonical = next(item for item in group if item.decision_id == key)
+        answers = {
+            " ".join(item.implementation_choice.split()): item
+            for item in group
+            if item.disposition == "stakeholder_answer"
+        }
+        if key not in saved_answers and len(answers) == 1:
+            canonical = next(iter(answers.values())).model_copy(
+                update={
+                    "decision_id": key,
+                    "canonical_decision_id": None,
+                    "inferred_task_ids": [],
+                }
+            )
+        elif key not in saved_answers and len(answers) > 1:
+            canonical = canonical.model_copy(
+                update={
+                    "disposition": "blocking",
+                    "rationale": "Saved answers conflict for the same decision.",
+                    "owner_reply_id": None,
+                    "implementation_choice": "",
+                }
+            )
+        decisions.append(canonical)
+    blocking = [d.decision_id for d in decisions if d.disposition == "blocking"]
+    if blocking:
+        from core.v1.services.build.decisions import decision_scope_key
+
+        subject = (
+            f"Build needs a decision for {task.task_id}"
+            if task
+            else "Build needs a decision"
         )
-        decisions.extend(value.decisions)
+        by_kind = {
+            row.source.category: row.object_id
+            for row in (evidence, *evidence.additional)
+        }
+        raise BuildDecisionRequired(
+            f"{subject}. " + "; ".join(catalog[key] for key in blocking),
+            decision_scope_key(
+                by_kind["implementation_plan"], by_kind["html_prototype"]
+            ),
+            blocking,
+            saved_answers,
+        )
     return ReadinessAssessment(decisions=decisions) if decisions else None
 
 
@@ -153,14 +192,12 @@ async def _assess_catalog(
     request: AIRequest,
     evidence: ApprovedEvidence,
     root: Path,
-    notes: set[str],
+    catalog: dict[str, str],
     applicable: dict[str, list[str]],
     tasks: dict[str, ImplementationTask],
-    task: ImplementationTask | None,
     deferred_cases: tuple[DeferredAcceptanceCase, ...],
 ) -> ReadinessAssessment:
     """Classify each distinct set of notes against its stable approved scope."""
-    catalog = {build_decision_id(note): note for note in sorted(notes)}
     answers = {
         key: answer for key, answer in evidence.build_decision_answers if key in catalog
     }
@@ -169,17 +206,6 @@ async def _assess_catalog(
         if answers.keys() == catalog.keys()
         else {str(reply.id): reply for reply in evidence.prior_owner_replies}
     )
-    references = {
-        "EVI-"
-        + hashlib.sha256((str(source.artifact_id) + line).encode()).hexdigest()[:16]: {
-            "artifact_id": str(source.artifact_id),
-            "quote": line,
-        }
-        for source in request.sources
-        if source.category in {"context_package", "requirement_baseline"}
-        for raw in str(source.content).splitlines()
-        if len(line := raw.strip()) > 40 and not line.startswith("#")
-    }
     catalog_text = json.dumps(
         {
             "decisions": catalog,
@@ -190,10 +216,14 @@ async def _assess_catalog(
             },
             "task_ids_by_decision": applicable,
             "owning_tasks": [
-                tasks[key].model_dump(mode="json")
-                for key in sorted({key for ids in applicable.values() for key in ids})
+                {
+                    "task_id": row.task_id,
+                    "title": row.title,
+                    "requirement_ids": row.requirement_ids,
+                    "depends_on": row.depends_on,
+                }
+                for row in sorted(tasks.values(), key=lambda task: task.task_id)
             ],
-            "approved_evidence_references": references,
             **(
                 {
                     "optional_tests_on_approved_hold": [
@@ -218,9 +248,29 @@ async def _assess_catalog(
                 "repository_baseline",
                 "build_task_scope",
                 "recorded_project_decisions",
+                "synthetic_dataset",
             }
         ),
     )
+    references: dict[str, dict[str, str]] = {}
+    annotated_sources = []
+    for source in scoped.sources:
+        if source.category not in {"context_package", "requirement_baseline"}:
+            annotated_sources.append(source)
+            continue
+        lines = []
+        artifact_id = str(source.artifact_id)
+        for line in str(source.content).splitlines():
+            quote = line.strip()
+            if len(quote) > 40 and not quote.startswith("#"):
+                key = (
+                    "EVI-"
+                    + hashlib.sha256((artifact_id + quote).encode()).hexdigest()[:16]
+                )
+                references[key] = {"artifact_id": artifact_id, "quote": quote}
+                line = f"[{key}] {line}"
+            lines.append(line)
+        annotated_sources.append(replace(source, content="\n".join(lines)))
     current = replace(
         scoped,
         system_instruction=load_agent_prompt(AgentPromptName.BUILD_READINESS),
@@ -235,7 +285,7 @@ async def _assess_catalog(
             ),
         ),
         sources=(
-            *scoped.sources,
+            *annotated_sources,
             AISource(
                 artifact_id=uuid5(NAMESPACE_URL, catalog_text),
                 display_name="approved-readiness-catalog.json",
@@ -274,13 +324,31 @@ async def _assess_catalog(
             d.decision_id for d in value.decisions
         } != set(catalog):
             raise ValueError("Assess each exact supplied decision ID once.")
+        roots = {
+            item.decision_id
+            for item in value.decisions
+            if item.canonical_decision_id is None
+        }
         sources = {
             str(s.artifact_id): " ".join(str(s.content).split())
-            for s in current.sources
+            for s in scoped.sources
             if s.category
             not in {"html_prototype", "test_case_baseline", "readiness_catalog"}
         }
         for decision in value.decisions:
+            if (
+                decision.canonical_decision_id
+                and decision.canonical_decision_id not in roots
+            ):
+                raise ValueError(
+                    "Link an equivalent question directly to its canonical catalog ID."
+                )
+            if not set(decision.inferred_task_ids) <= tasks.keys() or (
+                decision.inferred_task_ids and decision.decision_id in applicable
+            ):
+                raise ValueError(
+                    "Infer approved task IDs only for notes without assigned owners."
+                )
             if decision.evidence_id:
                 if decision.evidence_id not in references:
                     raise ValueError(
@@ -298,11 +366,10 @@ async def _assess_catalog(
                     "Use an approved evidence_id; "
                     "a decision note is not its own independent evidence."
                 )
-            if (
-                decision.disposition == "engineering_choice"
-                and not decision.implementation_choice
+            if decision.disposition in {"engineering_choice", "review_assumption"} and (
+                not decision.implementation_choice.strip()
             ):
-                raise ValueError("Document the chosen implementation detail.")
+                raise ValueError("Document the proposed implementation and its scope.")
             if decision.disposition == "stakeholder_answer":
                 if decision.decision_id in answers:
                     decision.implementation_choice = answers[decision.decision_id]
@@ -339,27 +406,8 @@ async def _assess_catalog(
             value = ReadinessAssessment.model_validate_json(path.read_text())
             check(value)
         except FileNotFoundError, ValueError:
-            value = await generate_checked(provider, current, check, review=review)
+            value = await generate_checked(
+                provider, current, check, review=review, regenerate_on_repeat=True
+            )
             save_snapshot(path, value)
-    blocking = [d.decision_id for d in value.decisions if d.disposition == "blocking"]
-    if blocking:
-        from core.v1.services.build.decisions import decision_scope_key
-
-        subject = (
-            f"Build needs a decision for {task.task_id}"
-            if task
-            else "Build needs a decision"
-        )
-        by_kind = {
-            row.source.category: row.object_id
-            for row in (evidence, *evidence.additional)
-        }
-        raise BuildDecisionRequired(
-            f"{subject}. " + "; ".join(catalog[key] for key in blocking),
-            decision_scope_key(
-                by_kind["implementation_plan"], by_kind["html_prototype"]
-            ),
-            blocking,
-            answers,
-        )
     return value

@@ -2,11 +2,18 @@
 
 import json
 import unittest
-from unittest.mock import AsyncMock
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
+from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.build.model_generation import review_candidate
 from core.v1.services.build.outcome_review import validate_outcome_review
 from core.v1.services.build.runtime_selection import initial_request
+from core.v1.services.build.schemas import BuildBundle, TaskBuildExecution
+from core.v1.services.build.validation import files_hash
 from model.api.v1.code_change import CodeReviewAssessment
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
@@ -15,6 +22,360 @@ from tests.test_build_resilience import check
 
 
 class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_same_source_carries_prior_outcome_but_changed_code_reviews_both(
+        self,
+    ):
+        prior_project = project()
+        current_project = prior_project.model_copy(deep=True)
+        current_project.tasks.append(
+            prior_project.tasks[0].model_copy(
+                update={
+                    "task_id": "TASK-002",
+                    "requirement_ids": ["REQ-002"],
+                }
+            )
+        )
+        request = initial_request(
+            build_evidence(
+                requirements={
+                    "REQ-001": "Serve the homepage.",
+                    "REQ-002": "Keep it accessible.",
+                },
+                cases={
+                    "TC-001": "REQ-001: GET / succeeds.",
+                    "TC-002": "REQ-002: GET / is accessible.",
+                },
+            )
+        )
+        suite = verification()
+        suite.cases.append(
+            suite.cases[0].model_copy(
+                update={
+                    "test_id": "TC-002",
+                    "test_name": "test_accessible",
+                    "requirement_ids": ["REQ-002"],
+                }
+            )
+        )
+
+        def scoped(task, completed, cases):
+            scope = TaskBuildExecution(
+                task_id=task,
+                title=task,
+                requirement_ids=["REQ-001"],
+                completed_task_ids=completed,
+                active_test_ids=cases,
+                pending_test_ids=sorted({"TC-001", "TC-002"} - set(cases)),
+            )
+            return replace(
+                request,
+                sources=(
+                    *request.sources,
+                    AISource(
+                        artifact_id=uuid4(),
+                        display_name="build-task-scope.json",
+                        category="build_task_scope",
+                        media_type="application/json",
+                        content=scope.model_dump_json(),
+                    ),
+                ),
+            )
+
+        def checked(candidate, ids):
+            return check().model_copy(
+                update={
+                    "project_sha256": files_hash(candidate.files),
+                    "verification_sha256": files_hash(suite.files),
+                    "runtime_sha256": "runtime",
+                    "executor_sha256": "executor",
+                    "executed_test_ids": ids,
+                }
+            )
+
+        first = reviewed_outcome()
+        second = first.model_copy(update={"outcome_id": "TASK-002-OUT-001"})
+        capture = AISource(
+            artifact_id=uuid4(),
+            display_name="Application entry capture",
+            category="visual_review_application",
+            media_type="image/jpeg",
+            content=b"capture",
+        )
+        self.enterContext(
+            patch(
+                "core.v1.services.build.model_generation.visual_review_sources",
+                return_value=(capture,),
+            )
+        )
+        visual = Path("attempt-0/visual-review.json")
+        provider = AsyncMock()
+
+        def response(rows):
+            return _agent_result(
+                CodeReviewAssessment(
+                    summary="Reviewed",
+                    verdict="ready",
+                    outcome_checks=rows,
+                ),
+                "review",
+            )
+
+        provider.generate.side_effect = [
+            response([first]),
+            response([second]),
+            _agent_result(
+                CodeReviewAssessment(
+                    summary="Found a regression in prior behavior",
+                    verdict="ready",
+                    outcome_checks=[second],
+                    findings=[
+                        {
+                            "path": "app.py",
+                            "severity": "medium",
+                            "evidence": "The previous route still exposes stale state.",
+                            "recommendation": "Correct the previous route.",
+                        }
+                    ],
+                ),
+                "review",
+            ),
+            response([first, second]),
+        ]
+        prior_check = checked(prior_project, ["TC-001"])
+        review, ready = await review_candidate(
+            provider,
+            scoped("TASK-001", [], ["TC-001"]),
+            prior_project,
+            prior_check,
+            suite,
+            visual_evidence=visual,
+        )
+        self.assertTrue(ready)
+        previous = BuildBundle(
+            prompt_version="review",
+            inputs=[],
+            status="checks_passed",
+            project=prior_project,
+            verification=suite,
+            checks=[prior_check],
+            reviews=[review],
+            model_calls=1,
+            latency_ms=0,
+            workspace_key="review",
+        )
+        current_request = scoped("TASK-002", ["TASK-001"], ["TC-001", "TC-002"])
+        result = checked(current_project, ["TC-001", "TC-002"])
+        carried, ready = await review_candidate(
+            provider,
+            current_request,
+            current_project,
+            result,
+            suite,
+            previous=previous,
+            visual_evidence=visual,
+        )
+        self.assertTrue(ready)
+        self.assertEqual(carried.reused_outcome_ids, [first.outcome_id])
+        self.assertEqual(carried.assessment.outcome_checks, [first, second])
+        sent = provider.generate.call_args.args[0]
+        self.assertIn(capture, sent.sources)
+        self.assertNotIn(first.outcome_id, sent.messages[-1].text)
+        self.assertIn(second.outcome_id, sent.messages[-1].text)
+
+        blocked, ready = await review_candidate(
+            provider,
+            current_request,
+            current_project,
+            result,
+            suite,
+            previous=previous,
+            visual_evidence=visual,
+        )
+        self.assertFalse(ready)
+        self.assertEqual(blocked.assessment.verdict, "needs_attention")
+        self.assertEqual(blocked.reused_outcome_ids, [])
+
+        current_project.files[0].content += "\n# changed application source\n"
+        full, ready = await review_candidate(
+            provider,
+            current_request,
+            current_project,
+            checked(current_project, ["TC-001", "TC-002"]),
+            suite,
+            previous=previous,
+            visual_evidence=visual,
+        )
+        self.assertTrue(ready)
+        self.assertEqual(full.reused_outcome_ids, [])
+        sent = provider.generate.call_args.args[0]
+        self.assertIn(first.outcome_id, sent.messages[-1].text)
+        self.assertIn("+# changed application source", sent.messages[0].text)
+
+    async def test_ready_review_reused_only_for_same_source_check_scope_and_inputs(
+        self,
+    ):
+        candidate = project()
+        request = initial_request(build_evidence())
+        result = check()
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            CodeReviewAssessment(
+                summary="Reviewed", verdict="ready", outcome_checks=[reviewed_outcome()]
+            ),
+            "review",
+        )
+        with TemporaryDirectory() as tmp:
+
+            async def assess(checked, current=candidate, messages=()):
+                return await review_candidate(
+                    provider,
+                    request,
+                    current,
+                    checked,
+                    verification(),
+                    review_messages=messages,
+                    cache_root=Path(tmp),
+                )
+
+            first, ready = await assess(result)
+            self.assertTrue(ready)
+            repeated, ready = await assess(
+                result.model_copy(
+                    update={
+                        "attempt": 2,
+                        "latency_ms": 99,
+                        "log": "Timing changed",
+                    }
+                )
+            )
+            self.assertTrue(ready)
+            self.assertEqual(first.assessment, repeated.assessment)
+            self.assertEqual(repeated.attempt, 2)
+            self.assertEqual(provider.generate.await_count, 1)
+
+            await assess(result.model_copy(update={"executed_test_ids": ["TC-002"]}))
+            revised = candidate.model_copy(deep=True)
+            revised.files[0].content += "\n# Source changed\n"
+            await assess(result, revised)
+            self.assertEqual(provider.generate.await_count, 3)
+
+    async def test_reviewer_reads_omitted_source_before_anchoring_an_outcome(self):
+        candidate = project()
+        outcome = reviewed_outcome()
+        decisive_line = "return approved_status"
+        candidate.files[0].content += "\n" + "# surrounding code\n" * 1000
+        candidate.files[0].content += decisive_line + "\n"
+        line = len(candidate.files[0].content.splitlines())
+
+        async def generate(request):
+            candidate_review = {"summary": "Reviewed", "verdict": "ready"}
+            if len(provider.generate.await_args_list) == 1:
+                self.assertNotIn(decisive_line, request.messages[0].text)
+                candidate_review["source_requests"] = {
+                    "reads": [
+                        {"path": outcome.path, "start_line": line, "line_count": 1}
+                    ]
+                }
+            else:
+                self.assertIn(f"{line}: {decisive_line}", request.messages[-1].text)
+                candidate_review["outcome_checks"] = [
+                    outcome.model_copy(
+                        update={
+                            "line_start": line,
+                            "line_end": line,
+                            "quote": None,
+                        }
+                    )
+                ]
+            return _agent_result(
+                request.response_schema.model_validate(candidate_review), "review"
+            )
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        review, ready = await review_candidate(
+            provider,
+            initial_request(build_evidence()),
+            candidate,
+            check(),
+            verification(),
+        )
+        self.assertTrue(ready)
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(review.assessment.outcome_checks[0].quote, decisive_line)
+        self.assertNotIn("source_requests", review.assessment.model_dump())
+
+    async def test_repeated_reads_expand_source_once_before_the_final_review(self):
+        candidate = project()
+        candidate.files[0].content += "\n" + "# additional application source\n" * 1000
+        outcome = reviewed_outcome()
+
+        async def generate(request):
+            data = {"summary": "Reviewed", "verdict": "ready"}
+            if provider.generate.await_count <= 2:
+                data["source_requests"] = {
+                    "reads": [
+                        {"path": outcome.path, "start_line": 100, "line_count": 5},
+                        {"path": "../outside.py"},
+                    ]
+                }
+            else:
+                text = request.messages[-1].text
+                self.assertIn("Complete numbered source", text)
+                self.assertIn("1000|# additional application source", text)
+                self.assertNotIn("../outside.py", text)
+                data["outcome_checks"] = [outcome]
+            return _agent_result(request.response_schema.model_validate(data), "review")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        _, ready = await review_candidate(
+            provider,
+            initial_request(build_evidence()),
+            candidate,
+            check(),
+            verification(),
+        )
+        self.assertTrue(ready)
+        self.assertEqual(provider.generate.await_count, 3)
+
+    async def test_large_fixed_evidence_expands_source_in_the_first_continuation(self):
+        candidate = project()
+        candidate.files[0].content += "\n" + "# Additional source\n" * 120
+        request = initial_request(build_evidence())
+        request = replace(
+            request,
+            sources=(
+                *request.sources,
+                AISource(
+                    artifact_id=uuid4(),
+                    display_name="supplement.txt",
+                    category="context_package",
+                    media_type="text/plain",
+                    content="Approved evidence. " * 2000,
+                ),
+            ),
+        )
+
+        async def generate(current):
+            data = {"summary": "Reviewed", "verdict": "ready"}
+            if provider.generate.await_count == 1:
+                data["source_requests"] = {
+                    "reads": [{"path": "app.py", "start_line": 61}]
+                }
+            else:
+                self.assertIn("Complete numbered source", current.messages[-1].text)
+                data["outcome_checks"] = [reviewed_outcome()]
+            return _agent_result(current.response_schema.model_validate(data), "review")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        _, ready = await review_candidate(
+            provider, request, candidate, check(), verification()
+        )
+        self.assertTrue(ready)
+        self.assertEqual(provider.generate.await_count, 2)
+
     def test_review_lists_all_bad_citations_in_one_response(self):
         outcome = reviewed_outcome()
         different_id = "TASK-002-OUT-002"
@@ -82,11 +443,11 @@ class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
         requests = [call.args[0] for call in provider.generate.call_args_list]
         review_source = json.loads(requests[0].messages[0].text.splitlines()[0])
         numbered = next(
-            entry["content"]
-            for entry in review_source["files"]
+            entry["text"]
+            for entry in review_source["excerpts"]
             if entry["path"] == path
         )
-        self.assertEqual(numbered.splitlines()[0], f"1|{source.splitlines()[0]}")
+        self.assertEqual(numbered.splitlines()[0], f"1: {source.splitlines()[0]}")
         self.assertIn("valid inclusive range", requests[1].messages[-1].text)
 
     async def test_empty_ready_and_wrong_path_cannot_pass_but_only_review_retries(self):
@@ -118,9 +479,8 @@ class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ready)
         self.assertEqual(result.assessment.outcome_checks, [outcome])
         requests = [call.args[0] for call in provider.generate.call_args_list]
-        self.assertEqual(
-            [request.response_schema for request in requests],
-            [CodeReviewAssessment] * 3,
+        self.assertTrue(
+            all(issubclass(r.response_schema, CodeReviewAssessment) for r in requests)
         )
         self.assertIn("Missing: ['TASK-001-OUT-001']", requests[1].messages[-1].text)
         self.assertIn("cite verbatim current source", requests[2].messages[-1].text)

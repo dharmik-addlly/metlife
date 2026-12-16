@@ -24,7 +24,6 @@ export const baseApi = createApi({
     "Requirements",
     "Data",
     "Design",
-    "Plan",
     "Build",
     "Testing",
     "Evidence",

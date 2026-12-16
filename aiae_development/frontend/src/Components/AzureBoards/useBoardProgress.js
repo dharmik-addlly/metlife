@@ -3,7 +3,7 @@ import useRequirementState from "../System/Requirement/useRequirementState";
 import { contextProgress } from "../System/Context/contextProgress";
 import { dataStagePercent } from "../System/Data/dataProgress";
 import { designProgress, prototypeProgress } from "../Design/designProgress";
-import { planStagePercent } from "../System/Plan/BuildPlan";
+import { planStagePercent } from "../System/Plan/planProgress";
 import { buildProgress, buildPercent } from "../System/Build/buildProgress";
 import { buildPlan } from "../../data/mockData";
 import { testingState } from "../System/Test/testingState";

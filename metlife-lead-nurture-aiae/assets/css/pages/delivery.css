@@ -27,7 +27,7 @@ body:has(.delivery-preview-modal[open]) .s-tour{visibility:hidden}
 .uat-responses-upload { padding: var(--sp-6); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-lg); text-align: left; }
 .uat-responses-upload p { margin: 0; color: var(--text-2); font-size: var(--fs-13); line-height: var(--lh-13); }
 .uat-upload-heading h2 { margin: 0 0 var(--sp-1); font-size: var(--fs-18); font-weight: var(--fw-semibold); line-height: var(--lh-18); }
-.uat-upload-controls { display: flex; align-items: center; gap: var(--sp-6); margin-block: var(--sp-5); padding: var(--sp-4); background: var(--bg-canvas); }
+.uat-upload-controls { display: flex; align-items: center; gap: var(--sp-6); margin-top: var(--sp-4); padding: var(--sp-4); background: var(--bg-canvas); border-radius: var(--r-md); }
 .uat-upload-file { flex: 1; min-width: 0; }
 .uat-upload-file input { display: block; width: 100%; min-width: 0; color: var(--text); font: inherit; font-size: var(--fs-13); cursor: pointer; border-radius: var(--r-sm); }
 .uat-upload-file input::file-selector-button { min-height: var(--ctl-h); padding: var(--sp-2) var(--sp-4); margin-right: var(--sp-3); border: 1px solid var(--border-input); border-radius: var(--r-sm); background: var(--bg-surface); color: var(--text); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
@@ -35,10 +35,8 @@ body:has(.delivery-preview-modal[open]) .s-tour{visibility:hidden}
 .uat-upload-file input:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 .uat-upload-file p { margin-top: var(--sp-2); font-size: var(--fs-12); }
 .uat-upload-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
-.uat-upload-delivery { display: flex; align-items: flex-start; gap: var(--sp-2); }
-.uat-upload-delivery svg { flex-shrink: 0; margin-top: var(--sp-0-5); }
 .uat-responses-upload .uat-response-error, .uat-response-error { color: var(--danger-700); }
-.uat-responses-upload .uat-response-error:not(:empty) { margin: calc(-1 * var(--sp-2)) 0 var(--sp-4); }
+.uat-responses-upload .uat-response-error:not(:empty) { margin-top: var(--sp-3); }
 @media (max-width: 600px) {
   .uat-responses-upload { padding: var(--sp-4); }
   .uat-upload-controls { flex-direction: column; align-items: stretch; gap: var(--sp-4); }
@@ -52,3 +50,28 @@ body:has(.delivery-preview-modal[open]) .s-tour{visibility:hidden}
 .uat-response-table small { display: block; margin-top: var(--sp-1); color: var(--text-2); }
 .uat-result-text { white-space: pre-wrap; }
 .uat-follow-up-form { display: grid; gap: var(--sp-3); }
+
+.uat-upload-heading, .handover-files li, .handover-files li > *, .business-signoff strong {
+  display: flex; align-items: center; gap: var(--sp-3);
+}
+.uat-upload-heading, .handover-files li { flex-wrap: wrap; }
+.uat-upload-heading { padding-bottom: var(--sp-5); border-bottom: 1px solid var(--border); }
+.uat-upload-heading .uat-upload-actions { margin-left: auto; }
+.uat-instructions { margin-top: var(--sp-5); }
+.uat-instructions h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-15); }
+.uat-responses-upload form > p:not(:empty) { margin-top: var(--sp-3); }
+.handover-files { background: var(--bg-surface); padding: var(--sp-4) var(--sp-6); border: 1px solid var(--border); border-radius: var(--r-lg); }
+.handover-files summary { cursor: pointer; font-weight: var(--fw-semibold); }
+.handover-files ul { padding: 0; margin: var(--sp-4) 0; }
+.handover-files li { justify-content: space-between; padding: var(--sp-3) 0; border-top: 1px solid var(--border); }
+.handover-files li > div { flex-wrap: wrap; }
+.business-signoff.c-review-footer { justify-content: space-between; align-items: center; }
+.business-signoff > div { min-width: 0; overflow-wrap: anywhere; margin-right: auto; }
+.business-signoff p { margin: var(--sp-1) 0 0; font-size: var(--fs-13); color: var(--text-2); }
+.business-signoff strong svg { color: var(--success-700); }
+.uat-response-report header > div { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .uat-upload-heading .uat-upload-actions { width: 100%; margin: 0; }
+  .handover-files { padding: var(--sp-4); }
+  .business-signoff .c-btn { flex: none; }
+}

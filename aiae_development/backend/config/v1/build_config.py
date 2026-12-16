@@ -10,6 +10,8 @@ from model.api.v1.build_runtime import BuildRuntimeProfile
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
 RUNTIME_PROFILES_DIR = _BACKEND_ROOT / "core/v1/services/build/runtime_profiles"
+FULLSTACK_BUILD_IMAGE = "aiae-react-fastapi:build-v2"
+LEGACY_FULLSTACK_BUILD_IMAGE = "aiae-react-fastapi:build"
 _LEGACY_RUNTIME_PROFILES_DIRS = {
     _BACKEND_ROOT / "docs/runtime-profiles",
     _BACKEND_ROOT / "config/runtime_profiles",
@@ -38,7 +40,9 @@ class BuildConfig(BaseSettingsWrapper):
             / "dockerfiles/Dockerfile",
             "aiae-python-browser:build": Path(__file__).resolve().parents[2]
             / "dockerfiles/python-browser.Dockerfile",
-            "aiae-react-fastapi:build": Path(__file__).resolve().parents[2]
+            FULLSTACK_BUILD_IMAGE: _BACKEND_ROOT
+            / "dockerfiles/react-fastapi.Dockerfile",
+            LEGACY_FULLSTACK_BUILD_IMAGE: _BACKEND_ROOT
             / "dockerfiles/react-fastapi.Dockerfile",
         }
     )

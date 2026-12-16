@@ -4,13 +4,16 @@ Each node delegates evidence, provider, validation and persistence work to the D
 Design domain service and returns checkpoint safe identifiers only.
 """
 
+import hashlib
 from uuid import UUID
 
 from langgraph.runtime import Runtime
 
+from core.v1.services.agents.runtime.progress import report_progress
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.data_design import DataDesignGenerationService
 from model.api.v1.data_design import DataDesignStep
+from utils.v1.errors import MappingRevisionRequired
 
 
 async def _generate(
@@ -79,7 +82,26 @@ async def data_model_agent(
     state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
 ) -> dict[str, object]:
     """Generate the logical entity relationship model."""
-    return await _generate(state, runtime, DataDesignStep.MODEL)
+    try:
+        return await _generate(state, runtime, DataDesignStep.MODEL)
+    except MappingRevisionRequired as error:
+        context = runtime.context
+        if context is None or context.agent_run_id is None:
+            raise
+        diagnosis = hashlib.sha256(error.message.encode()).hexdigest()
+        if state.get("data_mapping_repair_sha256") == diagnosis:
+            raise
+        report_progress(
+            runtime.stream_writer,
+            stage="data_mapping",
+            step="repairing_mapping",
+            message="Updating field mapping to support the approved workflow",
+        )
+        return {
+            "phase": "data_mapping_repair",
+            "data_mapping_blocker": error.message,
+            "data_mapping_repair_sha256": diagnosis,
+        }
 
 
 __all__ = [
