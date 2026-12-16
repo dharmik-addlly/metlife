@@ -63,6 +63,7 @@
     if(changed){save(ctx);if(!document.querySelector('dialog[open], .jp-demo-body:not([hidden])')&&!document.activeElement?.closest('form'))ctx.rerender();}
   }
   function mount(ctx){A.a11y.prepareScrollRegions(document);
+    if(ctx.params.surface==='lead-gen')mountLeadGen(ctx);
     if(runtimeTimer===null){runtimeTimer=window.setInterval(checkRuntime,60000);document.addEventListener('visibilitychange',checkRuntime);}
     if (ctx.params.s1Step && A.tour.isGuidedStep(ctx)) {
       var step = A.japanS1Tour.steps.find(function (item) { return item.id === ctx.params.tourId; });
@@ -625,8 +626,9 @@
       entry={push:push,state:Object.assign({},history.state,{leadNavigation:{owner:owner,screen:screen,id:id,from:push?source:same?current.from:null}})};
     }
     if(id&&s.leads.some(function(row){return row.id===id;}))s.ui.lead=id;
-    save(ctx);
-    ctx.nav.setView('app',{experience:'japan',jpScreen:screen,id:id,screen:null,screenPreview:['login','signup'].includes(screen)?null:options?.preview?'1':ctx.params.screenPreview},entry);
+    if(!options?.preview)save(ctx);
+    ctx.nav.setView('app',{experience:'japan',jpScreen:screen,id:id,screen:null,
+      surface:null,submitted:null,screenPreview:['login','signup'].includes(screen)?null:options?.preview?'1':ctx.params.screenPreview},entry);
     window.scrollTo(0,0);
   }
   window.addEventListener('popstate',function(){
@@ -637,13 +639,23 @@
     ctx.rerender();
     if(entry?.scroll!=null)window.scrollTo(0,entry.scroll);
   });
-  function previewScreens(ctx){return may(state(ctx),'admin')?screens.concat([['users','Users','users']]):screens;}
+  function previewScreens(ctx){
+    var options=[['lead-gen','Lead Gen form'],...screens];
+    if(may(state(ctx),'admin'))options.push(['users','Users','users']);
+    return options;
+  }
   function pickScreen(ctx, screen) {
     if (!previewScreens(ctx).some(function(item){return item[0]===screen;})) return;
+    if (screen==='lead-gen') {
+      ctx.nav.setView('app',{surface:'lead-gen',jpScreen:null,screen:null,id:null,screenPreview:null,submitted:null});
+      window.scrollTo(0,0);
+      return;
+    }
     if (screen==='login' || currentAccount(state(ctx))) return go(ctx,screen);
     go(ctx,screen,null,{preview:true});
   }
   function currentScreen(ctx) {
+    if (ctx.params.surface==='lead-gen') return 'lead-gen';
     var screen = ctx.params.jpScreen;
     if (screen === 'login' || screen === 'signup') return 'login';
     if (screen === 'users') return may(state(ctx),'admin') ? 'users' : currentAccount(state(ctx)) ? 'dashboard' : 'login';
@@ -750,7 +762,7 @@
       m.scheduledFor=quiet(s.rules)?'Next permitted '+s.rules.quietEnd+' JST':'Today '+s.rules.now+' JST';
     }});
   }
-  function run(ctx,l){var s=state(ctx);if(['Score review','Handoff review','Allocation hold','Dormant','Delivery hold','Merged','Closed','Customer','Advisor assigned','Application','Not ready','Declined','Withdrawn','Paused'].includes(l.stage))return;if(!l.identity){l.stage='Identity review';event(ctx,l,'A1','Possible duplicate: contact held for a human identity decision.');return;}var directConsult=['S6','S7'].includes(l.scenario)&&!l.email,reason=directConsult?permissionHold(l,'consultation'):blocked(s,l);if(reason){l.stage='Consent hold';event(ctx,l,'C1',reason);return;}prepareScore(ctx,s,l);if(!directConsult&&scoreHold(l)){l.stage='Awaiting score';event(ctx,l,'A8',scoreHold(l));return;}if(['Dormant','Paused','Closed','Customer','Merged'].includes(l.stage))return;
+  function run(ctx,l){var s=state(ctx);if(['Score review','Handoff review','Allocation hold','Dormant','Delivery hold','Merged','Closed','Customer','Advisor assigned','Application','Not ready','Declined','Withdrawn','Paused'].includes(l.stage))return;if(!l.identity){l.stage='Identity review';event(ctx,l,'A1','Possible duplicate: contact held for a human identity decision.');return;}var directConsult=['S6','S7'].includes(l.scenario)&&!l.email,reason=directConsult?permissionHold(l,'consultation'):blocked(s,l);if(reason){l.stage='Consent hold';event(ctx,l,'C1',reason);return;}if(!l.scenario){l.stage='Persona review';event(ctx,l,'A2','Age was not provided. Review the lead before choosing a journey.');return;}prepareScore(ctx,s,l);if(!directConsult&&scoreHold(l)){l.stage='Awaiting score';event(ctx,l,'A8',scoreHold(l));return;}if(['Dormant','Paused','Closed','Customer','Merged'].includes(l.stage))return;
     if(l.stage==='Revival review')return;
     if(l.stage==='Contacted'&&l.sent){routeAfterContact(s,l);return;}
     if(l.scenario==='S4'&&!l.revivalApproved){var eligibility=revivalEligibility(s,l,workflowTime(ctx));if(eligibility.reason){l.stage='Dormant';l.reason=eligibility.reason;event(ctx,l,'A10',eligibility.reason);return;}l.stage='Revival review';event(ctx,l,'A10','Dormant revival awaits G3 human campaign review.');return;}if(!l.personaReviewed){if(['S6','S7'].includes(l.scenario)||Number(l.personaConfidence==null?.55:l.personaConfidence)<.60){l.stage='Persona review';event(ctx,l,'A2','Proposed '+l.scenario+' from Japan survey rules. G2 review required.');return;}l.personaReviewed=true;event(ctx,l,'A2','High-confidence '+l.scenario+' classification accepted; G2 not required.');}
@@ -890,16 +902,18 @@
         ${panel('Recent activity',timeline(s.events.slice(0,4),true),link('All activity','activity'))}
       </div>`;
   };
+  var enquiryTypes=[['quote','Quote'],['face_to_face','Face-to-face consultation'],['web_to_call','Callback'],['seminar','Seminar']];
+  var intakeSources=['Newsletter','Quote form','Consultation form','Campaign','Advisor referral'];
   pages.capture=function(ctx){
-    var sample=(state(ctx).s1Replay||state(ctx).youngTour)?A.japanS1Tour.enquiry:{}, publicForm=ctx.params.surface==='lead-gen';
+    var sample=(state(ctx).s1Replay||state(ctx).youngTour)?A.japanS1Tour.enquiry:{};
     var body=h`<section class="jp-intake-section" aria-labelledby="intake-request">
       <h2 id="intake-request">Enquiry details</h2>
       <div class="jp-intake-fields">
-        ${select('Enquiry type','type',[['quote','Quote'],['face_to_face','Face-to-face consultation'],['web_to_call','Callback'],['seminar','Seminar']],'quote')}
+        ${select('Enquiry type','type',enquiryTypes,'quote')}
         ${select('Product interest','product',['Life','Savings'],'Life')}
-        ${area(publicForm?'What would you like to discuss?':'Reason for enquiry','needs',sample.needs||'',true)}
-        ${select('Source channel','source',['Newsletter','Quote form','Consultation form','Campaign','Advisor referral'],'Quote form')}
-        ${publicForm?'':field('Introducing agent','referral','AG-JP-002',null,true)}
+        ${area('Reason for enquiry','needs',sample.needs||'',true)}
+        ${select('Source channel','source',intakeSources,'Quote form')}
+        ${field('Introducing agent','referral','AG-JP-002',null,true)}
         <datalist id="jp-sharing-agents">${Object.entries(sharingAgents).map(function([code,id]){return h`<option value="${code}">${people.find(function(p){return p.id===id;})?.name}</option>`;})}</datalist>
       </div></section>
     <section class="jp-intake-section" aria-labelledby="intake-contact">
@@ -921,14 +935,14 @@
     <section class="jp-intake-section" aria-labelledby="intake-permission">
       <h2 id="intake-permission">Permission to contact</h2>
       <div class="jp-intake-permissions">
-        <label class="jp-check jp-consultation-only" hidden><input type="checkbox" name="consultationConsent" disabled><span>${publicForm?'I would like an advisor to call me about this enquiry.':'The person requested an advisor callback about this enquiry.'}</span></label>
-        <label class="jp-check"><input type="checkbox" name="consent"><span>${publicForm?'I agree to receive emails about this enquiry and marketing offers.':'The person agreed to receive emails about this enquiry and marketing offers.'}</span></label>
+        <label class="jp-check jp-consultation-only" hidden><input type="checkbox" name="consultationConsent" disabled><span>The person requested an advisor callback about this enquiry.</span></label>
+        <label class="jp-check"><input type="checkbox" name="consent"><span>The person agreed to receive emails about this enquiry and marketing offers.</span></label>
       </div></section>`;
-    var canGenerate=!publicForm && !A.tour.isGuidedStep(ctx) && may(state(ctx),'operate');
+    var canGenerate=!A.tour.isGuidedStep(ctx) && may(state(ctx),'operate');
     var demoButton=canGenerate?h`<button type="button" class="jp-btn" data-action="jp-action" data-command="toggle-demo-generator"
       aria-controls="jp-demo-generator" aria-expanded="false">Create demo leads</button>`:'';
     return h`<div class="jp-intake-sheet" data-context-help="off">
-      ${head(publicForm?'Submit an enquiry':'New enquiry','* Required fields',demoButton)}
+      ${head('New enquiry','* Required fields',demoButton)}
       ${canGenerate?h`<div id="jp-demo-generator" class="jp-intake-demo" hidden>
         <p>Generate sample enquiries for one scenario. You can open each lead in the simulator.</p>
         ${form('scenario-demo',h`<div class="jp-intake-fields">
@@ -936,9 +950,134 @@
           ${select('Number of leads','count',Array.from({length:10},function(_,i){return String(i+1);}),'1')}
         </div>`,'Generate leads')}
       </div>`:''}
-      ${form('capture',body,publicForm?'Submit enquiry':'Create lead')}
+      ${form('capture',body,'Create lead')}
     </div>`;
   };
+  var leadGenFields = {
+    location:'Location', gender:'Gender', product:'Product interest', needs:'Reason for enquiry',
+    dob:'DOB', ans3:'Buying stage', ans4:'Recent life event',
+    consultationConsent:'Advisor callback permission', consent:'Email and marketing permission'
+  };
+  var leadGenOptions = {
+    location:['Tokyo','Osaka','Nagoya'],
+    gender:['Woman','Man','Non-binary','Prefer not to say']
+  };
+  function leadGenConfigKey(ctx) {
+    var project = new URLSearchParams(ctx.params.aiaeReview).get('sys') || ctx.sys.id;
+    return 'metlife.lead-gen-config.'+project;
+  }
+  function leadGenConfig(ctx) {
+    var defaults = {fields:[], gender:[], location:[], source:'Quote form', bannerCode:''};
+    try {
+      var saved = {...defaults,...JSON.parse(localStorage.getItem(leadGenConfigKey(ctx)))};
+      saved.fields = saved.fields.filter(function (name) { return Object.hasOwn(leadGenFields,name); });
+      return saved;
+    }
+    catch (_) { return defaults; }
+  }
+  function leadGenChoice(group,label,value,checked) {
+    return h`<label><input type="checkbox" name="${group}" value="${value}"${checked?A.util.raw(' checked'):''}> ${label}</label>`;
+  }
+  function leadGenConfiguration(config) {
+    return h`<aside class="jp-lead-config" id="lead-gen-configuration" aria-labelledby="lead-gen-config-title">
+      <header><h2 id="lead-gen-config-title">Form configuration</h2><p>Choose what customers see. The preview updates as you make changes.</p><a class="jp-lead-config-jump" href="#main">Back to form</a></header>
+      <form data-lead-gen-config>
+        <fieldset><legend>Available fields</legend><p>Full name, email and phone are included for follow-up. Select any other fields to add them to the form.</p>
+          <div class="jp-lead-config-options">${Object.entries(leadGenFields).map(function([key,label]){
+            return leadGenChoice('fields',label,key,config.fields.includes(key));
+          })}</div>
+        </fieldset>
+        <fieldset data-lead-gen-options="gender"><legend>Gender options</legend><div class="jp-lead-config-options">${leadGenOptions.gender.map(function(option){
+          return leadGenChoice('gender',option,option,config.gender.includes(option));
+        })}</div></fieldset>
+        <fieldset data-lead-gen-options="location"><legend>Location options</legend><div class="jp-lead-config-options">${leadGenOptions.location.map(function(option){
+          return leadGenChoice('location',option,option,config.location.includes(option));
+        })}</div></fieldset>
+          <fieldset><legend>Hidden integration fields</legend><p>Sent to Lead Management with each enquiry.</p>
+          ${select('Source channel','source',intakeSources,config.source)}
+          <div class="jp-field"><label for="jp-lead-banner">Campaign code (optional)</label>
+            <input id="jp-lead-banner" name="bannerCode" maxlength="64" value="${config.bannerCode}" placeholder="e.g. BN-0412">
+          </div>
+        </fieldset>
+      </form>
+    </aside>`;
+  }
+  function leadGenForm(ctx,config,draft) {
+    function included(name) { return config.fields.includes(name); }
+    function choices(name,label) { return select(label,name,[['','Select an option'],...config[name]],draft[name]); }
+    var hasEnquiryFields = ['product','needs','dob','ans3','ans4'].some(included);
+    return form('capture',h`
+      <input type="hidden" name="source" value="${config.source}">
+      ${config.bannerCode.trim()?h`<input type="hidden" name="bannerCode" value="${config.bannerCode.trim()}">`:''}
+      <input type="hidden" name="emailLanguage" value="${japanScoring(state(ctx))?'Japanese':'English'}">
+      <section class="jp-intake-section" aria-labelledby="intake-contact">
+        <h2 id="intake-contact">Your details</h2>
+        <div class="jp-intake-fields">
+          <div class="jp-span">${field('Full name','name',draft.name,null,true)}</div>
+          ${field('Email address','email',draft.email,'email',true)}
+          ${field('Phone number','phone',draft.phone,'tel',true)}
+          ${included('location')?choices('location','Location'):''}
+          ${included('gender')?choices('gender','Gender (optional)'):''}
+        </div>
+      </section>
+      ${hasEnquiryFields?h`<section class="jp-intake-section" aria-labelledby="intake-request">
+        <h2 id="intake-request">Your enquiry</h2>
+        <div class="jp-intake-fields">
+          ${included('product')?select('Product interest','product',[['','Select an option'],'Life','Savings'],draft.product||''):''}
+          ${included('needs')?area('What would you like to discuss?','needs',draft.needs,false):''}
+          ${included('dob')?field('DOB','dob',draft.dob,'date',false):''}
+          ${included('ans3')?select('Buying stage','ans3',[['','Select an option'],['A','Ready to buy'],['B','Comparing products'],['C','Exploring']],draft.ans3||''):''}
+          ${included('ans4')?select('Recent life event','ans4',[['','Select an option'],'No','Yes'],draft.ans4||''):''}
+        </div>
+      </section>`:''}
+      ${included('consultationConsent')||included('consent')?h`<section class="jp-intake-section" aria-labelledby="intake-permission">
+        <h2 id="intake-permission">Contact preferences</h2>
+        <div class="jp-intake-permissions">
+          ${included('consultationConsent')?h`<label class="jp-check"><input type="checkbox" name="consultationConsent"${draft.consultationConsent?A.util.raw(' checked'):''}> <span>I would like an advisor to call me about this enquiry.</span></label>`:''}
+          ${included('consent')?h`<label class="jp-check"><input type="checkbox" name="consent"${draft.consent?A.util.raw(' checked'):''}> <span>I agree to receive emails about this enquiry and marketing offers.</span></label>`:''}
+        </div>
+      </section>`:''}`,'Submit enquiry');
+  }
+  function renderLeadGen(ctx) {
+    var config = leadGenConfig(ctx), submitted = ctx.params.submitted === '1';
+    return h`<div class="jp-product"><div class="jp-content jp-lead-gen">
+      <main id="main" class="jp-intake-sheet" data-context-help="off">
+        <header class="jp-lead-form-header">
+          <div class="jp-lead-form-brand"><img src="assets/images/metlife-logo.svg" alt="" width="28" height="30">MetLife</div>
+          <a class="jp-lead-config-jump" href="#lead-gen-configuration">Configure form</a>
+          <h1 id="main-title" tabindex="-1">${submitted?'Enquiry submitted':'How can we help you?'}</h1>
+          <p>${submitted?'Thank you for sending your enquiry.':'Tell us what you’re looking for and how we can reach you.'}</p>
+        </header>
+        ${submitted?h`<a class="jp-btn" href="${ctx.nav.href('prototype',{sys:ctx.sys.id,surface:'lead-gen',aiaeReview:ctx.params.aiaeReview})}">Start a new enquiry</a>`:h`<div data-lead-gen-preview>${leadGenForm(ctx,config,{})}</div>`}
+      </main>
+      ${leadGenConfiguration(config)}
+    </div></div>`;
+  }
+  function mountLeadGen(ctx) {
+    var settings = document.querySelector('[data-lead-gen-config]');
+    var preview = document.querySelector('[data-lead-gen-preview]');
+    function syncOptions(config) {
+      Object.keys(leadGenOptions).forEach(function(name){
+        var group = settings.querySelector('[data-lead-gen-options="'+name+'"]');
+        group.hidden = !config.fields.includes(name);
+      });
+    }
+    syncOptions(leadGenConfig(ctx));
+    settings.oninput=function(){
+      var values = new FormData(settings);
+      var config = {fields:values.getAll('fields'),source:values.get('source'),bannerCode:values.get('bannerCode')};
+      Object.keys(leadGenOptions).forEach(function(name){
+        config[name] = Array.from(settings.querySelectorAll('input[name="'+name+'"]:checked'),input=>input.value);
+      });
+      try { localStorage.setItem(leadGenConfigKey(ctx),JSON.stringify(config)); } catch (_) {}
+      syncOptions(config);
+      if(!preview)return;
+      var draft = Object.fromEntries(Array.from(preview.querySelector('form').elements)
+        .filter(el=>el.name && el.type!=='hidden').map(el=>[el.name,el.type==='checkbox'?el.checked:el.value]));
+      preview.innerHTML=String(leadGenForm(ctx,config,draft));
+    };
+    settings.onsubmit=function(event){event.preventDefault();};
+  }
   var registerGroups={
     'All leads':function(){return true;},
     Active:function(l){return !l.suppressed&&['New','Awaiting score','Scheduled','Contacted','Advisor assigned','Application'].includes(l.stage);},
@@ -989,7 +1128,7 @@
     </div><aside class="jp-detail-profile">
       ${panel('Lead summary',h`<div class="jp-summary-person"><span class="jp-avatar">${l.name.split(/\s+/).map(function(word){return word[0];}).slice(0,2).join('')}</span><div><strong>${l.name}</strong><small>${l.scenario} · ${scenario[1]}</small></div>${tag('Score · '+(l.score??'Missing'),'green')}</div>${factRows([['Email',l.email||'Not captured'],['Phone',l.phone],['Scenario',l.scenario+' · '+scenario[1]],['Confidence',l.personaConfidence!=null?Math.round(l.personaConfidence*100)+'%':'Not recorded'],['Email language',emailLanguage(l)],['Emails sent',journeySends(l)+' / '+contactLimit(s,l)],['Next email',m&&m.scheduledFor||'Not scheduled'],['Thread ID','demo-'+l.id.toLowerCase()]])}<details class="jp-supporting"><summary>Qualification details</summary>${factRows([['Engagement score',l.score??'Missing'],['Threshold',thresholdFor(s,l)],['Score status',l.scoreStatus||(l.score==null?'Missing':'Supplied')],['Score source',l.scoreSource],['Score date',Number.isFinite(Date.parse(l.scoreDate))?when(l.scoreDate):'Not supplied'],['Review gate',gate||'None pending']])}</details>`)}
       ${panel('What we know about this lead',h`<div class="jp-known"><article><strong>Buying interest · survey</strong><p>${l.survey?({A:'Ready to buy',B:'Comparing products',C:'Exploring options'}[l.survey.ans3]||'Not recorded'):l.needs}</p></article><article><strong>Life event · survey</strong><p>${l.survey?l.survey.ans4:l.scenario==='S2'?'Life event reported':'Not recorded'}</p></article><article><strong>Signals & product interest</strong><p>${l.product} · ${l.events.length?l.events.length+' engagement event(s) recorded':l.needs}</p></article></div>`)}
-      ${l.provenance?panel('Source record',h`${factRows([['Origin',l.provenance.kind==='generated-scenario'?'Generated test scenario':'Imported enquiry'],['Source',l.provenance.source.workbook+' / row '+l.provenance.source.row],['Original identifier',(l.sourceData&&(l.sourceData.QUOTE_NO||l.sourceData.REQUEST_ID||l.sourceData.id))||l.sourceKey||l.id],['Quality checks',(l.qualityIssues||[]).join(', ')||'No source issues recorded']])}`):''}${l.events.length?panel('Recorded engagement',timeline(l.events.map(function(e){return {at:e.at,agent:e.id?'Adobe Analytics':'Engagement',text:e.type+(e.clickedLabel?' · '+e.clickedLabel:'')+(e.campaign?' / '+e.campaign:'')+(e.beforeIntake?' / Recorded before this enquiry; chronology review required.':'')};}))):''}${panel('Lead management details',h`${factRows([['Source channel',l.source],['Introducing agent',l.referral],['Sharing owner',l.owner],['Relationship',l.relationship],['Permission',l.consent?'Email · '+l.purposes.join(', '):l.consultationConsent?'Consultation callback':'Not granted'],['Location / language',l.location+' / '+l.language],['Advisor',advisor?advisor.name:'Not assigned']])}<div class="jp-detail-links">${link('Preferences','consent',l.id)}${!l.identity?link('Resolve identity','identity',l.id):''}${link(advisor?'Advisor workspace':'Advisor brief','handoff',l.id)}</div>`)}
+      ${l.provenance?panel('Source record',h`${factRows([['Origin',l.provenance.kind==='generated-scenario'?'Generated test scenario':'Imported enquiry'],['Source',l.provenance.source.workbook+' / row '+l.provenance.source.row],['Original identifier',(l.sourceData&&(l.sourceData.QUOTE_NO||l.sourceData.REQUEST_ID||l.sourceData.id))||l.sourceKey||l.id],['Quality checks',(l.qualityIssues||[]).join(', ')||'No source issues recorded']])}`):''}${l.events.length?panel('Recorded engagement',timeline(l.events.map(function(e){return {at:e.at,agent:e.id?'Adobe Analytics':'Engagement',text:e.type+(e.clickedLabel?' · '+e.clickedLabel:'')+(e.campaign?' / '+e.campaign:'')+(e.beforeIntake?' / Recorded before this enquiry; chronology review required.':'')};}))):''}${panel('Lead management details',h`${factRows([['Source channel',l.source],...(l.bannerCode?[['Campaign code',l.bannerCode]]:[]),...(l.gender?[['Gender',l.gender]]:[]),['Introducing agent',l.referral],['Sharing owner',l.owner],['Relationship',l.relationship],['Permission',l.consent?'Email · '+l.purposes.join(', '):l.consultationConsent?'Consultation callback':'Not granted'],['Location / language',l.location+' / '+l.language],['Advisor',advisor?advisor.name:'Not assigned']])}<div class="jp-detail-links">${link('Preferences','consent',l.id)}${!l.identity?link('Resolve identity','identity',l.id):''}${link(advisor?'Advisor workspace':'Advisor brief','handoff',l.id)}</div>`)}
     </aside></div></div>`;
   };
   function nextAction(l){return {'Score review':'Review engagement evidence and decide whether to promote to advisor handoff or continue nurturing.','Scheduled':'A reviewed email is scheduled. Recheck current permission and contact timing before release.','Held':'Waiting for the next permitted contact window. The approved email remains on hold.','Application':'Record identity checks, underwriting and the actual application outcome.','Delivery failed':'Review the failed sample delivery and retry only when contact is permitted.','Contacted':'Wait for engagement or prepare the next reviewed follow-up when cadence permits.','Identity review':'Review the possible duplicate and confirm the person before contact.','Consent hold':'Record current permission evidence or keep the lead on hold.','Persona review':'Confirm the proposed Japan scenario at G2.','Content review':'Review the draft, product facts and disclosure at G1.','Awaiting score':'Waiting for the source system to supply a score.','Handoff review':'Check advisor eligibility, capacity and the structured needs brief at G4.','Advisor assigned':'Record first contact, then track the application separately.','Customer':'Choose a purpose-permitted customer journey.','Revival review':'Review the proposed revival conditions at G3 before restarting the dormant journey.','Dormant':'Record the non-conversion reason and choose nurture, pause or close.'}[l.stage]||'Resume the agents to check the next permitted action.';}
@@ -1696,9 +1835,7 @@
     if (ctx.params.surface === 'lead-gen') {
       fieldSerial = 0;
       document.title = 'Lead Gen form · Lead Management';
-      return h`<div class="jp-product"><div class="jp-content jp-lead-gen">
-        ${ctx.params.submitted === '1' ? head('Enquiry submitted', 'Thank you for sending your enquiry.') : pages.capture(ctx)}
-      </div></div>`;
+      return renderLeadGen(ctx);
     }
     var screens=availableScreens(ctx);fieldSerial=0;var s=state(ctx),screen=currentScreen(ctx),info=screens.find(function(n){return n[0]===screen;});if(!s.visited.includes(screen)){s.visited.push(screen);save(ctx);}document.title=(info?info[1]:screen==='users'?'Users':screen==='review-detail'?'Review detail':'Lead details')+' · Lead Management';return h`<div class="jp-product">${screen==='login'?pages.login(ctx):shell(ctx,screen,(pages[screen]||pages.dashboard)(ctx))}</div>`;}
   function search(ctx,el){var s=state(ctx);if(!mayView(ctx,s))return;s.ui.q=el.value;s.ui.pages.leads=0;var list=filteredLeads(s),host=document.querySelector('[data-jp-lead-results]');if(host)host.innerHTML=String(leadResults(ctx,list));save(ctx);}
@@ -1953,9 +2090,29 @@
       ${incoming?form('verify-score',h`<input type="hidden" name="lead" value="${l.id}"><input type="hidden" name="receipt" value="${incoming.id}">${select('Source decision','decision',[['accept','Accept supplied result'],['return','Return for correction']],'accept')}${area('Verification note','note','',true)}`,'Record source decision'):''}
     </div>`);
   }
+  function ageAtIntake(dob, at) {
+    var date = new Date(dob+'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || !Number.isFinite(+date) || date.toISOString().slice(0,10)!==dob) return null;
+    var today = new Date(at).toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'});
+    if (dob>today) return null;
+    return Number(today.slice(0,4))-Number(dob.slice(0,4))-Number(today.slice(5)<dob.slice(5));
+  }
   function captureLead(ctx,d,error){
     var s=state(ctx);
-    var age=Number(d.age);if(d.type==='quote'&&(!Number.isInteger(age)||age<18||age>100))return error('Enter an age between 18 and 100.');var scenario=d.type==='face_to_face'?'S6':d.type!=='quote'?'S7':['A','B'].includes(d.ans3)?'S5':d.ans4==='Yes'?'S2':age<35?'S1':'S3',same=d.email&&active(s).find(function(l){return l.email.toLowerCase()===d.email.trim().toLowerCase();});var l={id:ctx[walkthroughRun]?.leadId||A.util.uid('LEAD'),name:d.name.trim(),latin:d.name.trim(),email:d.email.trim(),phone:d.phone.trim(),location:d.location,language:'English',emailLanguage:d.emailLanguage==='Japanese'?'Japanese':'English',product:d.product,source:d.source,referral:ctx.params.surface==='lead-gen'?'':d.referral.trim(),owner:'Japan Digital Sales',relationship:same?'Unresolved':'New prospect',identity:!same,consultationConsent:!!d.consultationConsent,consent:!!d.consent,purposes:d.consent?['marketing']:[],intakeAt:workflowTime(ctx),consentAt:workflowTime(ctx),consentSource:'Enquiry form v2',scenario:scenario,personaConfidence:japanScoring(s)?classificationConfidence(scenario,d.ans3,age):.55,score:null,scoreSource:'Not supplied',scoreDate:'Not supplied',stage:same?'Identity review':!d.email&&['face_to_face','web_to_call','seminar'].includes(d.type)&&d.consultationConsent?'Persona review':d.consent?(japanScoring(s)?'New':'Awaiting score'):'Consent hold',needs:d.needs.trim(),enquiryType:d.type,survey:{ans3:d.ans3,ans4:d.ans4,age:age},sent:0,messages:[],history:[],events:[],advisor:null};s.leads.unshift(l);event(ctx,l,'A0','Captured '+d.type+' enquiry; source '+d.source+(l.referral?' and introducing agent '+l.referral:'')+' retained. '+(same?'Possible duplicate held for review.':l.stage==='Consent hold'?'Contact paused until permission is evidenced.':japanScoring(s)?'Ready for persona classification.':'Awaiting approved supplied score.'));
+    var isLeadGen = ctx.params.surface==='lead-gen';
+    var age = isLeadGen ? (d.dob ? ageAtIntake(d.dob,workflowTime(ctx)) : null) : Number(d.age);
+    if (isLeadGen && d.dob && age===null) return error('Enter a valid date of birth.');
+    if (d.type==='quote' && (!isLeadGen || d.dob) && (!Number.isInteger(age)||age<18||age>100)) {
+      return error(isLeadGen?'Enter a date of birth for someone aged 18 to 100.':'Enter an age between 18 and 100.');
+    }
+    var scenario=d.type==='face_to_face'?'S6':d.type!=='quote'?'S7':['A','B'].includes(d.ans3)?'S5':d.ans4==='Yes'?'S2':age===null?null:age<35?'S1':'S3',same=d.email&&active(s).find(function(l){return l.email.toLowerCase()===d.email.trim().toLowerCase();});var l={id:ctx[walkthroughRun]?.leadId||A.util.uid('LEAD'),name:d.name.trim(),latin:d.name.trim(),email:d.email.trim(),phone:d.phone.trim(),location:d.location,language:'English',emailLanguage:d.emailLanguage==='Japanese'?'Japanese':'English',product:d.product,source:d.source,referral:ctx.params.surface==='lead-gen'?'':d.referral.trim(),owner:'Japan Digital Sales',relationship:same?'Unresolved':'New prospect',identity:!same,consultationConsent:!!d.consultationConsent,consent:!!d.consent,purposes:d.consent?['marketing']:[],intakeAt:workflowTime(ctx),consentAt:workflowTime(ctx),consentSource:'Enquiry form v2',scenario:scenario,personaConfidence:scenario===null?null:japanScoring(s)?classificationConfidence(scenario,d.ans3,age):.55,score:null,scoreSource:'Not supplied',scoreDate:'Not supplied',stage:same?'Identity review':!d.email&&['face_to_face','web_to_call','seminar'].includes(d.type)&&d.consultationConsent?'Persona review':d.consent?(japanScoring(s)?'New':'Awaiting score'):'Consent hold',needs:d.needs.trim(),enquiryType:d.type,survey:{ans3:d.ans3,ans4:d.ans4,age:age},sent:0,messages:[],history:[],events:[],advisor:null};
+    if(isLeadGen){
+      if(d.dob)l.birthDate=d.dob;
+      if(leadGenOptions.gender.includes(d.gender))l.gender=d.gender;
+      var bannerCode=d.bannerCode?.trim();
+      if(bannerCode)l.bannerCode=bannerCode.slice(0,64);
+    }
+    s.leads.unshift(l);event(ctx,l,'A0','Captured '+d.type+' enquiry; source '+d.source+(l.referral?' and introducing agent '+l.referral:'')+' retained. '+(same?'Possible duplicate held for review.':l.stage==='Consent hold'?'Contact paused until permission is evidenced.':japanScoring(s)?'Ready for persona classification.':'Awaiting approved supplied score.'));
     return l;
   }
   async function signIn(ctx,s,formEl,d,error){
@@ -2088,7 +2245,11 @@
     }
     if(kind==='scenario-demo'&&!scenarioChoices.some(function(sc){return sc[0]===d.scenario;}))return error('Select a demo scenario.');
     if(kind==='scenario-demo') return createDemoBatch(ctx,d.count,error,d.scenario);
-    if(kind==='capture'){l=captureLead(ctx,d,error);if(!l)return false;if(s.rules.intake==='auto')run(ctx,l);
+    if(kind==='capture'){
+      if(ctx.params.surface==='lead-gen')d={needs:'',email:'',location:'',...d,type:'quote',product:d.product||'Life'};
+      l=captureLead(ctx,d,error);
+      if(!l)return false;
+      if(s.rules.intake==='auto')run(ctx,l);
       if (ctx.params.surface === 'lead-gen') ctx.nav.setView('app', {submitted:'1'});
       else go(ctx,'lead',l.id);
       return;
@@ -2213,8 +2374,10 @@
       var facts=ev.target.form.elements.facts;
       if(facts)facts.required=ev.target.value==='approve';
     }
-    if(!ev.target.matches('.jp-intake-sheet [name=type]'))return;
-    var sheet=ev.target.closest('.jp-intake-sheet'), type=ev.target.value, quote=type==='quote';
+    if(ev.target.matches('.jp-intake-sheet [name=type]'))syncIntake(ev.target);
+  });
+  function syncIntake(select){
+    var sheet=select.closest('.jp-intake-sheet'), quote=select.value==='quote';
     var email=sheet.querySelector('[name=email]');
     email.required=quote;
     email.labels[0].textContent=email.required?'Email address *':'Email address (optional)';
@@ -2226,6 +2389,6 @@
       row.hidden=!quote;
       row.querySelectorAll('input,select').forEach(function(input){input.disabled=!quote;});
     });
-  });
+  }
   document.addEventListener('input',function(ev){if(ev.target.matches('[data-action="jp-search"]'))search(A.ctx(),ev.target);});
 })();

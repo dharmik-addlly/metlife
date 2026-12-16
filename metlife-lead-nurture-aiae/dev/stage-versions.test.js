@@ -13,12 +13,13 @@ const pages = [
   ['data','model','data.model'],
   ['design','architecture','design.done'],
   ['cases','cases','design.done'],
-  ['interactive-prototype','prototype','design.done'],
+  ['interactive-prototype','prototype','synthetic.approved'],
   ['synthetic-data','data','synthetic.review'],
   ['plan','plan','plan.review'],
   ['build','build','build.review&delivery=built'],
   ['test','final','test.evidence&delivery=evidence'],
-  ['test','handover','test.evidence&delivery=handover']
+  ['test','handover','test.evidence&delivery=handover'],
+  ['test','uat-responses','test.evidence&delivery=handover']
 ].map(([page, view, at]) => page + '.html?sys=jp-newsletter&view=' + view + '&at=' + at + '&u=1&coach=0');
 
 function smoke(expression, port, width, targets) {
@@ -29,10 +30,13 @@ function smoke(expression, port, width, targets) {
 }
 
 test('lifecycle versions share the stage description row', () => {
-  const reports = smoke(`(() => {
+  const reports = smoke(`(async () => {
+    for (let attempt = 0; attempt < 80 && !window.AIAE?.booted; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
     const picker = document.querySelector('main select.s-stage-version');
     const header = document.querySelector('.s-sysheader__name');
-    const row = picker?.closest('.s-stage-description');
+    const row = document.querySelector('main .s-stage-description');
     const description = row?.querySelector('p');
     const a = picker?.getBoundingClientRect(), b = row?.getBoundingClientRect(), c = description?.getBoundingClientRect();
     const footer=document.querySelector('main .c-review-footer:has(.c-btn--approve)');
@@ -40,28 +44,36 @@ test('lifecycle versions share the stage description row', () => {
     const main=document.querySelector('main').getBoundingClientRect(), foot=footer?.getBoundingClientRect();
     const visible = selector => [...document.querySelectorAll('main ' + selector)].filter(el=>el.checkVisibility()&&!el.closest('.sr-only'));
     const headingTexts=[...visible('h1'),...visible('h2')].map(el=>el.textContent.trim().toLowerCase());
+    const stageNames=['context review','business flow','infrastructure architecture','ai architecture',
+      'synthetic data','implementation plan','build','application testing','handover','uat responses'];
     const repeatedTitles=visible('h1').map(el=>el.textContent.trim().toLowerCase()).filter(title=>headingTexts.filter(text=>text===title).length>1);
-    return {label:picker?.getAttribute('aria-label'),text:picker?.selectedOptions[0]?.textContent,
+    return {description:description?.textContent.trim(),label:picker?.getAttribute('aria-label'),text:picker?.selectedOptions[0]?.textContent,
       insideStage:!!row?.closest('.s-content'),actionHeading:header?.textContent.trim()!==AIAE.ctx().sys.name,
-      alignedRight:!!(a?.width && Math.abs(a.right-b.right)<2 && (!c || c.left<a.left && c.top<a.bottom)),
-      sticky:row && getComputedStyle(row.parentElement).position==='sticky',
+      alignedRight:!picker || !!(a?.width && Math.abs(a.right-b.right)<2 && (!c || c.left<a.left && c.top<a.bottom)),
+      descriptionPosition:row && getComputedStyle(row.parentElement).position,
       sharedFooter:!footer || (footerStyle.borderRadius==='0px' && footerStyle.paddingBlock==='16px' &&
         Math.abs(foot.left-main.left)<2 && Math.abs(foot.right-main.right)<2 && Math.abs(foot.bottom-innerHeight)<2),
       repeatedTitles,
-      businessFlowTitle:AIAE.ctx().view!=='flow' || headingTexts.filter(title=>title==='business flow').length===1,
+      repeatedStageNames:headingTexts.filter(title=>stageNames.includes(title)),
+      introHelp:!!row?.querySelector('.c-context-help'),
+      redundantRequirementsControls:AIAE.ctx().pageKey==='requirements'&&(
+        !!row.querySelector('a[href*="context.html"]')||/\\bDraft\\b/.test(row.textContent)||!!document.querySelector('.s-viewtabs [role=tab]')),
       total:document.querySelectorAll('.s-stage-version').length};
   })()`,9766,1440,pages);
   for (const report of reports) {
     assert.deepEqual(report.errors,[],report.page);
-    assert.match(report.eval.label,/ version$/);
+    assert.match(report.eval.label,/ version$/,JSON.stringify({page:report.page,evaluation:report.eval}));
     assert.match(report.eval.text,/^Version \d+ \(latest\)$|^No saved version$/);
+    assert.match(report.eval.description, /[.!?]$/, report.page);
     assert.equal(report.eval.insideStage,true);
     assert.equal(report.eval.actionHeading,true);
     assert.equal(report.eval.alignedRight,true,report.page);
-    assert.equal(report.eval.sticky,true,report.page);
+    assert.equal(report.eval.descriptionPosition,'static',report.page);
     assert.equal(report.eval.sharedFooter,true,report.page);
     assert.deepEqual(report.eval.repeatedTitles,[],report.page);
-    assert.equal(report.eval.businessFlowTitle,true,report.page);
+    assert.deepEqual(report.eval.repeatedStageNames,[],report.page);
+    assert.equal(report.eval.introHelp,false,report.page);
+    assert.equal(report.eval.redundantRequirementsControls,false,report.page);
     assert.equal(report.eval.total,1);
   }
 });

@@ -305,7 +305,7 @@ for (const p of jsFiles) {
         (file === 'assets/js/data/context.js' && s.text === 'Which workflows or lead segments should this project cover?') ||
         (file === 'assets/js/data/requirements.js' && /needs a recorded project owner|Assign the project Business Owner and Technical Lead|named project editor|Assign the project QA Lead and Business Owner/.test(s.text)) ||
         (file === 'assets/js/data/data-design.js' && /known project reviewer|another project|this project|known project owner|current project version/.test(s.text)) ||
-        (file === 'assets/js/pages/new-system.js' && /Project (?:details|name|owner|created)|Choose project owner|Purpose of this project|New project|Name your project and add the inputs you have\.|Enter a project name\.|Loading project inputs|reopen project inputs|Confirm the people who will review this project|Dedicated repository for this project|The repository holds this project's code|Your project|project settings/.test(s.text));
+        (file === 'assets/js/pages/new-system.js' && /Project (?:details|name|owner|created)|Choose project owner|Purpose of this project|New project|Name your project and add the inputs you have\.|Enter a project name\.|Loading project inputs|reopen project inputs|Confirm the people who will review this project|Dedicated repository for this project|The repository holds this project's code|Your project|project settings|Back to My projects/.test(s.text));
       if (!approvedProjectCopy && /\bprojects?\b/i.test(t)) err('words', `${file}:${s.line} "project" outside approved entry/portfolio copy ("${s.text.trim().slice(0, 60)}")`);
     }
   }
@@ -378,8 +378,8 @@ function keyFound(key, page) {
 }
 const TOUR_KEYS = {
   index: ['index-page-intro', 'login-form'],
-  systems: ['systems-page-intro', 'how-it-works', 'prepare-checklist', 'welcome-cards', 'system-card', 'continue-row', 'kpis'],
-  'new-system': ['setup-page-intro', 'start-checklist', 'setup-questions', 'flow-preview', 'channel-chips', 'approvers', 'repo-card'],
+  systems: ['systems-page-intro', 'how-it-works', 'welcome-cards', 'system-card', 'continue-row', 'kpis'],
+  'new-system': ['prepare-checklist', 'setup-page-intro', 'start-checklist', 'setup-questions', 'flow-preview', 'channel-chips', 'approvers', 'repo-card'],
   system: ['system-page-intro', 'next-step', 'story-timeline', 'inputs-cards', 'context-card', 'artifacts-cards', 'prototype-card', 'sessions-list', 'repo-settings'],
   prototype: ['prototype-app', 'prototype-banner','jp-gate-G1','jp-gate-G2','jp-gate-G3','jp-gate-G4','jp-gate-G5','jp-account'],
   approvals: ['approvals-list'],
@@ -387,10 +387,10 @@ const TOUR_KEYS = {
   workspace: ['members'],
   context: ['context-page-intro', 'context-contents', 'pending-inputs', 'clarification-form', 'clarification-review', 'analysis-timeline', 'understanding', 'context-package', 'still-need', 'what-i-found', 'question-card', 'context-panel', 'inputs-strip', 'ai-docs', 'doc-viewer', 'context-gate', 'intake-trust', 'intake-quarantine', 'context-approval-record', 'repo-baseline'],
   requirements: ['requirements-page-intro', 'req-from-monitoring', 'req-card','requirements-list', 'open-questions', 'request-sheet', 'decision-bar'],
-  data: ['decision-bar', 'mapping-list', 'data-flow-contracts', 'data-page-intro', 'data-source-readiness', 'mapping-buildability', 'source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection', 'cases-list', 'cases-decision', 'cases-lock', 'uat-draft'],
+  data: ['decision-bar', 'field-mapping-summary', 'field-mapping-table', 'mapping-list', 'data-flow-contracts', 'data-page-intro', 'data-source-readiness', 'mapping-buildability', 'source-grid', 'discovery-panel', 'mapping-canvas', 'mapping-inspector', 'unmapped-tray', 'lead-flow', 'erd', 'protection', 'cases-list', 'cases-decision', 'cases-lock', 'uat-draft'],
   cases:['cases-page-intro','data-page-intro','cases-list','cases-decision'],
   'interactive-prototype':['prototype-workspace','prototype-decision'],
-  'synthetic-data':['synthetic-preview','synthetic-upload'],
+  'synthetic-data':['synthetic-preview'],
   design: ['preview-page-intro', 'design-page-intro', 'design-preparation', 'design-history-control', 'design-review-summary', 'design-inputs', 'agent-cards', 'arch-tabs', 'arch-canvas', 'node-inspector', 'prototype-versions', 'prototype-chat', 'open-prototype', 'coverage-matrix', 'design-gate', 'access-register', 'it-requests', 'it-ticket-content', 'it-approval', 'preview-build', 'preview-approval'],
   plan: ['plan-page-intro', 'plan-review-preview', 'agent-cards', 'requirement-plan', 'decision-bar'],
   build: ['build-page-intro','build-code-browser', 'task-timeline', 'code-editor'],

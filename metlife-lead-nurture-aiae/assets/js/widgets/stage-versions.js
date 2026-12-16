@@ -35,15 +35,14 @@
       var previews = A.design.versions(sys);
       return ['prototype','Interactive preview',previews.length ? previews : A.preview ? ctx.content('design').prototype?.versions : []];
     }
-    if (page === 'synthetic-data') return ['dataset','Synthetic Test Data',sys.syntheticData?.versions?.length ? sys.syntheticData.versions : A.preview ? [A.syntheticData.preview(sys)].filter(Boolean) : []];
-    if (page === 'plan') return ['plan','Implementation Plan',sys.plan?.versions?.length ? sys.plan.versions : A.preview ? [A.planModel.preview(sys)].filter(Boolean) : []];
+    if (page === 'synthetic-data') return ['dataset','Synthetic Data',sys.syntheticData?.versions?.length ? sys.syntheticData.versions : A.preview ? [A.syntheticData.preview(sys)].filter(Boolean) : []];
+    if (page === 'plan') return ['plan','Build Plan',sys.plan?.versions?.length ? sys.plan.versions : A.preview ? [A.planModel.preview(sys)].filter(Boolean) : []];
     if (page === 'build') return ['build','Build',withCurrent(sys.build?.localHistory,sys.build?.localRun || A.deliveryBuild.sample(sys)?.run)];
     if (page === 'test') {
-      if (view === 'uat-responses') return null; // Upload history has its own report selector.
       if (view === 'handover') {
         var approvals = list(sys.handover?.approvals);
-        var draft = !sys.handover?.approval && (sys.deliveryFinal?.finishedAt || A.deliveryBuild.sample(sys)?.final?.finishedAt);
-        return ['handover','Handover pack',withCurrent(approvals,draft ? {} : null)];
+        var draft = !A.workflow.currentHandoverApproval(sys) && (sys.deliveryFinal?.finishedAt || A.deliveryBuild.sample(sys)?.final?.finishedAt);
+        return ['handover','Business Sign-Off',withCurrent(approvals,draft ? {} : null)];
       }
       return ['test','Application testing',withCurrent(sys.deliveryFinalHistory,sys.deliveryFinal || A.deliveryBuild.sample(sys)?.final)];
     }
@@ -100,7 +99,7 @@
     if (key === 'plan') return rows(record.tasks,t=>[t.id,t.title].filter(Boolean).join(' · '),t=>t.implementation?.scope || t.description);
     if (key === 'build') return rows(record.tasks,t=>[t.id,t.title].filter(Boolean).join(' · '),t=>[t.status,list(t.checks).map(c=>c.name+' · '+c.status).join('\n')].filter(Boolean).join('\n'));
     if (key === 'test') return rows(record.results,t=>t.name,t=>[t.status,t.message].filter(Boolean).join(' · '));
-    if (key === 'handover') return [section('Handover approval',record.by ? 'Approved by ' + (A.person(record.by)?.name || record.by) : '')];
+    if (key === 'handover') return [section(record.reportId ? 'Business Sign-Off' : 'Handover approval',record.by ? (A.person(record.by)?.name || record.by) + (record.file ? ' · ' + record.file : '') : '')];
     return [];
   }
   function historical(data) { return !!(data && !data.native && data.active && data.active !== data.latest); }

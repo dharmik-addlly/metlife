@@ -1636,7 +1636,7 @@
   };
   actions['signoff-approve'] = function(ctx,el){
     var entry=signoffOptions[el.dataset.key];if(!entry||!entry.ready)return;
-    if(AIAE.preview||entry.opts.demo){var local=demoSignoffs[el.dataset.key]||(demoSignoffs[el.dataset.key]={signs:{}});toArr(entry.opts.signers).forEach(function(s){local.signs[s.id]=Date.now();});delete local.feedback;var stage=AIAE.stage((AIAE.registry.pages[ctx.pageKey]||{}).stage||ctx.pageKey);if(ctx.pageKey==='data'&&['mapping','flow'].indexOf(ctx.view)>=0)ctx.nav.setView(ctx.view==='mapping'?'flow':'model');else ui.advanceAfterApproval(ctx,stage&&stage.gate);ctx.rerender();return;}
+    if(AIAE.preview||entry.opts.demo){var local=demoSignoffs[el.dataset.key]||(demoSignoffs[el.dataset.key]={signs:{}});toArr(entry.opts.signers).forEach(function(s){local.signs[s.id]=Date.now();});delete local.feedback;var stage=AIAE.stage((AIAE.registry.pages[ctx.pageKey]||{}).stage||ctx.pageKey);if(ctx.pageKey==='data'&&ctx.view==='mapping')ctx.nav.setView('model');else ui.finishApproval(ctx,ctx.pageKey==='data'&&ctx.view==='model'?'model':stage&&stage.gate);ctx.rerender();return;}
     var signer=toArr(entry.opts.signers).find(function(s){return !s.approved&&s.action;});if(signer)AIAE.runAction(signer.action,{dataset:signer.data||{}});
   };
 
@@ -1764,19 +1764,32 @@
       else ui.toast({ tone: 'success', title: def.label + ' approved', text: nexts[0] || 'Your approval is recorded with Version ' + version + '.' });
       if (AIAE.bus) AIAE.bus.emit('gate:approved', { sysId: ctx.sys && ctx.sys.id, gate: key });
       if (typeof o.afterApprove === 'function') o.afterApprove(ctx, res);
-      if(res.approved)ui.advanceAfterApproval(ctx,key);
+      if(res.approved)ui.finishApproval(ctx,key);
       return true;
     }
     return Promise.resolve(recordApproval(''));
   }
-  ui.advanceAfterApproval = function(ctx,gateKey) {
+  var approvalDestinations = {
+    context: ['requirements', 'review'], requirements: ['data', 'mapping'],
+    model: ['design', 'architecture'], design: ['data', 'flow'], data: ['cases', 'cases'],
+    testCases: ['synthetic-data', 'data'], synthetic: ['interactive-prototype', 'prototype'],
+    preview: ['plan', 'plan'], plan: ['build', 'build'],
+    uatRelease: ['test', 'handover']
+  };
+  ui.finishApproval = function(ctx,gateKey) {
     if (AIAE.preview && AIAE.tour && AIAE.tour.afterApproval(gateKey)) return;
-    var targets={context:['requirements','review'],repoBaseline:['requirements','review'],requirements:['data','sources'],data:['design','architecture'],design:['cases','cases'],testCases:['interactive-prototype','prototype'],preview:['synthetic-data','data'],synthetic:['plan','plan'],plan:['build','build'],uatRelease:['test','handover']};
-    var target=targets[gateKey];if(!target)return;
-    if(gateKey==='repoBaseline'&&ui.sheet)ui.sheet.close();
-    var stage=AIAE.stageByPage(target[0]);
-    ui.showStageLoading({title:'Opening '+(stage?AIAE.stageLabel(stage,ctx.sys.market):'the next step'),body:'Getting the next view ready…'});
-    ctx.nav.go(target[0],{sys:ctx.sys.id,view:target[1]});
+    var next = AIAE.preview && gateKey === 'repoBaseline' ? ['requirements', 'review'] : approvalDestinations[gateKey];
+    if (next) {
+      var access = AIAE.workspaceAccess;
+      var stage = access && access.stageFor(next[0]);
+      if (AIAE.preview || !stage || access.canView(ctx, stage, next[1])) {
+        if (!AIAE.preview && ctx.pageKey === next[0]) ctx.nav.setView(next[1], { stageVersion: null });
+        else ctx.nav.go(next[0], { sys: ctx.sys.id, view: next[1] });
+        return;
+      }
+    }
+    if (gateKey === 'repoBaseline' && ui.sheet) ui.sheet.close();
+    ctx.rerender();
   };
   ui.approveVersion = function(ctx,gateKey,version){
     var result,lc=AIAE.lifecycle;
@@ -1785,7 +1798,7 @@
         var roles=AIAE.prototypeApprovalsOpen?lc.pendingRoles(sys,gateKey):[lc.canApprove(sys,gateKey,ctx.user).role];
         roles.every(function(role){var opts={by:ctx.user&&ctx.user.id,role:role};opts[gateKey==='requirements'?'requirementsVersion':'casesVersion']=version;result=lc.approve(sys,gateKey,opts);return result.ok;});
       });
-      ui.toast({tone:result&&result.ok?'success':'warning',text:result&&result.ok?'Approval recorded for this version.':result&&result.reason||'Select the current version.'});if(result&&result.approved)ui.advanceAfterApproval(ctx,gateKey);else ctx.rerender();return !!(result&&result.ok);
+      ui.toast({tone:result&&result.ok?'success':'warning',text:result&&result.ok?'Approval recorded for this version.':result&&result.reason||'Select the current version.'});if(result&&result.approved)ui.finishApproval(ctx,gateKey);else ctx.rerender();return !!(result&&result.ok);
     });
   };
   ui.approveGate = function (ctx, key) { return approveFlow(getCtx(ctx), key); };
@@ -1840,7 +1853,7 @@
     var topic=opts.topic||def.label||stageLabel(ctx,stage),g=gateState(ctx,gateKey);
     var document={title:topic,stage:stage,targetId:opts.targetId||null,version:opts.version||g.version||ctx.sys.revision&&ctx.sys.revision.working||1,href:opts.href||location.pathname.split('/').pop()+location.search+location.hash};
     if(ui.sheet)ui.sheet.close();
-    if(AIAE.shell&&AIAE.shell.openAsk){AIAE.shell.openAsk(true,{mode:'request-changes',gate:gateKey,stage:stage,title:opts.title||'Request changes',topic:topic,document:document,placeholder:opts.placeholder||'Add a clear owner and next action for unresolved items.',initialMessage:opts.initialMessage||'Describe the changes you would like in '+topic+'. Your request stays linked to this document.',chips:opts.chips||[],previewMessages:opts.previewMessages,taskDetails:opts.taskDetails,detailsTitle:opts.detailsTitle,detailsReadOnly:opts.detailsReadOnly,detailsOpener:opts.detailsOpener,onDetailsClose:opts.onDetailsClose,openConversation:opts.openConversation,onRequest:opts.onRequest,onRecorded:opts.onRecorded});return {close:function(){AIAE.shell.openAsk(false);}};}
+    if(AIAE.shell&&AIAE.shell.openAsk){AIAE.shell.openAsk(true,{mode:'request-changes',gate:gateKey,stage:stage,title:opts.title||'Request changes',topic:topic,document:document,placeholder:opts.placeholder||'Add a clear owner and next action for unresolved items.',initialMessage:opts.initialMessage||'Describe the changes you would like in '+topic+'. Your request stays linked to this document.',chips:opts.chips||[],previewMessages:opts.previewMessages,taskDetails:opts.taskDetails,detailsTitle:opts.detailsTitle,detailsReadOnly:opts.detailsReadOnly,detailsSecondaryAction:opts.detailsSecondaryAction,detailsOpener:opts.detailsOpener,onDetailsClose:opts.onDetailsClose,openConversation:opts.openConversation,onRequest:opts.onRequest,onRecorded:opts.onRecorded});return {close:function(){AIAE.shell.openAsk(false);}};}
   };
 
   /* Repository baseline: local evidence, numbered project versions and exact named decisions. */
@@ -1997,7 +2010,7 @@
       }
     });
     ui.toast(result && result.ok ? { tone:'success', title:result.approved ? 'Repository baseline verified' : 'Sign-off recorded', text:result.approved ? 'Use Continue to Requirements when ready.' : 'Waiting for the remaining named reviewer.' } : { tone:'warning', title:'Sign-off not recorded', text:result && result.reason || 'Review the current baseline evidence and assigned role.' });
-    if(result&&result.approved)ui.advanceAfterApproval(ctx,'repoBaseline');else refreshBaselineSheet();
+    if(result&&result.approved)ui.finishApproval(ctx,'repoBaseline');else refreshBaselineSheet();
   };
   actions['baseline-request-review'] = function (ctx) { ctx = getCtx(ctx); var v = baselineLatest(ctx.sys); if (!v || !ctx.user || !ctx.user.id) return; ui.mutateSys(ctx, 'Request repository baseline review', function (sys) { sys.repo.baselineReviewRequest = { version:v.number, by:ctx.user.id, to:{ prReviewer:baselineActor(sys,'prReviewer'), techLead:baselineActor(sys,'techLead') }, at:Date.now() }; }); ui.toast({ tone:'info', text:'Review request recorded locally. No sign-off was added.' }); refreshBaselineSheet(); };
   actions['baseline-request-changes'] = function (ctx) { ui.requestChangesSheet(getCtx(ctx),'repoBaseline',{topic:'Repository baseline',version:(baselineSelected(ctx.sys)||{}).number}); };

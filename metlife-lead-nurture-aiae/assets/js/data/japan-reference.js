@@ -295,7 +295,7 @@
       codeAreas: i === 11 ? ['frontend/src/pages/', 'frontend/src/components/', 'frontend/src/services/'] : i >= 12 ? ['tests/', 'docs/', 'handover/'] : ['backend/core/v1/services/', 'backend/model/database/v1/', 'backend/tests/'] };
   });
   plan.deliverables = [
-    { id: 'del-system', icon: 'server', title: 'Application and test data', body: 'Implemented release with generated or uploaded test records validated against the ER model. Production connections require their own access and deployment.', when: 'Build' },
+    { id: 'del-system', icon: 'server', title: 'Application and test data', body: 'Implemented release with synthetic test records validated against the ER model. Production connections require their own access and deployment.', when: 'Build' },
     { id: 'del-code', icon: 'git-branch', title: 'Source repository', body: 'Frontend and backend source, dependency manifests, configuration examples and installation instructions.', when: 'Handover' },
     { id: 'del-evidence', icon: 'shield-check', title: 'Tests and business UAT', body: 'Case-level results and evidence for the tested version, plus a business UAT sheet awaiting actual user execution.', when: 'Application Testing & Handover' }
   ];

@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   var A=window.AIAE,h=A.util.html,B=A.deliveryBuild,E=A.deliveryArtifacts,scheduled=null;
-  function heading(ctx,title,sub,actions){return h`<header class="delivery-heading" data-tour="test-page-intro"><div><h1 id="s-page-title">${title}</h1>${ctx.view==='final'||ctx.view==='handover'?'':h`<p>${sub}</p>`}</div><div class="delivery-actions">${actions||''}</div></header>${A.preview?h`<p class="delivery-demo-note" role="note">Sample tour state · Results and decisions are illustrative and are not saved execution evidence.</p>`:''}`;}
-  function guard(ctx){return B.complete(ctx.sys)?'':h`<section class="delivery-empty"><h2>Complete all Build tasks first</h2><p>Every task must pass its checks before application testing.</p>${ctx.ui.button({label:'Open Build',href:ctx.nav.href('build',{sys:ctx.sys.id,view:'build'}),variant:'primary'})}</section>`;}
+  function sampleNote(){return A.preview?h`<p class="delivery-demo-note" role="note">Sample tour state · Results and decisions are illustrative and are not saved execution evidence.</p>`:'';}
+  function guard(ctx){return B.complete(ctx.sys)?'':h`<section class="delivery-empty"><h2>Complete all Build tasks first</h2><p>Every task must pass its checks before application testing.</p></section>`;}
   function record(sys){var demo=B.sample(sys);if(demo)return demo.final;var r=B.current(sys),f=sys.deliveryFinal;return r&&f&&f.buildId===r.id&&f.sourceHash===r.sourceHash&&f.basis===r.basis?f:null;}
   function status(ctx,value){return h`<span class="delivery-status" data-status="${value==='passed'?'completed':value==='failed'?'failed':value==='in-progress'?'in-progress':'not-started'}">${ctx.ui.icon(value==='passed'?'check-circle':value==='failed'?'x-circle':'clock',{size:14})}${value==='passed'?'Passed':value==='failed'?'Failed':value==='in-progress'?'In progress':value==='blocked'?'Blocked':'Not run'}</span>`;}
   function duration(ms){return typeof ms==='number'?(ms<1?'<1 ms':Math.round(ms)+' ms'):'—';}
@@ -30,7 +30,7 @@
         var emptyTitle=all.length?'No matching results':'No results in this suite yet';
         var emptyHelp=all.length?'Clear the filters to see all results.':suite.value==='cases'?'Approved business cases will appear here.':'Results appear when checks have run.';
         suite.options[0].textContent='Final regression ('+(suite.value==='final'?all.length:rows(project,'final').length)+')';
-        el.querySelector('[data-result-note]').textContent=A.preview&&suite.value!=='cases'?'Sample browser-prototype assertions. These tour snapshots are not saved execution or production evidence.':suite.value==='cases'?(all.some(function(c){return !!c.outcome;})?'Business UAT results are from uploaded sheets. They are separate from the automated checks.':'There are no recorded UAT results for this delivery. Use the UAT responses tab to upload the completed Business UAT sheet.'):suite.value==='tasks'?'Results from each Build task. Final regression reruns these checks together with the end-to-end checks.':'Actual browser-prototype assertions. The reference React/Python application, external services and production CI were not executed.';
+        el.querySelector('[data-result-note]').textContent=A.preview&&suite.value!=='cases'?'Sample browser-prototype assertions. These tour snapshots are not saved execution or production evidence.':suite.value==='cases'?(all.some(function(c){return !!c.outcome;})?'Business UAT results are from uploaded sheets. They are separate from the automated checks.':'There are no recorded UAT results for this delivery. Open Business Sign-Off to upload the completed Business UAT sheet.'):suite.value==='tasks'?'Results from each Build task. Final regression reruns these checks together with the end-to-end checks.':'Actual browser-prototype assertions. The reference React/Python application, external services and production CI were not executed.';
         var pageGroups=new Map();
         grouped.slice(offset,end).forEach(function(item){if(!pageGroups.has(item.group))pageGroups.set(item.group,[]);pageGroups.get(item.group).push(item.row);});
         Array.from(table.tBodies).forEach(function(body){body.remove();});
@@ -51,20 +51,30 @@
     var completed=checks.filter(function(c){return c.status!=='in-progress';}).length;
     return completed+' of '+checks.length+' checks complete.';
   }
+  function finalActions(ctx){
+    var f=record(ctx.sys);
+    return B.complete(ctx.sys)&&f&&f.status!=='running'?ctx.ui.button({label:B.finalPassed(ctx.sys)?'Run tests again':'Retry final tests',action:'delivery-final-run',variant:'secondary',icon:'refresh',disabled:A.preview}):'';
+  }
+  function evidenceActions(ctx){
+    var f=record(ctx.sys);
+    return h`${ctx.ui.button({label:'Back to application testing',href:ctx.nav.href('test',{sys:ctx.sys.id,view:'final'}),variant:'secondary'})}${f&&f.status!=='running'?ctx.ui.button({label:'Export evidence',action:'delivery-evidence-download',variant:'secondary',icon:'download',disabled:A.preview}):''}`;
+  }
+  function handoverActions(ctx){
+    return E.handoverAvailable(ctx.sys)?ctx.ui.button({label:'Download complete ZIP',action:'delivery-zip-download',variant:'secondary',icon:'download',disabled:A.preview,disabledReason:A.preview?'Open saved work to export approved artifacts.':null}):'';
+  }
   function final(ctx){
     var f=record(ctx.sys),ready=B.complete(ctx.sys),running=!f||f.status==='running',pass=B.finalPassed(ctx.sys);
-    var rerun=ready&&!running?ctx.ui.button({label:pass?'Run tests again':'Retry final tests',action:'delivery-final-run',variant:'secondary',icon:'refresh',disabled:A.preview}):'';
     var title=running?'Testing in progress':pass?'Final prototype tests passed':'Tests need attention';
     var summary=running?progressText(f?f.results:[]):pass?f.results.length+' of '+f.results.length+' checks passed.':f.error||'Review the failed checks below, fix the affected task and retry.';
     var approved=pass&&!A.preview&&ctx.sys.gates.uatRelease.status==='approved';
-    return h`<div class="delivery-page delivery-testing">${heading(ctx,'Application testing','Testing starts automatically when every Build task has passed.',rerun)}${guard(ctx)}${ready?h`
+    return h`<div class="delivery-page delivery-testing">${sampleNote()}${guard(ctx)}${ready?h`
       <section class="delivery-test-banner" data-tour="final-testing" data-state="${running?'running':pass?'passed':'failed'}" role="status">
         <span class="delivery-test-banner-icon">${running?ctx.ui.spinner():ctx.ui.icon(pass?'check-circle':'x-circle',{size:24})}</span>
         <div><h2>${title}</h2><p data-test-progress>${summary}</p></div>
         ${pass?ctx.ui.button({label:'Export evidence',action:'delivery-evidence-download',variant:'primary',icon:'download',disabled:A.preview,disabledReason:A.preview?'Open saved work to export test evidence.':null}):''}
       </section>
       ${stats(ctx,ctx.sys)}${explorer(ctx)}
-      <footer class="delivery-decision c-review-footer" data-tour="test-review">${approved?ctx.ui.button({label:'Open handover pack',href:ctx.nav.href('test',{sys:ctx.sys.id,view:'handover'}),variant:'primary',iconRight:'arrow-right'}):ctx.ui.button({label:'Approve',action:'delivery-evidence-approve',variant:'approve',disabled:!pass||A.preview,disabledReason:!pass?'All tests must pass before approval.':A.preview?'This tour is read-only.':null})}</footer>`:''}</div>`;
+      <footer class="delivery-decision c-review-footer" data-tour="test-review">${approved?h`<strong>Final test evidence approved</strong>`:ctx.ui.button({label:'Approve',action:'delivery-evidence-approve',variant:'approve',disabled:!pass||A.preview,disabledReason:!pass?'All tests must pass before approval.':A.preview?'This tour is read-only.':null})}</footer>`:''}</div>`;
   }
   A.bus.on('delivery:test-progress',function(id){
     var root=document.querySelector('.delivery-testing'),ctx=A.ctx();
@@ -77,10 +87,35 @@
     });
     root.querySelector('[data-result-explorer]').dispatchEvent(new Event('delivery-progress'));
   });
-  function evidence(ctx){var f=record(ctx.sys),ready=A.prototypeApprovalsOpen?!!f&&f.status!=='running':B.finalPassed(ctx.sys),approved=!A.preview&&ready&&ctx.sys.gates.uatRelease.status==='approved';return h`<div class="delivery-page">${heading(ctx,'Test evidence','See exactly what passed, what failed and what has not been run.',h`${ctx.ui.button({label:'Back to application testing',href:ctx.nav.href('test',{sys:ctx.sys.id,view:'final'}),variant:'secondary'})}${f&&f.status!=='running'?ctx.ui.button({label:'Export evidence',action:'delivery-evidence-download',variant:'secondary',icon:'download',disabled:A.preview}):''}`)}${!f||f.status==='running'?guard(ctx)||h`<section class="delivery-empty"><h2>${f?'Final tests are running':'Preparing test evidence'}</h2><p>Results become available when application testing finishes.</p>${ctx.ui.button({label:'Open application testing',href:ctx.nav.href('test',{sys:ctx.sys.id,view:'final'}),variant:'primary'})}</section>`:h`${stats(ctx,ctx.sys)}${explorer(ctx)}${executionRecord(ctx,f)}<div class="delivery-execution-scope"><span>Reference application & production CI ${status(ctx,'not-run')}</span><span>Business UAT ${A.uatResponses.recorded(ctx.sys).size?ctx.ui.tag({label:'Responses recorded'}):status(ctx,'not-run')}</span></div>${!ready?h`<footer class="delivery-next">${ctx.ui.button({label:'Retry final tests',action:'delivery-final-run',variant:'primary',disabled:A.preview,disabledReason:A.preview?'Execution is illustrated in this read-only tour.':null})}</footer>`:!approved?h`<footer class="delivery-decision c-review-footer" data-tour="test-review">${ctx.ui.button({label:'Request changes',action:'delivery-evidence-changes',variant:'secondary'})}${ctx.ui.button({label:'Approve',action:'delivery-evidence-approve',variant:'approve',disabled:A.preview,disabledReason:A.preview?'This tour is read-only. Approve evidence in saved work.':null})}</footer>`:h`<footer class="delivery-next">${ctx.ui.button({label:'Open handover pack',href:ctx.nav.href('test',{sys:ctx.sys.id,view:'handover'}),variant:'primary',iconRight:'arrow-right'})}</footer>`}`}</div>`;}
-  var artifacts=[['code','code','Prototype code and reference application','Inspect the current prototype and its executed checks. The earlier frontend/backend application is identified separately as reference.'],['documents','file-text','Project documents','Context, requirements, architecture, ER model, plan and approvals. Includes setup and operating notes and known limitations.'],['data','database','Approved test data','Preview the exact ER-based dataset used in the checks.'],['evidence','check-circle','Test evidence','Inspect every check, result and execution record.'],['prototype','grid','Interactive prototype','Explore the interactive Lead Management application.'],['uat','table','Business UAT sheet','Review acceptance cases and expected results. Actual results remain blank.']];
-  var artifactFormats={code:'ZIP',documents:'ZIP',data:'Excel',evidence:'Excel',prototype:'ZIP',uat:'CSV'};
-  function handover(ctx){var ready=E.handoverAvailable(ctx.sys),approved=A.workflow.currentHandoverApproval(ctx.sys);return h`<div class="delivery-page">${heading(ctx,'Handover','Preview the deliverables, then download the complete source and artifact pack.',ready?ctx.ui.button({label:'Download complete ZIP',action:'delivery-zip-download',variant:'primary',icon:'download',disabled:A.preview,disabledReason:A.preview?'Open saved work to export approved artifacts.':null}):'')}${!ready?h`<section class="delivery-empty"><h2>Approve the test evidence first</h2>${ctx.ui.button({label:'Review evidence',href:ctx.nav.href('test',{sys:ctx.sys.id,view:'evidence'}),variant:'primary'})}</section>`:h`<div class="delivery-artifacts" data-tour="handover-package">${artifacts.filter(function(item){return A.tour.allowsArtifact(item[0],ctx);}).map(function(item){var keys={code:'handover-code',documents:'handover-documents',data:'handover-data',evidence:'handover-evidence',prototype:'handover-prototype',uat:'handover-uat'};return h`<article data-tour="${keys[item[0]]}"><span class="delivery-artifact-icon">${ctx.ui.icon(item[1],{size:21})}</span><h2>${item[2]}</h2><p>${item[3]}</p><footer>${ctx.ui.button({label:'Preview',ariaLabel:'Preview '+item[2],icon:'eye',action:'delivery-artifact-preview',data:{kind:item[0]},variant:'secondary',size:'sm'})}${ctx.ui.button({label:(A.preview?'Download sample ':'Download ')+artifactFormats[item[0]],ariaLabel:'Download '+item[2],action:'delivery-artifact-download',data:{kind:item[0]},variant:'tertiary',size:'sm',icon:'download'})}</footer></article>`;})}</div>${!approved?h`<footer class="delivery-decision c-review-footer" data-tour="handover-decision">${ctx.ui.button({label:'Approve handover',action:'delivery-handover-approve',variant:'approve',disabled:A.preview,disabledReason:A.preview?'This tour is read-only. Approve handover in saved work.':null})}</footer>`:h`<p class="delivery-approved">${ctx.ui.icon('check-circle',{size:17})} Handover approved</p>`}`}</div>`;}
+  function evidence(ctx){var f=record(ctx.sys),ready=A.prototypeApprovalsOpen?!!f&&f.status!=='running':B.finalPassed(ctx.sys),approved=!A.preview&&ready&&ctx.sys.gates.uatRelease.status==='approved';return h`<div class="delivery-page">${sampleNote()}${!f||f.status==='running'?guard(ctx)||h`<section class="delivery-empty"><h2>${f?'Final tests are running':'Preparing test evidence'}</h2><p>Results become available when application testing finishes.</p>${ctx.ui.button({label:'Open application testing',href:ctx.nav.href('test',{sys:ctx.sys.id,view:'final'}),variant:'primary'})}</section>`:h`${stats(ctx,ctx.sys)}${explorer(ctx)}${executionRecord(ctx,f)}<div class="delivery-execution-scope"><span>Reference application & production CI ${status(ctx,'not-run')}</span><span>Business UAT ${A.uatResponses.recorded(ctx.sys).size?ctx.ui.tag({label:'Responses recorded'}):status(ctx,'not-run')}</span></div>${!ready?h`<footer class="delivery-next">${ctx.ui.button({label:'Retry final tests',action:'delivery-final-run',variant:'primary',disabled:A.preview,disabledReason:A.preview?'Execution is illustrated in this read-only tour.':null})}</footer>`:!approved?h`<footer class="delivery-decision c-review-footer" data-tour="test-review">${ctx.ui.button({label:'Request changes',action:'delivery-evidence-changes',variant:'secondary'})}${ctx.ui.button({label:'Approve',action:'delivery-evidence-approve',variant:'approve',disabled:A.preview,disabledReason:A.preview?'This tour is read-only. Approve evidence in saved work.':null})}</footer>`:h`<p class="delivery-approved">Final test evidence approved</p>`}`}</div>`;}
+  var artifacts=[
+    ['code','code','Prototype code and reference application','ZIP'],
+    ['documents','file-text','Project documents','ZIP'],
+    ['data','database','Approved test data','Excel'],
+    ['evidence','check-circle','Test evidence','Excel'],
+    ['prototype','grid','Interactive prototype','ZIP']
+  ];
+  function handover(ctx){
+    var ready=E.handoverAvailable(ctx.sys) && (A.preview || ctx.sys.gates.uatRelease.status==='approved');
+    var items=artifacts.filter(function(item){return A.tour.allowsArtifact(item[0],ctx);});
+    return h`<div class="delivery-page uat-responses-page">
+      ${sampleNote()}
+      ${!ready?h`<section class="delivery-empty"><h2>Approve application testing first</h2>
+        <p>The Business UAT sheet and handover files will be available after approval.</p>
+        ${ctx.ui.button({label:'Review application testing',href:ctx.nav.href('test',{sys:ctx.sys.id,view:'final'}),variant:'primary'})}</section>`:''}
+      ${uat.render(ctx,ready)}
+      ${ready?h`<details class="handover-files" ${A.preview?A.util.raw('open'):''}>
+        <summary>Handover files</summary>
+        <ul>${items.map(function(item){return h`<li data-tour="handover-${item[0]}">
+          <span>${ctx.ui.icon(item[1],{size:18})}${item[2]}</span>
+          <div>${ctx.ui.button({label:'Preview',ariaLabel:'Preview '+item[2],icon:'eye',action:'delivery-artifact-preview',data:{kind:item[0]},variant:'secondary',size:'sm'})}
+          ${ctx.ui.button({label:(A.preview?'Download sample ':'Download ')+item[3],ariaLabel:'Download '+item[2],action:'delivery-artifact-download',data:{kind:item[0]},variant:'tertiary',size:'sm',icon:'download'})}</div>
+        </li>`;})}</ul>
+        ${handoverActions(ctx)}
+      </details>`:''}
+      ${ready?uat.decision(ctx):''}
+    </div>`;
+  }
   function mount(ctx,root){
     mountExplorer(ctx,root);
     var f=record(ctx.sys);if(ctx.view!=='final'||A.preview||!ctx.user||!B.complete(ctx.sys)||B.active(ctx.sys)||f&&f.status!=='running'||scheduled===ctx.sys.id)return;
@@ -118,19 +153,19 @@
         }
       });
     }
-    var uat=kind==='uat',v=A.preview?B.sample(ctx.sys).dataset:A.syntheticData.current(ctx.sys),schema=A.syntheticData.schema(ctx.sys),tables=uat?[{id:'uat',label:'Business UAT',fields:['testCase','requirement','scenario','preconditions','steps','inputs','expected','actual','result','tester','testedAt','notes'].map(function(id){return {id:id};})}]:schema.tables,values=uat?{uat:A.workflow.handover(ctx.sys).businessUat}:v.tables;
-    return ctx.ui.modal.open({title:uat?'Business UAT sheet':'Approved test data',description:uat?'Actual results, tester and sign-off remain blank until business testing is performed.':'Dataset v'+v.id+' · Exact records used by the prototype checks.',size:'lg',width:1200,className:A.preview?'delivery-preview-modal is-tour-preview':'delivery-preview-modal',secondary:'Close',body:h`<label class="delivery-preview-picker">${uat?'Sheet':'ER table'}<select class="c-select" data-preview-table>${tables.map(function(t){return h`<option value="${t.id}">${t.label} (${(values[t.id]||[]).length} records)</option>`;})}</select></label><div class="c-table-wrap delivery-preview-table" tabindex="0" role="region" aria-label="${uat?'Business UAT sheet':'Approved dataset'}"><table class="c-table" data-preview-grid></table></div><footer class="delivery-result-pagination"><span role="status" data-preview-count></span><div><button type="button" class="c-btn c-btn--secondary c-btn--sm" data-handled="true" data-preview-prev>Previous</button><button type="button" class="c-btn c-btn--secondary c-btn--sm" data-handled="true" data-preview-next>Next</button></div></footer>`,onOpen:function(el){var picker=el.querySelector('[data-preview-table]'),offset=0;function paint(){var t=tables.find(function(t){return t.id===picker.value;}),data=values[t.id]||[],end=Math.min(offset+10,data.length);el.querySelector('[data-preview-grid]').innerHTML=String(h`<caption class="sr-only">${t.label}</caption><thead><tr><th scope="col">Row</th>${t.fields.map(function(f){return h`<th scope="col">${f.id}</th>`;})}</tr></thead><tbody>${data.slice(offset,end).map(function(row,i){return h`<tr><th scope="row">${offset+i+1}</th>${t.fields.map(function(f){var value=row[f.id];return h`<td>${value==null||value===''?'—':typeof value==='object'?JSON.stringify(value):String(value)}</td>`;})}</tr>`;})}</tbody>`);el.querySelector('[data-preview-count]').textContent=(data.length?offset+1:0)+'–'+end+' of '+data.length+' records';el.querySelector('[data-preview-prev]').disabled=offset===0;el.querySelector('[data-preview-next]').disabled=end>=data.length;}picker.addEventListener('change',function(){offset=0;paint();});el.querySelector('[data-preview-prev]').addEventListener('click',function(){offset=Math.max(0,offset-10);paint();});el.querySelector('[data-preview-next]').addEventListener('click',function(){offset+=10;paint();});paint();}});
+    var uat=kind==='uat',v=A.preview?B.sample(ctx.sys).dataset:A.syntheticData.current(ctx.sys),schema=A.syntheticData.schema(ctx.sys),tables=uat?[{id:'uat',label:'Business UAT',fields:['testCase','requirement','scenario','preconditions','steps','inputs','expected','actual','result','tester','testedAt','notes'].map(function(id){return {id:id};})}]:schema.tables,values=uat?{uat:A.workflow.businessUat(ctx.sys)}:v.tables;
+    return ctx.ui.modal.open({title:uat?'Business UAT sheet':'Approved test data',description:uat?'Download the sheet and enter your results for each test case.':'Dataset v'+v.id+' · Exact records used by the prototype checks.',size:'lg',width:1200,className:A.preview?'delivery-preview-modal is-tour-preview':'delivery-preview-modal',secondary:'Close',body:h`<label class="delivery-preview-picker">${uat?'Sheet':'ER table'}<select class="c-select" data-preview-table>${tables.map(function(t){return h`<option value="${t.id}">${t.label} (${(values[t.id]||[]).length} records)</option>`;})}</select></label><div class="c-table-wrap delivery-preview-table" tabindex="0" role="region" aria-label="${uat?'Business UAT sheet':'Approved dataset'}"><table class="c-table" data-preview-grid></table></div><footer class="delivery-result-pagination"><span role="status" data-preview-count></span><div><button type="button" class="c-btn c-btn--secondary c-btn--sm" data-handled="true" data-preview-prev>Previous</button><button type="button" class="c-btn c-btn--secondary c-btn--sm" data-handled="true" data-preview-next>Next</button></div></footer>`,onOpen:function(el){var picker=el.querySelector('[data-preview-table]'),offset=0;function paint(){var t=tables.find(function(t){return t.id===picker.value;}),data=values[t.id]||[],end=Math.min(offset+10,data.length);el.querySelector('[data-preview-grid]').innerHTML=String(h`<caption class="sr-only">${t.label}</caption><thead><tr><th scope="col">Row</th>${t.fields.map(function(f){return h`<th scope="col">${f.id}</th>`;})}</tr></thead><tbody>${data.slice(offset,end).map(function(row,i){return h`<tr><th scope="row">${offset+i+1}</th>${t.fields.map(function(f){var value=row[f.id];return h`<td>${value==null||value===''?'—':typeof value==='object'?JSON.stringify(value):String(value)}</td>`;})}</tr>`;})}</tbody>`);el.querySelector('[data-preview-count]').textContent=(data.length?offset+1:0)+'–'+end+' of '+data.length+' records';el.querySelector('[data-preview-prev]').disabled=offset===0;el.querySelector('[data-preview-next]').disabled=end>=data.length;}picker.addEventListener('change',function(){offset=0;paint();});el.querySelector('[data-preview-prev]').addEventListener('click',function(){offset=Math.max(0,offset-10);paint();});el.querySelector('[data-preview-next]').addEventListener('click',function(){offset+=10;paint();});paint();}});
   }
   async function downloadArtifact(ctx,el){
     var kind=el.dataset.kind,sys=ctx.sys;
-    if(!artifactFormats[kind]||!A.tour.allowsArtifact(kind,ctx)||!E.handoverAvailable(sys))return;
+    if(!(kind==='uat'||artifacts.some(function(item){return item[0]===kind;}))||!A.tour.allowsArtifact(kind,ctx)||!E.handoverAvailable(sys))return;
     var demo=B.sample(sys),prefix=demo?'sample-':'';
     try{
       if(kind==='code'||kind==='prototype'){
         ctx.ui.toast({tone:'info',text:'Preparing the ZIP file...'});
         E.download(prefix+sys.id+'-'+kind+'.zip',await E.zip(sys,kind));
       }else if(kind==='uat'){
-        E.download(prefix+'business-uat.csv',E.uatCSV(A.workflow.handover(sys).businessUat),'text/csv;charset=utf-8');
+        E.download(prefix+'business-uat.csv',E.uatCSV(A.workflow.businessUat(sys)),'text/csv;charset=utf-8');
       }else if(kind==='evidence'){
         downloadEvidence(ctx);
       }else if(kind==='data'){
@@ -151,13 +186,40 @@
     'delivery-result-detail':detail,
     'delivery-artifact-preview':function(ctx,el){return preview(ctx,el.dataset.kind);},
     'delivery-evidence-changes':function(ctx){ctx.ui.requestChangesSheet(ctx,'uatRelease',{stage:'test',topic:'Final application test evidence',version:(B.current(ctx.sys)||{}).id});},
-    'delivery-evidence-approve':function(ctx){if(A.preview)return;var result;A.store.commit('Approve actual prototype evidence',function(st){result=B.approveEvidence(st.systems[ctx.sys.id],ctx.user.id);});if(result.ok)ctx.nav.go('test',{sys:ctx.sys.id,view:'handover'});else ctx.ui.toast({tone:'warning',text:result.reason});ctx.rerender();},
-    'delivery-handover-approve':async function(ctx){if(A.preview)return;try{await A.deliveryCode.sources();}catch(error){ctx.ui.toast({tone:'warning',text:error.message});return;}var result;A.store.commit('Approve available handover artifacts',function(st){result=A.workflow.approveHandover(st.systems[ctx.sys.id],ctx.user.id);});ctx.ui.toast({tone:result.ok?'success':'warning',text:result.ok?'Handover approved.':result.reason});ctx.rerender();},
+    'delivery-evidence-approve':function(ctx){
+      if(A.preview||!ctx.user)return;
+      var result;
+      A.store.commit('Approve actual prototype evidence',function(st){result=B.approveEvidence(st.systems[ctx.sys.id],ctx.user.id);});
+      ctx.ui.toast({tone:result.ok?'success':'warning',text:result.ok?'Evidence approved.':result.reason});
+      if(result.ok)ctx.ui.finishApproval(ctx,'uatRelease');else ctx.rerender();
+    },
     'delivery-code-open':function(ctx){return A.deliveryCode.open(ctx);},
     'delivery-evidence-download':function(ctx){if(!A.preview)downloadEvidence(ctx);},
     'delivery-artifact-download':downloadArtifact,
     'delivery-zip-download':async function(ctx){if(A.preview)return;ctx.ui.toast({tone:'info',text:'Preparing the complete artifact ZIP…'});try{var blob=await E.zip(ctx.sys);E.download(ctx.sys.id+'-handover.zip',blob);}catch(error){ctx.ui.toast({tone:'warning',text:error.message});}}
   };
   var uat=A.uatResponsesView;
-  A.page('test',{stage:'test',requiresSystem:true,header:false,compactHead:false,coach:false,views:{final:{stageDescription:function(){return 'Testing starts automatically when every Build task has passed.';},render:final,mount:mount,update:mount,status:function(ctx){return B.finalPassed(ctx.sys)?'done':'current';}},evidence:{tab:false,tabParent:'final',render:evidence,mount:mount,update:mount,status:function(ctx){return B.finalPassed(ctx.sys)&&ctx.sys.gates.uatRelease.status==='approved'?'done':'available';}},handover:{stageDescription:function(){return 'Preview the deliverables, then download the complete source and artifact pack.';},render:handover,status:function(ctx){return A.workflow.currentHandoverApproval(ctx.sys)?'done':'available';}},'uat-responses':{render:uat.render,stageLock:false,status:function(){return 'available';}}},defaultView:function(){return 'final';},actions:Object.assign(actions,uat.actions),forms:uat.forms});
+  A.page('test',{
+    // Application testing and Business Sign-Off belong to separate lifecycle groups.
+    stage:'test',requiresSystem:true,tabs:false,header:false,compactHead:false,coach:false,
+    views:{
+      final:{
+        stageDescription:function(){return 'Once Build passes, AIAE runs automated checks on the lead workflows in the prototype. Review the results before handover.';},
+        stageIntroTour:'test-page-intro',headerActions:finalActions,render:final,mount:mount,update:mount,
+        status:function(ctx){return B.finalPassed(ctx.sys)?'done':'current';}
+      },
+      evidence:{
+        tab:false,tabParent:'final',
+        stageDescription:function(){return 'See exactly what passed, what failed and what has not been run.';},
+        stageIntroTour:'test-page-intro',headerActions:evidenceActions,render:evidence,mount:mount,update:mount,
+        status:function(ctx){return B.finalPassed(ctx.sys)&&ctx.sys.gates.uatRelease.status==='approved'?'done':'available';}
+      },
+      handover:{
+        stageDescription:function(){return 'Complete business acceptance testing, review the results and sign off on this delivery.';},
+        stageIntroTour:'test-page-intro',render:handover,stageLock:false,
+        status:function(ctx){return A.workflow.currentHandoverApproval(ctx.sys)?'done':'available';}
+      }
+    },
+    defaultView:function(){return 'final';},actions:Object.assign(actions,uat.actions),forms:uat.forms
+  });
 })();

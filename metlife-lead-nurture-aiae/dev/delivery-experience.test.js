@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
-const fixture="for(let i=0;i<200&&!window.AIAE?.booted;i++)await new Promise(r=>setTimeout(r,50));\nconst A=AIAE,B=A.deliveryBuild,M=A.planModel,S=A.syntheticData;\nA.preview=false;A.jobs.stopTimers();A.nav.go=(page,params)=>{window.deliveryTransition={page,params};};\nA.design.currentSignoff=()=>true;A.requirementsModel.currentCasesApproval=()=>true;A.workflow.currentPrototypeApproval=()=>true;A.dataDesignModel.currentModelApproval=()=>true;\nconst sys=()=>A.store.sys(A.ctx().sys.id);\nA.requirementsModel.ensureAuthentication(sys(),'u-aiko',true);\nconst fixtureCases={number:1,groups:sys().requirements.items.map(r=>({reqId:r.id,scenarios:[{title:r.title,cases:[{testId:'TC-'+r.id,applicability:'included',preconditions:'A sample lead exists',steps:['Follow the approved workflow'],inputs:'Synthetic sample',expected:r.acceptance}]}]}))};A.requirementsModel.latestCaseVersion=()=>fixtureCases;\nconst lib=A.dataDesignModel.lib(sys());\nconst model={id:1,basis:'isolated-er-fixture',fields:{},relations:{}};\nlib.entities.forEach(t=>(t.fields||[]).forEach(f=>model.fields[t.id+'.'+f.id]={ref:t.id+'.'+f.id,decision:'include',type:f.type,key:f.pk?'pk':f.fk?'fk':'none',references:f.fk||'',required:f.required?'yes':'no',nullable:f.pk||f.required?'no':'yes',unique:f.pk?'yes':'no'}));\nA.dataDesignModel.modelVersion=()=>model;\nA.store.commit('Isolated approved upstream fixtures',state=>{state.session.signedIn=true;state.session.userId='u-aiko';Object.values(sys().gates).forEach(g=>g.status='approved');sys().gates.code.status='ready';sys().gates.uatRelease.status='ready';sys().gates.golive.status='ready';});\nlet result=A.workflow.preparePrototype(sys());if(!result.ok)throw Error('prototype '+result.reason);\nresult=S.generate(sys());if(!result.ok)throw Error('generate '+result.reason);\nresult=S.validate(sys());if(!result.ok)throw Error('validate '+JSON.stringify(result));\nresult=S.approve(sys(),'u-aiko');if(!result.ok)throw Error('dataset approve '+result.reason);\nresult=M.prepare(sys());if(!result.ok)throw Error('plan '+result.reason);\nA.store.commit('Approve isolated plan',()=>{result=M.finish(sys(),M.options(sys()));});if(!result.ok)throw Error('plan approve '+result.reason);\nA.store.commit('Prepare build fixture',()=>{result=B.prepare(sys());});if(!result.ok)throw Error('build '+result.reason);\nA.rerender();\n";
+const fixture="for(let i=0;i<200&&!window.AIAE?.booted;i++)await new Promise(r=>setTimeout(r,50));\nconst A=AIAE,B=A.deliveryBuild,M=A.planModel,S=A.syntheticData;\nA.preview=false;A.jobs.stopTimers();A.nav.go=(page,params)=>{window.deliveryTransition={page,params};};\nA.design.currentSignoff=()=>true;A.requirementsModel.currentCasesApproval=()=>true;A.workflow.currentPrototypeApproval=()=>true;A.dataDesignModel.currentModelApproval=()=>true;\nconst sys=()=>A.store.sys(A.ctx().sys.id);\nA.requirementsModel.ensureAuthentication(sys(),'u-aiko',true);\nconst fixtureCases={number:1,groups:sys().requirements.items.map(r=>({reqId:r.id,scenarios:[{title:r.title,cases:[{testId:'TC-'+r.id,applicability:'included',preconditions:'A sample lead exists',steps:['Follow the approved workflow'],inputs:'Synthetic sample',expected:r.acceptance}]}]}))};A.requirementsModel.latestCaseVersion=()=>fixtureCases;\nconst lib=A.dataDesignModel.lib(sys());\nconst model={id:1,basis:'isolated-er-fixture',fields:{},relations:{}};\nlib.entities.forEach(t=>(t.fields||[]).forEach(f=>model.fields[t.id+'.'+f.id]={ref:t.id+'.'+f.id,decision:'include',type:f.type,key:f.pk?'pk':f.fk?'fk':'none',references:f.fk||'',required:f.required?'yes':'no',nullable:f.pk||f.required?'no':'yes',unique:f.pk?'yes':'no'}));\nA.dataDesignModel.modelVersion=()=>model;\nA.store.commit('Isolated approved upstream fixtures',state=>{state.session.signedIn=true;state.session.userId='u-aiko';Object.values(sys().gates).forEach(g=>g.status='approved');sys().gates.code.status='ready';sys().gates.uatRelease.status='ready';sys().gates.golive.status='ready';});\nlet result=S.generate(sys());if(!result.ok)throw Error('generate '+result.reason);\nresult=S.validate(sys());if(!result.ok)throw Error('validate '+JSON.stringify(result));\nresult=S.approve(sys(),'u-aiko');if(!result.ok)throw Error('dataset approve '+result.reason);\nresult=A.workflow.preparePrototype(sys());if(!result.ok)throw Error('prototype '+result.reason);\nresult=M.prepare(sys());if(!result.ok)throw Error('plan '+result.reason);\nA.store.commit('Approve isolated plan',()=>{result=M.finish(sys(),M.options(sys()));});if(!result.ok)throw Error('plan approve '+result.reason);\nA.store.commit('Prepare build fixture',()=>{result=B.prepare(sys());});if(!result.ok)throw Error('build '+result.reason);\nA.rerender();\n";
 function browser(body,{page='build',port=9610,width=1440,upstream=true,shots=false}={}){
  const expression='(async()=>{'+(upstream?fixture:'const A=AIAE;')+body+'})()';
  const args=['dev/smoke.js','--fresh','--port',String(port),'--width',String(width),'--height','1000','--wait','1800'];if(shots)args.push('--shots','/tmp/metlife-delivery-verified');args.push('--eval',expression,page+'.html?sys=jp-newsletter&view='+(page==='build'?'build':'final')+'&at=build.running&u=1&coach=0');
@@ -23,16 +23,16 @@ test('dependency scheduler runs independent workers in parallel; failures block 
  assert.ok(r.max>=2&&r.max<=3);assert.equal(r.sequence,true);assert.equal(r.states['T-04'],'in-progress');assert.equal(r.states['T-06'],'not-started');assert.equal(r.states['T-02'],'completed');assert.equal(r.failure,true);for(const key of ['incomplete','stale','finalPassed','approved','sourceInvalidatesFinal'])assert.equal(r[key],true,key);assert.ok(r.history>=2);
 });
 
-test('Build starts automatically, records actual results, and advances after every task passes',()=>{
+test('Build records actual results and starts regression without leaving the page',()=>{
  const r=browser(`
- for(let i=0;i<120&&!B.complete(sys());i++)await new Promise(r=>setTimeout(r,50));await new Promise(r=>setTimeout(r,120));
+ for(let i=0;i<220&&!sys().deliveryFinal?.finishedAt;i++)await new Promise(r=>setTimeout(r,50));
  const run=B.current(sys()),saved=JSON.parse(localStorage.getItem(A.store.key)).systems[sys().id];
  const features=[...document.querySelectorAll('.delivery-feature')];
  if(features.length<2||features.flatMap(el=>[...el.querySelectorAll('.delivery-task')]).length!==run.tasks.length)throw Error('Build feature grouping duplicated or hid a task');
  if(features.some(el=>!el.querySelector('summary')?.textContent.trim()))throw Error('Missing feature name');
- return {complete:B.complete(sys()),sidebarComplete:A.lifecycle.stage(sys(),'build').pct===100&&A.lifecycle.stage(sys(),'build').status==='done',tasks:run.tasks.length,allPassed:run.tasks.every(t=>t.status==='completed'&&t.checks.length&&t.checks.every(c=>c.status==='passed')),persisted:saved.build.localRun.tasks.every(t=>t.status==='completed'),advanced:window.deliveryTransition?.page==='test'&&window.deliveryTransition?.params.view==='final',oneView:A.stage('build').views.length===1,noLegacy:!document.querySelector('.p-build-review,.p-build-diff,.p-build-sandbox'),audit:A.selftest()};
+ return {complete:B.complete(sys()),sidebarComplete:A.lifecycle.stage(sys(),'build').pct===100&&A.lifecycle.stage(sys(),'build').status==='done',tasks:run.tasks.length,allPassed:run.tasks.every(t=>t.status==='completed'&&t.checks.length&&t.checks.every(c=>c.status==='passed')),persisted:saved.build.localRun.tasks.every(t=>t.status==='completed'),staysOnBuild:!window.deliveryTransition&&A.ctx().pageKey==='build',regressionPassed:B.finalPassed(sys()),oneView:A.stage('build').views.length===1,noLegacy:!document.querySelector('.p-build-review,.p-build-diff,.p-build-sandbox'),audit:A.selftest()};
  `,{port:9611,shots:true});
- for(const key of ['complete','sidebarComplete','allPassed','persisted','advanced','oneView','noLegacy'])assert.equal(r[key],true,key);assert.ok(r.tasks>=18);assert.deepEqual(r.audit.deadControls,[]);
+ for(const key of ['complete','sidebarComplete','allPassed','persisted','staysOnBuild','regressionPassed','oneView','noLegacy'])assert.equal(r[key],true,key);assert.ok(r.tasks>=18);assert.deepEqual(r.audit.deadControls,[]);
 });
 
 for(const [index,mode]of ['returned','thrown','changed-inputs','signed-out'].entries())test('Build preparation recovers without a render retry loop: '+mode,()=>{
@@ -46,9 +46,9 @@ for(const [index,mode]of ['returned','thrown','changed-inputs','signed-out'].ent
  B.prepare=s=>{attempts++;return original(s);};
  if(mode==='signed-out'){A.store.get().session.signedIn=true;A.rerender();}else document.querySelector('[data-action="build-prepare-retry"]').click();
  for(let i=0;i<120&&!B.complete(sys());i++)await new Promise(r=>setTimeout(r,50));
- return {before,spinner,retry,signIn,copy,recovered:B.complete(sys()),preparedOnceAfterRetry:attempts===before+1,advanced:window.deliveryTransition?.page==='test'};
+ return {before,spinner,retry,signIn,copy,recovered:B.complete(sys()),preparedOnceAfterRetry:attempts===before+1,staysOnBuild:!window.deliveryTransition&&A.ctx().pageKey==='build'};
  `,{port:9630+index});
- assert.equal(r.before,mode==='signed-out'?0:1);assert.equal(r.spinner,false);assert.equal(r.retry,mode!=='signed-out');assert.equal(r.signIn,mode==='signed-out');assert.ok(r.copy.includes(mode==='signed-out'?'Sign in to start Build':'Tasks could not be prepared'));for(const key of ['recovered','preparedOnceAfterRetry','advanced'])assert.equal(r[key],true,key+': '+JSON.stringify(r));
+ assert.equal(r.before,mode==='signed-out'?0:1);assert.equal(r.spinner,false);assert.equal(r.retry,mode!=='signed-out');assert.equal(r.signIn,mode==='signed-out');assert.ok(r.copy.includes(mode==='signed-out'?'Sign in to start Build':'Tasks could not be prepared'));for(const key of ['recovered','preparedOnceAfterRetry','staysOnBuild'])assert.equal(r[key],true,key+': '+JSON.stringify(r));
 });
 
 for(const width of [1440,390])test('Monaco uses frontend/backend folder trees and a maximizable read-only editor ('+width+'px)',()=>{
@@ -98,7 +98,8 @@ test('application testing streams results before enabling evidence export and st
  for(let i=0;i<100&&sys().gates.uatRelease.status!=='approved';i++)await new Promise(r=>setTimeout(r,50));
  return {initial:snapshots[0].passed===0&&snapshots[0].pending>0,partial:snapshots.some(s=>s.passed>0&&s.pending>0),
    gated:snapshots.every(s=>s.title==='Testing in progress'&&s.hidden&&s.disabled&&s.filter==='in-progress'&&s.visible),
-   complete,sticky,exported,nav:navText.includes('Application testing')&&!navText.includes('Test evidence'),approved:sys().gates.uatRelease.status==='approved'&&deliveryTransition.params.view==='handover'};
+   complete,sticky,exported,nav:navText.includes('Business Sign-Off')&&!navText.includes('Test evidence'),
+   approved:sys().gates.uatRelease.status==='approved'&&A.ctx().view==='handover'&&!!document.querySelector('.business-signoff .c-btn--approve')};
  `,{page:'test',port:9619});
  for(const [key,value] of Object.entries(result))assert.equal(value,true,key);
  assert.equal(result.exported,true);
@@ -111,7 +112,9 @@ test('final regression, linked review, approval and ZIP include real source and 
  A.nav.setView('evidence');await new Promise(r=>setTimeout(r,200));
  document.querySelector('[data-action="delivery-evidence-changes"]').click();await new Promise(r=>setTimeout(r,100));const target=document.querySelector('.s-ask__document'),linked=target?.textContent.includes('Final application test evidence');A.shell.openAsk(false);
  A.rerender();document.querySelector('[data-action="delivery-evidence-approve"]').click();await new Promise(r=>setTimeout(r,250));const approved=sys().gates.uatRelease.status==='approved';
- A.nav.setView('handover');await new Promise(r=>setTimeout(r,200));document.querySelector('[data-action="delivery-handover-approve"]').click();for(let i=0;i<100&&!A.workflow.currentHandoverApproval(sys());i++)await new Promise(r=>setTimeout(r,50));const handover=A.workflow.currentHandoverApproval(sys());
+ A.nav.setView('handover');await new Promise(r=>setTimeout(r,200));
+ A.uatResponses.save(A.ctx(),'results.csv',[['testCase','result'],...A.workflow.businessUat(sys()).map(row=>[row.testCase,'Passed'])],A.uatResponses.source(sys()).key);
+ A.rerender();document.querySelector('[data-action="uat-review-decision"]').click();document.querySelector('dialog [data-value=primary]').click();for(let i=0;i<100&&!A.workflow.currentHandoverApproval(sys());i++)await new Promise(r=>setTimeout(r,50));const handover=A.workflow.currentHandoverApproval(sys());
  const catalog=await A.deliveryCode.sources(),blob=await A.deliveryArtifacts.zip(sys()),archive=await JSZip.loadAsync(blob),files=Object.keys(archive.files),manifest=JSON.parse(await archive.file('manifest.json').async('string')),coverage=JSON.parse(await archive.file('evidence/coverage.json').async('string'));
  const source=files.find(p=>p==='reference-application/backend/fastapi_application.py'),original=catalog.files.find(f=>'reference-application/'+f.path===source),exact=await archive.file(source).async('string')===original.content;
  const runtime=await archive.file('prototype-runtime/domain.js').async('string')===B.current(sys()).files['prototype-runtime/domain.js'];
@@ -136,10 +139,25 @@ test('prototype evidence and handover approvals accept an unassigned reviewer wi
  const evidenceBefore=JSON.stringify({status:sys().deliveryFinal.status,results:sys().deliveryFinal.results});
  A.nav.setView('evidence');A.rerender();const evidenceButton=document.querySelector('[data-action="delivery-evidence-approve"]');
  const evidenceEnabled=!!evidenceButton&&!evidenceButton.disabled;evidenceButton.click();await new Promise(r=>setTimeout(r,150));
- A.nav.setView('handover');A.rerender();const handoverButton=document.querySelector('[data-action="delivery-handover-approve"]');
- const handoverEnabled=!!handoverButton&&!handoverButton.disabled;await A.deliveryCode.sources();handoverButton.click();
+ const handoverOpened=A.ctx().view==='handover';
+ const blocked=document.querySelector('.business-signoff .c-btn--approve')?.getAttribute('aria-disabled')==='true';
+ const rows=A.workflow.businessUat(sys());
+ const originalDownload=A.deliveryArtifacts.download;
+ let generated;
+ A.deliveryArtifacts.download=(name,csv)=>{generated={name,csv};};
+ document.querySelector('[data-action=delivery-artifact-download][data-kind=uat]').click();
+ A.deliveryArtifacts.download=originalDownload;
+ const downloaded=generated.name==='business-uat.csv'&&generated.csv===A.deliveryArtifacts.uatCSV(rows);
+ const file=new File([A.deliveryArtifacts.uatCSV(rows.map(row=>({...row,result:'Passed',tester:'Aiko'})))],'completed.csv');
+ const transfer=new DataTransfer();transfer.items.add(file);
+ document.querySelector('#uat-response-file').files=transfer.files;
+ document.querySelector('[data-form=uat-response-upload]').requestSubmit();
+ for(let i=0;i<80&&!document.querySelector('.uat-response-table');i++)await new Promise(r=>setTimeout(r,50));
+ const handoverButton=document.querySelector('[data-action="uat-review-decision"]');
+ const handoverEnabled=!handoverButton.disabled;await A.deliveryCode.sources();handoverButton.click();
+ document.querySelector('dialog [data-value=primary]').click();
  for(let i=0;i<100&&!A.workflow.currentHandoverApproval(sys());i++)await new Promise(r=>setTimeout(r,50));
- return {evidenceEnabled,handoverEnabled,evidenceApproved:sys().gates.uatRelease.approvedBy==='p-priya',handoverApproved:A.workflow.currentHandoverApproval(sys()),notPassed:!B.finalPassed(sys()),resultsUnchanged:evidenceBefore===JSON.stringify({status:sys().deliveryFinal.status,results:sys().deliveryFinal.results})};
+ return {downloaded,blocked,evidenceEnabled,handoverEnabled,handoverOpened,evidenceApproved:sys().gates.uatRelease.approvedBy==='p-priya',handoverApproved:A.workflow.currentHandoverApproval(sys()),signed:A.ctx().view==='handover'&&!!sys().handover?.approval?.reportId&&!!document.querySelector('.business-signoff [role=status]'),notPassed:!B.finalPassed(sys()),resultsUnchanged:evidenceBefore===JSON.stringify({status:sys().deliveryFinal.status,results:sys().deliveryFinal.results})};
  `,{page:'test',port:9863});
  for(const [key,value]of Object.entries(r))assert.equal(value,true,key);
 });

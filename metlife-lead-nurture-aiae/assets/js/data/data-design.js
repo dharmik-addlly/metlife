@@ -868,6 +868,7 @@
     });
   }
   function approveFlow(sys,opts) {
+    if (currentFlowApproval(sys)) return {ok:false,reason:'This Business flow version is already approved.'};
     var reason=flowGuard(sys,opts);if(reason)return {ok:false,reason:reason};if(!AIAE.prototypeApprovalsOpen && opts.by!==(dataReviewer(sys)))return {ok:false,reason:'Only the configured Data Owner may approve this flow version.'};
     var v=flowVersion(sys);
     if(!v||v.basis!==flowBasis(sys)||!currentMappingApproval(sys))return {ok:false,reason:'Refresh the Business flow from the approved Field mapping first.'};

@@ -573,43 +573,9 @@ body[data-page="requirements"] .p-requirements-generation__percent { font-size: 
   .req-detail-modal .req-story-section p,.req-detail-modal .req-story-section li { font-size:var(--fs-15); line-height:25px; }
 }
 
-/* Give the table its own scroll area above the full-width approval footer. */
-body[data-page="requirements"] .s-col:has(.req-workspace > #p-req-signoff :is(.c-btn--approve, .p-requirements-banner)) {
-  height: calc(100dvh - var(--appbar-h));
-  min-height: 0;
-
-  & :is(.s-main, .s-content, .s-view, .req-workspace) {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-  }
-  & .s-main { padding-bottom: 0; }
-  & .req-review-content { flex: 1; overflow: auto; }
-  & #p-req-signoff {
-    anchor-name: --requirements-approval;
-    position: static;
-    flex: none;
-    margin: 0 calc((100% - var(--s-mainw)) / 2);
-    padding-inline: var(--s-pad);
-    border: 0;
-    border-top: 1px solid var(--border);
-    border-radius: 0;
-    background: var(--bg-surface);
-  }
-  & #p-req-signoff:has(.p-requirements-banner) { padding-block: var(--sp-3); }
-  & .c-signoff__foot { padding-inline: 0; border: 0; background: inherit; }
-}
 .req-review-content { display: flex; flex-direction: column; gap: var(--sp-5); }
-.req-review-content > * { flex: none; }
 @media (min-width: 768px) {
-  body[data-page="requirements"]:has(.req-workspace > #p-req-signoff :is(.c-btn--approve, .p-requirements-banner)) {
-    & .s-tour[data-dock^="b"] {
-      bottom: calc(var(--decision-h) + 24px);
-      bottom: calc(anchor(--requirements-approval top) + var(--sp-2));
-    }
-    &:has(.s-tour[data-dock^="b"]) .req-workspace {
-      gap: calc(36px + 2 * var(--sp-2));
-    }
+  body[data-page="requirements"]:has(.s-tour[data-dock^="b"]) .req-workspace:has(> .c-review-footer .c-btn) {
+    gap: calc(36px + 2 * var(--sp-2));
   }
 }

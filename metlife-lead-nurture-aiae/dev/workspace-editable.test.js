@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
-test('workspace settings show only people and access without changing saved defaults', () => {
+test('Admin Settings offers default roles and preserves workspace approval defaults', () => {
   const expression = `(async () => {
     const ctx = AIAE.ctx();
     if (ctx.pageKey === 'new-system') {
@@ -14,6 +14,8 @@ test('workspace settings show only people and access without changing saved defa
         state.session.wizard = null;
       });
       AIAE.rerender();
+      document.querySelector('[data-action="wz-acknowledge"]').click();
+      AIAE.nav.setView('', { step: 'repository' });
       const wizard = AIAE.store.get().session.wizard;
       return { repoOrg: document.querySelector('[name="org"]')?.value, dataOwner: wizard?.approvers?.dataOwner, userId: ctx.user.id };
     }
@@ -28,8 +30,10 @@ test('workspace settings show only people and access without changing saved defa
     document.querySelector('[data-action="p-workspace-create-user"]').click();
     const role = document.querySelector('dialog select[name="role"]');
     const roles = [...role.options].filter(option=>option.value).map(option=>option.value);
-    const threeRoles = role.required && !role.multiple && role.value === '' &&
-      roles.join(',') === 'dataOwner,technicalOwner,businessOwner';
+    const defaultRoles = role.required && !role.multiple && role.value === '' &&
+      ['marketAdmin','dataOwner','technicalOwner','businessOwner','productOwner','qaLead','securityOwner','prReviewer','deploymentOwner','viewer',
+        'businessAnalyst','businessDevelopmentExecutive'].every(value=>roles.includes(value)) &&
+      !roles.includes('uatBiz') && !roles.includes('uatTech');
     document.querySelector('dialog [data-value="secondary"]').click();
     await new Promise(r=>setTimeout(r,230));
     document.querySelector('[data-action="p-workspace-role-access"][data-role="dataOwner"]').click();
@@ -46,7 +50,9 @@ test('workspace settings show only people and access without changing saved defa
       switchWorkspace: document.body.textContent.includes('Switch workspace'),
       marketSwitcher: !!document.querySelector('[data-action="shell-market-menu"]'),
       actionsAligned,
-      threeRoles,
+      defaultRoles,
+      formerUatAccess: JSON.stringify(AIAE.workspaceAccess.ownerRoles({screenRoles:['uatBiz','uatTech']}))==='["businessAnalyst","qaLead"]' &&
+        AIAE.workspaceAccess.screenGrants({p_wsRoleScreens:{[ctx.ws.id]:{uatBiz:['requirements.review']}}},ctx.ws.id,'businessAnalyst').join(',')==='requirements.review',
       saved
     };
   })()`;
@@ -70,7 +76,8 @@ test('workspace settings show only people and access without changing saved defa
       switchWorkspace: false,
       marketSwitcher: true,
       actionsAligned: true,
-      threeRoles: true,
+      defaultRoles: true,
+      formerUatAccess: true,
       saved: true
     });
   }
@@ -130,7 +137,7 @@ test('an admin can create a user with a password and restrict their project scre
     if (ctx.pageKey==='interactive-prototype') return [...document.querySelectorAll('#s-viewtabs [role="tab"]')].map(el=>el.textContent.trim());
     return ctx.pageKey;
   })()`;
-  const project='sys=jp-newsletter&at=design.done&preview=1&coach=0';
+  const project='sys=jp-newsletter&at=prototype.approved&preview=1&coach=0';
   const pages=['workspace.html?u=1&setup=1','index.html','workspace.html','data.html?'+project,
     'interactive-prototype.html?'+project,'data.html?view=sources&'+project,'interactive-prototype.html?surface=lead-gen&'+project,
     'improvements.html?view=business&'+project,'system.html?view=settings&'+project];
@@ -141,5 +148,101 @@ test('an admin can create a user with a password and restrict their project scre
   for(const report of reports)assert.deepEqual(report.errors,[],report.page);
   assert.deepEqual(reports.map(r=>r.eval),[{duplicateRejected:true,created:true,passwordHidden:true},
     {rejectedSharedPassword:true,notInDemoAccounts:true,email:'account.test@example.com'},false,{view:'mapping',tabs:['Field mapping'],stages:['data','prototype'],files:false},
-    ['Admin Portal'],'systems','systems','systems','systems']);
+    ['Admin Portal'],{view:'mapping',tabs:['Field mapping'],stages:['data','prototype'],files:false},'systems','systems','systems']);
+});
+
+
+test('only regional admins create markets and projects stay in their assigned market', () => {
+  const expression = `(async () => {
+    const A=AIAE, ctx=A.ctx(), one=selector=>document.querySelector(selector);
+    const wait=async check=>{
+      for(let i=0;i<110;i++){
+        const value=check();
+        if(value)return value;
+        await new Promise(resolve=>setTimeout(resolve,40));
+      }
+      throw Error('Timed out: '+check);
+    };
+    if(ctx.params.adminSetup==='1'){
+      A.store.commit('Select regional test account',st=>{st.session.userId='p-admin';});
+      A.rerender();
+      one('[data-action=p-workspace-create-market]').click();
+      const form=await wait(()=>one('dialog[open] form'));
+      const navigate=A.nav.go;
+      let target;
+      A.nav.go=(page,params)=>{target={page,params};};
+      form.elements.name.value='Singapore';
+      form.elements.code.value='JP';
+      form.requestSubmit();
+      const duplicate=await wait(()=>form.querySelector('[role=alert]')?.textContent.includes('already in use'));
+      form.elements.code.value='sg';
+      form.elements.code.dispatchEvent(new Event('input',{bubbles:true}));
+      form.elements.timeZone.value='Asia/Singapore';
+      form.requestSubmit();
+      await wait(()=>target);
+      A.nav.go=navigate;
+      return {duplicate,created:target.page==='workspace'&&target.params.ws==='ws-market-sg'&&A.workspace('ws-market-sg').market==='SG'};
+    }
+    if(ctx.pageKey==='workspace'&&ctx.params.checkMarket==='1'){
+      const wid='ws-market-sg';
+      const persisted=ctx.ws.id===wid&&A.market('SG').tz==='Asia/Singapore';
+      one('[data-action=p-workspace-role-access][data-role=qaLead]').click();
+      const form=await wait(()=>one('dialog[open] form'));
+      const defaults=[...form.querySelectorAll('[name=screens]:checked')].map(input=>input.value);
+      for(const input of form.querySelectorAll('[name=screens]'))input.checked=input.value==='cases.cases';
+      form.requestSubmit();
+      return {persisted,defaults:defaults.includes('cases.cases')&&!defaults.includes('project.settings'),
+        overridden:A.workspaceAccess.screenGrants(ctx.session,wid,'qaLead').join(',')==='cases.cases'};
+    }
+    if(ctx.pageKey==='new-system'&&ctx.params.createProject==='1'){
+      one('[data-action=wz-acknowledge]').click();
+      await wait(()=>A.ctx().session.wizard?.preparationAcknowledged);
+      const current=A.ctx(), draft=current.session.wizard;
+      A.store.commit('Set project inputs',()=>{
+        draft.name='Singapore Lead Intake';
+        draft.nameEdited=true;
+        draft.docs.example={status:'described',text:'Collect enquiries for advisor follow-up.'};
+      });
+      let target;
+      A.nav.go=(page,params)=>{target={page,params};};
+      A.runAction('wz-finish',{dataset:{later:'1'}});
+      const project=target&&A.store.sys(target.params.sys);
+      return {workspace:draft.workspaceId==='ws-market-sg',creator:project?.createdBy==='p-admin',
+        created:project?.market==='SG'&&project?.workspaceId==='ws-market-sg',linked:target?.page==='context'};
+    }
+    if(ctx.pageKey==='context') return {market:ctx.sys.market==='SG',workspace:ctx.sys.workspaceId==='ws-market-sg',loaded:!document.body.textContent.includes("This view didn't load")};
+    if(ctx.params.marketAdmin==='1'){
+      A.store.commit('Select market test account',st=>{st.session.userId='p-jp-admin';st.session.workspaceId='ws-jp-digital-sales';});
+      A.rerender();
+      A.runAction('p-workspace-create-market',{dataset:{}});
+      return {locked:!!one('.s-ws--locked'),access:!!one('[data-action=p-workspace-create-user]'),
+        noMarketCreation:!one('[data-action=p-workspace-create-market], dialog[open]')};
+    }
+    if(ctx.pageKey==='new-system'){
+      one('[data-action=wz-acknowledge]').click();
+      const draft=await wait(()=>A.ctx().session.wizard?.preparationAcknowledged&&A.ctx().session.wizard);
+      return {locked:draft.workspaceId==='ws-jp-digital-sales'&&draft.market==='JP',noMarketCreation:!one('[data-action=p-workspace-create-market]')};
+    }
+    return {locked:ctx.marketScope.id==='ws-jp-digital-sales'&&!!one('.s-ws--locked'),
+      ownsProjectWizard:A.nav.href('new-system',{ws:ctx.marketScope.id}).includes('ws=ws-jp-digital-sales'),
+      noSwitcher:!one('[data-action=shell-market-menu]')};
+  })()`;
+  const pages=[
+    'workspace.html?u=1&coach=0&adminSetup=1',
+    'workspace.html?ws=ws-market-sg&checkMarket=1&coach=0',
+    'new-system.html?ws=ws-market-sg&createProject=1&coach=0',
+    'context.html?sys=singapore-lead-intake&coach=0',
+    'workspace.html?ws=ws-market-sg&marketAdmin=1&coach=0',
+    'systems.html?ws=ws-market-sg&coach=0',
+    'new-system.html?ws=ws-market-sg&coach=0'
+  ];
+  const run=spawnSync(process.execPath,['dev/smoke.js','--fresh','--port','9378','--wait','800','--eval',expression,...pages],
+    {cwd:path.resolve(__dirname,'..'),encoding:'utf8',timeout:65000,maxBuffer:8e6});
+  assert.equal(run.status,0,run.error?.message+' '+run.stdout+run.stderr);
+  for(const row of JSON.parse(run.stdout)){
+    assert.deepEqual(row.errors,[],row.page);
+    assert.equal(row.overflowX,false,row.page);
+    assert.ok(Object.keys(row.eval).length);
+    for(const result of Object.values(row.eval))assert.equal(result,true,row.page+' '+JSON.stringify(row.eval));
+  }
 });

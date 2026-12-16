@@ -11,7 +11,7 @@ test('logs produce traceable proposals and a preserved lifecycle draft across re
     if(ctx.pageKey==='requirements') {
       const report=ctx.sys.improvements.reports[0],id=report.requests[0].requirementId;
       document.querySelector('[data-action="req-select"][data-req="'+id+'"]').click();await wait();
-      return {draft:!!A.requirementsModel.findItem(ctx.sys,id),source:!!document.querySelector('dialog a[href*="improvements.html"]'),preview:A.preview};
+      return {draft:!!A.requirementsModel.findItem(ctx.sys,id),source:!!document.querySelector('main a[href*="view=logs"], aside a[href*="view=logs"]'),preview:A.preview};
     }
     if(ctx.params.view==='recommendations')return {logs:ctx.sys.improvements.logs.length,reports:ctx.sys.improvements.reports.length,requests:ctx.sys.improvements.reports[0].requests.length,linked:!!document.querySelector('a[href*="req=REQ-"]')};
     const M=A.improvements,sys=ctx.sys;
@@ -41,7 +41,7 @@ test('logs produce traceable proposals and a preserved lifecycle draft across re
       oldVersions:JSON.stringify(sys.requirements.versions.slice(0,-1))===before.versions,oldApprovals:JSON.stringify(sys.requirements.approvals)===before.approvals,
       liveUnchanged:sys.revision.live===before.live,contextApproved:sys.gates.context.status===before.context,requirementsReopened:sys.gates.requirements.status!=='approved',
       downstreamReopened:sys.gates.data.status!=='approved',draftLink:!/[?&](tour|tourId|at|preview)=/.test(href),
-      separate:!!document.querySelector('nav[aria-label="Improvements"]')&&!document.querySelector('nav[aria-label="Lifecycle"] a[href*="improvements"]'),
+      separate:!document.querySelector('nav[aria-label="Improvements"]')&&!document.querySelector('nav[aria-label="Lifecycle"] a[href*="improvements"]'),
       isolated:!A.store.sys('jp-seminar').improvements};
   })()`,9811);
   const r=results[0];assert.equal(r.rejected,5);assert.equal(r.csv,1);assert.equal(r.jsonl,2);assert.equal(r.suggestions,5);assert.equal(r.empty,0);
@@ -89,7 +89,7 @@ test('one upload analyzes each log type, keeps history separate and preserves ol
     const form=document.querySelector('[data-form="imp-import"]');
     const simple=form.querySelectorAll('input,textarea,select').length===1&&form.elements.file.required&&!form.checkValidity();
     const tabs=[...document.querySelectorAll('.s-viewtabs [role="tab"]')].map(el=>el.textContent.trim());
-    const singleNav=document.querySelectorAll('nav[aria-label="Improvements"] a').length===1;
+    const singleNav=!document.querySelector('nav[aria-label="Improvements"]');
     await upload('ERROR timeout','technical.log');
     const technical=M.state(ctx.sys).reports[0],technicalId=technical.id;
     const automatic=technical.category==='technical'&&technical.suggestions[0].id==='recovery'&&!!document.querySelector('[data-tour="improvement-artifact"]');

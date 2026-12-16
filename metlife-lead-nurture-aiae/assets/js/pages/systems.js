@@ -27,29 +27,6 @@
     { key: 'chat', band: 'Review', title: 'Development checks', body: 'Run planned checks and review the actual results.' },
     { key: 'package', band: 'Review', title: 'Handover', body: 'Package the application and check evidence for MetLife.', gate: 'Named handover review' }
   ];
-  var PREPARE = {
-    deployment: [
-      { label: 'Hosting and deployment', detail: 'Ask IT to arrange approved hosting with enough capacity to run the full Lead Management system. Name a MetLife owner to coordinate deployment and launch.' },
-      { label: 'Deployment team access', detail: 'Make sure the delivery team can access the code repository, approved software and deployment tools, with permission to install and release the system.' },
-      { label: 'Database and file storage', detail: 'Ask IT to set up a secure database for lead information and storage for files, with backups and permission for the system to save and update records.' },
-      { label: 'Secure access for users and connected systems', detail: 'Arrange a secure web address and staff sign-in. Ask IT to connect the services the system uses and keep passwords and access details safe.' },
-      { label: 'AI service access (MetIQ)', detail: 'Ask IT to connect the Lead Management system to MetIQ, the AI service. Confirm access is approved and the usage allowance supports the expected workload.' },
-      { label: 'Lead source and advisor integrations', detail: 'Arrange connections to the tools that supply leads and receive advisor assignments. Use approved test records to check that leads reach advisors and their updates come back.' },
-      { label: 'Messaging service accounts', detail: 'For each channel you plan to use, arrange an approved messaging account and sender. Make sure the system can send test messages to approved recipients and check delivery status.' }
-    ],
-    must: [
-      { label: 'Business requirements and workflows', detail: 'Goals, scope, journeys and expected results.' },
-      { label: 'Permitted sources and field mappings', detail: 'Approved test data, source fields and their meanings.' },
-      { label: 'Consent and business rules', detail: 'Consent by channel, contact limits and routing decisions.' },
-      { label: 'Supplied API contracts', detail: 'Interfaces and data contracts where relevant.' }
-    ],
-    helpful: [
-      { label: 'Meeting notes, call transcripts and chat exports' },
-      { label: 'Approved message templates' },
-      { label: 'KPIs and baseline' },
-      { label: 'Existing test cases and expected outcomes' }
-    ]
-  };
   var FALLBACK_TEMPLATES = {
     JP: [
       { id: 'jp-newsletter', name: 'Lead Management', description: 'Email journeys for newsletter and quote sign-ups; engaged leads go to advisors.', journeys: ['Newsletter subscriber', 'Consultation request'], icon: 'mail' },
@@ -114,29 +91,12 @@
       <p class="p-systems-journey__note">Named people review Context, Requirements, Design and Handover. MetLife owns formal QA, UAT and acceptance after handover.</p>
     </div>`;
   }
-  function prepareCard(ctx) {
-    var ui = ctx.ui;
-    var item = function (it, must) {
-      return h`<li class="p-systems-prep__item"><span class="p-systems-prep__icon" data-must="${must ? '1' : '0'}" aria-hidden="true">${ui.icon(must ? 'check-circle' : 'circle-dashed', { size: 16 })}</span><span><span class="p-systems-prep__label">${it.label}</span>${it.detail ? h`<span class="p-systems-prep__detail">${it.detail}</span>` : ''}</span></li>`;
-    };
-    return h`<section class="p-systems-panel p-systems-prep">
-      <div class="p-systems-panel__head"><span class="p-systems-panel__icon" aria-hidden="true">${ui.icon('list-check', { size: 20 })}</span><div><h2 class="p-systems-panel__title" id="p-systems-prep-t">Prepare before you start</h2><p class="p-systems-panel__sub">Work with your IT team to have these basics ready to launch the Lead Management system.</p></div></div>
-      <section aria-labelledby="p-systems-deployment-t">
-        <h3 class="p-systems-prep__h" id="p-systems-deployment-t">What you need to get the system running</h3>
-        <div class="p-systems-prep__cols">${[PREPARE.deployment.slice(0,4),PREPARE.deployment.slice(4)].map(function (items) {return h`<ul class="p-systems-prep__list">${items.map(function (x) {return item(x,true);})}</ul>`;})}</div>
-      </section>
-      <div class="p-systems-prep__cols">
-        <div><h3 class="p-systems-prep__h">Most useful</h3><ul class="p-systems-prep__list">${PREPARE.must.map(function (x) { return item(x, true); })}</ul></div>
-        <div><h3 class="p-systems-prep__h">Helpful</h3><ul class="p-systems-prep__list">${PREPARE.helpful.map(function (x) { return item(x, false); })}</ul></div>
-      </div>
-    </section>`;
-  }
   function pageHeader(ctx, list) {
     return h`<header class="s-pagehead p-systems-head" data-tour="welcome-cards">
       <div class="s-pagehead__text" data-tour="systems-page-intro"><h1 class="s-pagehead__title" id="s-page-title">Your projects</h1>
         <p class="s-pagehead__sub">${AIAE.market(ctx.marketScope.market)?.name || ctx.marketScope.name} <span aria-hidden="true">·</span> ${U.plural(list.length, 'project')}</p></div>
       <div class="s-pagehead__actions">${ctx.ui.button(Object.assign({label:'New project',variant:'primary',icon:'plus'},
-        ctx.regionalAdmin && !AIAE.workspace(ctx.marketScope.id) ? {action:'shell-new-project-market',haspopup:'menu'} : {href:ctx.nav.href('new-system',{step:'start',ws:ctx.marketScope.id})}))}</div>
+        ctx.regionalAdmin && !AIAE.workspace(ctx.marketScope.id) ? {action:'shell-new-project-market',haspopup:'menu'} : {href:ctx.nav.href('new-system',{step:'prepare',ws:ctx.marketScope.id})}))}</div>
     </header>`;
   }
   function guidance(ctx) {
@@ -147,10 +107,6 @@
       <details class="p-systems-guide" data-tour="how-it-works"${raw(open ? ' open' : '')}>
         <summary>${ctx.ui.icon('route', { size: 18 })}<span>How AIAE works</span><span class="p-systems-guide__hint">From requirements to handover</span>${ctx.ui.icon('chevron-down', { size: 16 })}</summary>
         <div class="p-systems-guide__body">${journey(ctx, { compact: true, tour: false })}</div>
-      </details>
-      <details class="p-systems-guide" data-tour="prepare-checklist"${raw(open ? ' open' : '')}>
-        <summary>${ctx.ui.icon('list-check', { size: 18 })}<span>Prepare before you start</span><span class="p-systems-guide__hint">What to arrange and what to bring</span>${ctx.ui.icon('chevron-down', { size: 16 })}</summary>
-        <div class="p-systems-guide__body">${prepareCard(ctx)}</div>
       </details>
     </section>`;
   }
@@ -246,7 +202,7 @@
   var CARD_PHASES = [
     { label: 'Requirements', stages: ['context', 'requirements'] },
     { label: 'Design', stages: ['data', 'design'] },
-    { label: 'Validation', stages: ['cases', 'prototype', 'synthetic'] },
+    { label: 'Validation', stages: ['cases', 'synthetic', 'prototype'] },
     { label: 'Build & Handover', stages: ['plan', 'build', 'test'] }
   ];
   function failedStages(sys, progress) {
@@ -282,8 +238,7 @@
       }
       names = Array.from(new Set(names));
       var assigned = new Intl.ListFormat('en').format(names);
-      var label = approval ? (names.length === 1 ? 'Waiting for ' + assigned + '’s approval' : 'Waiting for approval' + (assigned ? ' from ' + assigned : ''))
-        : (assigned ? 'Waiting for ' + assigned : 'Waiting for input');
+      var label = assigned ? 'Waiting for ' + assigned : approval ? 'Waiting for approval' : 'Waiting for input';
       return { label: label, tone: 'warning' };
     }
     return { label: next.kind === 'nav' ? '' : next.ownerType === 'system' ? 'Automatic checks' : 'Next: AIAE' };
@@ -311,7 +266,6 @@
     var next = inUse ? { href: ctx.nav.systemHref(s, { view: 'overview' }), label: 'Open project', ownerShort: '', ownerType: 'human' } : L(ctx).nextStep(s, ctx.user);
     var failed = failedStages(s, prog);
     var status = cardStatus(ctx, s, prog, next, inUse, failed);
-    var stageKey = prog.currentStage;
     var body = inUse
       ? h`<div class="p-systems-card__live">
           <div class="p-systems-card__livegrid"><span class="p-systems-card__stat"><span class="p-systems-card__statv">${handoffs(s).toLocaleString('en-US')}</span><span class="p-systems-card__statl">Advisor handoffs · Sample data</span></span>
@@ -319,8 +273,10 @@
         </div>`
       : '';
     return h`<li class="p-systems-cell"${dataAttrsFor(ctx, s)}><article class="p-systems-card"${raw(i === 0 ? ' data-tour="system-card"' : '')} aria-labelledby="p-sc-${s.id}">
-      <div class="p-systems-card__top"><span class="p-systems-card__stage" data-live="${inUse ? '1' : '0'}">${inUse ? 'Business outcomes' : AIAE.stageLabel(stageKey, s.market)}</span>${status.label ? h`<span class="p-systems-card__state" data-tone="${status.tone || ''}">${status.label}</span>` : ''}</div>
-      <h3 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}">${projectName(ctx,s)}</a></h3>
+      <div class="p-systems-card__top">
+        <h3 class="p-systems-card__name" id="p-sc-${s.id}"><a class="p-systems-card__link" href="${ctx.nav.systemHref(s)}" title="${s.name}">${projectName(ctx,s)}</a></h3>
+        ${status.label ? h`<span class="p-systems-card__state" data-tone="${status.tone || ''}">${status.label}</span>` : ''}
+      </div>
       <p class="p-systems-card__desc">${inUse ? String(s.description || '').replace(/ Running in the Japan POC environment on sample traffic\.$/, '') + ' · Sample data' : s.description}</p>
       ${body}
       ${cardProgress(ui, prog, status, failed)}
@@ -403,8 +359,44 @@
           body:AIAE.workspace(ctx.marketScope.id)||ctx.marketScope.id==='all'?'Bring your requirements. AIAE helps you turn them into a reviewable application.':'Choose a configured market to start a project.', boxed:true
         })}</div>`}
       </section>
+      ${recommendations(ctx,list)}
       ${list.length && !firstTime(ctx) ? continueRow(ctx,list) : ''}
       ${guidance(ctx)}`;
+  }
+
+  function recommendations(ctx, projects) {
+    if (!ctx.session.signedIn || !ctx.user) return '';
+    var model = AIAE.improvements, access = AIAE.workspaceAccess, stage = access.stageFor('improvements');
+    var reports = projects.flatMap(function (project) {
+      // Older projects record creator identity in the creation event.
+      var creation = arr(project.audit).find(function (entry) { return entry.action === 'created'; });
+      if ((project.createdBy || creation?.actor?.id) !== ctx.user.id) return [];
+      var scope = Object.assign({}, ctx, {sys:project, ws:AIAE.workspace(project.workspaceId)});
+      var history = model.state(project).reports;
+      return access.visible(scope, stage).flatMap(function (type) {
+        var report = history.findLast(function (record) { return model.category(record) === type.key; });
+        return report?.suggestions?.length ? [{project:project, report:report}] : [];
+      });
+    }).sort(function (a,b) { return b.report.at - a.report.at; });
+
+    return h`<section class="p-systems-recommendations" aria-labelledby="portfolio-recommendations">
+      <h2 id="portfolio-recommendations">AI recommendations</h2>
+      ${reports.length ? h`<ul class="p-systems-recommendation-list">
+        ${reports.map(function (entry) {
+          var project = entry.project, report = entry.report, type = model.category(report);
+          var market = AIAE.market(project.market)?.name || project.market;
+          var target = ctx.nav.systemHref(project,{view:'logs', logType:type, report:report.id, tour:null, tourId:null, demo:null});
+          return h`<li class="p-systems-recommendation-card">
+            <h3>${project.name}</h3>
+            <p class="p-systems-recommendation-meta">${ctx.marketScope.id === 'all' && market ? market + ' · ' : ''}${type === 'business' ? 'Business' : 'Technical'} recommendations</p>
+            <ul>${report.suggestions.map(function (suggestion) {
+              return h`<li><strong>${suggestion.title}</strong><p>${suggestion.proposal}</p></li>`;
+            })}</ul>
+            <a class="c-link-btn" href="${target}" aria-label="Review ${type} recommendations for ${project.name}">Review recommendations ${ctx.ui.icon('arrow-right',{size:14})}</a>
+          </li>`;
+        })}
+      </ul>` : h`<p class="p-systems-recommendation-empty">No AI recommendations yet. Analyze logs in a project to see its recommendations here.</p>`}
+    </section>`;
   }
 
   function applyFilters(el) {
@@ -429,42 +421,12 @@
     if (none) none.hidden = n > 0 || !cells.length;
     if (grid) grid.hidden = n === 0 && cells.length > 0;
   }
-  function downloadChecklist(ctx) {
-    var ws = wsOf(ctx);
-    var lines = ['AIAE Lead Management — Prepare before you start', 'Workspace: ' + (ws.name || ''), '', 'WHAT YOU NEED TO GET THE SYSTEM RUNNING'];
-    PREPARE.deployment.forEach(function (x) { lines.push('[ ] ' + x.label + ' — ' + x.detail); });
-    lines.push('', 'MOST USEFUL');
-    PREPARE.must.forEach(function (x) { lines.push('[ ] ' + x.label + (x.detail ? ' — ' + x.detail : '')); });
-    lines.push('', 'HELPFUL');
-    PREPARE.helpful.forEach(function (x) { lines.push('[ ] ' + x.label); });
-    lines.push('', 'Work with your IT team to have these basics ready to launch the Lead Management system.');
-    try {
-      var blob = new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8' });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url; a.download = 'AIAE-lead-management-checklist.txt';
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-      ctx.ui.toast({ tone: 'success', text: 'Checklist downloaded as a text file.' });
-    } catch (e) { ctx.ui.toast({ tone: 'error', text: "The checklist couldn't be downloaded in this browser." }); }
-  }
-  function mount(ctx, el) {
-    if (!el.__pSystems) {
-      el.__pSystems = true;
-      el.addEventListener('click', function (ev) {
-        var b = ev.target && ev.target.closest && ev.target.closest('[data-p-download]');
-        if (b) { ev.preventDefault(); downloadChecklist(AIAE.ctx()); }
-      });
-    }
-    applyFilters(el);
-  }
-
   AIAE.page('systems', {
     requiresSystem: false,
     layout: 'dashboard',
     header: false,
     render: render,
-    mount: mount,
+    mount: function (ctx, el) { applyFilters(el); },
     update: function (ctx, el) { applyFilters(el); },
     actions: {
       'p-systems-hide-welcome': function (ctx) {

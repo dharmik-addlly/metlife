@@ -1,4 +1,8 @@
 @layer pages {
+  body[data-page='system'] .p-improvements.wf-page { max-width:none; padding:0; }
+  .p-improvements-types { display:flex; flex-wrap:wrap; gap:var(--sp-2); }
+  .p-improvements-types a[aria-current="page"] { border-color:var(--primary); color:var(--primary); background:var(--blue-50); }
+
   .p-improvements-form { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--sp-3); }
   .p-improvements-form input[type=file] { width:100%; min-width:0; max-width:100%; padding:var(--sp-3); border:1px dashed var(--border-input); border-radius:var(--r-md); }
   .p-improvements-note { color:var(--text-2); font-size:var(--fs-13); }

@@ -16,13 +16,24 @@ const workspace = 'workspace.html?u=1';
 const project = 'system.html?at=synthetic.review';
 const admin = ['aiae-admin'];
 group('Admin_settings', workspace, [
-  ['01_People_and_role_access', '#role-access-title', admin],
+  ['01_People_and_role_access', '.p-workspace-stack:has(#markets-title) #role-access-title', admin],
   ['02_Create_user', `${dialog} [name="password"]`, admin, [action('p-workspace-create-user')]],
   ['03_Edit_member', `${dialog} [name="role"]`, admin, [action('p-workspace-edit-member')]],
   ['04_Remove_member_confirmation', dialog, admin, [action('p-workspace-remove-member')]],
+  ['05_Create_market', `${dialog} [name="timeZone"]`, admin, [action('p-workspace-create-market')]],
+  ['Create_market_admin', `${dialog} select:has(option[value="marketAdmin"]:checked)`, admin,
+    [action('p-workspace-create-user')], [`${dialog} [name="role"]`, 'marketAdmin']],
 ]);
+add('Admin_settings', 'Market_admin_access', `${workspace}&ws=ws-jp-digital-sales`,
+  '.p-workspace-stack:not(:has(#markets-title)) #role-access-title', ['aiae-admin', 'p-jp-admin']);
 for (const [role, name] of [
-  ['businessOwner', 'Business_owner'], ['dataOwner', 'Data_owner'], ['technicalOwner', 'Technical_owner'],
+  ['businessOwner', 'Business_owner'], ['productOwner', 'Product_owner'],
+  ['businessAnalyst', 'Business_analyst'], ['businessDevelopmentExecutive', 'Business_development_executive'],
+  ['requester', 'Project_requester'], ['dataOwner', 'Data_owner'], ['technicalOwner', 'Technical_owner'],
+  ['designReviewer', 'Solution_architect'], ['repositoryOwner', 'Repository_owner'], ['prReviewer', 'Code_reviewer'],
+  ['securityOwner', 'Security_owner'], ['governanceOwner', 'Governance_owner'], ['compliance', 'Compliance_reviewer'],
+  ['qaLead', 'QA_lead'], ['deploymentOwner', 'Release_owner'], ['opsOwner', 'Operations_owner'],
+  ['budgetOwner', 'Finance_reviewer'], ['viewer', 'Viewer'],
 ]) {
   add('Admin_settings', `Role_access_${name}`, workspace, `${dialog} .p-workspace-screen-group`, admin,
     [`${action('p-workspace-role-access')}[data-role="${role}"]`]);
@@ -49,29 +60,26 @@ group('Workspace', portfolio, [
 ]);
 add('Workspace', 'Approvals_queue', 'approvals.html?at=synthetic.review', 'main .s-view');
 
-const context = 'context.html?view=analysis&at=context.ready';
+const context = 'context.html?view=analysis&at=context.documents';
 const contextPackage = 'context.html?view=package&at=context.documents';
 group('Context', context, [
-  ['Review_request_changes', drawer, [action('ctx-understanding-request')]],
+  ['Review_request_changes', drawer, [action('ctx-pkg-request-changes')]],
 ]);
 group('Context', contextPackage, [
   ['Context_package_request_changes', drawer, [action('ctx-pkg-request-changes')]],
 ]);
 const requirements = 'requirements.html?view=review&at=requirements.review';
 group('Requirements', requirements, [
-  ['Requirement_details', dialog, [action('req-select')]],
-  ['Edit_requirement', `${dialog} input`, [action('req-edit')]],
+  ['Requirement_details', '.s-task-review__details .req-story-detail', [action('req-select')]],
+  ['Requirement_change_conversation', '.s-task-review__conversation', [action('req-select')], [action('shell-task-conversation')]],
   ['Request_changes', drawer, ['aiae-saved-project'], [action('req-correction')]],
 ]);
-const sources = 'data.html?view=sources&at=data.sources';
-group('Data_design', sources, [
-  ['Source_details_and_fields', drawer, [action('data-source-view')]],
+const mapping = 'data.html?view=mapping&at=data.mapping';
+group('Data_design', mapping, [
   ['Update_source_via_conversation', '.s-drawer', [action('shell-toggle-ask')]],
-  ['Source_file_preview', `${dialog} .c-overlay__body`, [action('data-source-view')], [action('data-source-preview')]],
-]);
-group('Data_design', 'data.html?view=mapping&at=data.mapping&panel=excel', [
   ['Field_mapping_details', drawer, [action('data-mapping-detail-view')]],
-  ['Field_mapping_request_changes', drawer, [action('data-request-changes')]],
+  ['Field_mapping_request_changes', '.s-task-review__conversation', [action('data-mapping-detail-view')], [action('shell-task-conversation')]],
+  ['Source_file_preview', `${dialog} .c-overlay__body`, [action('data-mapping-detail-view')], [action('data-source-preview')]],
 ]);
 add('Data_design', 'Data_flow_step_details', 'data.html?view=flow&at=data.mapping', drawer, [action('data-flow-step-open')]);
 add('Data_design', 'ER_field_details', 'data.html?view=model&at=data.model', drawer, ['[data-erd-host] [data-field]']);
@@ -83,13 +91,12 @@ const cases = 'cases.html?view=cases&at=design.done';
 const expand = [action('cases-toggle-feature')];
 group('Test_cases', cases, [
   ['Feature_with_test_cases', 'main .cases-row', expand],
-  ['Test_case_details', '.test-case-detail', expand, [action('cases-open-view')]],
-  ['Edit_test_case', `${dialog} .test-case-detail`, expand, [action('cases-edit-open')]],
-  ['Delete_test_case_confirmation', dialog, expand, [action('cases-delete-open')]],
-  ['Request_changes', drawer, [action('cases-request-changes')]],
+  ['Test_case_details', '.s-task-review__details .test-case-detail', expand, [action('cases-detail-open')]],
+  ['Delete_test_case_confirmation', dialog, expand, [action('cases-detail-open')], [action('cases-delete-open')]],
+  ['Request_changes', '.s-task-review__conversation', expand, [action('cases-detail-open')], [action('shell-task-conversation')]],
 ]);
 
-const preview = 'interactive-prototype.html?view=prototype&at=design.done';
+const preview = 'interactive-prototype.html?view=prototype&at=synthetic.approved';
 add('Interactive_preview', 'Lead_Gen_tab_hover', `${preview}&surface=lead-gen`, '.prototype-launch img[src*="lead-gen-form"]');
 add('Interactive_preview', 'Lead_Gen_request_changes', `${preview}&surface=lead-gen&requestChanges=1`, drawer);
 add('Interactive_preview', 'Admin_Portal_request_changes', `${preview}&surface=admin&requestChanges=1`, drawer);
@@ -116,7 +123,7 @@ for (const [kind, label] of [['code', 'Source_code'], ['documents', 'Project_doc
 }
 
 const portal = '../metlife-lead-management-prototype/index.html';
-const reviewQuery = 'surface=admin&sys=jp-newsletter&at=design.done&view=prototype';
+const reviewQuery = 'surface=admin&sys=jp-newsletter&at=synthetic.approved&view=prototype';
 const linkedPortal = `${portal}?aiaeReview=${encodeURIComponent(reviewQuery)}`;
 const portalAdmin = ['portal-sign-in', 'admin@example.test'];
 const screen = (name, id) => ['portal-screen', id ? `${name}:${id}` : name];
@@ -141,8 +148,14 @@ group('Lead_management', linkedPortal, [
   ['Notifications', dialog, portalAdmin, screen('dashboard'), [command('notifications')]],
 ]);
 const leadGen = `${portal}?surface=lead-gen&aiaeReview=${encodeURIComponent(reviewQuery.replace('surface=admin', 'surface=lead-gen'))}`;
-add('Lead_Gen_form', 'Customer_form', leadGen, 'form[data-kind="capture"]');
-add('Lead_Gen_form', 'Submission_confirmation', `${leadGen}&submitted=1`, 'main');
+const customerForm = 'form[data-kind="capture"]';
+const leadGenField = name => `[data-lead-gen-config] [name="fields"][value="${name}"]`;
+add('Lead_Gen_form', 'Customer_form', leadGen, customerForm);
+add('Lead_Gen_form', 'Submission_confirmation', leadGen, '.jp-intake-sheet > a.jp-btn',
+  [`${customerForm} [name="name"]`, 'Sample customer'],
+  [`${customerForm} [name="email"]`, 'lead-gen-capture@example.test'],
+  [`${customerForm} [name="phone"]`, '000-0000-0000'],
+  [`${customerForm} [type="submit"]`]);
 
 // Reuse the walkthrough catalogue so every named workflow checkpoint opens the sample state shown in the app.
 const tourRoot = path.resolve(__dirname, '../../metlife-lead-management-prototype/assets/js/data');
@@ -168,10 +181,9 @@ for (const [tab, label] of [['you', 'Waiting_for_you'], ['others', 'Waiting_for_
 }
 add('Workspace', 'Regional_project_list', `${portfolio}&ws=all`, 'main .s-view', admin);
 add('Context', 'Edit_context_package', contextPackage, '.p-context-package-editor', ['.ctx-pkg-options > summary'], [action('ctx-pkg-open-editor')]);
-add('Data_design', 'Project_files_for_source_updates', sources, '.s-explorer', [action('shell-toggle-explorer')]);
-for (const [mode, name] of [['quote', 'Quote'], ['face_to_face', 'Face_to_face_consultation'], ['web_to_call', 'Callback'], ['seminar', 'Seminar']]) {
-  add('Lead_Gen_form', `${name}_enquiry`, leadGen, 'form[data-kind="capture"]', ['select[name="type"]', mode]);
-}
+add('Data_design', 'Project_files_for_source_updates', mapping, '.s-explorer', [action('shell-toggle-explorer')]);
+add('Lead_Gen_form', 'Source_channel_and_campaign_code', leadGen, `${customerForm}:has([name="source"][value="Campaign"]):has([name="bannerCode"][value="BN-0412"])`,
+  ['[data-lead-gen-config] select[name="source"]', 'Campaign'], ['#jp-lead-banner', 'BN-0412']);
 add('Lead_management', 'Email_template_details_and_edit', linkedPortal, 'form[data-kind="template-edit"]', portalAdmin,
   screen('email-library'), ['.jp-template-library [data-screen="email-library"]']);
 add('Lead_management', 'Lead_simulator', linkedPortal, '[data-command="demo-mode"][aria-expanded="true"]', portalAdmin,
@@ -187,12 +199,11 @@ for (const [id, label] of [['S1', 'Young_professional'], ['S2', 'Life_event'], [
     portalAdmin, ['portal-scenario-lead', id]);
 }
 
-const uatResponses = 'test.html?view=uat-responses&at=test.evidence&delivery=handover';
-add('UAT_responses', '01_Responses_tab', uatResponses, '.uat-responses-page');
-add('UAT_responses', '02_Upload_form', uatResponses, '#uat-response-file', ['aiae-uat-response', 'upload']);
-add('UAT_responses', '03_Recorded_sample_results', uatResponses, '.uat-response-table', ['aiae-uat-response', 'recorded']);
-add('UAT_responses', '04_Create_follow_up', uatResponses, dialog, ['aiae-uat-response', 'recorded'], [action('uat-response-follow-up')]);
-add('UAT_responses', '05_MetLife_SIT_and_UAT', 'uat.html?view=testing&at=uat.ready', '.p-uat-external');
+add('Business_sign_off', '01_Business_sign_off', handover, '.uat-responses-page');
+add('Business_sign_off', '02_Upload_form', handover, '#uat-response-file', ['aiae-uat-response', 'upload']);
+add('Business_sign_off', '03_Recorded_sample_results', handover, '.uat-response-table', ['aiae-uat-response', 'recorded']);
+add('Business_sign_off', '04_Create_follow_up', handover, dialog, ['aiae-uat-response', 'recorded'], [action('uat-response-follow-up')]);
+add('Business_sign_off', '05_MetLife_SIT_and_UAT', 'uat.html?view=testing&at=uat.ready', '.p-uat-external');
 
 for (const [tab, label, sample] of [
   ['technical', 'Technical_logs', 'ERROR delivery_failed timeout\nERROR validation_error missing_required'],
@@ -215,5 +226,13 @@ for (const id of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7']) {
 }
 
 add('Data_design', 'Data_flow_diagram', 'data.html?view=flow&at=data.mapping', '.lead-flow #flow-step-signout .flowchart-node');
+add('Workspace', 'Project_setup_preparation', 'new-system.html?step=prepare', '[data-tour="prepare-checklist"]');
+add('Lead_Gen_form', 'Form_configuration', leadGen, `${customerForm}:has(select[name="location"]):has(select[name="product"]):has([name="consent"])`,
+  ['[data-lead-gen-config] select[name="source"]', 'Quote form'], ['#jp-lead-banner', ''],
+  [leadGenField('location'), true], ['[data-lead-gen-config] [name="location"][value="Tokyo"]', true],
+  [leadGenField('gender'), true], ['[data-lead-gen-config] [name="gender"][value="Prefer not to say"]', true],
+  [leadGenField('product'), true], [leadGenField('needs'), true], [leadGenField('dob'), true],
+  [leadGenField('ans3'), true], [leadGenField('ans4'), true],
+  [leadGenField('consultationConsent'), true], [leadGenField('consent'), true]);
 
 module.exports = screens;

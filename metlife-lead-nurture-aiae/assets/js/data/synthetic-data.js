@@ -18,8 +18,21 @@
   }
   function state(sys) { return sys.syntheticData || (sys.syntheticData = { versions: [], currentId: null, validation: null, approval: null }); }
   function current(sys) { var s = sys.syntheticData; return s && s.versions.find(function (v) { return v.id === s.currentId; }) || null; }
-  function ready(sys) { return !!(A.dataDesignModel.currentModelApproval(sys) && A.workflow && A.workflow.currentPrototypeApproval(sys)); }
-  function basis(sys) { return JSON.stringify({ schema: schema(sys), prototype: A.workflow && A.workflow.prototypeBasis(sys) }); }
+  function ready(sys) { return !!(A.design.currentSignoff(sys) && A.dataDesignModel.currentModelApproval(sys) && A.requirementsModel.currentCasesApproval(sys)); }
+  function basis(sys) {
+    return JSON.stringify({projectId:sys.id,schema:schema(sys),casesVersion:A.requirementsModel.latestCaseVersion(sys)?.number ?? null});
+  }
+  function basisCurrent(sys, version) {
+    if (!version) return false;
+    if (version.basis === basis(sys)) return true;
+    // Older datasets recorded the case version inside the prototype basis.
+    try {
+      var legacy = JSON.parse(version.basis);
+      return typeof legacy.prototype === 'string' &&
+        JSON.stringify(legacy.schema) === JSON.stringify(schema(sys)) &&
+        JSON.stringify(JSON.parse(legacy.prototype).cases) === JSON.stringify(A.requirementsModel.latestCaseVersion(sys));
+    } catch (_) { return false; }
+  }
   function actor() { return A.store.get().session.userId; }
   function writer(sys) {var id=actor(),person=A.person(id),roles=person&&person.roles&&person.roles[sys.workspaceId]||[];return !!(person && (A.prototypeApprovalsOpen || roles.some(function(role){return role!=='viewer';})));}
   function signature(v){return JSON.stringify({tables:v.tables,config:v.config});}
@@ -100,10 +113,10 @@
     return { ok: !errors.length, errors: errors, checkedRows: s.tables.reduce(function (n, t) { return n + (Array.isArray(tables[t.id]) ? tables[t.id].length : 0); }, 0) };
   }
   function publish(sys, tables, config, origin) {
-    if (A.preview || !writer(sys) || !ready(sys)) return { ok: false, reason: 'Approve the current ER model, test cases and interactive prototype first.' };
+    if (A.preview || !writer(sys) || !ready(sys)) return { ok: false, reason: 'Approve the current architecture, ER diagram and test cases first.' };
     var s = state(sys), v = { id: s.versions.length + 1, at: Date.now(), by: actor(), basis: basis(sys), tables: U.clone(tables), config: U.clone(config), origin: origin };
     s.versions.push(v); s.currentId = v.id; s.validation = null; s.approval = null;
-    if (sys.gates.synthetic && sys.gates.synthetic.status === 'approved' && A.lifecycle) A.lifecycle.invalidate(sys, 'synthetic', 'Synthetic test data changed');
+    if (sys.gates.synthetic && sys.gates.synthetic.status === 'approved' && A.lifecycle) A.lifecycle.invalidate(sys, 'synthetic', 'Synthetic data changed');
     if (sys.gates.synthetic) { sys.gates.synthetic.status = 'ready'; sys.gates.synthetic.signoffs = {}; }
     return { ok: true, version: v };
   }
@@ -123,7 +136,7 @@
   function preview(sys){return A.preview?sampleDataset(sys):null;}
   function importRows(sys, payload, tableId, config) {
     var s = schema(sys); if (!s) return { ok: false, reason: 'Prepare the current ER model first.' };
-    var old = current(sys), tables = old && old.basis===basis(sys) ? U.clone(old.tables) : Object.create(null), supplied = Array.isArray(payload) ? { [tableId]: payload } : payload && payload.tables || payload;
+    var old = current(sys), tables = basisCurrent(sys,old) ? U.clone(old.tables) : Object.create(null), supplied = Array.isArray(payload) ? { [tableId]: payload } : payload && payload.tables || payload;
     if (!supplied || typeof supplied !== 'object' || Array.isArray(supplied)) return { ok: false, reason: 'Upload a table array or a JSON object keyed by ER table name.' };
     for (var id of Object.keys(supplied)) {
       var table = s.tables.find(function (t) { return t.id === id; });
@@ -133,20 +146,21 @@
     return publish(sys, tables, config || old && old.config || defaults(sys), 'uploaded');
   }
   function validate(sys) {
-    var v = current(sys); if (A.preview || !writer(sys) || !v || !ready(sys) || v.basis !== basis(sys)) return { ok: false, reason: 'The dataset or its ER/prototype basis changed. Prepare a current version.' };
+    var v = current(sys); if (A.preview || !writer(sys) || !v || !ready(sys) || !basisCurrent(sys,v)) return { ok: false, reason: 'The ER diagram or approved test cases changed. Prepare a current dataset.' };
     var result = validateRows(schema(sys), v.tables, v.config);
     state(sys).validation = Object.assign({}, result, { version: v.id, signature: signature(v), at: Date.now() }); return result;
   }
   function currentApproval(sys) {
     var s = sys.syntheticData, v = current(sys), a = s && s.approval, check = s && s.validation;
+    if (!ready(sys) || !basisCurrent(sys,v)) return false;
     if (A.prototypeApprovalsOpen && a && a.policy === 'prototype') return !!(v && a.version === v.id && a.signature === signature(v) && A.person(a.by) && sys.gates.synthetic.status === 'approved');
-    return !!(ready(sys) && v && a && check && check.ok && a.version === v.id && check.version === v.id && a.basis === basis(sys) && v.basis === a.basis && check.signature === signature(v) && a.signature === check.signature && (A.prototypeApprovalsOpen && A.person(a.by) || reviewers(sys).indexOf(a.by) >= 0) && sys.gates.synthetic && sys.gates.synthetic.status === 'approved');
+    return !!(a && check && check.ok && a.version === v.id && check.version === v.id && v.basis === a.basis && check.signature === signature(v) && a.signature === check.signature && (A.prototypeApprovalsOpen && A.person(a.by) || reviewers(sys).indexOf(a.by) >= 0) && sys.gates.synthetic && sys.gates.synthetic.status === 'approved');
   }
   function approve(sys, by) {
     var s = state(sys), v = current(sys), check = s.validation;
-    if (A.preview || by !== actor() || (!A.prototypeApprovalsOpen && reviewers(sys).indexOf(by) < 0) || !A.person(by)) return { ok: false, reason: 'Only the assigned Synthetic Test Data reviewer can approve.' };
+    if (A.preview || by !== actor() || (!A.prototypeApprovalsOpen && reviewers(sys).indexOf(by) < 0) || !A.person(by)) return { ok: false, reason: 'Only the assigned Synthetic Data reviewer can approve.' };
     if (currentApproval(sys)) return { ok: false, reason: 'This dataset version is already approved.' };
-    if (!v || !A.prototypeApprovalsOpen && (!ready(sys) || v.basis !== basis(sys) || !check || !check.ok || check.version !== v.id || check.signature !== signature(v))) return { ok: false, reason: 'Validate the current dataset successfully before approval.' };
+    if (!ready(sys) || !basisCurrent(sys,v) || !A.prototypeApprovalsOpen && (!check || !check.ok || check.version !== v.id || check.signature !== signature(v))) return { ok: false, reason: 'Validate the current dataset successfully before approval.' };
     s.approval = { version: v.id, basis: v.basis, signature: signature(v), by: by, at: Date.now() };
     if (A.prototypeApprovalsOpen) s.approval.policy = 'prototype';
     (s.approvals || (s.approvals = [])).push(U.clone(s.approval));
@@ -189,8 +203,8 @@
     return {tables:tables};
   }
   function useVersion(sys,version) {
-    if (version.basis !== basis(sys)) return {ok:false,reason:'This dataset was prepared for a different ER diagram or preview.'};
+    if (!basisCurrent(sys,version)) return {ok:false,reason:'This dataset was prepared for a different ER diagram or test case version.'};
     return publish(sys,version.tables,version.config,version.origin);
   }
-  A.syntheticData = { preview:preview, sampleDataset:sampleDataset, signature:signature, schema: schema, defaults: defaults, current: current, ready: ready, basis: basis, generate: generate, importRows: importRows, validate: validate, validateRows: validateRows, currentApproval: currentApproval, approve: approve, parseCSV: csv, parseUpload:parseUpload, reviewers: reviewers, useVersion:useVersion };
+  A.syntheticData = { preview:preview, sampleDataset:sampleDataset, signature:signature, schema: schema, defaults: defaults, current: current, ready: ready, basis: basis, basisCurrent: basisCurrent, generate: generate, importRows: importRows, validate: validate, validateRows: validateRows, currentApproval: currentApproval, approve: approve, parseCSV: csv, parseUpload:parseUpload, reviewers: reviewers, useVersion:useVersion };
 })();

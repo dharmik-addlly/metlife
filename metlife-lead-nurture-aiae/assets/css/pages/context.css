@@ -1269,7 +1269,15 @@ body[data-page="context"] .p-context-gap {
 }
 
 /* Clarification answers and their bottom action bar. */
-.p-context-clarifyform__head { padding: 24px 28px 20px; }
+.p-context-clarifyform__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3) var(--sp-5);
+  padding: 24px 28px 20px;
+}
+.p-context-clarifyform__head > div { flex: 1 1 22rem; min-width: 0; }
 .p-context-clarifyform__head h2 { font-size: var(--fs-20); line-height: var(--lh-18); letter-spacing: -.02em; }
 .p-context-clarifyform__head p { margin-top: 4px; font-size: var(--fs-13); line-height: var(--lh-14); color: var(--text-2); }
 .p-context-clarifyform__status { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--fs-12); color: var(--text-2); }

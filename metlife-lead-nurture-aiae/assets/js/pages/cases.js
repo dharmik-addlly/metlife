@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   var A=window.AIAE, shared=A.testCasesView, R=A.requirementsModel, h=A.util.html;
-  var view = {}, expanded = new Set(), featureStates = new Map(), sampleDraft = null;
+  var view = {}, featureStates = new Map(), sampleDraft = null;
   function icon(name,size) { return A.ui.icon(name,{size:size||16}); }
   function selected(ctx) {
     var cases=ctx.sys.requirements&&ctx.sys.requirements.cases||{},versions=cases.versions||[],latest=R.latestCaseVersion(ctx.sys);
@@ -23,16 +23,15 @@
     var query=view.search.trim().toLowerCase();
     return rows.filter(function(item){return (!view.requirement||item.reqId===view.requirement)&&(!view.type||item.caseType===view.type)&&(!query||[item.testId,item.title,item.reqId,item.reqTitle,item.scenarioTitle,item.inputs,item.expected].join(' ').toLowerCase().includes(query));});
   }
-  function row(item, editable) {
-    var id = item.testId, open = expanded.has(id);
-    return h`<div class="cases-entry"><div class="cases-entry-head">
-      <button type="button" class="cases-row" data-action="cases-open-view" data-case="${id}" aria-expanded="${String(open)}" aria-controls="case-panel-${id}">
+  function row(item) {
+    var id = item.testId, active = A.shell.detailsTarget() === id;
+    return h`<div class="cases-entry"><div class="cases-entry-head${active?' is-selected':''}">
+      <div class="cases-row" data-case="${id}">
         <span class="cases-row-main"><span class="cases-row-id">${id}</span><strong>${item.scenarioTitle}</strong><span class="cases-row-scenario">${item.title}</span></span>
-        <span class="cases-row-requirement" title="${item.reqTitle}">${item.reqId}</span><span class="cases-type" data-type="${item.caseType}">${item.caseLabel||item.caseType}</span>${icon('chevron-right',16)}
-      </button>
-      <div class="cases-row-actions">${A.ui.button({label:'View details', action:'cases-detail-open', data:{case:id}, ariaLabel:'View details for '+id, variant:'secondary', size:'sm'})}
-        ${A.ui.button({label:'Delete', action:'cases-delete-open', data:{case:id}, ariaLabel:'Delete '+id, variant:'tertiary', size:'sm', disabled:!editable, disabledReason:'Select the current version to delete this case.'})}</div></div>
-      <div id="case-panel-${id}" class="cases-panel"${A.util.raw(open?'':' inert')}><div class="cases-panel-inner">${open?caseDetails(item):''}</div></div></div>`;
+        <span class="cases-row-requirement" title="${item.reqTitle}">${item.reqId}</span><span class="cases-type" data-type="${item.caseType}">${item.caseLabel||item.caseType}</span>
+      </div>
+      <div class="cases-row-actions">${A.ui.button({label:'View details', action:'cases-detail-open', data:{case:id}, ariaLabel:'View details for '+id, variant:'secondary', size:'sm'})}</div>
+    </div></div>`;
   }
   function featureExpanded(id) {
     return featureStates.has(id) ? featureStates.get(id) : !!(view.search.trim() || view.requirement || view.type);
@@ -43,17 +42,17 @@
     document.getElementById(heading.getAttribute('aria-controls')).hidden=!open;
   }
   function results(ctx) {
-    var data=selected(ctx), items=filtered(rowsOf(data)), editable=!data.latest||data.version.number===data.latest.number;
+    var items=filtered(rowsOf(selected(ctx)));
     var features=new Map();
     items.forEach(function(item){
       if(!features.has(item.reqId))features.set(item.reqId,[]);
       features.get(item.reqId).push(item);
     });
-    var all=items.length>0 && items.every(function(item){return featureExpanded(item.reqId)&&expanded.has(item.testId);});
+    var all=items.length>0 && Array.from(features.keys()).every(featureExpanded);
     return h`<div class="cases-list" data-tour="cases-list" aria-label="Test cases">
       <div class="cases-expand-bar"><span role="status">${items.length} ${items.length===1?'case':'cases'}</span>
         ${items.length?A.ui.button({label:all?'Collapse all':'Expand all',action:'cases-toggle-all',variant:'secondary',size:'sm'}):''}</div>
-      <div class="cases-entry-head cases-columns" aria-hidden="true"><div class="cases-list-heading"><span>Test case</span><span>Requirement</span><span>Type</span><span></span></div><span>Actions</span></div>
+      <div class="cases-entry-head cases-columns" aria-hidden="true"><div class="cases-list-heading"><span>Test case</span><span>Requirement</span><span>Type</span></div><span>Actions</span></div>
       ${Array.from(features,function(entry){
         var id=entry[0], cases=entry[1], titleId='cases-feature-'+id, panelId='cases-feature-panel-'+id;
         var open=featureExpanded(id);
@@ -65,7 +64,7 @@
             ${icon('chevron-right')}
           </button></h3>
           <div id="${panelId}"${A.util.raw(open?'':' hidden')}>
-            ${cases.map(function(item){return row(item,editable);})}
+            ${cases.map(row)}
           </div>
         </section>`;
       })}
@@ -77,21 +76,10 @@
     if(!host)return;
     host.innerHTML=String(results(ctx));
   }
-  function setExpanded(item,open) {
-    var panel=document.getElementById('case-panel-'+item.testId);
-    if(!panel || expanded.has(item.testId)===open)return;
-    var body=panel.firstElementChild;
-    if(open){
-      expanded.add(item.testId);
-      if(!body.firstElementChild)body.innerHTML=String(caseDetails(item));
-    }else expanded.delete(item.testId);
-    panel.closest('.cases-entry').querySelector('.cases-row').setAttribute('aria-expanded',String(open));
-    panel.inert=!open;
-  }
   function updateExpandAll() {
     var host=document.querySelector('[data-cases-results]');
     var label=host.querySelector('[data-action=cases-toggle-all] .c-btn__label');
-    if(label)label.textContent=host.querySelector('.cases-row[aria-expanded="false"],[data-action="cases-toggle-feature"][aria-expanded="false"]')?'Expand all':'Collapse all';
+    if(label)label.textContent=host.querySelector('[data-action="cases-toggle-feature"][aria-expanded="false"]')?'Expand all':'Collapse all';
   }
   function loading(ctx) {
     var job=A.jobs.get(ctx.sys,'requirements.testdesign'),blocked=R.readiness(ctx.sys);
@@ -100,9 +88,10 @@
     return h`<section class="cases-loading" role="status" aria-live="polite" aria-busy="true"><span class="c-spinner c-spinner--ai" aria-hidden="true"></span><div><h2>Preparing test cases</h2><p>${(job.steps&&job.steps[job.stepIndex]||{}).label||'Reading approved requirements and architecture.'}</p><progress max="100" value="${percent}" aria-label="Test case generation">${percent}%</progress></div></section>`;
   }
   function render(ctx) {
-    if(view.project!==ctx.sys.id){expanded.clear();featureStates.clear();sampleDraft=null;view={project:ctx.sys.id,search:'',requirement:'',type:'',version:Number(ctx.params.caseSet)||null,routeReq:null};}
+    if(view.project!==ctx.sys.id){featureStates.clear();sampleDraft=null;view={project:ctx.sys.id,search:'',requirement:'',type:'',version:Number(ctx.params.caseSet)||null,routeReq:null};}
     if(view.routeReq!==(ctx.params.req||null)){view.routeReq=ctx.params.req||null;view.requirement=view.routeReq||'';featureStates.clear();}
-    if(!A.preview&&!A.design.currentSignoff(ctx.sys))return A.ui.emptyState({boxed:true,illustration:'documents',title:'Approve Solution Design first',body:'Test Cases follow the approved Infrastructure and AI architecture.',actions:[{label:'Review Solution Design',href:ctx.nav.href('design',{sys:ctx.sys.id,view:'architecture'}),variant:'primary'}]});
+    if(!A.preview&&!A.design.currentSignoff(ctx.sys))return A.ui.emptyState({boxed:true,illustration:'documents',title:'Approve Solution Design first',body:'Review Architecture and Business flow before preparing test cases.',actions:[{label:'Review Solution Design',href:ctx.nav.href('design',{sys:ctx.sys.id,view:'architecture'}),variant:'primary'}]});
+    if(!A.preview&&ctx.sys.gates.data.status!=='approved')return A.ui.emptyState({boxed:true,illustration:'documents',title:'Approve Business flow first',body:'AIAE prepares test cases after Business flow is approved.'});
     if(ctx.sim==='loading')return A.ui.skeleton({kind:'card',count:2});
     if(ctx.sim==='empty')return A.ui.emptyState({boxed:true,illustration:'documents',title:'No test cases yet',body:'Test cases are prepared from the approved requirements and architecture.'});
     if(ctx.sim==='error')return A.ui.errorState({title:'Test cases did not load',body:'Your saved case set is unchanged.',retryAction:'req-cases-retry'});
@@ -111,20 +100,24 @@
     var items=rowsOf(data),historical=data.latest&&data.version.number!==data.latest.number,approved=R.currentCasesApproval(ctx.sys),state=A.preview?{ok:true,reasons:[]}:R.caseApprovalState(ctx.sys,null,null);
     var scenarios=data.groups.reduce(function(n,req){return n+(req.scenarios||[]).length;},0);
     return h`<section class="cases-workspace" aria-label="Test case review" data-tour="cases-page-intro">
-      <header class="cases-summary"><div class="cases-totals"><span>${icon('list-check',17)}<strong>${items.length}</strong> test cases</span><span><strong>${scenarios}</strong> scenarios</span><span><strong>${data.groups.length}</strong> requirements</span></div><div class="cases-version"><span class="cases-status${data.approval?' is-approved':''}">${historical?'Historical':data.approval?'Approved':'Draft'}</span></div></header>
+      <header class="cases-summary"><div class="cases-totals"><span>${icon('list-check',17)}<strong>${items.length}</strong> test cases</span><span><strong>${scenarios}</strong> scenarios</span><span><strong>${data.groups.length}</strong> requirements</span></div>${historical || data.approval ? h`<div class="cases-version"><span class="cases-status${data.approval?' is-approved':''}">${historical?'Historical':'Approved'}</span></div>` : ''}</header>
       <div class="cases-browser"><div class="cases-toolbar"><label class="cases-search">${icon('search',18)}<span class="sr-only">Search test cases</span><input type="search" placeholder="e.g. withdrawn consent" value="${view.search}" data-cases-search></label><label class="cases-select"><span class="sr-only">Filter by requirement</span><select class="c-select" data-action="cases-filter-view" data-filter="requirement"><option value="">All requirements</option>${data.groups.map(function(req){return h`<option value="${req.reqId}"${view.requirement===req.reqId?A.util.raw(' selected'):''}>${req.reqId} · ${req.reqTitle}</option>`;})}</select></label><label class="cases-select"><span class="sr-only">Filter by case type</span><select class="c-select" data-action="cases-filter-view" data-filter="type"><option value="">All types</option>${R.CASE_TYPES.map(function(type){return h`<option value="${type.key}"${view.type===type.key?A.util.raw(' selected'):''}>${type.label} (${items.filter(function(item){return item.caseType===type.key;}).length})</option>`;})}</select></label></div><div data-cases-results>${results(ctx)}</div></div>
       ${!approved&&!historical?h`<footer class="cases-approval c-review-footer" data-tour="cases-decision">${A.ui.button({label:'Request changes',action:'cases-request-changes',variant:'secondary'})}${A.ui.button({label:'Approve',action:'cases-approve-version',variant:'approve',data:{version:data.version.number},disabled:!ctx.user||!state.ok,disabledReason:!ctx.user?'Sign in to approve.':state.reasons[0]})}</footer>`:''}
     </section>`;
   }
-  function caseDetails(item,drawer) {
+  function caseDetails(item) {
     var requirement = h`<button type="button" class="cases-requirement-link" data-action="cases-requirement-open"
       data-case="${item.testId}" aria-haspopup="dialog">${item.reqId} · ${item.reqTitle}</button>`;
     var type = h`<span class="cases-type" data-type="${item.caseType}">${item.caseLabel||item.caseType}</span>`;
-    var meta = drawer
-      ? h`<header><h3>${item.scenarioTitle}</h3><p>${item.testId} &middot; ${item.title}</p></header>
-        <dl class="c-review-detail__meta"><div><dt>Requirement</dt><dd>${requirement}</dd></div><div><dt>Type</dt><dd>${type}</dd></div></dl>`
-      : h`<div class="test-case-detail-meta">${requirement}${type}</div>`;
-    return h`<article class="test-case-detail${drawer?' c-review-detail':''}">${meta}<section><h3>Preconditions</h3><p>${item.preconditions||'Not specified in this version.'}</p></section><section><h3>Inputs</h3><p>${item.inputs||'Not specified in this version.'}</p></section><section><h3>Test steps</h3>${item.steps&&item.steps.length?h`<ol class="${drawer?'c-review-detail__list':''}">${item.steps.map(function(step){return h`<li>${step}</li>`;})}</ol>`:h`<p>No action steps recorded for this version.</p>`}</section><section class="test-case-expected"><h3>${drawer?'':icon('check-circle',17)} Expected result</h3><p>${item.expected||'Not specified in this version.'}</p></section>${(item.sourceRefs||[]).length||(item.testDataRefs||[]).length||(item.uatRefs||[]).length?h`<section class="test-case-references"><h3>References</h3><dl>${(item.sourceRefs||[]).length?h`<div><dt>Sources</dt><dd>${item.sourceRefs.join(', ')}</dd></div>`:''}${(item.testDataRefs||[]).length?h`<div><dt>Test data</dt><dd>${item.testDataRefs.join(', ')}</dd></div>`:''}${(item.uatRefs||[]).length?h`<div><dt>UAT references</dt><dd>${item.uatRefs.join(', ')}</dd></div>`:''}</dl></section>`:''}</article>`;
+    return h`<article class="test-case-detail c-review-detail">
+      <header><h3>${item.scenarioTitle}</h3><p>${item.testId} &middot; ${item.title}</p></header>
+      <dl class="c-review-detail__meta"><div><dt>Requirement</dt><dd>${requirement}</dd></div><div><dt>Type</dt><dd>${type}</dd></div></dl>
+      <section><h3>Preconditions</h3><p>${item.preconditions||'Not specified in this version.'}</p></section>
+      <section><h3>Inputs</h3><p>${item.inputs||'Not specified in this version.'}</p></section>
+      <section><h3>Test steps</h3>${item.steps&&item.steps.length?h`<ol class="c-review-detail__list">${item.steps.map(function(step){return h`<li>${step}</li>`;})}</ol>`:h`<p>No action steps recorded for this version.</p>`}</section>
+      <section class="test-case-expected"><h3>Expected result</h3><p>${item.expected||'Not specified in this version.'}</p></section>
+      ${(item.sourceRefs||[]).length||(item.testDataRefs||[]).length||(item.uatRefs||[]).length?h`<section class="test-case-references"><h3>References</h3><dl>${(item.sourceRefs||[]).length?h`<div><dt>Sources</dt><dd>${item.sourceRefs.join(', ')}</dd></div>`:''}${(item.testDataRefs||[]).length?h`<div><dt>Test data</dt><dd>${item.testDataRefs.join(', ')}</dd></div>`:''}${(item.uatRefs||[]).length?h`<div><dt>UAT references</dt><dd>${item.uatRefs.join(', ')}</dd></div>`:''}</dl></section>`:''}
+    </article>`;
   }
   function openRequirement(ctx,id) {
     var data = selected(ctx);
@@ -166,25 +159,28 @@
     var data = selected(ctx);
     var item = rowsOf(data).find(function (row) { return row.testId === id; });
     if (!item) return;
+    featureStates.set(item.reqId,true);
     A.ui.requestChangesSheet(ctx,'testCases',{
       topic:id+' · '+item.scenarioTitle, targetId:id, version:data.version.number,
       href:ctx.nav.href('cases',{sys:ctx.sys.id,view:'cases',caseSet:data.version.number,case:id}),
       detailsTitle:'Test case details',
       detailsReadOnly:!ctx.user || !!(data.latest && data.version.number!==data.latest.number),
       detailsOpener:'[data-action="cases-detail-open"][data-case="'+CSS.escape(id)+'"]',
-      taskDetails:caseDetails(item,true),
+      taskDetails:caseDetails(item),
+      detailsSecondaryAction:A.ui.button({label:'Delete',ariaLabel:'Delete '+id,variant:'danger-ghost',
+        action:'cases-delete-open',data:{case:id,version:data.version.number}}),
       onDetailsClose:function (current) {
         if (current.pageKey === 'cases' && current.sys?.id === ctx.sys.id && current.params.case === id) current.nav.setView(null,{case:null});
       }
     });
   }
-  function deleteCase(ctx,id) {
+  function deleteCase(ctx,id,number) {
     var data=selected(ctx), version=data.version, item=rowsOf(data).find(function(row){return row.testId===id;});
-    if(!item || (data.latest && version.number!==data.latest.number))return;
+    if(!ctx.user || !item || version.number!==number || (data.latest && version.number!==data.latest.number))return;
     var baseBasis=R.caseBasis(ctx.sys), preview=A.preview, priorSample=sampleDraft;
     function save() {
       var current=A.ctx(), latest=current.sys && R.latestCaseVersion(current.sys);
-      if(current.pageKey!=='cases'||!current.sys||current.sys.id!==ctx.sys.id||A.preview!==preview||
+      if(current.pageKey!=='cases'||!current.sys||current.sys.id!==ctx.sys.id||current.user?.id!==ctx.user.id||A.preview!==preview||
           (latest && latest.number)!==(data.latest && data.latest.number)||sampleDraft!==priorSample||
           !!selected(current).approval!==!!data.approval) {
         A.ui.toast({tone:'warning',text:'The case set changed. Reopen the case to continue.'});return false;
@@ -204,13 +200,17 @@
         if(!result.ok){A.ui.toast({tone:'warning',text:result.reason});return false;}
         view.version=null;
       }
-      expanded.delete(id);
-      current.rerender();
       A.ui.toast({tone:'success',text:id+' deleted.'});
       return true;
     }
     return A.ui.confirm({title:'Delete '+id+'?',body:'Delete "'+item.scenarioTitle+' — '+item.title+'" from the current case set?',
-      confirmLabel:'Delete case',cancelLabel:'Cancel',tone:'danger',onConfirm:save});
+      confirmLabel:'Delete case',cancelLabel:'Cancel',tone:'danger',onConfirm:save}).then(function(confirmed){
+      if(confirmed){
+        A.shell.openAsk(false,{restoreFocus:false});
+        (document.getElementById('cases-feature-'+item.reqId)||document.querySelector('[data-cases-search]'))?.focus({preventScroll:true});
+      }
+      return confirmed;
+    });
   }
   function mount(ctx,el) {
     if (ctx.params.case && A.shell.detailsTarget() !== ctx.params.case) {
@@ -227,25 +227,19 @@
     if(search)search.oninput=function(){view.search=search.value;featureStates.clear();updateResults(A.ctx());};
   }
   var actions=Object.assign({},shared.actions,{
-    'cases-open-view':function(ctx,el){
-      var item=rowsOf(selected(ctx)).find(function(row){return row.testId===el.dataset.case;});
-      if(item)setExpanded(item,!expanded.has(item.testId));
-      updateExpandAll();
-    },
     'cases-toggle-feature':function(ctx,el){
       setFeatureExpanded(el,el.getAttribute('aria-expanded')==='false');
       updateExpandAll();
     },
     'cases-toggle-all':function(ctx){
-      var items=filtered(rowsOf(selected(ctx)));
-      var open=items.some(function(item){return !featureExpanded(item.reqId)||!expanded.has(item.testId);});
-      document.querySelectorAll('[data-action="cases-toggle-feature"]').forEach(function(heading){setFeatureExpanded(heading,open);});
-      items.forEach(function(item){setExpanded(item,open);});
+      var headings=Array.from(document.querySelectorAll('[data-action="cases-toggle-feature"]'));
+      var open=headings.some(function(heading){return heading.getAttribute('aria-expanded')==='false';});
+      headings.forEach(function(heading){setFeatureExpanded(heading,open);});
       updateExpandAll();
     },
     'cases-detail-open':function(ctx,el){openCase(ctx,el.dataset.case);},
     'cases-requirement-open':function(ctx,el){openRequirement(ctx,el.dataset.case);},
-    'cases-delete-open':function(ctx,el){deleteCase(ctx,el.dataset.case);},
+    'cases-delete-open':function(ctx,el){deleteCase(ctx,el.dataset.case,Number(el.dataset.version));},
     'cases-filter-view':function(ctx,el){view[el.dataset.filter]=el.value;featureStates.clear();updateResults(ctx);},
     'cases-clear-filter':function(ctx){
       view.search='';view.requirement='';view.type='';featureStates.clear();
@@ -254,9 +248,9 @@
       document.querySelectorAll('[data-action="cases-filter-view"]').forEach(function(select){select.value='';});
       updateResults(ctx);search.focus();
     },
-    'cases-version-view':function(ctx,el){view.version=Number(el.value);expanded.clear();if(A.shell.detailsTarget())A.shell.openAsk(false);ctx.rerender();},
+    'cases-version-view':function(ctx,el){view.version=Number(el.value);if(A.shell.detailsTarget())A.shell.openAsk(false);ctx.rerender();},
     'cases-request-changes':function(ctx){var data=selected(ctx);A.ui.requestChangesSheet(ctx,'testCases',{topic:'Test cases',version:data.version&&data.version.number,href:ctx.nav.href('cases',{sys:ctx.sys.id,view:'cases',caseSet:data.version&&data.version.number})});},
-    'cases-approve-version':function(ctx,el){var data=selected(ctx);if(A.preview){A.ui.advanceAfterApproval(ctx,'cases');return;}if(data.latest&&data.version.number===data.latest.number&&Number(el.dataset.version)===data.latest.number)return A.ui.approveVersion(ctx,'testCases',data.latest.number);}
+    'cases-approve-version':function(ctx,el){var data=selected(ctx);if(A.preview){A.ui.finishApproval(ctx,'testCases');return;}if(data.latest&&data.version.number===data.latest.number&&Number(el.dataset.version)===data.latest.number)return A.ui.approveVersion(ctx,'testCases',data.latest.number);}
   });
-  A.page('cases',{stage:'cases',requiresSystem:true,coach:false,versionSelection:function(ctx){return selected(ctx).version?.number;},views:{cases:{title:function(){return 'Test cases';},subtitle:function(){return 'Review the scenarios, test steps and expected results.';},status:shared.status,render:render,mount:mount,update:mount}},defaultView:function(){return 'cases';},actions:actions,forms:shared.forms,onLeave:function(){shared.onLeave();view.project=null;}});
+  A.page('cases',{stage:'cases',requiresSystem:true,header:false,coach:false,versionSelection:function(ctx){return selected(ctx).version?.number;},views:{cases:{title:function(){return 'Test cases';},subtitle:function(){return 'Check that the proposed tests cover the approved requirements and say what should happen in each scenario.';},status:shared.status,render:render,mount:mount,update:mount}},defaultView:function(){return 'cases';},actions:actions,forms:shared.forms,onLeave:function(){shared.onLeave();view.project=null;}});
 })();

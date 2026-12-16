@@ -19,6 +19,18 @@ function harness(){
  return {A,D:A.design,jobs,hooks,session,project,link,reviewed};
 }
 test('production Data shapes retain lineage and all prototype/region content for Japan and India',()=>{const h=harness();for(const market of ['JP','IN']){const s=h.project(market);assert.equal(h.D.prepare(s).ok,true);const v=h.D.current(s);assert.equal(v.inputBasis.mappingVersion,7);assert.equal(v.inputBasis.flowVersion,8);assert.equal(v.inputBasis.erVersion,9);assert.equal(v.content.lineage.mapping.maps[0].id,'MAP-REAL');assert.ok(v.content.lineage.mapping.rules['consent.email']);assert.equal(v.content.lineage.er.fields['lead.email'].decision,'included');assert.ok(v.content.prototype.screens.length>=9);assert.ok(v.content.region.includes(market==='JP'?'Japan':'India'));}});
+test('Architecture can be prepared before Business flow and retains its input versions after flow approval',()=>{
+ const h=harness(),s=h.project();
+ s.gates.data.status='not-ready';
+ h.A.dataDesignModel.currentFlowApproval=()=>false;
+ const prepared=h.D.prepare(s);
+ assert.equal(prepared.ok,true);
+ assert.equal(prepared.version.inputBasis.flowVersion,null);
+ assert.equal(prepared.version.content.lineage.flow,null);
+ s.gates.data.status='approved';
+ h.A.dataDesignModel.currentFlowApproval=()=>true;
+ assert.equal(h.D.prepare(s).version.id,prepared.version.id);
+});
 test('prepare jobs run only for approved saved inputs and checkpoints never forge history',()=>{const h=harness(),s=h.project();s.ready=false;assert.equal(h.jobs['design.architecture'].canStart(s),false);assert.equal(h.D.prepare(s).ok,false);s.ready=true;assert.equal(h.jobs['design.architecture'].canStart(s),true);h.jobs['design.architecture'].onStep(s,{},0);h.jobs['design.architecture'].complete(s);assert.ok(h.D.current(s));const before=JSON.stringify(s);h.hooks['design.done'](s,h.A.content(s,'design'));assert.equal(JSON.stringify(s),before);h.A.preview=true;assert.equal(h.jobs['design.prototype'].canStart(s),false);});
 test('coverage rejects invented IDs, records actual cases immutably, and rejects stale save',()=>{const h=harness(),s=h.project(),D=h.D;D.prepare(s);const first=JSON.stringify(D.current(s)),stale=D.options(s);assert.equal(D.reasons(s).length,1);assert.equal(D.saveCoverage(s,{req:'REQ-01',part:'fake',screen:'signup',testIds:['fake'],reason:'invented'},stale).ok,false);assert.equal(h.link(s).ok,true);assert.equal(JSON.stringify(s.design.contracts.versions[0]),first);assert.equal(D.coverage(s)[0].covered,true);assert.equal(D.saveCoverage(s,{req:'REQ-01'},stale).ok,false);s.requirements.items.push({id:'REQ-NEW',title:'New'});assert.equal(D.coverage(s).find(r=>r.req==='REQ-NEW').covered,false);});
 test('named actual reviewer signs separately; unknown, forged and duplicate decisions reject',()=>{const h=harness(),s=h.project(),D=h.D;D.prepare(s);h.link(s);h.session.userId='editor';assert.equal(D.review(s,'system',1,D.options(s)).ok,false);const forged=D.options(s);forged.by='reviewer';assert.equal(D.review(s,'system',1,forged).ok,false);h.session.userId='reviewer';h.reviewed(s);assert.notEqual(s.gates.design.status,'approved');assert.equal(D.finish(s,D.options(s)).ok,true);assert.equal(D.currentSignoff(s),true);assert.equal(s.gates.design.approvedBy,'reviewer');assert.equal(D.finish(s,D.options(s)).ok,false);assert.equal(D.review(s,'system',1,D.options(s)).ok,false);});

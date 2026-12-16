@@ -21,7 +21,7 @@ test('new systems do not inherit demo scenarios and retain user workflow notes',
       journeys: created.journeys, workflows: created.workflows || [],
       note: created.intake.setup.text.scenarios };
   })()`;
-  const run = spawnSync(process.execPath, ['dev/smoke.js', '--port', '9334', '--wait', '700',
+  const run = spawnSync(process.execPath, ['dev/smoke.js', '--acknowledge-setup', '--port', '9334', '--wait', '700',
     '--eval', expression, 'new-system.html?step=start&u=1'],
     { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   assert.equal(run.status, 0, run.stdout + run.stderr);

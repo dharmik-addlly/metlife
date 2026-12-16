@@ -51,7 +51,7 @@
     return h`<div class="p-change-stack">${progressStrip(ctx, c)}${body}</div>`;
   }
   function none(ctx) {
-    return ui().emptyState({ illustration: 'inbox', boxed: true, title: 'No change in progress', body: 'Review recommendations from your lead management logs or return to the system overview.', actions: [{ label: 'Review recommendations', variant: 'primary', href: ctx.nav.href('improvements', { sys: ctx.sys.id }) }, { label: 'System overview', variant: 'secondary', href: ctx.nav.systemHref(ctx.sys.id) }] });
+    return ui().emptyState({ illustration: 'inbox', boxed: true, title: 'No change in progress', body: 'Review recommendations from your lead management logs or return to the system overview.', actions: [{ label: 'Review recommendations', variant: 'primary', href: ctx.nav.href('system', { sys: ctx.sys.id, view: 'logs' }) }, { label: 'System overview', variant: 'secondary', href: ctx.nav.systemHref(ctx.sys.id) }] });
   }
   function guard(ctx, fn) {
     if (ctx.sim === 'loading') return h`<div class="p-change-stack">${ui().skeleton({ kind: 'text' })}${ui().skeleton({ kind: 'card', count: 2 })}</div>`;
@@ -155,7 +155,7 @@
         : assigned(ctx, 'designReviewers')
           ? ui().button({ label: 'Approve design & plan', variant: 'approve', icon: 'user-check', action: 'chg-approve-design' })
           : ui().button({ label: 'Send to ' + CK().names(designIds), variant: 'primary', icon: 'send', action: 'chg-send-design' });
-      return h`${frame(ctx, h`<section class="p-change-card" data-tour="change-design"><div class="p-change-card__head"><h2>Design & plan review</h2>${ui().statusChip(review(c, 'design') === 'awaiting' ? 'awaiting' : 'ready')}</div><p>The affected architecture, data flow, scenarios and implementation plan are ready for the named reviewers. Approved Version ${c.baseVersion} evidence remains linked and is not repeated.</p>${ui().dl([{ label: 'Affected requirement', value: d.diff.reqId + ' · ' + d.diff.reqTitle }, { label: 'Affected flow', value: d.flow.join(', ') }, { label: 'Evidence', value: 'Change scope · Version ' + c.workingVersion }, { label: 'Reviewers', value: CK().names(designIds) }])}</section>`)}${decisionBar(review(c, 'design') === 'awaiting' ? 'awaiting' : 'ready', 'architecture', 'Design & plan approval required', 'Build starts only after a named reviewer records the decision.', designAction)}`;
+      return h`${frame(ctx, h`<section class="p-change-card" data-tour="change-design"><div class="p-change-card__head"><h2>Design & plan review</h2>${ui().statusChip(review(c, 'design') === 'awaiting' ? 'awaiting' : 'ready')}</div><p>The affected architecture, data flow, scenarios and Build Plan are ready for the named reviewers. Approved Version ${c.baseVersion} evidence remains linked and is not repeated.</p>${ui().dl([{ label: 'Affected requirement', value: d.diff.reqId + ' · ' + d.diff.reqTitle }, { label: 'Affected flow', value: d.flow.join(', ') }, { label: 'Evidence', value: 'Change scope · Version ' + c.workingVersion }, { label: 'Reviewers', value: CK().names(designIds) }])}</section>`)}${decisionBar(review(c, 'design') === 'awaiting' ? 'awaiting' : 'ready', 'architecture', 'Design & plan approval required', 'Build starts only after a named reviewer records the decision.', designAction)}`;
     }
     var jb = ctx.jobs.get(ctx.sys, 'change.build'), jt = ctx.jobs.get(ctx.sys, 'change.test');
     var r = c.results;
@@ -270,7 +270,7 @@
       },
       'chg-approve-design': function (ctx) {
         var c = chg(ctx);
-        ui().confirm({ title: 'Approve design & plan?', body: 'This records your decision against the Version ' + c.workingVersion + ' architecture, data flow and implementation plan.', confirmLabel: 'Approve design & plan', confirmIcon: 'user-check' }).then(function (ok) {
+        ui().confirm({ title: 'Approve design & plan?', body: 'This records your decision against the Version ' + c.workingVersion + ' architecture, data flow and Build Plan.', confirmLabel: 'Approve design & plan', confirmIcon: 'user-check' }).then(function (ok) {
           if (!ok) return;
           mutate(ctx, 'Approve design and plan', function (s, cc) { cc.reviews.design = 'approved'; cc.reviewedBy.design = ctx.user.id; cc.reviewedAt.design = Date.now(); cc.status = 'building'; });
           ctx.jobs.start(ctx.sys.id, 'change.build');

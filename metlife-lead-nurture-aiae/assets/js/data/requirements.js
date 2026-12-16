@@ -735,10 +735,27 @@
     { key: 'recovery', label: 'Recovery', suffix: 'R' }
   ];
   function planContent(sys) { return AIAE.content(sys, 'plan') || {}; }
+  // Older sample projects saved the approval status without an approved version.
+  function restoreSampleApproval(sys) {
+    var r = slice(sys), g = sys.gates && sys.gates.requirements;
+    if (!AIAE.prototypeApprovalsOpen || !sys.fixture || !g?.sample || g.status !== 'approved' ||
+      g.approvedBy || g.approvedAt || g.history?.length || Object.keys(g.signoffs || {}).length ||
+      !r?.items?.length || g.version !== r.version || r.approvals?.[g.version] || readiness(sys).length) return;
+    var version = r.versions?.length ? latestVersion(sys) : captureInitial(sys, sys.updatedAt);
+    if (version.legacy || version.projectId !== sys.id || version.number !== g.version ||
+      JSON.stringify(version.items) !== JSON.stringify(r.items) ||
+      JSON.stringify(version.questions) !== JSON.stringify(r.questions)) return;
+    r.approvals = r.approvals || {};
+    r.approvals[g.version] = {
+      sample:true, projectId:sys.id, number:version.number, by:null, at:null,
+      basis:U.clone(version.basis), items:U.clone(version.items), questions:U.clone(version.questions), signoffs:{}
+    };
+  }
   function currentRequirementsApproval(sys) {
     var r = slice(sys), g = sys.gates && sys.gates.requirements || {}, v = latestVersion(sys);
     var a = r && r.approvals && r.approvals[g.version];
     return !!(g.status === 'approved' && v && !v.legacy && a && a.projectId === sys.id &&
+      (!a.sample || AIAE.prototypeApprovalsOpen && sys.fixture && g.sample && !readiness(sys).length) &&
       g.version === v.number && a.number === v.number && JSON.stringify(a.basis) === JSON.stringify(v.basis) &&
       JSON.stringify(a.items) === JSON.stringify(r.items) && JSON.stringify(a.questions) === JSON.stringify(r.questions) &&
       JSON.stringify(a.signoffs) === JSON.stringify(g.signoffs) &&
@@ -759,7 +776,7 @@
     var v = latestVersion(sys);
     return !!(v && !v.legacy && v.projectId === sys.id && (AIAE.prototypeApprovalsOpen || JSON.stringify(v.basis) === JSON.stringify(inputBasis(sys)) && !readiness(sys).length));
   }
-  function caseInputReady(sys) { return caseDraftReady(sys) && currentRequirementsApproval(sys) && AIAE.design.currentSignoff(sys); }
+  function caseInputReady(sys) { return caseDraftReady(sys) && currentRequirementsApproval(sys) && AIAE.design.currentSignoff(sys) && sys.gates.data.status==='approved'; }
   function caseRecord(sys, groups, by, reason, basis) {
     var old = latestCaseVersion(sys);
     return { projectId:sys.id, number:old ? old.number + 1 : 1, at:Date.now(), by:by || 'aiae',
@@ -963,7 +980,8 @@
     questionContent: qContent, answer: answer, skip: skip, reopenQuestion: reopenQuestion, markAllReviewed: markAllReviewed,
     nextId: nextId, snapshot: snapshot, artifact: artifact, href: href, reviseTargets: reviseTargets, sentence: sentence,
     CASE_TYPES: CASE_TYPES, casesForScenario: casesForScenario, casesState: casesState, casesLocked: casesLocked, caseRequirements: caseRequirements, caseGroups: caseGroups,
-    currentRequirementsApproval:currentRequirementsApproval, currentCasesApproval:currentCasesApproval, caseBasis:caseBasis, latestCaseVersion:latestCaseVersion,
+    restoreSampleApproval:restoreSampleApproval, currentRequirementsApproval:currentRequirementsApproval,
+    currentCasesApproval:currentCasesApproval, caseBasis:caseBasis, latestCaseVersion:latestCaseVersion,
     caseItems:caseItems, draftCaseGroups:draftCaseGroups, saveCaseVersion:saveCaseVersion, markCaseReviewed:markCaseReviewed, caseApprovalState:caseApprovalState, caseUatChoices:caseUatChoices,
     caseCounts: caseCounts, caseCoverage: caseCoverage, markDrafted: markDrafted, lockCases: lockCases
   };

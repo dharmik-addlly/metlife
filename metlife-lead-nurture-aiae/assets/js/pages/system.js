@@ -357,7 +357,7 @@
     var items = [
       { title: 'Coding', icon: 'code', ok: ms(sys, 'build', 'built'), stage: 'build', view: 'build', text: 'Coding finished' },
       { title: 'Tests & sandbox', icon: 'flask', ok: approved(sys, 'uatRelease'), stage: 'test', view: ctx.nav.bestView(sys, 'test'), text: 'Evidence report approved' },
-      { title: 'Handover pack', icon: 'link', ok: approved(sys, 'golive'), stage: 'test', view: 'handover', text: 'Delivery pack and Business UAT sheet' }
+      { title: 'Business Sign-Off', icon: 'link', ok: approved(sys, 'golive'), stage: 'test', view: 'handover', text: 'Delivery pack and Business UAT sheet' }
     ];
     var info = L(ctx).progress(sys).stages;
     return h`<section class="p-system-sec" aria-labelledby="p-system-br-t"><details class="p-system-br" open><summary class="p-system-br__sum"><h2 class="p-system-sec__title" id="p-system-br-t">Build &amp; release</h2>${ui.icon('chevron-down', { size: 16 })}</summary>
@@ -398,7 +398,7 @@
 
     return h`<div class="p-system-home">
       ${header(ctx)}
-      ${approved(sys, 'uatRelease') ? ui.banner({ tone: 'success', title: 'Evidence approved: the handover link is ready', body: 'Review and approve the Handover Pack and Business UAT sheet to complete this stage; MetLife owns SIT, QA, UAT and acceptance in its own environments.', actions: [ui.button({ label: 'Open the handover link', variant: 'secondary', size: 'sm', href: ctx.nav.href('test', { sys: sys.id, view: 'handover' }) })] }) : ''}
+      ${approved(sys, 'uatRelease') ? ui.banner({ tone: 'success', title: 'Application testing approved', body: 'Download the Business UAT sheet, record test results and upload the completed sheet for sign-off.', actions: [ui.button({ label: 'Open Business Sign-Off', variant: 'secondary', size: 'sm', href: ctx.nav.href('test', { sys: sys.id, view: 'handover' }) })] }) : ''}
       ${approved(sys, 'uatRelease') ? '' : playbookSection(ctx)}
 
       ${story(ctx)}
@@ -587,12 +587,7 @@
     </div></div>`;
   }
 
-  var auditColumns = [
-    {key:'time',label:'Timestamp (UTC)',className:'u-tabular'},
-    {key:'actor',label:'Changed by'},
-    {key:'screen',label:'Screen'},
-    {key:'action',label:'Change'}
-  ];
+  var auditColumns = AIAE.projectAudit.columns;
   function auditLogs(ctx) {
     var rows = AIAE.projectAudit.rows(ctx);
     return h`<section aria-label="Project audit history" data-project-audit>
@@ -648,6 +643,7 @@
           }
         }
       },
+      logs: AIAE.logReview.view,
       audit: {
         label: 'Audit logs', compactHead: false, render: auditLogs,
         title: function () { return 'Audit logs'; },
@@ -660,6 +656,7 @@
     },
     defaultView: function () { return 'overview'; },
     actions: {
+      ...AIAE.logReview.actions,
       'p-system-audit-export': exportAudit,
       'p-system-retry': function () { AIAE.nav.setView(null, { sim: '' }); },
       'p-system-delete': async function (ctx) {
@@ -713,6 +710,7 @@
       }
     },
     forms: {
+      ...AIAE.logReview.forms,
       'p-system-general': function (ctx, form, data) {
         var name = String(data.name || '').trim();
         if (!name) { ctx.ui.toast({ tone: 'error', text: 'Give the system a name before saving.' }); return; }

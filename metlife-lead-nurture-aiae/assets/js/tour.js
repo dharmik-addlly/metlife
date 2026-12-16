@@ -299,7 +299,8 @@
   tour.afterApproval = function (gate) {
     var s = step();
     if (!s || pageKey(s.page) !== ctx().pageKey) return false;
-    var next = trackList().find(function (i) { return steps()[i].afterApproval === gate && steps()[i].page === s.page; });
+    var next = trackList().find(function (i) { return steps()[i].approvalStep === s.id && steps()[i].page === s.page &&
+      (steps()[i].afterApproval === gate || gate === 'model' && steps()[i].approvalAction === 'data-approve-model'); });
     if (next === undefined) return false;
     tour.goto(next);
     return true;

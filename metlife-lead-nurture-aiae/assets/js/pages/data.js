@@ -21,11 +21,11 @@
     if (ui$.presentationRoute === route) return;
     ui$.presentationRoute = route;
     if (ui$.presentationSystem !== ctx.sys.id) { ui$.presentationSystem = ctx.sys.id; ui$.mappingTab = 'diagram'; ui$.flowTab = 'diagram'; }
-    if (ctx.view === 'mapping') ui$.mappingTab = ctx.params.panel === 'excel' ? 'excel' : !AIAE.prototypeApprovalsOpen && ctx.params.panel === 'list' ? 'list' : 'diagram';
+    if (ctx.view === 'mapping' && !AIAE.prototypeApprovalsOpen) ui$.mappingTab = ctx.params.panel === 'excel' ? 'excel' : ctx.params.panel === 'list' ? 'list' : 'diagram';
     if (ctx.view === 'flow') ui$.flowTab = ctx.params.panel === 'stages' ? 'stages' : 'diagram';
   }
   function icon(n, o) { return ui().icon(n, o); }
-  function lib(ctx) { return ctx.view==='mapping' ? DM.mappingContent(ctx.sys,ui$.mappingVersion) : DM.lib(ctx.sys); }
+  function lib(ctx) { return ctx.view==='mapping' ? DM.mappingContent(ctx.sys,mappingSelected(ctx)?.id) : DM.lib(ctx.sys); }
   function slice(ctx) { return DM.state(ctx.sys); }
   function gate(ctx) { return (ctx.sys.gates && ctx.sys.gates[GATE]) || { status: 'not-ready' }; }
   function approved(ctx) { return gate(ctx).status === 'approved'; }
@@ -403,8 +403,8 @@
     if (!rows || !rows.length) return '';
     return h`<table class="p-data-insp__samples"><thead><tr><th scope="col">${a}</th><th scope="col">${b}</th></tr></thead><tbody>${rows.map(function (r) { return h`<tr><td>${r[0] || '(empty)'}</td><td>${r[1] || '(empty)'}</td></tr>`; })}</tbody></table>`;
   }
-  function mappingReadOnly(ctx) { var v=DM.mappingVersion(ctx.sys);return !!(AIAE.preview || (ui$.mappingVersion && (!v || ui$.mappingVersion!==v.id)) || DM.currentMappingApproval(ctx.sys)); }
-  function mappingSelected(ctx) { return DM.mappingVersion(ctx.sys,ui$.mappingVersion); }
+  function mappingReadOnly(ctx) { return AIAE.preview || mappingSelected(ctx)?.id!==DM.mappingVersion(ctx.sys)?.id || DM.currentMappingApproval(ctx.sys); }
+  function mappingSelected(ctx) { return DM.mappingVersion(ctx.sys,ui$.mappingVersion || Number(ctx.params.mappingVersion)) || DM.mappingVersion(ctx.sys); }
   function mappingFieldLabel(label) { return String(label || '').replace(/_/g,' ').replace(/\b(id|sms|email|e164)\b/gi,function(word){return word.toLowerCase()==='email' ? 'email' : word.toUpperCase();}).replace(/^./,function(ch){return ch.toUpperCase();}); }
   function mappingToolbar(ctx) {
     var v=mappingSelected(ctx), store=slice(ctx).mapping, ro=mappingReadOnly(ctx);
@@ -415,7 +415,7 @@
     </div></div>`;
   }
   function mappingPanel(ctx) {
-    var v=mappingSelected(ctx), c=DM.mappingContent(ctx.sys,ui$.mappingVersion), maps=v ? v.maps : displayMappingMaps(ctx), ro=mappingReadOnly(ctx), reasons=DM.mappingReasons(ctx.sys), store=slice(ctx).mapping;
+    var v=mappingSelected(ctx), c=lib(ctx), maps=v ? v.maps : displayMappingMaps(ctx), ro=mappingReadOnly(ctx), reasons=DM.mappingReasons(ctx.sys), store=slice(ctx).mapping;
     return h`<section class="p-mapping-review" aria-label="Mapping decisions">
       <div class="p-mapping-section-head"><div><span class="p-mapping-kicker">REVIEW WORKSPACE</span><h3>Field decisions</h3><p>Explore fields by source. Review contracts separately from the diagram.</p></div><span class="p-data-count">${DM.scopeFields(c).length} fields</span></div>
       ${reasons.length ? h`<details class="p-mapping-disclosure p-mapping-holds ${!v ? 'is-reference' : ''}"><summary><span>${icon(!v ? 'info' : 'alert-triangle',{size:16})}${!v ? 'Before approving' : reasons.length+' current release holds'}</span><span class="p-mapping-summary-hint">${!v ? reasons.length+' prerequisites' : 'View review items'}</span></summary><ul>${reasons.map(function(reason){return h`<li>${reason}</li>`;})}</ul></details>` : h`<p class="p-mapping-notice">All local mapping decisions reviewed. Runtime validation has not been executed.</p>`}
@@ -517,10 +517,11 @@
     }); });
     return rows;
   }
-  function mappingExcelView(ctx, c, maps) {
+  function mappingTable(ctx, c, maps) {
     var columns=mappingRowColumns.map(function(col){return col.key!=='source'?col:Object.assign({},col,{render:function(row){return row.sourceId?sourcePreviewLink(row.sourceId,row.source,row.sourceVersion):null;}});});
-    return h`<section id="data-mapping-panel-excel"${raw(AIAE.prototypeApprovalsOpen ? ' aria-label="Field mapping spreadsheet"' : ' role="tabpanel" aria-labelledby="data-mapping-tab-excel"')}>${ui().table({
-      className:'p-mapping-sheet',caption:'Field mappings',captionHidden:true,rows:mappingRows(ctx,c,maps),
+    return h`<section id="data-mapping-panel-excel"${raw(AIAE.prototypeApprovalsOpen ? ' aria-label="Field mappings"' : ' role="tabpanel" aria-labelledby="data-mapping-tab-excel"')}>${ui().table({
+      className:'p-mapping-sheet',caption:'Field mappings',captionHidden:true,rows:mappingRows(ctx,c,maps),tour:'field-mapping-table',
+      rowKey:'ref',selectedKey:AIAE.shell.detailsTarget() || undefined,
       columns:columns.concat({label:'Details',render:function (r) {
         return ui().button({label:'View details',size:'sm',variant:'secondary',action:'data-mapping-detail-view',data:{kind:r.kind,id:r.ref}});
       }})
@@ -543,16 +544,13 @@
       empty:row.from ? 'No file recorded' : 'No source mapped'});
     return ui().dl(details);
   }
+  function mappingDetailSelector(kind,id) {
+    return '[data-action="data-mapping-detail-view"][data-kind="'+CSS.escape(kind)+'"][data-id="'+CSS.escape(id)+'"]';
+  }
   function showMappingDetail(ctx, kind, id) {
     var c=lib(ctx), maps=displayMappingMaps(ctx), version=mappingSelected(ctx);
     var obj, related, fields=[], decision, row;
     switch (kind) {
-      case 'connections':
-        related=maps.filter(function(m){return id.includes(m.id);});
-        if (!related.length) return;
-        obj={title:related.length===1 ? related[0].id : 'Connected mappings'};
-        id=related.map(function(m){return m.id;}).join(', ');
-        break;
       case 'mapping': obj=maps.find(function(m){return m.id===id;}); related=obj?[obj]:[]; break;
       case 'transform': obj=DM.transformOf(c,id); related=maps.filter(function(m){return arr(m.via).includes(id);}); break;
       case 'source': obj=DM.nodeOf(c,id); related=maps.filter(function(m){return DM.splitRef(m.from).node===id;}); break;
@@ -562,6 +560,8 @@
       default: return;
     }
     if (!obj) return;
+    var mapping = kind==='mapping' ? mappingRow(c,obj.from,obj.to,obj) : null;
+    var title = mapping ? [mapping.field,mapping.column].filter(Boolean).join(' → ') : obj.title || obj.label || id;
     function fact(label,value) { if (value) fields.push({label:label,value:value}); }
     fact('Reference',id);
     if ((kind==='field' || kind==='target') && !related.length) {
@@ -583,28 +583,39 @@
         return {label:mappingFieldLabel(pair[0].replace(/([a-z])([A-Z])/g,'$1 $2')),value:String(pair[1])};
       }));
     }
-    var body=h`<div class="p-mapping-detail">${ui().dl(fields)}
+    var body=h`<div class="p-mapping-detail c-review-detail">
+      <header><h3>${title}</h3></header>
+      ${ui().dl(fields)}
       ${row ? mappingRowDetails(ctx,c,row) : ''}${contract(decision)}
       ${related.map(function(m){return h`<section>
         ${kind!=='mapping' ? h`<h3>${m.id}</h3>` : ''}
-        ${mappingRowDetails(ctx,c,mappingRow(c,m.from,m.to,m))}
+        ${mappingRowDetails(ctx,c,mapping || mappingRow(c,m.from,m.to,m))}
         ${ui().dl([{label:'Field references',value:m.from+' → '+m.to}])}
         ${[m.rationale,m.issue,m.precedence,m.rule].filter(Boolean).map(function(text){return h`<p>${text}</p>`;})}
         ${contract(m)}${samplesTable(m.samples,'Source example','Target example')}</section>`;})}
       ${!related.length && !row ? h`<p>No mapping recorded for this item.</p>` : ''}</div>`;
-    ui().modal.open({title:obj.title || obj.label || id,description:'Field mapping',body:body,form:false,size:'lg',secondary:'Close'});
+    ui().requestChangesSheet(ctx,GATE,{
+      topic:title && title!==id ? id+' · '+title : id, targetId:id, version:version?.id,
+      href:ctx.nav.href('data',{sys:ctx.sys.id,view:'mapping',panel:'excel',item:id,mappingDetail:kind,mappingVersion:version?.id,tourId:null}),
+      detailsTitle:'Field mapping details', detailsOpener:mappingDetailSelector(kind,id), taskDetails:body,
+      detailsReadOnly:!ctx.user || !!(version && version.id!==DM.mappingVersion(ctx.sys)?.id),
+      placeholder:'e.g. Map the source email field to Lead email after trimming spaces.',
+      onDetailsClose:function (current) {
+        if (current.pageKey==='data' && current.view==='mapping' && current.params.mappingDetail===kind && current.params.item===id) {
+          current.nav.setView(null,{item:null,mappingDetail:null});
+        }
+      }
+    });
   }
   function prototypeMappingView(ctx, c, version, maps) {
     var current=DM.mappingVersion(ctx.sys),approved=DM.currentMappingApproval(ctx.sys)&&version&&current&&version.id===current.id;
-    var historical=version&&current&&version.id!==current.id,fields=DM.scopeFields(c),sources=arr(c.map.nodes);
+    var historical=version&&current&&version.id!==current.id;
     var basis=DM.mappingBasis(ctx.sys);
     var prepare=!AIAE.preview&&!historical&&(!version||DM.sourceReadiness(ctx.sys).length>0);
     var blockers=prepare ? DM.sourceReadiness(ctx.sys,true) : [];
-    return h`<div class="p-data-sources-page data-mapping-modern"><header class="data-mapping-heading" data-tour="data-page-intro"><div><h1 id="s-page-title">Field mapping</h1><p>${sources.length} systems · ${fields.length} source fields · ${maps.length} mappings</p></div>${!version?h`<span class="data-mapping-version">Preview</span>`:''}</header>
-      ${ui().segmented({name: 'mapping-view', label: 'Field mapping view', className: 'data-mapping-switch',
-        active: ui$.mappingTab, action: 'data-mapping-toggle-view',
-        items: [{key: 'diagram', label: 'Diagram'}, {key: 'excel', label: 'Excel view'}]})}
-      ${ui$.mappingTab==='excel' ? mappingExcelView(ctx,c,maps) : h`<section class="data-mapping-diagram" id="data-mapping-panel-diagram" aria-label="Field mapping diagram"><div class="p-data-map-container"><div class="p-data-map-host" data-map-host></div></div></section>`}
+    return h`<div class="data-mapping-modern">
+      <h1 class="p-data-panel__title" id="s-page-title" data-tour="field-mapping-summary">${U.plural(maps.length,'mapping')}</h1>
+      ${mappingTable(ctx,c,maps)}
       <footer class="data-source-approval c-review-footer" data-tour="decision-bar"><div><strong>${prepare?'Prepare field mapping':approved?'Field mapping approved':'Review mapping'}</strong><span>${prepare?'Match fields using the project\'s current sources.':(version?'Version '+version.id+' · ':'')+'ER Diagram is next'}</span>${blockers.length?h`<p>${blockers[0]}</p>`:''}</div><div class="u-pkg-actions c-review-footer__actions">${prepare
         ? ui().button({label:'Match fields',variant:'primary',action:'data-approve-sources',data:{project:ctx.sys.id,basis:basis},disabled:!!blockers.length||!ctx.user,disabledReason:blockers[0]})
         : !approved ? h`${ui().button({label:'Request changes',variant:'secondary',action:'data-request-changes'})}${ui().button({label:'Approve',variant:'approve',action:'data-approve-mapping',data:{project:ctx.sys.id,version:version&&version.id,basis:basis},disabled:!ctx.user||!AIAE.preview&&(!version||historical),disabledReason:historical?'Select the current mapping version.':null})}` : ''}</div></footer>
@@ -623,7 +634,7 @@
         agent: 'data-mapping',
         agentTitle: 'Data Mapping agent',
         agentDesc: 'Prepares local reference proposals; no model or sample validation runs',
-        tourKey: 'mapping-canvas'
+        tourKey: 'field-mapping-summary'
       });
     }
     if(AIAE.prototypeApprovalsOpen)return prototypeMappingView(ctx,lib(ctx),mappingSelected(ctx),displayMappingMaps(ctx));
@@ -660,7 +671,7 @@
         ${mappingTabs()}${mappingToolbar(ctx)}
         <section class="p-mapping-diagram" id="data-mapping-panel-diagram" role="tabpanel" aria-labelledby="data-mapping-tab-diagram"${raw(ui$.mappingTab!=='diagram' ? ' hidden' : '')} aria-label="Source to target overview"><div class="p-mapping-diagram__head"><div><h3>Source → target overview</h3><p>Select a field or connection to inspect its mapping contract.</p></div><span class="p-mapping-muted">${refPreview ? 'Source-to-target connections' : 'Local contract review'}</span></div><div class="p-data-map-container"><div class="p-data-map-host" data-map-host></div></div></section>
         <div class="p-data-mapping-list" data-tour="mapping-list" id="data-mapping-panel-list" role="tabpanel" aria-labelledby="data-mapping-tab-list"${raw(ui$.mappingTab!=='list' ? ' hidden' : '')}>${mappingPanel(ctx)}</div>
-        ${ui$.mappingTab==='excel' ? mappingExcelView(ctx,c,refMaps) : ''}
+        ${ui$.mappingTab==='excel' ? mappingTable(ctx,c,refMaps) : ''}
         ${refPreview ? approvalCard(ctx, 'mapping') : h`        <footer class="p-context-package-doc__review u-pkg-footer c-review-footer" data-tour="decision-bar">
           <div>
             <strong>${mapOk ? 'Field mapping approved' : (isDone ? 'Field Mapping ready to approve' : 'Review & sign off')}</strong>
@@ -669,7 +680,6 @@
           <div class="u-pkg-actions c-review-footer__actions">
 
             ${!ro && !mapOk ? ui().button({label:'Request changes',variant:'secondary',action:'data-request-changes'}) : ''}${!ro && !mapOk ? ui().button({label:'Approve',action:'data-approve-mapping',data:{version:DM.mappingVersion(ctx.sys) && DM.mappingVersion(ctx.sys).id,project:ctx.sys.id,basis:DM.mappingBasis(ctx.sys)},variant:'approve',disabled:!isDone || !ctx.user || !AIAE.canApproveAs(ctx.user.id,dataReviewer(ctx.sys)),disabledReason:DM.mappingReasons(ctx.sys)[0] || 'The configured Data Owner must approve.'}) : ''}
-            ${mapOk ? ui().button({label:'Continue to ER Diagram',action:'data-mapping-continue',variant:'primary'}) : ''}
           </div>
         </footer>
 `}
@@ -677,27 +687,38 @@
     </div>`;
   }
   function mountMapping(ctx, el) {
+    var kind=ctx.params.mappingDetail,id=ctx.params.item,linkedVersion=Number(ctx.params.mappingVersion);
+    if (kind && id && !AIAE.shell.isAskOpen() && (!linkedVersion || linkedVersion===mappingSelected(ctx)?.id) &&
+        el.querySelector(mappingDetailSelector(kind,id))) {
+      setTimeout(function(){
+        var current=AIAE.ctx();
+        if (current.pageKey==='data' && current.view==='mapping' && current.sys?.id===ctx.sys.id &&
+            current.params.mappingDetail===kind && current.params.item===id && !AIAE.shell.isAskOpen()) {
+          showMappingDetail(current,kind,id);
+        }
+      },0);
+    }
     var current=DM.mappingVersion(ctx.sys);
     if(AIAE.prototypeApprovalsOpen&&!AIAE.preview&&!DM.sourceReadiness(ctx.sys).length&&(!current||current.basis!==DM.mappingBasis(ctx.sys))&&!matchRunning(ctx)){
       setTimeout(function(){var latest=AIAE.ctx(),version=latest.sys&&DM.mappingVersion(latest.sys);if(latest.pageKey==='data'&&latest.view==='mapping'&&latest.sys?.id===ctx.sys.id&&!matchRunning(latest)&&!DM.sourceReadiness(latest.sys).length&&(!version||version.basis!==DM.mappingBasis(latest.sys)))latest.jobs.start(latest.sys.id,'data.match');},0);return;
     }
+    if (AIAE.prototypeApprovalsOpen) return;
     var host = el.querySelector('[data-map-host]');
     if (!host || !AIAE.widgets.mapping) return;
     var data = mapData(ctx);
-    var insp = AIAE.prototypeApprovalsOpen?'':inspector(ctx);
+    var insp = inspector(ctx);
     var sig = JSON.stringify(data) + '|' + String(insp) + '|' + host.clientWidth;
     if (host.__sig === sig && host.__mapping) return;
     host.__sig = sig;
     var m = AIAE.widgets.mapping.render(host, data, {
       id: 'p-data-map-' + ctx.sys.id, label: 'Field mapping: sources to the lead management data model', tour: 'mapping-canvas', trayTour: 'unmapped-tray',
       inspectorInset: insp ? 380 : 0,
-      onSelectConnections: AIAE.prototypeApprovalsOpen ? function(ids){showMappingDetail(AIAE.ctx(),'connections',ids);} : null,
-      compatible: function (a, b) { if(AIAE.prototypeApprovalsOpen||mappingReadOnly(AIAE.ctx()))return 'Read-only mapping review';return DM.compatible(lib(AIAE.ctx()), a, b) ? true : 'Different kind of value'; },
-      onSelect: function (kind, id) { if(AIAE.prototypeApprovalsOpen)return showMappingDetail(AIAE.ctx(),kind,id);ui$.sel = { kind: kind, id: id }; AIAE.ctx().rerender(); },
+      compatible: function (a, b) { if(mappingReadOnly(AIAE.ctx()))return 'Read-only mapping review';return DM.compatible(lib(AIAE.ctx()), a, b) ? true : 'Different kind of value'; },
+      onSelect: function (kind, id) { ui$.sel = { kind: kind, id: id }; AIAE.ctx().rerender(); },
       onToggleNode: function (id) { ui$.collapsed[id] = !ui$.collapsed[id]; AIAE.ctx().rerender(); },
       onConnect: function (from, to) {
         var cx = AIAE.ctx(); var made = null;
-        if(!AIAE.prototypeApprovalsOpen&&!mappingReadOnly(cx))mappingEdit(cx,{from:from,to:to,mode:'map'});
+        if(!mappingReadOnly(cx))mappingEdit(cx,{from:from,to:to,mode:'map'});
         if (made) { ui$.sel = { kind: 'mapping', id: made.id }; ui().toast({ tone: 'success', text: 'Mapped ' + from.split('.').pop() + ' to ' + DM.refLabel(lib(cx), to) + '.' }); }
       }
     });
@@ -849,14 +870,15 @@
   function prototypeFlowView(ctx) {
     var v=selectedFlow(ctx),current=DM.flowVersion(ctx.sys),ok=DM.currentFlowApproval(ctx.sys);
     var ready=AIAE.preview||v&&current&&v.id===current.id&&v.basis===DM.flowBasis(ctx.sys)&&DM.currentModelApproval(ctx.sys);
-    return h`<div class="p-data-sources-page data-mapping-modern"><header class="data-mapping-heading" data-tour="data-page-intro"><h1 id="s-page-title">Business flow</h1></header>
+    return h`<div class="p-data-sources-page data-mapping-modern">
       ${leadJourneyView(ctx)}
-      <footer class="data-source-approval c-review-footer" data-tour="decision-bar"><div><strong>${ok?'Business flow approved':'Review business flow'}</strong><span>Architecture is next</span></div><div class="u-pkg-actions c-review-footer__actions">${!ok?h`${ui().button({label:'Request changes',variant:'secondary',action:'data-request-changes'})}${ui().button({label:'Approve',variant:'approve',action:'data-approve-flow',data:{project:ctx.sys.id,version:v&&v.id,basis:DM.flowBasis(ctx.sys)},disabled:!ctx.user||!ready,disabledReason:!ctx.user?'Sign in to approve.':!ready?'Preparing the current business flow.':null})}`:dataSignoffButton(ctx)}</div></footer>
+      <footer class="data-source-approval c-review-footer" data-tour="decision-bar"><div><strong>${ok?'Business flow approved':'Review business flow'}</strong><span>Test Cases are next</span></div><div class="u-pkg-actions c-review-footer__actions">${!ok?h`${ui().button({label:'Request changes',variant:'secondary',action:'data-request-changes'})}${ui().button({label:'Approve',variant:'approve',action:'data-approve-flow',data:{project:ctx.sys.id,version:v&&v.id,basis:DM.flowBasis(ctx.sys)},disabled:!ctx.user||!ready,disabledReason:!ctx.user?'Sign in to approve.':!ready?'Preparing the current business flow.':null})}`:dataSignoffButton(ctx)}</div></footer>
     </div>`;
   }
   function renderFlow(ctx) {
     presentationFor(ctx);
-    if(!AIAE.preview && !DM.currentModelApproval(ctx.sys) && (AIAE.prototypeApprovalsOpen || !DM.flowVersion(ctx.sys)))return ui().errorState({title:'ER Diagram approval required',body:'Approve the current ER Diagram to prepare the business flow.',actions:[ui().button({label:'Review ER Diagram',href:ctx.nav.href('data',{sys:ctx.sys.id,view:'model'}),variant:'primary'})]});
+    if(!AIAE.preview && !DM.currentModelApproval(ctx.sys))return ui().errorState({title:'ER Diagram approval required',body:'Approve the current ER Diagram to prepare the business flow.',actions:[ui().button({label:'Review ER Diagram',href:ctx.nav.href('data',{sys:ctx.sys.id,view:'model'}),variant:'primary'})]});
+    if(!AIAE.preview && ctx.sys.gates.design.status!=='approved')return ui().errorState({title:'Architecture approval required',body:'Approve Architecture before reviewing the business flow.'});
     if(preparationPending(ctx))return preparationView(ctx);
     var sim=simState(ctx,'The business flow');if(sim)return sim;
     if(flowRunning(ctx))return stepLoaderView(ctx,{jobKey:'data.flow',title:'Preparing your business flow',subtitle:'Reading the approved mapping and organizing the stages for review.',agent:'data-flow',agentTitle:'Flow preparation',agentDesc:'Source lineage, stage contracts and required holds',tourKey:'lead-flow'});
@@ -913,8 +935,9 @@
       }});
   }
   function mountFlow(ctx,el) {
+    if(!AIAE.preview&&!AIAE.design.currentSignoff(ctx.sys))return;
     var current=DM.flowVersion(ctx.sys);
-    if(AIAE.prototypeApprovalsOpen&&!AIAE.preview&&DM.currentModelApproval(ctx.sys)&&(!current||current.basis!==DM.flowBasis(ctx.sys))&&!flowRunning(ctx)){
+    if(AIAE.prototypeApprovalsOpen&&!AIAE.preview&&ctx.sys.gates.design.status==='approved'&&DM.currentModelApproval(ctx.sys)&&(!current||current.basis!==DM.flowBasis(ctx.sys))&&!flowRunning(ctx)){
       setTimeout(function(){var cx=AIAE.ctx(),v=cx.sys&&DM.flowVersion(cx.sys);if(cx.pageKey==='data'&&cx.view==='flow'&&cx.sys?.id===ctx.sys.id&&DM.currentModelApproval(cx.sys)&&!flowRunning(cx)&&(!v||v.basis!==DM.flowBasis(cx.sys)))cx.jobs.start(cx.sys.id,'data.flow');},0);return;
     }
     if(AIAE.prototypeApprovalsOpen){mountApplicationFlow(el);return;}
@@ -1230,8 +1253,6 @@
           <div class="u-pkg-actions c-review-footer__actions">
             ${!approved ? h`<button type="button" class="c-btn c-btn--secondary" data-action="data-request-changes" data-artifact="art-database-design">${icon('chat', { size: 14 })}<span>Request changes</span></button>` : ''}
             ${!approved ? ui().button({ label: 'Approve', action: 'data-approve-model', data: { version: v.id, project: ctx.sys.id, basis: DM.modelBasis(ctx.sys) }, variant: 'approve', disabled: !ctx.user || !AIAE.prototypeApprovalsOpen && (reasons.length > 0 || !AIAE.canApproveAs(ctx.user.id,dataReviewer(ctx.sys))), disabledReason: !AIAE.prototypeApprovalsOpen ? reasons[0] || 'The configured Data Owner must approve this version.' : null }) : ''}
-            ${approved && gate.status !== 'approved' ? ui().button({ label: 'Continue to Business flow', href: ctx.nav.href('data', {sys:ctx.sys.id,view:'flow'}), variant: 'primary' }) : ''}
-            ${gate.status === 'approved' ? ui().button({ label: 'Continue to Solution Design', href: ctx.nav.href('design', { sys: ctx.sys.id, view: 'architecture' }), variant: 'primary' }) : ''}
           </div>
         </footer>
       </article>
@@ -1418,12 +1439,6 @@
       ui().sheet.open({title:kind==='mapping' ? 'Review sources and mapping' : kind==='flow' ? 'Review stage contracts' : 'Review data model',description:'Review the details and record the agreed decision for this version.',width:720,body:h`<ul>${details.map(function(line){return h`<li>${line}</li>`;})}</ul><label class="c-field"><span class="c-field__label">Agreed decision, rule or Compliance reference</span><textarea class="c-input" id="data-demo-review-note" rows="3" placeholder="Match leads by enquiry ID; hold conflicting records for manual review."></textarea></label>`,primary:'Confirm review',secondary:'Cancel',onPrimary:function(){var note=document.getElementById('data-demo-review-note').value.trim();if(!note){ui().toast({tone:'warning',text:'Record the agreed decision before confirming.'});return false;}demoReviews[key]=demoReviews[key]||{};demoReviews[key][index]=note;ctx.rerender();return true;}});
     },
     'data-mapping-detail-view': function(ctx,el){showMappingDetail(ctx,el.dataset.kind,el.dataset.id);},
-    'data-mapping-toggle-view': function (ctx, el) {
-      if (el.dataset.value === ui$.mappingTab) return;
-      ctx.nav.setView('mapping', {panel: el.dataset.value});
-      var selected = document.querySelector('.data-mapping-switch [aria-checked="true"]');
-      if (selected) selected.focus({preventScroll: true});
-    },
     'data-mapping-tab-view': function(ctx,el){ui$.mappingTab=el.dataset.tab;ctx.nav.setView('mapping',{panel:ui$.mappingTab==='diagram'&&!AIAE.prototypeApprovalsOpen ? null : ui$.mappingTab});if(ui$.mappingTab==='list')document.querySelectorAll('.p-data-mapping-list .p-mapping-source').forEach(function(d){d.open=true;});var tab=document.getElementById('data-mapping-tab-'+ui$.mappingTab);if(tab)tab.focus();},
     'data-flow-step-open':function(ctx,el){
       var steps=applicationFlow(ctx).reduce(function(all,phase){return all.concat(phase.steps);},[]),step=steps.find(function(item){return item.key===el.dataset.step;});if(!step)return;
@@ -1461,9 +1476,13 @@
       ui().toast({tone:result && result.ok ? 'success' : 'warning',text:result && result.ok ? 'Mapping approved.' : result && result.reason || 'Approval not recorded.'});
       if(result&&result.ok){ctx.jobs.start(ctx.sys.id,'data.model');ctx.nav.setView('model');}
     },
-    'data-mapping-continue':function(ctx){if(AIAE.preview || !DM.currentMappingApproval(ctx.sys)){ui().toast({tone:'warning',text:'Current mapping approval is required.'});return;}ctx.nav.setView('model');},
     'data-mapping-inspect':function(ctx,el){mappingEdit(ctx,el.dataset);},
-    'data-mapping-history':function(ctx,el){ui$.mappingVersion=Number(el.value || el.dataset.version);ui$.sel=null;ctx.rerender();},
+    'data-mapping-history':function(ctx,el){
+      ui$.mappingVersion=Number(el.value || el.dataset.version);ui$.sel=null;
+      if(AIAE.shell.detailsTarget())AIAE.shell.openAsk(false,{restoreFocus:false});
+      if(ctx.params.mappingVersion)ctx.nav.setView(null,{mappingVersion:null,item:null,mappingDetail:null});
+      else ctx.rerender();
+    },
     'data-mapping-draft':function(ctx){var result;commit(ctx,'New mapping draft',function(sys){result=DM.newMappingDraft(sys,DM.mappingOptions(ctx.sys));});ui$.mappingVersion=null;ui().toast({tone:result && result.ok ? 'success' : 'warning',text:result && result.ok ? 'New draft created; prior review retained.' : result.reason});},
     'data-mapping-refresh':function(ctx){
       if(AIAE.preview)return;
@@ -1475,15 +1494,15 @@
     'data-mapping-remove':function(ctx,el){var result;if(mappingReadOnly(ctx))return;commit(ctx,'Remove mapping',function(sys){result=DM.saveMappingDecision(sys,{id:el.dataset.id},'remove',DM.mappingOptions(ctx.sys));});ui().toast({tone:result.ok ? 'success' : 'warning',text:result.ok ? 'Mapping removed in a new version.' : result.reason});},
     'data-mapping-undo':function(ctx,el){if(mappingReadOnly(ctx))return;commit(ctx,'Undo mapping decision',function(sys){DM.saveMappingDecision(sys,{from:el.dataset.from,to:el.dataset.to},el.dataset.mode,DM.mappingOptions(ctx.sys));});},
     'data-approve-flow':function(ctx,el){
-      if(AIAE.preview){ui().advanceAfterApproval(ctx,'data');return;}
-      if(flowReadOnly(ctx)||!DM.currentModelApproval(ctx.sys))return;
+      if(AIAE.preview){ui().finishApproval(ctx,'data');return;}
+      if(flowReadOnly(ctx)||!DM.currentModelApproval(ctx.sys)||!AIAE.design.currentSignoff(ctx.sys))return;
       var result,opts={projectId:el.dataset.project,version:Number(el.dataset.version),basis:el.dataset.basis,by:ctx.user && ctx.user.id};
       commit(ctx,'Approve exact Business flow version',function(sys){
         result=DM.approveFlow(sys,opts);
         if(result.ok&&AIAE.prototypeApprovalsOpen)result=signOffData(sys,opts.by,AIAE.lifecycle.pendingRoles(sys,'data'));
       });
       ui().toast({tone:result && result.ok ? 'success' : 'warning',text:result && result.ok ? 'Business flow approved.' : result && result.reason || 'Approval not recorded.'});
-      if(result&&result.approved)ui().advanceAfterApproval(ctx,'data');
+      if(result&&result.approved)ui().finishApproval(ctx,'data');
     },
     'data-flow-history':function(ctx,el){ui$.flowVersion=Number(el.value);ctx.rerender();},
     'data-flow-inspect':function(ctx,el){flowEditor(ctx,el.dataset);},
@@ -1502,7 +1521,7 @@
       }
     },
     'data-approve-model': function (ctx, el) {
-      if (AIAE.preview) { ctx.nav.setView('flow'); return; }
+      if (AIAE.preview) { ui().finishApproval(ctx,'model'); return; }
       if (modelReadOnly(ctx)) return;
       var opts = { projectId: ctx.sys.id, version: Number(el.dataset.version), basis: el.dataset.basis, by: ctx.user && ctx.user.id }, result;
       commit(ctx, 'Approve exact data model version', function (sys) {
@@ -1510,11 +1529,7 @@
         if(result.ok&&AIAE.prototypeApprovalsOpen&&DM.currentFlowApproval(sys))result=signOffData(sys,opts.by,AIAE.lifecycle.pendingRoles(sys,'data'));
       });
       ui().toast({ tone: result && result.ok ? 'success' : 'warning', text: result && result.ok ? 'ER diagram approved.' : (result && result.reason || 'Approval not recorded.') });
-      if(result&&result.approved)ui().advanceAfterApproval(ctx,'data');
-      else if(result&&result.ok){
-        if(!DM.currentFlowApproval(ctx.sys))ctx.jobs.start(ctx.sys.id,'data.flow');
-        ctx.nav.setView('flow');
-      }
+      if(result&&result.ok)ui().finishApproval(ctx,'model');
     },
     'data-approve-data-design': function (ctx) {
       if (AIAE.preview) return;
@@ -1526,7 +1541,7 @@
       commit(ctx, 'Sign off the data design', function (sys) {var roles=AIAE.prototypeApprovalsOpen?AIAE.lifecycle.pendingRoles(sys,'data'):[cap.role];result=signOffData(sys,ctx.user.id,roles);});
       if (!result || !result.ok) { ui().toast({ tone: 'warning', text: (result && result.reason) || 'The sign-off was not recorded.' }); return false; }
       ui().toast({ tone: 'success', text: result.approved ? 'Data Design approved.' : 'Sign-off recorded. Waiting for the other named approver.' });
-      if(result.approved)ui().advanceAfterApproval(ctx,'data');
+      if(result.approved)ui().finishApproval(ctx,'data');
       return true;
     },
     'data-model-history': function (ctx, el) { ui$.modelVersion = Number(el.value); ui$.erdSel = null; ctx.rerender(); },
@@ -1700,30 +1715,23 @@
     },
     subtitle: function (ctx, view) {
       if (!ctx.sys) return '';
-      if (preparationPending(ctx)) return 'Setting up the Data stage from the approved requirements.';
-      if (view === 'flow') return AIAE.prototypeApprovalsOpen ? 'Select a source name to preview its data.' : 'Review the sources, decisions and handoffs behind this design.';
       if (view === 'cases') return AIAE.testCasesView.subtitle(ctx);
-      if (AIAE.prototypeApprovalsOpen && view === 'mapping') return 'Select a source name in Excel view to preview it. Attach updated source files in Conversation.';
-      if (AIAE.prototypeApprovalsOpen && view === 'model') return 'Review tables, keys and relationships. Open Files to check source documents.';
-      if (approved(ctx)) return 'Data Design is approved. Next: Solution Design.';
-      var n = DM.counts(ctx.sys);
-      if (view === 'mapping' && AIAE.preview && !DM.mappingVersion(ctx.sys)) return 'Review connections from source fields to the lead data model.';
-      if (view === 'mapping') return n.confirmed+' reviewed mappings · '+n.suggested+' reference proposals · local contracts only.';
-      return 'Inspect relational entity schemas, primary and foreign keys, field provenance, and data protection compliance.';
+      return {
+        mapping: 'Check how information from your source files and systems is transformed and stored in the application.',
+        model: 'Review how leads, contact permissions and outcomes are stored in the database and how those records relate.',
+        flow: 'Follow a lead from capture through consent checks, follow-up and advisor handoff. Review the decisions that change its path.'
+      }[view] || '';
     },
     headerActions: function (ctx) {
       if (!ctx.sys || ctx.sim) return '';
-      if (ctx.view === 'cases') return '';
-      var art = AIAE.lifecycle.artifact(ctx.sys, 'art-data-mapping');
-      if(ctx.view==='flow' && AIAE.preview && !DM.flowVersion(ctx.sys))return ui().statusChip({label:'In review',tone:'info'});
-      if(ctx.view==='flow')return ui().statusChip(DM.currentFlowApproval(ctx.sys) ? {label:'Flow contract approved',tone:'success'} : {label:'Flow review required',tone:'warning'});
-      if(ctx.view==='mapping' && AIAE.preview && !DM.mappingVersion(ctx.sys))return ui().statusChip({label:'In review',tone:'info'});
-      if(ctx.view==='mapping')return ui().statusChip(DM.currentMappingApproval(ctx.sys) ? 'approved' : {label:'Mapping review required',tone:'warning'});
-      return art ? ui().statusChip(art.status === 'approved' ? 'approved' : { label: 'Draft · Version ' + (art.version || 1), tone: 'ai' }) : '';
+      if(ctx.view==='flow')return DM.currentFlowApproval(ctx.sys) ? ui().statusChip('approved') : '';
+      if(ctx.view==='mapping')return DM.currentMappingApproval(ctx.sys) ? ui().statusChip('approved') : '';
+      if(ctx.view==='model')return DM.currentModelApproval(ctx.sys) ? ui().statusChip('approved') : '';
+      return '';
     },
     views: {
-      mapping: { label: 'Field mapping', compactHead: true, layout: 'canvas', render: renderMapping, mount: mountWithPreparation(mountMapping), update: mountWithPreparation(mountMapping), status: viewStatus('mapping') },
-      flow: { label: 'Business flow', compactHead: true, layout: 'canvas', render: renderFlow, mount: mountWithPreparation(mountFlow), update: mountWithPreparation(mountFlow), status: viewStatus('flow') },
+      mapping: { label: 'Field mapping', compactHead: true, layout: function () { return AIAE.prototypeApprovalsOpen ? 'dashboard' : 'canvas'; }, render: renderMapping, mount: mountWithPreparation(mountMapping), update: mountWithPreparation(mountMapping), status: viewStatus('mapping') },
+      flow: { label: 'Business flow', compactHead: true, layout: 'canvas', stageIntroTour: function () { return AIAE.prototypeApprovalsOpen ? 'data-page-intro' : ''; }, render: renderFlow, mount: mountWithPreparation(mountFlow), update: mountWithPreparation(mountFlow), status: viewStatus('flow') },
       model: { label: 'ER Diagram', layout: 'canvas', render: renderModel, mount: mountWithPreparation(mountModel), update: mountWithPreparation(mountModel), status: viewStatus('model') },
       cases: { label: 'Test cases', layout: 'dashboard', title: AIAE.testCasesView.title, subtitle: AIAE.testCasesView.subtitle, status: AIAE.testCasesView.status, locked: casesLocked, render: AIAE.testCasesView.render, mount: AIAE.testCasesView.mount }
     },

@@ -94,6 +94,6 @@ for(const width of [1440,390])test('Conversation item can be removed without clo
     const requestLink=!!document.querySelector('a.s-ask__document[href]')&&!document.querySelector('[data-action=shell-remove-ask-item]');
     return {label,stayedOpen,unlinked,linked:linked?.version===2&&linked?.stage==='synthetic',requestLink};
   })()`,width===1440?9596:9597,width,['synthetic-data.html?sys=jp-newsletter&view=data&at=synthetic.review&u=1&coach=0']);
-  assert.match(r.label,/Synthetic Test Data/);assert.match(r.label,/Version 2/);
+  assert.match(r.label,/Synthetic Data/);assert.match(r.label,/Version 2/);
   for(const k of ['stayedOpen','unlinked','linked','requestLink'])assert.equal(r[k],true,k);
 });

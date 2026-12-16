@@ -12,6 +12,42 @@ test('Context approval automatically generates requirement rows without a reposi
  const rows=browser(`(async()=>{if(AIAE.ctx().pageKey==='context'){${approveContext}return {approved:s.gates.context.status==='approved',baseline:A.ui.baselineVerified(s)};}const A=AIAE,s=A.ctx().sys;${waitForRequirements}const R=A.requirementsModel,v=R.latestVersion(s);const before=JSON.stringify(R.inputBasis(s));s.repo.baselineVersions=[{number:42,details:{baseRef:'another-base'}}];return {generated:s.jobs['requirements.generate'].status==='done',legacy:v.legacy,basis:JSON.stringify(v.basis)===JSON.stringify(R.inputBasis(s)),noBaselineDependency:before===JSON.stringify(R.inputBasis(s)),stage:A.lifecycle.stage(s,'requirements').status,progress:A.lifecycle.stage(s,'requirements').pct,stories:document.querySelectorAll('.req-story-list [data-action=req-select]').length,detail:document.querySelectorAll('.req-story').length,sections:[...document.querySelectorAll('.req-story-section h4')].map(x=>x.textContent),linked:R.active(s).every(it=>it.ownerId&&(it.sourceRefs.length||it.scopeDecision)&&!it.pending),noOldGate:!document.querySelector('main').textContent.includes('Review repository baseline'),baselineOptional:!A.buildModel.executionReasons(s).includes('Verify the current repository baseline first.')};})()`,[context,requirements],9510);
  assert.deepEqual(rows[0],{approved:true,baseline:false});const r=rows[1];for(const key of ['generated','basis','noBaselineDependency','linked','noOldGate','baselineOptional'])assert.equal(r[key],true,key);assert.equal(r.legacy,false);assert.notEqual(r.stage,'locked');assert.ok(r.progress>=20);assert.equal(r.stories,14);assert.equal(r.detail,0);
 });
+test('approved sample requirements open field mapping across reloads', () => {
+ const project = 'sys=jp-seminar&speed=instant&coach=0';
+ const mapping = 'data.html?view=mapping&' + project;
+ const review = 'requirements.html?view=review&' + project;
+ const rows = browser(`(async () => {
+   const A = AIAE, ctx = A.ctx(), s = ctx.sys, R = A.requirementsModel;
+   const gate = s.gates.requirements;
+   const version = R.latestVersion(s);
+   const approval = s.requirements.approvals?.[gate.version];
+   const samplePreserved = approval?.sample === true && approval.number === version.number &&
+     !gate.approvedBy && !gate.approvedAt && !gate.history.length && !Object.keys(gate.signoffs).length;
+   if (ctx.pageKey === 'requirements') {
+     return { samplePreserved, approved: R.currentRequirementsApproval(s),
+       reviewComplete: !document.querySelector('[data-action=req-approve-version]') &&
+         !!document.querySelector('.req-story-list') };
+   }
+   for (let i = 0; i < 100 && !document.querySelector('.data-mapping-modern'); i++) {
+     await new Promise(resolve => setTimeout(resolve, 30));
+   }
+   document.querySelector('[data-action=data-approve-sources]:not([aria-disabled=true])')?.click();
+   for (let i = 0; i < 100 && !A.dataDesignModel.mappingVersion(s); i++) {
+     await new Promise(resolve => setTimeout(resolve, 30));
+   }
+   const revised = A.util.clone(s);
+   R.saveVersion(revised, ctx.user.id, 'Revise requirement scope');
+   return { samplePreserved, approved: R.currentRequirementsApproval(s),
+     mappingOpen: !!document.querySelector('.data-mapping-modern'),
+     mappingPrepared: !!A.dataDesignModel.mappingVersion(s),
+     revisionNeedsApproval: !R.currentRequirementsApproval(revised) };
+ })()`, [mapping, review, mapping], 9523);
+ assert.deepEqual(rows, [
+   { samplePreserved: true, approved: true, mappingOpen: true, mappingPrepared: true, revisionNeedsApproval: true },
+   { samplePreserved: true, approved: true, reviewComplete: true },
+   { samplePreserved: true, approved: true, mappingOpen: true, mappingPrepared: true, revisionNeedsApproval: true },
+ ]);
+});
 test('detail requests stay beside the requirement, and unanswered questions do not block prototype approval',()=>{
  const rows=browser(`(async()=>{if(AIAE.ctx().pageKey==='context'){${approveContext}return true;}const A=AIAE,s=A.ctx().sys;${waitForRequirements}
  document.querySelector('[data-action=req-select][data-req=REQ-02]').click();const selected=document.querySelector('.req-story').dataset.req;
@@ -69,25 +105,29 @@ test('requirement assumptions appear beneath the description and stay with the s
  assert.deepEqual(result.historical,result.savedText);
  assert.equal(result.optional,true);
 });
-test('requirements scroll above a full-width footer with reachable review and tour controls',()=>{
+test('requirements and the version row scroll together above the pinned footer',()=>{
  const page='requirements.html?sys=jp-newsletter&view=review&at=requirements.review&u=1&coach=0';
  for(const [width,port] of [[1366,9796],[390,9797]]){
    const [result]=browser(`(async()=>{
      AIAE.preview=false; AIAE.rerender();
      const scroll=document.querySelector('.req-review-content'), footer=document.querySelector('.req-workspace-approval');
      const main=document.querySelector('main').getBoundingClientRect(), before=footer.getBoundingClientRect();
-     scroll.scrollTop=scroll.scrollHeight;
+     const description=document.querySelector('.s-stage-description');
+     const initialDescription=description.getBoundingClientRect();
+     window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' });
      await new Promise(requestAnimationFrame);
      const after=footer.getBoundingClientRect(), last=scroll.querySelector('tbody tr:last-child').getBoundingClientRect();
      const pill=document.querySelector('.s-tour__pill'), launcher=pill.getBoundingClientRect();
      const controls=[...footer.querySelectorAll('button'),pill].filter(el=>el.offsetWidth);
-     return {fullWidth:Math.abs(main.left-after.left)<1&&Math.abs(main.right-after.right)<1,
-       atBottom:Math.abs(after.bottom-innerHeight)<1&&before.top===after.top,
-       tourAbove:!pill.offsetWidth||(launcher.bottom<after.top&&launcher.top>=scroll.getBoundingClientRect().bottom),
-       lastRowVisible:scroll.scrollTop>0&&last.top>=scroll.getBoundingClientRect().top&&last.bottom<=after.top,
+     const scrolledDescription=description.getBoundingClientRect();
+     return {descriptionScrolls:window.scrollY>0 && Math.abs(initialDescription.top-scrolledDescription.top-window.scrollY)<1,
+       fullWidth:Math.abs(main.left-after.left)<1&&Math.abs(main.right-after.right)<1,
+       atBottom:Math.abs(after.bottom-innerHeight)<1&&Math.abs(before.top-after.top)<1,
+       tourAbove:!pill.offsetWidth||(launcher.bottom<after.top&&launcher.top>=last.bottom),
+       lastRowVisible:last.top>=0&&last.bottom<=after.top,
        reachable:controls.every(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})};
    })()`,[page],port,width);
-   assert.deepEqual(result,{fullWidth:true,atBottom:true,tourAbove:true,lastRowVisible:true,reachable:true});
+   assert.deepEqual(result,{descriptionScrolls:true,fullWidth:true,atBottom:true,tourAbove:true,lastRowVisible:true,reachable:true});
  }
 });
 test('old stale prefills recover into a new draft while preserving edits and historical versions',()=>{
@@ -102,7 +142,7 @@ test('a Plan task deep link opens the correct task drawer and links to its requi
    return {visible:drawer.checkVisibility()&&card.checkVisibility(),phase:card.closest('[data-phase]').dataset.phase,
      title:detail.querySelector('header h3').textContent,cardTitle:card.querySelector('strong').textContent,
      taskId:detail.querySelector('header p').textContent.split(' · ')[0],version:drawer.querySelector('.s-ask__sub').textContent,
-     planVersion:document.querySelector('.p-plan-status').textContent.trim().split(' · ')[0],href:link.getAttribute('href')};
+     planVersion:document.querySelector('.s-stage-version').selectedOptions[0].textContent.trim().replace(' (latest)',''),href:link.getAttribute('href')};
  })()`,['plan.html?sys=jp-newsletter&view=plan&task=T-07&at=plan.review&u=1&coach=0'],9787);
  assert.equal(task.visible,true);assert.equal(task.phase,'3');assert.equal(task.taskId,'T-07');
  assert.equal(task.title,task.cardTitle);assert.equal(task.planVersion,'Version 1');assert.equal(task.version,'Implementation Plan · '+task.planVersion);

@@ -12,7 +12,7 @@
     /* workspace pages */
     'systems': [
       s('system-card', 'Your lead-management systems', 'Open a system to see its current stage and take the next action.'),
-      s('getting-started', 'Help when you need it', 'Expand How AIAE works or Prepare before you start below your saved work.')
+      s('getting-started', 'Help when you need it', 'Expand How AIAE works below your saved work for an overview of the delivery stages.')
     ],
     'approvals': [
       s('approvals-list', 'Approval queues', 'Use the tabs to see your decisions, requests sent to others and completed approvals.')
@@ -66,8 +66,7 @@
       s('discovery-panel', 'Data discovery', 'An honest list of what exists, what is linked to a lead and what is missing.')
     ],
     'data.mapping': [
-      s('mapping-canvas', 'Follow the lines', 'Dashed lines are AIAE\'s suggestions, solid lines are confirmed and red marks a conflict. Click a line to check it.'),
-      s('unmapped-tray', 'Not mapped yet', 'Fields AIAE could not match wait here.')
+      s('field-mapping-table', 'Review the mappings', 'Read each row from source to target. Select View details for the full record, or select the source name to preview it.')
     ],
     'data.flow': [
       s('lead-flow', 'One lead, end to end', 'See which data each step of the flow uses.')

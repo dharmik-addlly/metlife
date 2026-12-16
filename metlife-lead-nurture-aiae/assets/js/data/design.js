@@ -379,16 +379,22 @@
   function actor(sys,id) {var p=id&&AIAE.person(id),roles=p&&p.roles&&p.roles[sys.workspaceId]||[];return !!(p&&(AIAE.prototypeApprovalsOpen||roles.length&&!(roles.length===1&&roles[0]==='viewer')));}
   function userId() {var st=AIAE.store.get();return st&&st.session.userId;}
   function reviewers(sys) {return [].concat(sys.stageApprovers&&sys.stageApprovers.design||sys.approvers&&sys.approvers.designReviewers||[]).filter(function(id){return actor(sys,id);});}
-  function inputReady(sys) {var R=AIAE.requirementsModel,M=AIAE.dataDesignModel;return !!(R&&M&&R.currentRequirementsApproval(sys)&&M.currentMappingApproval(sys)&&M.currentFlowApproval(sys)&&M.currentModelApproval(sys)&&sys.gates&&sys.gates.data&&sys.gates.data.status==='approved');}
+  function inputReady(sys) {var R=AIAE.requirementsModel,M=AIAE.dataDesignModel;return !!(R&&M&&R.currentRequirementsApproval(sys)&&M.currentMappingApproval(sys)&&M.currentModelApproval(sys));}
+  function usesApprovedFlow(sys) {
+    // Preserve earlier reviews that included flow. New designs keep their original inputs when flow is approved later.
+    var version=current(sys);
+    return version ? !!version.inputBasis?.flowVersion : sys.gates.data.status==='approved' && AIAE.dataDesignModel.currentFlowApproval(sys);
+  }
   function buildInputBasis(sys) {
-    var M=AIAE.dataDesignModel,R=AIAE.requirementsModel,m=M.mappingVersion(sys),f=M.flowVersion(sys),e=M.modelVersion(sys),r=sys.requirements||{};
+    var legacyFlow=usesApprovedFlow(sys);
+    var M=AIAE.dataDesignModel,m=M.mappingVersion(sys),f=legacyFlow?M.flowVersion(sys):null,e=M.modelVersion(sys),r=sys.requirements||{};
     return {projectId:sys.id,requirementsVersion:r.version,mappingVersion:m&&m.id,flowVersion:f&&f.id,erVersion:e&&e.id,
-      fingerprint:digest({referenceNotes:AIAE.content(sys,'design'),requirements:r.items,requirementReviews:r.approvals,mapping:m,mappingReviews:sys.data&&sys.data.mapping&&sys.data.mapping.reviews,flow:f,flowReviews:sys.data&&sys.data.flowContracts&&sys.data.flowContracts.reviews,er:e,erReviews:sys.data&&sys.data.modelContracts&&sys.data.modelContracts.reviews,reviewers:reviewers(sys)})};
+      fingerprint:digest({referenceNotes:AIAE.content(sys,'design'),requirements:r.items,requirementReviews:r.approvals,mapping:m,mappingReviews:sys.data&&sys.data.mapping&&sys.data.mapping.reviews,flow:f,flowReviews:legacyFlow?sys.data?.flowContracts?.reviews:undefined,er:e,erReviews:sys.data&&sys.data.modelContracts&&sys.data.modelContracts.reviews,reviewers:reviewers(sys)})};
   }
   function options(sys) {var v=current(sys);return {projectId:sys.id,version:v&&v.id,basis:JSON.stringify(buildInputBasis(sys)),by:userId()};}
-  function guard(sys,o) {var now=options(sys);return AIAE.preview||!o||o.projectId!==sys.id||!actor(sys,o.by)||o.by!==now.by?'A known current user must act in saved work.':o.version!==now.version||o.basis!==now.basis?'Design or inputs changed. Reload and review the current version.':!AIAE.prototypeApprovalsOpen&&!inputReady(sys)?'Current Requirements and whole Data Design approval are required.':null;}
+  function guard(sys,o) {var now=options(sys);return AIAE.preview||!o||o.projectId!==sys.id||!actor(sys,o.by)||o.by!==now.by?'A known current user must act in saved work.':o.version!==now.version||o.basis!==now.basis?'Design or inputs changed. Reload and review the current version.':!AIAE.prototypeApprovalsOpen&&!inputReady(sys)?'Approve the current requirements, field mapping and ER diagram first.':null;}
   function deriveArchitecture(sys) {
-    var c=U.clone(AIAE.content(sys,'design')),M=AIAE.dataDesignModel,m=M.mappingVersion(sys),f=M.flowVersion(sys),e=M.modelVersion(sys);
+    var c=U.clone(AIAE.content(sys,'design')),M=AIAE.dataDesignModel,m=M.mappingVersion(sys),f=usesApprovedFlow(sys)?M.flowVersion(sys):null,e=M.modelVersion(sys);
     c.lineage={mapping:m?U.clone({id:m.id,maps:m.maps,exclusions:m.exclusions,rules:m.rules}):null,flow:f?U.clone({id:f.id,stages:f.stages}):null,er:e?U.clone({id:e.id,fields:e.fields,relations:e.relations,protection:e.protection}):null};
     c.requirements=U.clone(sys.requirements&&sys.requirements.items||[]);
     return c;
@@ -424,7 +430,7 @@
     var proto=prototypeVersion||latestVersion(sys),target=kind==='prototype'?versionFor(sys,proto):kind==='ai'?{design:v,limits:AIAE.accessKit.limits(sys)}:v;
     return !!(target&&(sys.design.contracts.reviews||[]).some(function(r){return r.kind===kind&&r.designVersion===v.id&&r.prototypeVersion===(kind==='prototype'?proto:null)&&r.fingerprint===digest(target)&&(AIAE.prototypeApprovalsOpen && AIAE.person(r.by) || reviewers(sys).indexOf(r.by)>=0)&&r.at;}));
   }
-  function reasons(sys) {var out=[],v=current(sys);if(AIAE.prototypeApprovalsOpen)return v?out:['Prepare the Design draft.'];if(!inputReady(sys))out.push('Current Requirements and whole Data Design approval are required.');if(!v)out.push('Prepare the Design draft.');else if(JSON.stringify(v.inputBasis)!==JSON.stringify(buildInputBasis(sys)))out.push('Inputs changed. Prepare a refreshed Design version.');if(AIAE.prototypeApprovalsOpen)return out;var rows=coverage(sys);if(!rows.length||rows.some(function(r){return !r.covered;}))out.push('Link every current requirement to a component and screen.');if((sys.design&&sys.design.comments||[]).some(function(c){return c.targetType!=='prototype'&&!c.resolved;}))out.push('Resolve open Design comments.');return out;}
+  function reasons(sys) {var out=[],v=current(sys);if(AIAE.prototypeApprovalsOpen)return v?out:['Prepare the Design draft.'];if(!inputReady(sys))out.push('Approve the current requirements, field mapping and ER diagram first.');if(!v)out.push('Prepare the Design draft.');else if(JSON.stringify(v.inputBasis)!==JSON.stringify(buildInputBasis(sys)))out.push('Inputs changed. Prepare a refreshed Design version.');if(AIAE.prototypeApprovalsOpen)return out;var rows=coverage(sys);if(!rows.length||rows.some(function(r){return !r.covered;}))out.push('Link every current requirement to a component and screen.');if((sys.design&&sys.design.comments||[]).some(function(c){return c.targetType!=='prototype'&&!c.resolved;}))out.push('Resolve open Design comments.');return out;}
   function review(sys,kind,proto,o) {
     var error=guard(sys,o),v=current(sys);if(error)return {ok:false,reason:error};if(['system','ai','prototype'].indexOf(kind)<0)return {ok:false,reason:'Unknown review kind.'};
     if(!AIAE.prototypeApprovalsOpen && reviewers(sys).indexOf(o.by)<0)return {ok:false,reason:'Only the configured Design Reviewer may sign.'};
@@ -610,7 +616,7 @@
       var market = sys.market || 'JP';
       var arch = AIAE.design.deriveArchitecture(sys, market);
       return [
-        { id: 'read', label: 'Reading approved data design', ms: 800, detail: 'Mapping, flow, ER model' },
+        { id: 'read', label: 'Reading approved inputs', ms: 800, detail: 'Requirements, field mapping and ER diagram' },
         { id: 'derive', label: 'Preparing reference component notes', ms: 1200, detail: (arch.tabs||[]).length + ' reference views, ' + Object.keys(arch.parts).length + ' parts' },
         { id: 'trace', label: 'Linking mapping sources, flow consumers, ER entities', ms: 1000, detail: 'Local lineage references; no execution evidence' },
         { id: 'create', label: 'Creating draft architecture artifacts', ms: 600, detail: 'System + AI architecture' }

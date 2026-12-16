@@ -14,7 +14,8 @@ test('Context Review exports the package and keeps its single decision bar visib
   window.scrollBy(0,400);await new Promise(resolve=>requestAnimationFrame(resolve));
   const staysVisible=bounds();
   const actions=document.querySelector('.ctx-pkg-document-actions');
-  const link=new URL(actions.querySelector('a').href);
+  const noShortcut=!actions.querySelector('a');
+  const clarifications=new URL(document.querySelector('.s-rail__sub[href*="view=conversation"]').href).searchParams.get('view');
   const exportButton=actions.querySelector('[data-action="ctx-pkg-export"]');
   let exportBlob,download;
   const create=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;
@@ -22,7 +23,7 @@ test('Context Review exports the package and keeps its single decision bar visib
   HTMLAnchorElement.prototype.click=function(){download=this.download;};
   try{exportButton.click();}finally{URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;}
   const pack=JSON.parse(await exportBlob.text());
-  return {tabs,active,initiallyVisible,staysVisible,clarifications:link.searchParams.get('view'),download,project:pack.package.projectId,schema:pack.schema};
+  return {tabs,active,initiallyVisible,staysVisible,noShortcut,clarifications,download,project:pack.package.projectId,schema:pack.schema};
  })()`;
  for(const [width,port] of [[1440,9762],[390,9763]]) {
   const pack=packagePage('jp-newsletter'),[review,opened]=browser(expression,[pack.replace('view=package','view=analysis'),pack],port,width);
@@ -31,6 +32,7 @@ test('Context Review exports the package and keeps its single decision bar visib
    assert.equal(result.active,'Review');
    assert.equal(result.initiallyVisible,true,JSON.stringify(result));
    assert.equal(result.staysVisible,true,JSON.stringify(result));
+   assert.equal(result.noShortcut,true);
    assert.equal(result.clarifications,'conversation');
    assert.match(result.download,/^aiae-context-jp-newsletter-v.+\.json$/);
    assert.equal(result.project,'jp-newsletter');
@@ -79,7 +81,7 @@ test('Context Package formats clarification answers from new and saved versions 
   assert.deepEqual(result.legacy, expected);
   assert.equal(result.savedPreserved, true);
   assert.equal(result.numbersMatch, true);
-  assert.equal(result.subtitle, 'Scope, lead workflows, business rules, and decisions to confirm.');
+  assert.equal(result.subtitle, 'Confirm what AIAE understood about your goals, lead workflows and business rules before it drafts the business requirements.');
 });
 test('package change requests open Conversation, record document links and preserve the saved package',()=>{
  const [r]=browser(`(async()=>{const A=AIAE,K=A.contextKit;A.preview=false;const actor=A.ctx().user.id,s=A.ctx().sys;
