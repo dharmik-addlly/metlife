@@ -191,6 +191,7 @@ class ProfileBuildRunner:
                             [case.test_name for case in selected.cases]
                             if negative_control or case_ids is not None
                             else [],
+                            phase="verify_probe" if negative_control else "verify",
                         ),
                     ),
                 ]
@@ -368,7 +369,9 @@ class ProfileBuildRunner:
         name: str,
         selected: list[str],
         *,
-        phase: Literal["verify", "visual_verify", "verify_imports"] = "verify",
+        phase: Literal[
+            "verify", "verify_probe", "visual_verify", "verify_imports"
+        ] = "verify",
     ) -> list[str]:
         """Start a read-only verifier with only the inputs its phase needs."""
         profile = self.profile

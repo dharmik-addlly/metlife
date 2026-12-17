@@ -5,7 +5,7 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from pydantic import ValidationError
 
@@ -45,6 +45,39 @@ from utils.v1.errors import ConflictError
 
 
 class RuntimeContractTests(unittest.TestCase):
+    def test_verifier_entrypoint_preserves_negative_control_purpose(self):
+        from core.v1.services.build import profile_harness
+
+        for phase, negative_control in (("verify", False), ("verify_probe", True)):
+            with (
+                patch.object(
+                    profile_harness.sys, "argv", ["harness", phase, "test_delete"]
+                ),
+                patch.object(Path, "read_text", return_value="{}"),
+                patch.object(profile_harness, "run_verifier") as verify,
+            ):
+                profile_harness.main()
+            verify.assert_called_once_with(
+                {}, ["test_delete"], negative_control=negative_control
+            )
+
+    def test_negative_control_runs_every_selected_case_after_first_failure(self):
+        command = [
+            "python",
+            "-m",
+            "pytest",
+            "/verification",
+            "--junitxml=/reports/acceptance.xml",
+        ]
+        profile = {"acceptance_filter_args": ["-k", "${TEST_NAMES}"]}
+        selected = ["test_delete_success", "test_delete_pagination"]
+        args = acceptance_argv(
+            profile, command, selected, isolated=True, negative_control=True
+        )
+        self.assertIn(json.dumps(selected), args)
+        self.assertNotIn("--maxfail=1", args)
+        self.assertIn("--junitxml=/reports/acceptance.xml", args)
+
     def test_isolated_acceptance_stops_at_first_failure_and_keeps_report(self):
         command = [
             "python",

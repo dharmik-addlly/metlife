@@ -377,10 +377,17 @@ def assert_passed_developer_result(report: str, name: str) -> None:
 
 
 def acceptance_argv(
-    profile: dict, argv: list[str], selected: list[str], *, isolated: bool
+    profile: dict,
+    argv: list[str],
+    selected: list[str],
+    *,
+    isolated: bool,
+    negative_control: bool = False,
 ) -> list[str]:
     """Keep custom selectors and bind the built-in pytest filter to exact names."""
-    if isolated:
+    # Negative controls expect failures but must execute every selected case to
+    # establish sensitivity. Stopping early makes their evidence incomplete.
+    if isolated and not negative_control:
         # Preserve the first concrete failure and write JUnit before subsequent
         # browser waits exhaust the outer container budget. Partial runs still
         # fail the native coverage gate and can never authorize delivery.
@@ -475,8 +482,8 @@ def main() -> None:
     profile = json.loads(Path("/runtime.json").read_text())
     project = work / "project"
     isolated = bool(profile.get("acceptance_server"))
-    if phase == "verify":
-        run_verifier(profile, sys.argv[2:])
+    if phase in {"verify", "verify_probe"}:
+        run_verifier(profile, sys.argv[2:], negative_control=phase == "verify_probe")
         return
     if phase == "setup":
         shutil.copytree("/project", project)
@@ -634,7 +641,9 @@ def check_verifier_imports(root: Path) -> None:
         sys.exit(3)
 
 
-def run_verifier(profile: dict, selected: list[str]) -> None:
+def run_verifier(
+    profile: dict, selected: list[str], *, negative_control: bool = False
+) -> None:
     """Use immutable tools and QA files in a container with only loopback access."""
     # The detached controller also prepares the candidate workspace before launch.
     wait_for_application(8000, timeout=APP_STARTUP_SECONDS + 10)
@@ -675,7 +684,11 @@ def run_verifier(profile: dict, selected: list[str]) -> None:
             .replace("${ACCEPTANCE_REPORT}", acceptance_report)
             .replace("${WORK}", str(root))
             for arg in acceptance_argv(
-                profile, command["argv"], selected, isolated=True
+                profile,
+                command["argv"],
+                selected,
+                isolated=True,
+                negative_control=negative_control,
             )
         ]
         with subprocess.Popen(
