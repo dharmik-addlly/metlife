@@ -15,12 +15,14 @@ from core.v1.services.build.schemas import (
     BuildDiagnosis,
     ProjectFile,
     VerificationFileRepair,
+    VerificationRevision,
 )
 from core.v1.services.build.validation import files_hash
 from core.v1.services.build.verification_revision import (
     check_inherited_fixtures,
     inherited_test_diagnosis,
     reject_dropped_mapping_assertions,
+    reject_unsupported_control_paths,
     revise_verification,
 )
 from tests.agent_stream_results import _agent_result
@@ -32,6 +34,26 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
+    def test_repair_rejects_invented_control_routes_but_keeps_supported_setup(self):
+        source = (
+            "import os\n"
+            'CONTROL_URL = os.environ["AIAE_ACCEPTANCE_CONTROL_URL"]\n'
+            "def test_home(client):\n"
+            '    client.get(f"{CONTROL_URL}/storage?file=app.db")\n'
+            '    client.post(CONTROL_URL + "/clock/advance?seconds=60")\n'
+            '    client.post("/api/v1/import/history")\n'
+        )
+        file = ProjectFile(path="part-016/test_fixture.py", content=source)
+        reject_unsupported_control_paths(file)
+        for call in (
+            '    client.post(f"{CONTROL_URL}/sql?file=app.db")\n',
+            '    client.post(CONTROL_URL + "/storage/execute")\n',
+        ):
+            with self.subTest(call=call):
+                unsupported = file.model_copy(update={"content": source + call})
+                with self.assertRaisesRegex(ValueError, "unsupported QA control path"):
+                    reject_unsupported_control_paths(unsupported)
+
     table_case = (
         "def test_home():\n"
         "    samples = {'abc': 'ABC', 'def': 'DEF'}\n"
@@ -163,6 +185,7 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
         selected = path or suite.files[0].path
         previous = SimpleNamespace(
             verification=suite,
+            verification_revisions=[],
             project=project(),
             checks=[
                 SimpleNamespace(
@@ -324,6 +347,15 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
         self,
     ):
         previous, provider = self.fixture()
+        previous.diagnoses[0].explanation += " Inspect app.py:4 for the setup."
+        previous.verification_revisions = [
+            VerificationRevision(
+                previous_sha256="previous",
+                revised_sha256="revised",
+                changed_paths=[previous.verification.files[0].path],
+                explanation="Alternate setup left the precondition unmet.",
+            )
+        ]
         old = previous.verification.model_dump_json()
         with (
             TemporaryDirectory() as tmp,
@@ -364,6 +396,17 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertNotIn(evidence, request.messages[0].text)
             self.assertIn("Actual native strict-mode error", evidence)
+            diagnosed = json.loads(evidence)
+            self.assertTrue(
+                any(
+                    row["path"] == "app.py"
+                    for row in diagnosed["candidate_setup_evidence"]
+                )
+            )
+            self.assertEqual(
+                diagnosed["previous_fixture_revisions"][0]["explanation"],
+                previous.verification_revisions[0].explanation,
+            )
         self.assertEqual(suite, again)
         self.assertEqual(revision, receipt)
         self.assertEqual(suite.contract, previous.verification.contract)

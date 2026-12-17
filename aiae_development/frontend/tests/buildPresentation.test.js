@@ -1,6 +1,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildActivity, buildRunStatus, buildTaskPercent, buildTaskProgress, logSeverity, reviewForCheck, taskPresentation } from "../src/Components/System/Build/buildPresentation.js";
+import { acceptanceRepairHistory, buildActivity, buildRunStatus, buildTaskPercent, buildTaskProgress, logSeverity, reviewForCheck, taskPresentation } from "../src/Components/System/Build/buildPresentation.js";
+
+test("fixture repair history connects each correction to its matching native rerun", () => {
+  const value = {
+    task_execution: { task_id: "TASK-007" },
+    verification_revisions: [
+      { task_id: "TASK-006", revised_sha256: "older", explanation: "Previous task" },
+      { task_id: "TASK-007", revised_sha256: "corrected", explanation: "Correct consent fixture" },
+      { task_id: "TASK-007", revised_sha256: "waiting", explanation: "Track the same outbox record" },
+    ],
+    checks: [
+      { purpose: "baseline", verification_sha256: "old", attempt: 1 },
+      { purpose: "baseline", verification_sha256: "corrected", attempt: 2, exit_code: 1, timed_out: false, runtime_id: "react-fastapi", acceptance_boundary: "isolated_http", tests_run: 1, failures: 1, errors: 0, skipped: 0, failed_test_names: ["test_quiet_hours_0800_release"] },
+      { purpose: "negative_control", verification_sha256: "waiting", attempt: 3 },
+    ],
+  };
+  const [checked, waiting] = acceptanceRepairHistory(value);
+  assert.equal(checked.revision.explanation, "Correct consent fixture");
+  assert.equal(checked.check.attempt, 2);
+  assert.equal(checked.outcome, "Failed");
+  assert.deepEqual(checked.check.failed_test_names, ["test_quiet_hours_0800_release"]);
+  assert.equal(waiting.outcome, "No rerun recorded");
+});
 
 test("the check drawer shows the last review for the displayed source and native attempt", () => {
   const check = { project_sha256: "source-two", attempt: 1 };
@@ -55,6 +77,27 @@ test("a delivery failure does not turn passed checks into failed checks", () => 
   const result = taskPresentation(task);
   assert.equal(result.checks.label, "Passed");
   assert.equal(result.delivery.label, "Blocked");
+});
+
+test("a passing native check and a blocked code review stay visible together", () => {
+  const task = { status: "in_progress", logs: [
+    { step: "checks", message: "Running application and acceptance tests in an isolated container" },
+    { step: "review", message: "Reviewing application behaviour and code" },
+  ] };
+  assert.equal(taskPresentation(task).checks.label, "Passed");
+  assert.equal(taskPresentation(task).review.label, "Code review in progress");
+  task.logs.push({ step: "code_review_changes", message: "Tests passed. Code review requested changes." });
+  assert.equal(taskPresentation(task).checks.label, "Passed");
+  assert.equal(taskPresentation(task).review.label, "Code review requested changes");
+  assert.equal(taskPresentation({ ...task, status: "needs_attention" }).checks.label, "Passed");
+  task.logs.push({ step: "repair", message: "Repairing application: attempt 1" });
+  assert.equal(taskPresentation(task).checks.label, "Repairing");
+  assert.equal(taskPresentation(task).review.label, "Code review requested changes");
+  task.logs.push({ step: "checks", message: "Running application and acceptance tests in an isolated container" });
+  task.logs.push({ step: "review", message: "Reviewing application behaviour and code" });
+  assert.equal(taskPresentation(task).review.label, "Code review in progress");
+  task.logs.push({ step: "code_review_passed", message: "Code review passed" });
+  assert.equal(taskPresentation(task).review.label, "Code review passed");
 });
 
 test("a GitHub timeout shows delivery pending and preserves passed checks", () => {

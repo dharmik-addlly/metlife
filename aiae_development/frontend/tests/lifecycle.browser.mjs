@@ -218,3 +218,68 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     await browser.close();
   }
 });
+
+test("task validation shows the saved failure and clears it after a successful retry", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(15000);
+    let retryPassed = false;
+    const diagnosis = { category: "application", explanation: "A lead owner was missing from the saved record." };
+    const passedCheck = { purpose: "baseline", exit_code: 0, tests_run: 1, failures: 0, errors: 0,
+      skipped: 0, timed_out: false, project_sha256: "source-test", runtime_id: "react-fastapi",
+      acceptance_boundary: "isolated_http" };
+
+    await page.route("**/*", async (route) => {
+      const { origin: requestOrigin, pathname } = new URL(route.request().url());
+      if (requestOrigin !== origin) return route.abort();
+      if (!pathname.startsWith("/api/v1/")) {
+        const filename = pathname.startsWith("/assets/") ? resolve(dist, `.${pathname}`) : resolve(dist, "index.html");
+        assert.ok(filename.startsWith(dist + sep));
+        return route.fulfill({ path: filename });
+      }
+      const api = pathname.slice("/api/v1".length);
+      const json = (value) => route.fulfill({ json: value });
+      if (api === "/auth/me") return json({ principal: {
+        id: "reviewer", user_id: "reviewer", name: "Project Owner", is_workspace_admin: true,
+      } });
+      if (api === base) return json({
+        id, display_name: "Build validation test", status: "active", current_stage: "build",
+        current_user_roles: ["technical_owner"], review_gate_roles: { build: ["technical_owner"] },
+        working_version_id: "working",
+      });
+      if (api === `${base}/lifecycle`) return json({
+        current_stage: "build",
+        runs: [{ id: "build-run", current_stage: "build", action: "start_build", status: "running" }],
+        artifacts: { implementation_plan: { artifact_id: "plan-v1", revision: 1, approvals: [
+          { role: "technical_owner", approver_id: "reviewer", status: "approved" },
+        ] } },
+      });
+      if (api.endsWith("/events/stream") || api === "/notifications/events") {
+        return route.fulfill({ contentType: "text/event-stream", body: "" });
+      }
+      if (api.endsWith("/repository-connection")) return json({ connected: true });
+      if (api.endsWith("/build/task-activity")) return json({ tasks: [{
+        task_id: "TASK-001", title: "Assign leads", description: "Save the selected owner.",
+        status: retryPassed ? "completed" : "awaiting_repair",
+        artifact_id: retryPassed ? "task-passed" : "task-failed", requirement_ids: ["REQ-001"], depends_on: [], logs: [],
+      }] });
+      if (api.endsWith("/build-tasks/task-failed")) return json({
+        status: "checks_failed", checks: [{ ...passedCheck, exit_code: 1, failures: 1 }], diagnoses: [diagnosis],
+      });
+      if (api.endsWith("/build-tasks/task-passed")) return json({
+        status: "checks_passed", checks: [passedCheck], diagnoses: [diagnosis],
+      });
+      return json([]);
+    });
+    await page.goto(`${origin}${base}/build/tasks?buildTab=checks`);
+    const failure = page.getByRole("heading", { name: "Why validation stopped" });
+    await failure.waitFor();
+    assert.equal(await page.getByText(diagnosis.explanation).count(), 1);
+    retryPassed = true;
+    await page.getByRole("region", { name: "Build check results" }).getByText("Passed", { exact: true }).first().waitFor();
+    assert.equal(await failure.count(), 0);
+  } finally {
+    await browser.close();
+  }
+});

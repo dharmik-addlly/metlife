@@ -30,7 +30,9 @@ from core.v1.services.build.schemas import (
     BuildDiagnosis,
     ProjectFile,
     VerificationControlReview,
+    VerificationRevision,
 )
+from core.v1.services.build.validation import files_hash
 from core.v1.services.build.verification_integrity import validate_case_links
 from core.v1.services.build.verification_strength import (
     VerificationChallenge,
@@ -211,6 +213,191 @@ class IntegrityTests(unittest.TestCase):
 
 
 class RecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rejected_fixture_repair_saves_failure_and_unchanged_inputs(self):
+        suite = verification()
+        candidate = profiled_project()
+        provider = ProfiledBuildProvider(
+            [_agent_result(suite, "qa"), _agent_result(candidate, "code")]
+        )
+        diagnosis = BuildDiagnosis(
+            category="verification",
+            explanation="The fixture did not establish the starting state.",
+            evidence="The test failed while arranging the scenario.",
+            affected_paths=[f"verification/{suite.files[0].path}"],
+        )
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.drafting.image_identity",
+                AsyncMock(return_value="sha256:test"),
+            ),
+            patch(
+                "core.v1.services.build.drafting.DockerBuildRunner.check",
+                AsyncMock(return_value=check(passed=False)),
+            ) as execute,
+            patch(
+                "core.v1.services.build.drafting.diagnose_failure",
+                AsyncMock(return_value=diagnosis),
+            ),
+            patch(
+                "core.v1.services.build.drafting.revise_verification",
+                AsyncMock(
+                    side_effect=ProviderUnavailableError("provider_invalid_response")
+                ),
+            ),
+        ):
+            result = await draft_build(
+                provider,
+                build_evidence(),
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=False,
+                    AIAE_BUILD_ROOT=Path(tmp),
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+            )
+        execute.assert_awaited_once()
+        self.assertEqual(result.output.status, "checks_failed")
+        self.assertEqual(result.output.verification, suite)
+        self.assertEqual(result.output.project.files, execute.await_args.args[0].files)
+        self.assertEqual(len(result.output.checks), 1)
+        self.assertIn("did not pass validation", result.output.blocking_reason)
+
+    async def test_fixture_repair_keeps_prior_attempts_and_explains_limit(self):
+        provider = ProfiledBuildProvider(
+            [
+                _agent_result(verification(), "qa"),
+                _agent_result(profiled_project(), "code"),
+            ]
+        )
+        suite = verification()
+        target = suite.files[0].path
+        diagnosis = BuildDiagnosis(
+            category="verification",
+            explanation="The test setup creates the wrong starting state.",
+            evidence="The native test failed in setup.",
+            affected_paths=[f"verification/{target}"],
+        )
+        history = []
+
+        async def repair(provider, request, failed, *args, **kwargs):
+            history.append(list(failed.verification_revisions))
+            original = failed.verification
+            files = list(original.files)
+            files[0] = files[0].model_copy(
+                update={
+                    "content": files[0].content + f"\n# fixture edit {len(history)}\n"
+                }
+            )
+            revised = original.model_copy(update={"files": files})
+            return revised, VerificationRevision(
+                previous_sha256=files_hash(original.files),
+                revised_sha256=files_hash(revised.files),
+                changed_paths=[target],
+                explanation="Corrected the fixture.",
+            )
+
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.drafting.image_identity",
+                AsyncMock(return_value="sha256:test"),
+            ),
+            patch(
+                "core.v1.services.build.drafting.DockerBuildRunner.check",
+                AsyncMock(return_value=check(passed=False)),
+            ) as execute,
+            patch(
+                "core.v1.services.build.drafting.diagnose_failure",
+                AsyncMock(return_value=diagnosis),
+            ),
+            patch(
+                "core.v1.services.build.drafting.revise_verification",
+                side_effect=repair,
+            ),
+        ):
+            result = await draft_build(
+                provider,
+                build_evidence(),
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=False,
+                    AIAE_BUILD_ROOT=Path(tmp),
+                    AIAE_BUILD_REPAIRS=0,
+                    AIAE_BUILD_QA_REPAIR_LIMIT=2,
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+            )
+        self.assertEqual([len(prior) for prior in history], [0, 1])
+        self.assertEqual(execute.await_count, 3)
+        self.assertEqual(result.output.status, "checks_failed")
+        self.assertIn("repair limit", result.output.blocking_reason)
+        self.assertIn(target, result.output.blocking_reason)
+        self.assertNotIn(ProjectRepair, [r.response_schema for r in provider.requests])
+
+    async def test_startup_deadline_rechecks_the_saved_candidate_once(self):
+        provider = ProfiledBuildProvider(
+            [
+                _agent_result(verification(), "qa"),
+                _agent_result(profiled_project(), "code"),
+                _agent_result(
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "review",
+                ),
+            ]
+        )
+        stalled = check(passed=False).model_copy(
+            update={
+                "acceptance_boundary": "isolated_http",
+                "executed_test_ids": [],
+                "log": (
+                    "\nPhase: start candidate HTTP server\n"
+                    "\nPhase: independent acceptance\n"
+                    "Traceback (most recent call last):\n"
+                    '  File "/profile_harness.py", line 59, in wait_for_application\n'
+                    "RuntimeError: The candidate HTTP server did not start "
+                    "within 30s.\n"
+                    "\nNative evidence rejected: Missing native acceptance report."
+                ),
+            }
+        )
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.drafting.image_identity",
+                AsyncMock(return_value="sha256:test"),
+            ),
+            patch(
+                "core.v1.services.build.drafting.DockerBuildRunner.check",
+                AsyncMock(side_effect=[stalled, check()]),
+            ) as execute,
+        ):
+            result = await draft_build(
+                provider,
+                build_evidence(),
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=False,
+                    AIAE_BUILD_ROOT=Path(tmp),
+                    AIAE_BUILD_REPAIRS=0,
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+            )
+        self.assertEqual(result.output.status, "checks_passed")
+        self.assertEqual(result.output.diagnoses[0].category, "transient")
+        self.assertEqual(
+            execute.await_args_list[0].args[0].files,
+            execute.await_args_list[1].args[0].files,
+        )
+        self.assertNotIn(ProjectRepair, [r.response_schema for r in provider.requests])
+
     async def test_startup_constraint_failure_routes_to_application_repair(self):
         provider = SimpleNamespace(
             generate=AsyncMock(side_effect=AssertionError("Known startup failure"))
