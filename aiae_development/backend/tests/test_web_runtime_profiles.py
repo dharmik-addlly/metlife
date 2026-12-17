@@ -63,10 +63,14 @@ class WebRuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
 
 
 @unittest.skipUnless(
-    os.environ.get("AIAE_WEB_SMOKE_IMAGE") and os.environ.get("AIAE_WEB_SMOKE_FIXTURE"),
-    "Provide an offline compiler image and real npm fixture lockfile",
+    os.environ.get("AIAE_BROWSER_TEST_IMAGE")
+    or (
+        os.environ.get("AIAE_WEB_SMOKE_IMAGE")
+        and os.environ.get("AIAE_WEB_SMOKE_FIXTURE")
+    ),
+    "Enable container tests and provision the Python browser image",
 )
-class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
+class IsolatedHttpContainerTests(unittest.IsolatedAsyncioTestCase):
     async def test_http_acceptance_has_a_separate_filesystem_and_runs_real_assertions(
         self,
     ):
@@ -143,7 +147,8 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
             "    reports = Path(os.environ['AIAE_ACCEPTANCE_DEVELOPER_REPORTS_DIR'])\n"
             "    cases = json.loads((reports / 'results.json').read_text())\n"
             "    assert cases == [{'report': 'developer.xml', "
-            "'name': 'test_developer', 'passed': True}]\n"
+            "'name': 'test_developer', 'classname': 'tests.test_developer', "
+            "'passed': True}]\n"
             "    assert len(os.environ['AIAE_ACCEPTANCE_JWT_SECRET']) >= 40\n"
             "    assert 'JWT_SECRET' not in os.environ\n"
             "    assert 'AIAE_ISOLATED_ACCEPTANCE' not in os.environ\n"
@@ -215,14 +220,28 @@ class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
             )
             app = project.files[0]
             app.content = app.content.replace("<h1>ready ", "<h1>broken ")
-            failed = await runner.check(
-                project, suite, workspace, 3, case_ids={"TC-001"}
+            failed = await runner.check(project, suite, workspace, 3)
+            probe = await runner.check(
+                project, suite, workspace, 4, negative_control=True
             )
         self.assertFalse(failed.passed)
         self.assertNotIn("Phase: verification preflight", failed.log)
         self.assertEqual(failed.failed_test_names, ["test_http"], failed.log)
         self.assertEqual(first.verification_sha256, failed.verification_sha256)
+        self.assertEqual(failed.executed_test_ids, ["TC-001"], failed.log)
+        self.assertEqual(probe.purpose, "negative_control")
+        self.assertFalse(probe.timed_out, probe.log)
+        self.assertEqual(probe.errors, 0, probe.log)
+        self.assertEqual(probe.skipped, 0, probe.log)
+        self.assertEqual(probe.executed_test_ids, ["TC-001", "TC-002"], probe.log)
+        self.assertCountEqual(probe.failed_test_names, ["test_http", "test_browser"])
 
+
+@unittest.skipUnless(
+    os.environ.get("AIAE_WEB_SMOKE_IMAGE") and os.environ.get("AIAE_WEB_SMOKE_FIXTURE"),
+    "Provide an offline compiler image and real npm fixture lockfile",
+)
+class WebRuntimeContainerTests(unittest.IsolatedAsyncioTestCase):
     async def check(self, kind, **changes):
         profile = smoke_profile()
         settings = BuildConfig(

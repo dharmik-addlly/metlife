@@ -18,7 +18,7 @@ from core.v1.services.build.checkpoint import (
     expire_persisted_workspaces,
     mark_persisted_workspace,
 )
-from core.v1.services.build.diagnosis import browser_locator_gaps
+from core.v1.services.build.diagnosis import browser_locator_gaps, diagnose_failure
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.editing import ProjectRepair, apply_repair
 from core.v1.services.build.model_generation import BuildProvider, review_candidate
@@ -211,6 +211,35 @@ class IntegrityTests(unittest.TestCase):
 
 
 class RecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_startup_constraint_failure_routes_to_application_repair(self):
+        provider = SimpleNamespace(
+            generate=AsyncMock(side_effect=AssertionError("Known startup failure"))
+        )
+        failed = check(passed=False).model_copy(
+            update={
+                "acceptance_boundary": "isolated_http",
+                "log": (
+                    "\nPhase: start candidate HTTP server\nCandidate startup output:\n"
+                    '  File "/work/project/app.py", line 42, in lifespan\n'
+                    "    db.commit()\n"
+                    "sqlalchemy.exc.IntegrityError: (sqlite3.IntegrityError) "
+                    "UNIQUE constraint failed: users.email\n"
+                    "\nNative evidence rejected: Missing native acceptance report."
+                ),
+            }
+        )
+        diagnosis = await diagnose_failure(
+            provider,
+            initial_request(build_evidence()),
+            project(),
+            failed,
+            verification(),
+        )
+        self.assertEqual(diagnosis.category, "application")
+        self.assertEqual(diagnosis.affected_paths, ["app.py"])
+        self.assertIn("UNIQUE constraint failed: users.email", diagnosis.evidence)
+        provider.generate.assert_not_awaited()
+
     async def test_requested_changes_repair_passing_source_before_repeating_checks(
         self,
     ):
@@ -633,7 +662,68 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provider.calls[0].status, "failed")
 
 
+def probe(*, passed=True, names=()):
+    return check(passed=passed, names=names).model_copy(
+        update={"purpose": "negative_control", "executed_test_ids": ["TC-001"]}
+    )
+
+
 class SensitivityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_incomplete_probe_requires_fresh_evidence_without_ai_repair(self):
+        plan = VerificationChallenges(
+            experiments=[
+                dict(
+                    title="Wrong status",
+                    expected_test_ids=["TC-001", "TC-002"],
+                    edits=[dict(path="app.py", old_text="200 OK", new_text="500 OK")],
+                )
+            ]
+        )
+        suite = verification()
+        suite.cases.append(
+            suite.cases[0].model_copy(
+                update={"test_id": "TC-002", "test_name": "test_other"}
+            )
+        )
+        suite.files[0].content += "\n def test_other(self):\n  self.test_home()\n"
+        measured = probe(passed=False, names=["test_home"]).model_copy(
+            update={"executed_test_ids": ["TC-001", "TC-002"], "tests_run": 2}
+        )
+        for incomplete in (
+            {"executed_test_ids": ["TC-001"]},
+            {"timed_out": True},
+            {"errors": 1},
+            {"skipped": 1},
+            {"exit_code": 137},
+            {"purpose": "baseline"},
+            {"failures": 0, "failed_test_names": [], "exit_code": 125},
+        ):
+            with self.subTest(incomplete=incomplete), TemporaryDirectory() as tmp:
+                provider = SimpleNamespace(
+                    generate=AsyncMock(side_effect=[_agent_result(plan, "design")])
+                )
+                runner = SimpleNamespace(
+                    check=AsyncMock(
+                        side_effect=[measured.model_copy(update=incomplete), measured]
+                    )
+                )
+                args = (
+                    provider,
+                    initial_request(build_evidence()),
+                    project(),
+                    suite,
+                    runner,
+                    Path(tmp),
+                    1,
+                )
+                (first,) = await assess_verification(*args)
+                self.assertFalse(first.detected)
+                self.assertFalse(first.control_reviews)
+                (second,) = await assess_verification(*args)
+                self.assertTrue(second.detected)
+                self.assertEqual(runner.check.await_count, 2)
+                provider.generate.assert_awaited_once()
+
     async def test_task_without_executable_cases_has_no_mutation_experiment(self):
         provider = SimpleNamespace(generate=AsyncMock())
         runner = SimpleNamespace(check=AsyncMock())
@@ -677,7 +767,7 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
                 ]
             )
         )
-        runner = SimpleNamespace(check=AsyncMock(return_value=check()))
+        runner = SimpleNamespace(check=AsyncMock(return_value=probe()))
         with TemporaryDirectory() as tmp, self.assertRaises(ProviderUnavailableError):
             await assess_verification(
                 provider,
@@ -737,8 +827,8 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
         redesign = plan.model_copy(deep=True)
         redesign.experiments[0].edits[0].new_text = "404 Not Found"
         for second, detected in (
-            (check(passed=False, names=["test_home"]), True),
-            (check(), False),
+            (probe(passed=False, names=["test_home"]), True),
+            (probe(), False),
         ):
             provider = SimpleNamespace(
                 generate=AsyncMock(
@@ -755,7 +845,7 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
                     ]
                 )
             )
-            runner = SimpleNamespace(check=AsyncMock(side_effect=[check(), second]))
+            runner = SimpleNamespace(check=AsyncMock(side_effect=[probe(), second]))
             with self.subTest(detected=detected), TemporaryDirectory() as tmp:
                 result = await assess_verification(
                     provider,
@@ -787,8 +877,8 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
         for first, expected, runs in (
-            (check(passed=False), True, 2),
-            (check(), False, 1),
+            (probe(passed=False), True, 2),
+            (probe(), False, 1),
         ):
             provider = SimpleNamespace(
                 generate=AsyncMock(
@@ -806,7 +896,7 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
             )
             runner = SimpleNamespace(
                 check=AsyncMock(
-                    side_effect=[first, check(passed=False, names=["test_home"])]
+                    side_effect=[first, probe(passed=False, names=["test_home"])]
                 )
             )
             with self.subTest(runs=runs), TemporaryDirectory() as tmp:
@@ -845,7 +935,7 @@ class SensitivityTests(unittest.IsolatedAsyncioTestCase):
             provider = SimpleNamespace(
                 generate=AsyncMock(return_value=_agent_result(plan, "mutation"))
             )
-            outcome = check(passed=False, names=names)
+            outcome = probe(passed=False, names=names)
             outcome.errors, outcome.skipped = errors, skipped
             runner = SimpleNamespace(check=AsyncMock(return_value=outcome))
             baseline = project()

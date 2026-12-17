@@ -653,8 +653,8 @@ class ConversationServiceTests(
         self.assertEqual(message_count, 0)
         self.assertEqual(audit_count_after, audit_count_before)
 
-    def test_message_body_limits_and_resolution_summary_are_strict(self) -> None:
-        for body in ("", "   ", "x" * 10_001):
+    def test_messages_and_resolution_summaries_cannot_be_blank(self) -> None:
+        for body in ("", "   "):
             with self.subTest(length=len(body)), self.assertRaises(ValidationError):
                 MessageCreateRequest(body=body)
         with self.assertRaises(ValidationError):

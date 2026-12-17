@@ -26,6 +26,28 @@ def free_port():
 
 
 class AcceptanceControlTests(unittest.TestCase):
+    def test_startup_failure_keeps_the_actionable_error(self):
+        command = [
+            sys.executable,
+            "-c",
+            "import sys; print('[parameters: stored-hash]', file=sys.stderr)\n"
+            "raise RuntimeError('UNIQUE constraint failed: users.email qa-secret')",
+        ]
+        with (
+            patch.object(
+                socket, "create_connection", side_effect=ConnectionRefusedError
+            ),
+            patch("builtins.print") as report,
+            self.assertRaisesRegex(RuntimeError, "exited during startup"),
+        ):
+            profile_harness.start_acceptance_application(
+                command, secrets=("qa-secret",)
+            )
+        log = report.call_args.args[0]
+        self.assertIn("UNIQUE constraint failed: users.email", log)
+        self.assertNotIn("qa-secret", log)
+        self.assertNotIn("stored-hash", log)
+
     def test_slow_start_returns_as_soon_as_the_listener_is_ready(self):
         with (
             patch.object(profile_harness, "perf_counter", side_effect=[0, 0, 12]),

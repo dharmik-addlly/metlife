@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest import TestCase
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, select
@@ -14,6 +15,8 @@ from core.v1.services.agents.runtime.schemas import (
     ReviewAnswerOutput,
     StageChangeOutput,
 )
+from core.v1.services.context.artifact_comparison import comparison_request
+from core.v1.services.context.chat_changes import may_request_change
 from model.api.v1.context import ChatAction
 from model.database.v1 import AccessAssignment, AgentRun, ArtifactChangeRequest, Message
 from tests.agent_stream_fakes import parse_sse
@@ -26,6 +29,63 @@ from tests.agent_stream_results import (
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
 from utils.v1.enum import MessageKind, RoleKey
+
+
+class ChangeIntentTests(TestCase):
+    def test_redraw_commands_take_precedence_over_incidental_comparison_words(self):
+        for message in (
+            "Regenerate the actual Data Flow artifact as a new draft version. "
+            "Do not simply describe the proposed changes in this conversation.",
+            "Please re-create Data Flow with the changes from the latest requirements.",
+            "Could you please redraw Data Flow with a different layout in version 2?",
+        ):
+            with self.subTest(message=message):
+                self.assertIsNone(comparison_request(message, "data_design"))
+                self.assertTrue(may_request_change(message))
+
+    def test_comparisons_involving_redraws_stay_read_only(self):
+        self.assertEqual(
+            comparison_request(
+                "Compare Data Flow v1 and v3. Do not regenerate it.", "data_design"
+            ),
+            (["data_flow_design"], [1, 3]),
+        )
+        self.assertEqual(
+            comparison_request("What changed in the latest Data Flow?", "data_design"),
+            (["data_flow_design"], ["latest"]),
+        )
+
+    def test_explicit_redraw_requests_can_start_review(self):
+        for message in (
+            "Recreate the Data Flow with all agent steps.",
+            "Please re-create it with the gates we discussed.",
+            "Can you regenerate the data flow with each scenario?",
+            "Could you please re-generate this diagram?",
+            "Redraw the flow with the rejection paths.",
+            "Update Data Flow to audit failed consent reads.",
+            "Hey, regenerate Data Flow. Do not change the approved requirements.",
+            "Hi please redraw Data Flow. Don't edit approved business requirements.",
+        ):
+            with self.subTest(message=message):
+                self.assertTrue(may_request_change(message))
+
+    def test_descriptions_questions_and_opt_outs_do_not_redraw(self):
+        for message in (
+            "Why don't we have agent flow and all the gates?",
+            "describe here also",
+            "Can you explain how to recreate the data flow?",
+            "Should we regenerate the diagram?",
+            "Don't recreate it or add gates.",
+            "Never re-generate or replace this diagram.",
+            "Recreate the diagram in chat only.",
+            "Redraw Data Flow. Do not change approved requirements or the diagram.",
+            "Regenerate Data Flow. Don't change approved requirements. Do not save.",
+            "Hey, regenerate Data Flow. Don't change the current version.",
+            "Regenerate the requirements. Do not change the approved requirements.",
+            '"Recreate the flow with all steps."',
+        ):
+            with self.subTest(message=message):
+                self.assertFalse(may_request_change(message))
 
 
 class ChatChangesTests(RequirementsLifecycleCase):
@@ -79,6 +139,15 @@ class ChatChangesTests(RequirementsLifecycleCase):
         self.assertEqual(response.status_code, 200, response.text)
         event = self._event_data(response, "chat_completed")
         return await self.session.get(Message, UUID(event["chat_message_id"]))
+
+    async def test_long_chat_message_reaches_storage_and_provider_intact(self):
+        message = (
+            "Explain the following workflow.\n" + "承認の流れ\n" * 2000 + "End of flow."
+        )
+        reply = await self.chat(message)
+        saved = await self.session.get(Message, reply.reply_to_message_id)
+        self.assertEqual(saved.body, message)
+        self.assertEqual(self.provider.requests[-1].messages[-1].text, message)
 
     @staticmethod
     def requirement_change(intent="apply"):

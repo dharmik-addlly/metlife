@@ -1,15 +1,28 @@
 """Workbook profiles preserve evidence and fall back for ambiguous layouts."""
 
+import hashlib
 import unittest
+from dataclasses import replace
 from io import BytesIO
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
 from openpyxl import Workbook
 
+from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.context.source_context_builder import (
+    SourceContext,
+    SourceObjectIdentity,
+)
 from core.v1.services.data_design.tabular_evidence import (
     SheetLayout,
     WorkbookLayout,
     _profile,
+    prepare_workbooks,
 )
+from tests.agent_stream_fakes import MemoryArtifactStorage
+from utils.v1.enum import ArtifactClassification
 
 
 def workbook_bytes(rows, extra=None):
@@ -101,40 +114,22 @@ class TabularEvidenceTests(unittest.TestCase):
 
 
 class TabularCacheTests(unittest.IsolatedAsyncioTestCase):
-    async def test_profile_reused_and_changed_upload_invalidates_it(self):
-        import hashlib
-        from dataclasses import replace
-        from types import SimpleNamespace
-        from unittest.mock import AsyncMock
-        from uuid import uuid4
-
-        from core.v1.services.agents.runtime.contracts import AIResult, AISource
-        from core.v1.services.context.source_context_builder import (
-            SourceContext,
-            SourceObjectIdentity,
+    def workbook_context(self, filename, data, sheets):
+        source = AISource(
+            uuid4(),
+            filename,
+            "general_document",
+            "application/octet-stream",
+            "Original evidence",
         )
-        from core.v1.services.data_design.tabular_evidence import prepare_workbooks
-        from tests.agent_stream_fakes import MemoryArtifactStorage
-        from utils.v1.enum import ArtifactClassification
-
-        data = workbook_bytes([["ID"], [1]])
-        artifact_id = uuid4()
         identity = SourceObjectIdentity(
-            artifact_id, uuid4(), hashlib.sha256(data).hexdigest()
+            source.artifact_id, uuid4(), hashlib.sha256(data).hexdigest()
         )
         context = SourceContext(
             uuid4(),
             "state",
-            (artifact_id,),
-            (
-                AISource(
-                    artifact_id,
-                    "records.xlsx",
-                    "general_document",
-                    "application/octet-stream",
-                    "raw",
-                ),
-            ),
+            (source.artifact_id,),
+            (source,),
             (),
             (),
             ArtifactClassification.INTERNAL,
@@ -146,20 +141,47 @@ class TabularCacheTests(unittest.IsolatedAsyncioTestCase):
             commit=AsyncMock(),
             get=AsyncMock(return_value=SimpleNamespace(object_key="original")),
         )
+        layout = WorkbookLayout(
+            sheets=[SheetLayout(sheet=name, header_row=1) for name in sheets]
+        )
         provider = SimpleNamespace(
-            generate=AsyncMock(
-                return_value=AIResult(
-                    WorkbookLayout(sheets=[SheetLayout(sheet="Records", header_row=1)]),
-                    "fake",
-                    "test",
-                    1,
-                    1,
-                    1,
-                    "x" * 64,
-                )
-            )
+            generate=AsyncMock(return_value=SimpleNamespace(output=layout))
+        )
+        return context, session, storage, provider
+
+    async def test_acceptance_plan_stays_document_on_fresh_and_cached_layouts(self):
+        # A layout model can correctly locate every header and still mistake
+        # a test plan and its supporting rules for records to import.
+        data = workbook_bytes(
+            [
+                ["Scenario", "Expected result", "Actual result", "Status"],
+                ["Opt out", "No contact", None, "Pending"],
+            ],
+            [["Route", "Rule"], ["S1", "Check permission"]],
+        )
+        context, session, storage, provider = self.workbook_context(
+            "acceptance_tests.xlsx", data, ("Records", "Notes")
+        )
+        for _ in range(2):
+            prepared = await prepare_workbooks(context, session, storage, provider)
+            self.assertEqual(prepared.sources, context.sources)
+        provider.generate.assert_awaited_once()
+
+        sample = replace(context.sources[0], category="data_sample")
+        prepared = await prepare_workbooks(
+            replace(context, sources=(sample,)), session, storage, provider
+        )
+        self.assertEqual(prepared.sources[0].category, "tabular_profile")
+        self.assertNotIn("Opt out", prepared.sources[0].content)
+        self.assertEqual(provider.generate.await_count, 2)
+
+    async def test_profile_reused_and_changed_upload_invalidates_it(self):
+        data = workbook_bytes([["ID"], [1]])
+        context, session, storage, provider = self.workbook_context(
+            "UAT_records.xlsx", data, ("Records",)
         )
         first = await prepare_workbooks(context, session, storage, provider)
+        self.assertEqual(first.sources[0].category, "tabular_profile")
         second = await prepare_workbooks(context, session, storage, provider)
         self.assertEqual(first.sources, second.sources)
         self.assertEqual(provider.generate.await_count, 1)
@@ -168,7 +190,10 @@ class TabularCacheTests(unittest.IsolatedAsyncioTestCase):
         changed = replace(
             context,
             object_identities=(
-                replace(identity, checksum_sha256=hashlib.sha256(data).hexdigest()),
+                replace(
+                    context.object_identities[0],
+                    checksum_sha256=hashlib.sha256(data).hexdigest(),
+                ),
             ),
         )
         third = await prepare_workbooks(changed, session, storage, provider)

@@ -5,7 +5,7 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from pydantic import ValidationError
 
@@ -18,6 +18,7 @@ from core.v1.services.build.profile_harness import (
     capture_review_image,
     launch_review_browser,
 )
+from core.v1.services.build.profile_runner import ProfileBuildRunner
 from core.v1.services.build.prompt_context import native_acceptance_instruction
 from core.v1.services.build.runner import DockerBuildRunner
 from core.v1.services.build.runtime_selection import (
@@ -45,6 +46,73 @@ from utils.v1.errors import ConflictError
 
 
 class RuntimeContractTests(unittest.TestCase):
+    def test_probe_and_standard_verification_share_read_only_inputs(self):
+        runner = ProfileBuildRunner(native_profile("python"), "image", 120)
+        for phase in ("verify", "verify_probe", "verify_imports", "visual_verify"):
+            with self.subTest(phase=phase):
+                command = runner.verifier_command(
+                    Path("workspace"), "candidate", "qa", [], phase=phase
+                )
+                mounts = [arg for arg in command if arg.startswith("type=bind,")]
+                self.assertTrue(all(arg.endswith(",readonly") for arg in mounts))
+                targets = {arg.split("target=")[1].split(",")[0] for arg in mounts}
+                expected = {"/profile_harness.py"}
+                expected.add(
+                    "/prototype.html" if phase == "visual_verify" else "/verification"
+                )
+                if phase in {"verify", "verify_probe"}:
+                    expected.update({"/runtime.json", "/developer-reports"})
+                self.assertEqual(targets, expected)
+
+    def test_verifier_entrypoint_preserves_negative_control_purpose(self):
+        from core.v1.services.build import profile_harness
+
+        for phase, negative_control in (("verify", False), ("verify_probe", True)):
+            with (
+                patch.object(
+                    profile_harness.sys, "argv", ["harness", phase, "test_delete"]
+                ),
+                patch.object(Path, "read_text", return_value="{}"),
+                patch.object(profile_harness, "run_verifier") as verify,
+            ):
+                profile_harness.main()
+            verify.assert_called_once_with(
+                {}, ["test_delete"], negative_control=negative_control
+            )
+
+    def test_negative_control_runs_every_selected_case_after_first_failure(self):
+        command = [
+            "python",
+            "-m",
+            "pytest",
+            "/verification",
+            "--junitxml=/reports/acceptance.xml",
+        ]
+        profile = {"acceptance_filter_args": ["-k", "${TEST_NAMES}"]}
+        selected = ["test_delete_success", "test_delete_pagination"]
+        args = acceptance_argv(
+            profile, command, selected, isolated=True, negative_control=True
+        )
+        self.assertIn(json.dumps(selected), args)
+        self.assertNotIn("--maxfail=1", args)
+        self.assertIn("--maxfail=0", args)
+        self.assertIn("--junitxml=/reports/acceptance.xml", args)
+
+    def test_isolated_acceptance_stops_at_first_failure_and_keeps_report(self):
+        command = [
+            "python",
+            "-m",
+            "pytest",
+            "/verification",
+            "--junitxml=/reports/acceptance.xml",
+        ]
+        profile = {"acceptance_filter_args": ["-k", "${TEST_NAMES}"]}
+        for selected in ([], ["test_create_lead"]):
+            args = acceptance_argv(profile, command, selected, isolated=True)
+            self.assertIn("--maxfail=1", args)
+            self.assertIn("--junitxml=/reports/acceptance.xml", args)
+        self.assertEqual(acceptance_argv(profile, command, [], isolated=False), command)
+
     def test_custom_acceptance_selectors_keep_their_configured_arguments(self):
         command = ["node", "--test", "/verification/acceptance.js"]
         profile = {
@@ -287,6 +355,41 @@ class RuntimeContractTests(unittest.TestCase):
 
 
 class RuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_candidate_startup_failure_stops_before_independent_verification(
+        self,
+    ):
+        profile = native_profile("python").model_copy(
+            update={"acceptance_server": ["python", "app.py"]}
+        )
+        failure = "sqlite3.IntegrityError: UNIQUE constraint failed: users.email"
+        called = []
+
+        async def run(command, name, timeout, **kwargs):
+            called.append(command)
+            if command[-1] == "start_acceptance":
+                return 1, False, failure
+            return 0, False, ""
+
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.profile_runner.run_container", side_effect=run
+            ),
+            patch(
+                "core.v1.services.build.profile_runner.remove_container",
+                new_callable=AsyncMock,
+            ),
+        ):
+            result = await ProfileBuildRunner(profile, "image", 120).check(
+                native_project("python"), native_verification("python"), Path(tmp), 0
+            )
+        self.assertEqual(result.exit_code, 1)
+        self.assertFalse(result.timed_out)
+        self.assertIn(failure, result.log)
+        self.assertEqual(called[-1][-1], "start_acceptance")
+        self.assertNotIn("--detach", called[-1])
+        self.assertFalse(result.executed_test_ids)
+
     async def test_runner_rejects_missing_profile_for_a_named_runtime(self):
         runner = DockerBuildRunner(BuildConfig(_env_file=None), "sha256:fixture")
         with self.assertRaisesRegex(ConflictError, "saved runtime profile"):

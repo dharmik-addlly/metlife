@@ -3,17 +3,31 @@
 import hashlib
 import json
 import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
-from core.v1.services.agents.runtime.contracts import AIResult, AISource
+from core.v1.services.agents.runtime.contracts import AIRequest, AIResult, AISource
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceObjectIdentity,
     SourceUse,
 )
-from core.v1.services.data_design.schemas import DataSourceInventoryDraft
+from core.v1.services.data_design.evidence import DataDesignEvidence
+from core.v1.services.data_design.generation import DataDesignGenerationService
+from core.v1.services.data_design.schemas import (
+    DataSourceCatalog,
+    DataSourceInventoryDraft,
+)
 from core.v1.services.data_design.source_inventory import DataDesignSourceInventory
+from core.v1.services.data_design.source_reconciliation import (
+    reconcile_database_references,
+)
+from core.v1.services.data_design.specs import SOURCES_SPEC
 from tests.agent_stream_fakes import MemoryArtifactStorage
+from tests.agent_stream_results import _agent_result
 from utils.v1.enum import ArtifactClassification
 
 
@@ -107,6 +121,198 @@ class ChunkInventoryProvider(InventoryProvider):
 
 
 class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_later_catalog_repair_retains_previous_decision_conflict(self):
+        source = draft("current.xlsx", "event_id").sources[0]
+        legacy = draft("old.xlsx", "event_id").sources[0]
+        legacy.source_id = "SRC-002"
+        rejected = DataSourceCatalog(sources=[source, legacy], unresolved_questions=[])
+        corrected = DataSourceCatalog(sources=[source], unresolved_questions=[])
+        duplicate = DataSourceCatalog(sources=[source, source], unresolved_questions=[])
+        results = [
+            _agent_result(item, "draft") for item in (rejected, duplicate, corrected)
+        ]
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=results))
+        request = AIRequest(
+            system_instruction="Catalog approved inputs",
+            messages=(),
+            sources=(),
+            response_schema=DataSourceCatalog,
+            model="test",
+            prompt_version="test",
+            thinking_level="low",
+        )
+        evidence = DataDesignEvidence(
+            uuid4(), ArtifactClassification.INTERNAL, "test", (), None, (), None
+        )
+        decision = "Use current.xlsx only. Ingestion from old.xlsx is excluded."
+        error = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="Current file",
+                        candidate_location="sources[0]",
+                        status="covered",
+                        explanation="Current input is present",
+                    )
+                ],
+                decision_checks=[
+                    dict(
+                        pending_decision=decision,
+                        candidate_assertion="old.xlsx",
+                        candidate_location="sources[1].name",
+                        status="conflict",
+                        explanation="The old file is still an input.",
+                    )
+                ],
+                findings=[],
+            )
+        )
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            side_effect=[error, results[1], results[2]],
+        ) as review:
+            result, _ = await DataDesignGenerationService._draft(
+                provider, request, evidence, SOURCES_SPEC, set(), (), None, None
+            )
+        self.assertEqual(review.await_count, 3)
+        self.assertEqual(result.output, corrected)
+        last = provider.generate.await_args.args[0].messages
+        self.assertIn(decision, last[-1].text)
+        self.assertIn("source identifier must be unique", last[-1].text)
+        self.assertNotIn("old.xlsx", last[-2].text)
+
+    async def test_catalog_resolves_template_alias_and_checks_uploaded_fields(self):
+        reference = draft("03_Japan_Email_Template_Reference.docx", "subject").sources[
+            0
+        ]
+        reference = reference.model_copy(
+            update={
+                "name": "email_templates",
+                "source_type": "database",
+                "system_name": "metlife_agents.db",
+                "object_name": "email_templates",
+                "direction": "reference",
+            }
+        )
+        alias = draft("Japan_Email_Copy_Library.docx", "body_html").sources[0]
+        alias = alias.model_copy(
+            update={
+                "source_id": "SRC-002",
+                "name": "email_templates",
+                "source_type": "database",
+                "system_name": "email_templates",
+                "object_name": "email_templates",
+                "direction": "outbound",
+            }
+        )
+        quote = draft("TYecQuoteMst.xlsx", "OPT_IN").sources[0]
+        quote = quote.model_copy(
+            update={
+                "source_id": "SRC-003",
+                "object_name": "sheet1",
+                "existence": "verified",
+                "access": "available",
+                "sample_data": "available",
+            }
+        )
+        quote.fields[0].availability = "verified"
+        profile = AISource(
+            artifact_id=uuid4(),
+            display_name="TYecQuoteMst.xlsx",
+            category="tabular_profile",
+            media_type="application/json",
+            content=json.dumps(
+                {
+                    "worksheets": [
+                        {
+                            "worksheet": "sheet1",
+                            "data_rows": 12,
+                            "columns": [{"name": "OPT_IN"}],
+                        }
+                    ]
+                }
+            ),
+        )
+        evidence = DataDesignEvidence(
+            uuid4(), ArtifactClassification.INTERNAL, "test", (), None, (), None
+        )
+        for profiles in ((), (profile,)):
+            actual = "verified" if profiles else "described"
+            inventory_quote = quote.model_copy(
+                update={
+                    "existence": actual,
+                    "access": "available" if profiles else "unknown",
+                    "sample_data": "available" if profiles else "unknown",
+                    "fields": [
+                        quote.fields[0].model_copy(update={"availability": actual})
+                    ],
+                }
+            )
+            # Exercise an older cached inventory and a model draft that drops the alias.
+            historical = reference.model_copy(update={"gaps": ["No tie-break defined"]})
+            inventory = DataSourceInventoryDraft(
+                sources=[historical, alias, inventory_quote], unresolved_questions=[]
+            )
+            self.assertEqual(
+                reconcile_database_references(inventory.sources)[0].gaps,
+                historical.gaps,
+            )
+            source = DataDesignSourceInventory._as_source(
+                inventory, "source-inventory.json"
+            )
+            current = reference.model_copy(update={"gaps": ["Access is unknown"]})
+            candidate = DataSourceCatalog(
+                sources=[current, quote], unresolved_questions=[]
+            )
+            result = _agent_result(candidate, "draft")
+            provider = SimpleNamespace(generate=AsyncMock(return_value=result))
+            request = AIRequest(
+                system_instruction="Catalog Japan sources",
+                messages=(),
+                sources=(source, *profiles),
+                response_schema=DataSourceCatalog,
+                model="test",
+                prompt_version="test",
+                thinking_level="low",
+            )
+            with patch(
+                "core.v1.services.data_design.generation.review_artifact",
+                new_callable=AsyncMock,
+                return_value=result,
+            ) as review:
+                generated, _ = await DataDesignGenerationService._draft(
+                    provider,
+                    request,
+                    evidence,
+                    SOURCES_SPEC,
+                    set(),
+                    profiles,
+                    source,
+                    None,
+                )
+            table, workbook = generated.output.sources
+            self.assertEqual(table.gaps, ["Access is unknown"])
+            self.assertEqual(table.system_name, "metlife_agents.db")
+            self.assertEqual(table.direction, "reference")
+            self.assertEqual(
+                table.source_references,
+                reference.source_references + alias.source_references,
+            )
+            self.assertEqual(
+                [field.name for field in table.fields], ["subject", "body_html"]
+            )
+            self.assertEqual(workbook.existence, actual)
+            self.assertEqual(workbook.fields[0].availability, actual)
+            self.assertEqual(
+                workbook.sample_data, "available" if profiles else "unknown"
+            )
+            self.assertEqual(review.await_args.args[2], generated.output)
+            provider.generate.assert_awaited_once()
+
+        another_database = reference.model_copy(update={"system_name": "another.db"})
+        ambiguous = [reference, alias, another_database]
+        self.assertEqual(reconcile_database_references(ambiguous), ambiguous)
+
     async def test_reviews_documents_then_retries_field_losing_merge(self) -> None:
         sources = tuple(
             AISource(

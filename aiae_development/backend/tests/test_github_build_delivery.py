@@ -37,6 +37,11 @@ class GitHubDeliveryCase(BuildLifecycleCase):
         self.pull_head = "c" * 40
         self.development = "b" * 40
         self.artifact_id = None
+        self.pr_created = False
+        self.pr_merged = False
+        self.pull_list_timeouts = 0
+        self.timeout_after_create = False
+        self.timeout_after_merge = False
 
         def transport(request):
             self.operations.append((request.method, request.url.path))
@@ -59,16 +64,28 @@ class GitHubDeliveryCase(BuildLifecycleCase):
                     json={"name": "development", "commit": {"sha": self.development}},
                 )
             if path.endswith("/pulls") and request.method == "GET":
-                return httpx.Response(200, json=[])
+                if self.pull_list_timeouts:
+                    self.pull_list_timeouts -= 1
+                    raise httpx.ReadTimeout("List response timed out")
+                return httpx.Response(
+                    200, json=[{"number": 1}] if self.pr_created else []
+                )
             if path.endswith("/pulls") and request.method == "POST":
+                self.pr_created = True
+                if self.timeout_after_create:
+                    self.timeout_after_create = False
+                    raise httpx.ReadTimeout("Create response timed out")
                 return httpx.Response(201, json={"number": 1})
             if path.endswith("/pulls/1"):
                 return httpx.Response(
                     200,
                     json={
                         "number": 1,
-                        "state": "open",
-                        "merged": False,
+                        "state": "closed" if self.pr_merged else "open",
+                        "merged": self.pr_merged,
+                        "merge_commit_sha": self.development
+                        if self.pr_merged
+                        else None,
                         "html_url": "https://github.com/example/project/pull/1",
                         "head": {
                             "sha": self.pull_head,
@@ -81,6 +98,10 @@ class GitHubDeliveryCase(BuildLifecycleCase):
                 )
             if path.endswith("/merge"):
                 self.development = getattr(self, "next_merge_sha", "d" * 40)
+                self.pr_merged = True
+                if self.timeout_after_merge:
+                    self.timeout_after_merge = False
+                    raise httpx.ReadTimeout("Merge response timed out")
                 return httpx.Response(
                     200, json={"merged": True, "sha": self.development}
                 )
@@ -128,6 +149,54 @@ class GitHubDeliveryCase(BuildLifecycleCase):
 
 
 class BuildGitHubDeliveryTests(GitHubDeliveryCase):
+    async def test_ambiguous_create_and_merge_reconcile_without_duplicate_writes(self):
+        await self.candidate(approve=True)
+        self.timeout_after_create = self.timeout_after_merge = True
+        with patch(
+            "core.v1.services.github.delivery.publish_snapshot",
+            new_callable=AsyncMock,
+            return_value={
+                "base_sha": self.development,
+                "head_sha": self.pull_head,
+                "source_sha256": files_hash(self.output.project.files),
+            },
+        ) as publish:
+            result = await self.deliver()
+        self.assertEqual(result["status"], "merged")
+        self.assertEqual(publish.await_count, 2)
+        self.assertEqual(
+            self.operations.count(("POST", "/repos/example/project/pulls")), 1
+        )
+        self.assertEqual(
+            self.operations.count(("PUT", "/repos/example/project/pulls/1/merge")), 1
+        )
+
+    async def test_repeated_git_timeout_leaves_passed_snapshot_pending(self):
+        await self.candidate(approve=True)
+        self.pull_list_timeouts = 10
+        with patch(
+            "core.v1.services.github.delivery.publish_snapshot",
+            new_callable=AsyncMock,
+            return_value={
+                "base_sha": self.development,
+                "head_sha": self.pull_head,
+                "source_sha256": files_hash(self.output.project.files),
+            },
+        ):
+            result = await self.deliver()
+        self.assertEqual(result["status"], "pending")
+        self.assertTrue(result["tests_gate_passed"])
+        self.assertEqual(self.pull_list_timeouts, 7)
+        self.assertFalse(
+            any(method in {"POST", "PUT"} for method, _ in self.operations)
+        )
+        self.assertEqual(
+            await delivery_status(
+                self.session, self.principal, self.system.id, self.artifact_id
+            ),
+            result,
+        )
+
     async def test_successful_retry_clears_previous_delivery_error(self):
         await self.candidate(approve=True)
         published = {

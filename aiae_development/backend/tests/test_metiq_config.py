@@ -36,7 +36,7 @@ class GeminiConfigTests(unittest.TestCase):
         )
         self.assertEqual(
             config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION,
-            "context-chat-v14",
+            "context-chat-v15",
         )
         self.assertEqual(
             config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
@@ -54,6 +54,18 @@ class GeminiConfigTests(unittest.TestCase):
         self.assertFalse(config.GEMINI_ALLOW_UNSCANNED_SOURCES_IN_DEVELOPMENT)
         self.assertNotIn("GOOGLE_API_KEY", type(config).model_fields)
         self.assertNotIn("GEMINI_API_KEY", type(config).model_fields)
+
+    def test_scoped_repair_defaults_to_development_and_allows_rollback(self):
+        from config.v1.metiq_config import GeminiConfig
+
+        with patch.dict(os.environ, {}, clear=True):
+            dev = GeminiConfig(_env_file=None, APP_ENVIRONMENT="development")
+            prod = GeminiConfig(_env_file=None, APP_ENVIRONMENT="production")
+            self.assertTrue(dev.AIAE_MAPPING_SCOPED_REPAIR_ENABLED)
+            self.assertFalse(prod.AIAE_MAPPING_SCOPED_REPAIR_ENABLED)
+            os.environ["AIAE_MAPPING_SCOPED_REPAIR_ENABLED"] = "false"
+            rolled_back = GeminiConfig(_env_file=None, APP_ENVIRONMENT="development")
+            self.assertFalse(rolled_back.AIAE_MAPPING_SCOPED_REPAIR_ENABLED)
 
     def test_unscanned_override_is_development_only(self) -> None:
         from config.v1.metiq_config import GeminiConfig

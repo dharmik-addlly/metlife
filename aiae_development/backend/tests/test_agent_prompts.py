@@ -91,7 +91,12 @@ class AgentPromptTests(unittest.TestCase):
                 "`non_data_requirements`",
                 "neutral arrival router",
             ),
-            AgentPromptName.DATA_MODEL: ("relationship status `supported`",),
+            AgentPromptName.DATA_MODEL: (
+                "relationship status `supported`",
+                "source-level uniqueness",
+                "all valid rows across versions",
+                "approved flow already resolves",
+            ),
             AgentPromptName.CODE_CONTEXT: ("`RepositorySelection`", "git grep"),
             AgentPromptName.CODE_PLAN: ("pinned commit",),
             AgentPromptName.CODE_CODING: ("one `CodeEdit` per file",),

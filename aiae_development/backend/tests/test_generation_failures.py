@@ -67,6 +67,11 @@ class GenerationFailureTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(terminal.exception, failure)
                 self.assertEqual(provider.generate.await_count, expected_calls)
         group = ExceptionGroup("parallel tests", [ExceptionGroup("batch", [failure])])
+        # A caller may attach local validation feedback to the exception detail.
+        # Recording findings must use the structured review in either case.
+        failure.detail = (
+            "Integrity: PRIVATE_INTEGRITY_DETAIL\nQuality: " + failure.detail
+        )
         handle = ExecutionHandle(uuid4(), uuid4(), "a" * 64)
         with (
             patch(
@@ -93,6 +98,7 @@ class GenerationFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(finding["correction"], failure.message)
         self.assertEqual(str(failure), failure.message)
         self.assertNotIn("PRIVATE_CANDIDATE_SOURCE", saved["result_summary"])
+        self.assertNotIn("PRIVATE_INTEGRITY_DETAIL", saved["result_summary"])
 
     async def test_invalid_reviewer_response_is_distinct_from_a_rejected_candidate(
         self,

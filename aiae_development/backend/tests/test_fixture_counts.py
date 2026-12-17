@@ -39,6 +39,46 @@ class FixtureCountTests(unittest.TestCase):
         self.assertEqual(fixtures.tables, original_tables)
         self.assertTrue(validate_dataset(fixtures, model)["ok"])
 
+    def test_unique_values_are_scoped_to_the_database_loaded_for_each_case(self):
+        from core.v1.services.delivery_stages.schemas import CaseFixture
+
+        model = er_model()
+        model.entities = model.entities[:1]
+        model.relationships = []
+        model.entities[0].fields[1].unique = True
+        fixtures = dataset()
+        fixtures.tables = fixtures.tables[:1]
+        fixtures.tables[0].rows = [[1, "bob@example.test"], [2, "bob@example.test"]]
+        fixtures.scenario_coverage = [
+            CaseFixture(
+                test_id="TC-001",
+                seed_mode="isolated",
+                rows=[FixtureRow(entity_id="ENT-001", row=1)],
+            ),
+            CaseFixture(
+                test_id="TC-002",
+                seed_mode="isolated",
+                rows=[FixtureRow(entity_id="ENT-001", row=2)],
+            ),
+        ]
+        self.assertTrue(validate_dataset(fixtures, model)["ok"])
+        fixtures.scenario_coverage[0].rows.append(
+            FixtureRow(entity_id="ENT-001", row=2)
+        )
+        report = validate_dataset(fixtures, model)
+        self.assertFalse(report["ok"])
+        self.assertTrue(
+            any(
+                e.get("test_id") == "TC-001" and e.get("field") == "email"
+                for e in report["errors"]
+            )
+        )
+        fixtures.scenario_coverage[0].rows.pop()
+        fixtures.scenario_coverage[0].seed_mode = "shared"
+        self.assertFalse(validate_dataset(fixtures, model)["ok"])
+        fixtures.scenario_coverage = []
+        self.assertFalse(validate_dataset(fixtures, model)["ok"])
+
     def setUp(self):
         self.case = "Two tasks belong to Pat, including one overdue task."
         self.cases = {"TC-001": self.case, "TC-002": "A separate user's task."}

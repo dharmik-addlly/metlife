@@ -57,6 +57,16 @@ test("a delivery failure does not turn passed checks into failed checks", () => 
   assert.equal(result.delivery.label, "Blocked");
 });
 
+test("a GitHub timeout shows delivery pending and preserves passed checks", () => {
+  const task = { status: "needs_attention", logs: [
+    { message: "TASK-006 passed checks but its PR did not merge. Delivery pending." },
+  ] };
+  const result = taskPresentation(task);
+  assert.equal(result.checks.label, "Passed");
+  assert.equal(result.delivery.label, "Pending");
+  assert.equal(buildRunStatus({ status: "failed" }, null, task, result.deliveryBlocked, false, result.deliveryPending).label, "Delivery pending");
+});
+
 test("automatic repair keeps a prior check visible while the new source is being prepared", () => {
   const task = { status: "in_progress", logs: [
     { step: "checks", message: "Running application and acceptance tests in an isolated container" },

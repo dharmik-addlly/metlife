@@ -199,6 +199,35 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         )
         self.storage = MemoryArtifactStorage()
 
+    async def test_flow_keeps_definitions_when_reusing_a_general_digest(self):
+        rows = "A6 · Intake\tRead an enquiry\nG3 Review\tApprove or reject"
+        content = self.content + rows
+        context = replace(
+            self.context,
+            sources=(replace(self.context.sources[0], content=content),),
+            object_identities=(
+                replace(
+                    self.context.object_identities[0],
+                    checksum_sha256=hashlib.sha256(content.encode()).hexdigest(),
+                ),
+            ),
+        )
+        provider = EvidenceProvider()
+        config = self.config.model_copy(
+            update={"GEMINI_MAX_PREPARED_SOURCE_BYTES": 2500}
+        )
+        args = (context, provider, self.storage, config)
+        generic = await LargeSourceEvidence.prepare(*args, purpose="data_design")
+        self.assertNotIn(rows, generic.sources[0].content)
+        count = len(provider.requests)
+        prepared = await LargeSourceEvidence.prepare(
+            *args, purpose="data_design", preserve_workflow=True
+        )
+        self.assertEqual(len(provider.requests), count)
+        self.assertIn(rows, prepared.sources[0].content)
+        self.assertIn("Consent required.", prepared.sources[0].content)
+        self.assertLessEqual(len(prepared.sources[0].content.encode()), 2500)
+
     async def test_prepares_every_chunk_and_reuses_checksum_cache(self) -> None:
         provider = EvidenceProvider()
         prepared = await LargeSourceEvidence.prepare(

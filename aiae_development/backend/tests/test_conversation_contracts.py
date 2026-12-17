@@ -4,6 +4,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from model.api.v1.context import (
+    ChatAction,
     ClarificationAnswerItem,
     ClarificationAnswersRequest,
     ClarificationGenerateRequest,
@@ -94,9 +95,16 @@ class ConversationContractTests(unittest.TestCase):
             with self.subTest(factory=factory), self.assertRaises(ValidationError):
                 factory()
 
+    def test_chat_and_saved_messages_have_no_character_cap(self) -> None:
+        text = "x" * 10_001
+        for model, field in ((ChatAction, "message"), (MessageCreateRequest, "body")):
+            self.assertNotIn(
+                "maxLength", model.model_json_schema()["properties"][field]
+            )
+        command = ChatAction(action="chat", message=text)
+        self.assertEqual(MessageCreateRequest(body=command.message).body, text)
+
     def test_answer_contract_enforces_length_and_choice_limits(self) -> None:
-        with self.assertRaises(ValidationError):
-            MessageCreateRequest(body="x" * 10_001)
         with self.assertRaises(ValidationError):
             ClarificationAnswerItem(
                 question_id=uuid4(),

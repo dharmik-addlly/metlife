@@ -170,8 +170,16 @@ class DataDesignRenderingTests(unittest.TestCase):
             ),
         )
         output.sources[0].source_references = ["another.xlsx"]
-        with self.assertRaises(ProviderUnavailableError):
+        with (
+            self.assertLogs("core.v1.services.data_design.rendering", "WARNING") as log,
+            self.assertRaises(ProviderUnavailableError),
+        ):
             DataDesignRenderer.source_profiles(output, (profile,))
+        self.assertIn(str(source_id), log.output[0])
+        self.assertIn("worksheet_number=1", log.output[0])
+        self.assertIn("missing_columns=1", log.output[0])
+        self.assertNotIn("consent_status", log.output[0])
+        self.assertNotIn("consent.xlsx", log.output[0])
         output.sources[0].source_references = [f"consent.xlsx | {source_id}"]
         DataDesignRenderer.source_profiles(output, (profile,))
         output.sources[0].object_name = "consent.xlsx"

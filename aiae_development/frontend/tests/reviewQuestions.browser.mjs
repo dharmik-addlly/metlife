@@ -127,11 +127,15 @@ test("review questions can be answered in place without duplicate attachments", 
     assert.equal(await pane.getByRole("button", { name: "Answer in chat" }).count(), 0);
     await pane.getByRole("button", { name: "Chat", exact: true }).click();
     const chatInput = pane.getByRole("textbox", { name: "Ask AIAE about this system" });
-    await chatInput.fill("Who do you suggest should archive tasks?");
+    const longMessage = "Review these rules.\n" + "承認の流れ\n".repeat(2000) + "Who should archive tasks?";
+    assert.equal(await chatInput.getAttribute("maxlength"), null);
+    await chatInput.fill(longMessage);
+    assert.equal(await chatInput.inputValue(), longMessage);
     await pane.getByRole("button", { name: "Send", exact: true }).click();
     await pane.getByText("Suggested answer", { exact: true }).waitFor();
     await pane.getByText(directAnswer, { exact: true }).waitFor();
     await pane.getByText("Managers own the archive review.", { exact: true }).waitFor();
+    assert.equal(commands[2].message, longMessage);
     assert.equal(await pane.getByRole("button", { name: "Questions (1)" }).count(), 1);
     await pane.getByRole("button", { name: "Send", exact: true }).waitFor();
     await chatInput.fill(directAnswer);

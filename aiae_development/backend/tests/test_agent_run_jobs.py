@@ -366,6 +366,26 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.assertEqual(response.json()["status"], "queued")
         self.assertEqual(len(self.provider.requests), 0)
 
+    async def test_stream_expiry_preserves_work_and_replays_after_cancel(self):
+        submitted = await self.client.post(
+            f"/systems/{self.system.id}/agent-runs",
+            json={"action": "start_context"},
+        )
+        run_id = submitted.json()["id"]
+        url = f"/systems/{self.system.id}/agent-runs/{run_id}"
+        with patch("core.v1.api.agents.agent_run_api._STREAM_SECONDS", 0.01):
+            streamed = await self.client.get(url + "/events/stream")
+        self.assertIn("event: agent_run_queued", streamed.text)
+        current = await self.client.get(url)
+        self.assertEqual(current.json()["status"], "queued")
+        cancelled = await self.client.post(url + "/cancel")
+        self.assertEqual(cancelled.json()["status"], "cancelled")
+        replay = await self.client.get(
+            url + "/events/stream", headers={"Last-Event-ID": "1"}
+        )
+        self.assertIn("event: agent_run_cancelled", replay.text)
+        self.assertNotIn("event: agent_run_queued", replay.text)
+
     async def test_cancel_queued_run_is_replayable_and_never_claimed(self) -> None:
         response = await self.client.post(
             f"/systems/{self.system.id}/agent-runs",
@@ -469,6 +489,18 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["status"], "running")
         self.assertIsNotNone(response.json()["cancel_requested_at"])
+        summary = await load_lifecycle_summary(
+            self.session,
+            claimed.system_id,
+            claimed.system_version_id,
+            self.system.current_stage,
+        )
+        summary_run = next(
+            item for item in summary["runs"] if item["id"] == submitted.id
+        )
+        self.assertEqual(
+            summary_run["cancel_requested_at"], claimed.cancel_requested_at
+        )
         self.assertEqual(claimed.lease_owner, "worker-1")
         self.assertFalse(
             await AgentRunQueue.renew(self.session, submitted.id, "worker-1", 120)

@@ -1293,21 +1293,39 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 )
             ]
         )
+        instructions = (
+            "Hey, regenerate the Data Flow as a new version using all approved "
+            "business requirements, original documents, technical design, "
+            "data sources and field mappings.\n\n"
+            "Do not change the approved requirements.\n"
+            "Record an audit entry when a consent read fails.\n"
+            + "".join(f"Show the hold outcome for case {n}.\n" for n in range(320))
+            + "Show who can resume the final review."
+        )
         reply = await self.client.post(
             endpoint,
             json={
                 "action": "chat",
-                "view_key": "project-conversation",
+                "view_key": "project-conversation:data_flow_design",
+                "section_kind": "data_flow_design",
                 "stage_key": "data_design",
-                "message": "Update Data Flow to audit failed consent reads.",
+                "message": instructions,
             },
         )
+        self.assertEqual(reply.status_code, 200, reply.text)
         event = self._event_data(reply, "chat_completed")
         message = await self.session.get(Message, UUID(event["chat_message_id"]))
+        self.assertIsNotNone(message.change_run_id, message.body)
         run = await self.session.get(AgentRun, message.change_run_id)
         self.assertEqual(run.request_payload["artifact_id"], flow)
+        self.assertEqual(run.request_payload["step"], "flow")
+        self.assertEqual(run.request_payload["decision"], "request_changes")
         self.provider = LifecycleProvider([flow_result(self.requirement_baseline_id)])
-        revised = await self.client.post(endpoint, json=run.request_payload)
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            wraps=review_artifact,
+        ) as review:
+            revised = await self.client.post(endpoint, json=run.request_payload)
         self.assertEqual(
             parse_sse(revised.text)[-1][0],
             "waiting_for_data_flow_approval",
@@ -1317,6 +1335,19 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             "data_design_artifact_id"
         ]
         self.assertNotEqual(newer, flow)
+        self.assertEqual(
+            review.await_args.kwargs["required_coverage_ids"],
+            {"REQ-001", *(f"REQ-001-SC-{n:02d}" for n in range(1, 5))},
+        )
+        draft = next(
+            request
+            for request in self.provider.requests
+            if request.response_schema is DataFlowDesign
+        )
+        self.assertIn(
+            instructions,
+            "\n".join(item.text for item in draft.messages),
+        )
 
     async def test_reopened_er_keeps_thread_and_regenerates_architecture(self):
         from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa

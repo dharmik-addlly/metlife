@@ -234,7 +234,7 @@ class ContextChatServiceTests(
             request.system_instruction,
             load_agent_prompt(AgentPromptName.CONTEXT_CHAT),
         )
-        self.assertEqual(request.prompt_version, "context-chat-v14")
+        self.assertEqual(request.prompt_version, "context-chat-v15")
         self.assertEqual(
             [item.display_name for item in request.sources],
             ["india-channels.txt"],
@@ -259,7 +259,7 @@ class ContextChatServiceTests(
         self.assertEqual(execution.run_type, "context_chat")
         self.assertEqual(execution.agent_key, "clarification_agent")
         self.assertEqual(execution.step_key, "context.chat")
-        self.assertEqual(execution.prompt_version, "context-chat-v14")
+        self.assertEqual(execution.prompt_version, "context-chat-v15")
         self.assertEqual(execution.thread_id, str(self.conversation_id))
         self.assertEqual(execution.correlation_id, correlation_id)
         self.assertEqual(execution.provider_key, "fake-provider")
@@ -757,6 +757,59 @@ class ContextChatServiceTests(
         self.assertIn(body, excerpt)
         self.assertLessEqual(len(excerpt.encode()), 22_000)
 
+    async def test_large_flow_keeps_complete_routes_in_chat(self):
+        self.conversation.view_key = PROJECT_CONVERSATION_VIEW_KEY
+        self.conversation.stage_key = LifecycleStage.DATA_DESIGN
+        self.system.current_stage = LifecycleStage.DATA_DESIGN
+        steps = [
+            {
+                "step_id": f"STEP-{n:03d}",
+                "name": f"Process {n}",
+                "actor": f"Agent {n}",
+                "rules": ["入力" * 300],
+                "transitions": [
+                    {"condition": f"Approved {n}", "to_step_id": f"STEP-{n + 1:03d}"}
+                ]
+                if n < 25
+                else [],
+            }
+            for n in range(1, 26)
+        ]
+        artifact, _ = await self._add_source(
+            json.dumps({"start_step_id": "STEP-001", "steps": steps}).encode(),
+            filename="data-flow.json",
+        )
+        artifact.kind = "data_flow_design"
+        await self.session.commit()
+        await MessageService.create(
+            self.session,
+            self.principal,
+            self.system_id,
+            self.conversation_id,
+            MessageCreateRequest(body="Describe the flow here."),
+            uuid4(),
+        )
+        provider = InspectingProvider(
+            self.session,
+            self._result(
+                "Flow overview.",
+                evidence_basis="documents",
+                source_references=["data-flow.json"],
+            ),
+        )
+        await self._respond(provider)
+        excerpt = next(
+            source.content
+            for source in provider.requests[0].sources
+            if source.artifact_id == artifact.id
+        )
+        self.assertLessEqual(len(excerpt.encode()), 22_000)
+        for step in steps:
+            self.assertIn(step["step_id"], excerpt)
+            self.assertIn(step["actor"], excerpt)
+            for edge in step["transitions"]:
+                self.assertIn(edge["condition"], excerpt)
+
     async def test_compare_exact_saved_data_flow_versions_without_model(self):
         self.conversation.view_key = PROJECT_CONVERSATION_VIEW_KEY
         self.conversation.stage_key = LifecycleStage.BUILD
@@ -1006,6 +1059,29 @@ class ContextChatServiceTests(
         self.assertEqual(len(messages), 40)
         self.assertEqual(messages[0].text, "Turn 7")
         self.assertEqual(messages[-1].text, "Turn 46")
+
+    async def test_long_prior_turn_does_not_block_follow_up_or_lose_evidence(self):
+        history = [
+            ("Current policy", MessageSenderType.AGENT, MessageKind.UNDERSTANDING),
+            ("長" * 100, MessageSenderType.USER, MessageKind.COMMENT),
+            ("Prior reply", MessageSenderType.AGENT, MessageKind.AGENT_RESPONSE),
+            ("Which roles?", MessageSenderType.USER, MessageKind.COMMENT),
+        ]
+        for i, (body, sender, kind) in enumerate(history, start=2):
+            await self._add_message(
+                sequence_no=i, body=body, sender_type=sender, kind=kind
+            )
+        provider = InspectingProvider(self.session, self._result("Unavailable."))
+        with patch(
+            "core.v1.services.context.context_chat_service.gemini_config.GEMINI_MAX_GROUNDING_BYTES",
+            200,
+        ):
+            await self._respond(provider)
+        self.assertEqual(
+            [m.text for m in provider.requests[0].messages],
+            ["Current Understanding\nCurrent policy", "Which roles?"],
+        )
+        self.assertIn("長" * 100, [m.body for m in await self._messages()])
 
     async def test_provider_failure_is_safe_and_persists_no_agent_message(self) -> None:
         provider = InspectingProvider(
