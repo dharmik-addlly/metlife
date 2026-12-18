@@ -1,6 +1,7 @@
 import { ClipboardDocumentCheckIcon } from "@heroicons/react/24/outline";
 import EmptyState from "../../../util/EmptyState";
 import Drawer from "../../../util/Drawer";
+import Dropdown from "../../../util/Dropdown";
 import PreviewButton from "../../../util/PreviewButton";
 import NumberedTable from "../../../util/NumberedTable";
 import LifecycleActions from "../Lifecycle/LifecycleActions";
@@ -8,8 +9,9 @@ import BoundedTable from "../Lifecycle/BoundedTable";
 import { useState } from "react";
 import StatusIndicator from "../../../util/StatusIndicator";
 import { LoaderStatus } from "../../../util/Loader";
-import { CheckLogOutput } from "./LiveBuildTasks";
+import { BuildDiagnosisSummary, CheckLogOutput } from "./LiveBuildTasks";
 import { checkOutcome, latestBaseline, reviewForCheck } from "./buildPresentation";
+import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../../../features/context/contextApi";
 import "./LiveBuildTasks.css";
 
 function duration(milliseconds) {
@@ -48,6 +50,46 @@ function CheckMetrics({ check }) {
       </dl>;
 }
 
+export function BuildValidationResults({ systemId, value, loading, error, historical, revision, running }) {
+  const [selection, setSelection] = useState(null);
+  const activity = useGetBuildTaskActivityQuery(systemId, {
+    skip: historical,
+    pollingInterval: running ? 2500 : 0,
+    skipPollingIfUnfocused: true,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+    refetchOnMountOrArgChange: true,
+  });
+  const tasks = (activity.currentData?.tasks ?? []).filter((task) => task.artifact_id);
+  const blocked = tasks.findLast((task) => ["needs_attention", "awaiting_repair", "stopped"].includes(task.status));
+  const options = [
+    ...(value?.checks?.length || value?.diagnoses?.length ? [{ id: "baseline", label: "Overall build" }] : []),
+    ...tasks.map((task) => ({ id: task.task_id, label: task.task_id, detail: task.title })),
+  ];
+  const selected = options.some((option) => option.id === selection) ? selection : blocked?.task_id ?? options[0]?.id;
+  const task = tasks.find((item) => item.task_id === selected);
+  const evidence = useGetBuildTaskEvidenceQuery({ systemId, artifactId: task?.artifact_id }, { skip: !task });
+  if (historical) return <BuildChecksReview value={value} loading={loading} error={error} historical revision={revision} />;
+  return <div className="space-y-4">
+    {options.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0">
+        <h3 className="type-section-title">Validation results</h3>
+        {task && <p className="type-subtitle mt-1">{task.title}</p>}
+      </div>
+      <Dropdown field ariaLabel="Validation scope" label={options.find((option) => option.id === selected)?.label}
+        selected={selected} items={options.map((option) => ({ ...option, onSelect: () => setSelection(option.id) }))} />
+    </div>}
+    {activity.isError && <p className="card p-5 text-sm" role="alert">
+      Could not refresh task validation results. <button type="button" className="link" onClick={activity.refetch}>Retry</button>
+    </p>}
+    {task && evidence.isError && !evidence.currentData ? <p className="card p-5 text-sm" role="alert">
+      Could not load the saved checks for {task.task_id}. <button type="button" className="link" onClick={evidence.refetch}>Retry</button>
+    </p> : <BuildChecksReview key={task?.artifact_id ?? "baseline"} value={task ? evidence.currentData : value}
+      loading={task ? evidence.isFetching && !evidence.currentData : loading || (activity.isLoading && !value)}
+      error={task ? null : error} running={running} />}
+  </div>;
+}
+
 export default function BuildChecksReview({ value, loading, error, historical = false, revision, running = false }) {
   const [selected, setSelected] = useState(null);
   if (error) return <p className="card p-5 text-sm text-danger-700" role="alert">{error}</p>;
@@ -56,12 +98,16 @@ export default function BuildChecksReview({ value, loading, error, historical = 
   const current = latestBaseline(checks);
   const outcome = current ? checkOutcome(current) : null;
   const latestReview = reviewForCheck(value?.reviews, current)?.assessment;
+  if (!checks.length && value?.status === "checks_failed" && value.diagnoses?.length) {
+    return <BuildDiagnosisSummary value={value} />;
+  }
   if (!checks.length) return <section className="flex min-h-60 flex-1 items-center justify-center py-6" aria-label="Build checks">
     <EmptyState icon={ClipboardDocumentCheckIcon} size="sm" className="w-full max-w-xl"
       title="No validation results yet"
       description={running ? "Results will appear after the build saves its first check run." : "There are no recorded check results for this build version."} />
   </section>;
   return <section className="card build-checks-review shrink-0" aria-label="Build check results">
+    <BuildDiagnosisSummary value={value} />
     <header className="build-checks__overview">
       <div className="build-checks__outcome">
         <h3 className="type-section-title">Latest baseline</h3>
