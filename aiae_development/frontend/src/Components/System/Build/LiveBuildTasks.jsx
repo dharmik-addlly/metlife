@@ -5,7 +5,7 @@ import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircleIcon, ClockIcon, CodeBracketIcon, ExclamationCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
-import { buildActivity, isTechnicalBuildPause, buildRunStatus, buildTaskProgress, checkOutcome, latestBaseline, logSeverity, reviewForCheck, taskPresentation } from "./buildPresentation";
+import { acceptanceRepairHistory, buildActivity, isTechnicalBuildPause, buildRunStatus, buildTaskProgress, checkOutcome, latestBaseline, logSeverity, reviewForCheck, taskPresentation } from "./buildPresentation";
 import "./LiveBuildTasks.css";
 import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../../../features/context/contextApi";
 import Drawer from "../../../util/Drawer";
@@ -63,6 +63,45 @@ export function CheckLogOutput({ check }) {
   </pre>;
 }
 
+const diagnosisLabels = {
+  environment: "Environment",
+  verification: "Acceptance tests",
+  application: "Application",
+};
+
+export function BuildDiagnosisSummary({ value }) {
+  const diagnosis = value?.status === "checks_failed" ? value.diagnoses?.at(-1) : null;
+  if (!diagnosis) return null;
+  const reason = value.blocking_reason?.replace(/^verification: /, "");
+  const repairs = acceptanceRepairHistory(value);
+  return <section className="mt-4 rounded-ctl border border-line bg-surface p-5" aria-label="Saved failure diagnosis">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h3 className="type-section-title">Why validation stopped</h3>
+      <StatusIndicator status="needs-attention" label={diagnosisLabels[diagnosis.category] ?? "Execution"} />
+    </div>
+    <p className="mt-3 whitespace-pre-line break-words text-sm leading-6 text-ink-2">{diagnosis.explanation}</p>
+    {reason && reason !== diagnosis.explanation && reason !== `${diagnosis.category}: ${diagnosis.explanation}` &&
+      <p className="mt-2 text-sm leading-6 text-ink-2">{reason}</p>}
+    {diagnosis.affected_paths?.length > 0 && <p className="mt-3 break-words font-mono text-xs text-ink-3">{diagnosis.affected_paths.join(", ")}</p>}
+    {repairs.length > 0 && <details className="mt-4 border-t border-line pt-3">
+      <summary className="cursor-pointer text-sm font-medium text-ink">Acceptance-test repairs ({repairs.length})</summary>
+      <ol className="mt-2 space-y-3 text-sm text-ink-2">
+        {repairs.map(({ revision, check, outcome }, index) => <li key={`${revision.revised_sha256}:${index}`}>
+          <p className="break-words font-mono text-xs text-ink-3">{revision.changed_paths.join(", ")}</p>
+          <p className="break-words">{revision.explanation}</p>
+          <p>{check ? `Rerun ${check.attempt + 1} · ${outcome}` : outcome}</p>
+          {check?.failed_test_names?.length > 0 &&
+            <p className="break-words font-mono text-xs text-ink-3">{check.failed_test_names.join(", ")}</p>}
+        </li>)}
+      </ol>
+    </details>}
+    {diagnosis.evidence && <details className="mt-4 border-t border-line pt-3">
+      <summary className="cursor-pointer text-sm font-medium text-ink">Diagnostic evidence</summary>
+      <p className="mt-2 whitespace-pre-line break-words text-sm leading-6 text-ink-2">{diagnosis.evidence}</p>
+    </details>}
+  </section>;
+}
+
 function BuildTaskDetail({ systemId, task, artifactId = task.artifact_id, onClose }) {
   const evidence = useGetBuildTaskEvidenceQuery({ systemId, artifactId }, {
     skip: !artifactId,
@@ -75,6 +114,7 @@ function BuildTaskDetail({ systemId, task, artifactId = task.artifact_id, onClos
     (task.status !== "completed" || !task.revision_selected);
   return <Drawer title={task.title} description={`${task.task_id} · ${state.label}`} onClose={onClose}>
     <p className="type-paragraph whitespace-pre-wrap">{task.description}</p>
+    <BuildDiagnosisSummary value={evidence.currentData} />
     {review && <details className="mt-4 rounded-ctl border border-line p-3 text-sm">
       <summary className="cursor-pointer font-semibold">
         {priorDelivery ? "Previously delivered code review" : "Saved code review"} · {review.assessment.verdict === "ready" ? "Passed" :
@@ -223,7 +263,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   const attention = !running && tasks.find((task) => ["needs_attention", "stopped"].includes(task.status));
   const attentionState = attention && taskPresentation(attention, results.get(attention.task_id));
   const allComplete = progress.total > 0 && progress.completed === progress.total;
-  const buildStatus = buildRunStatus(run, currentCandidate, attention, attentionState?.deliveryBlocked, allComplete);
+  const buildStatus = buildRunStatus(run, currentCandidate, attention, attentionState?.deliveryBlocked, allComplete, attentionState?.deliveryPending);
   const events = buildActivity(tasks, activity.currentData.logs ?? []);
   return <section className={`build-workspace ${showActivity ? "flex min-h-0 flex-1 flex-col" : ""}`} aria-label="Code build">
     {(!attention || technicalPause) && failureMessage && <p role={technicalPause ? "status" : "alert"} className={`card mt-4 px-4 py-3 text-ui [overflow-wrap:anywhere] ${technicalPause ? "text-ink-2" : "text-danger-700"}`}>{failureMessage}</p>}
@@ -293,7 +333,12 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
             </td>
             <td><span className="build-task-table__label">Status</span><StatusIndicator status={task.status} {...statuses[task.status]}
               leading={task.status === "in_progress" ? <Spinner size={16} /> : undefined} /></td>
-            <td><span className="build-task-table__label">Checks</span><StatusIndicator {...presentation.checks} /></td>
+            <td><span className="build-task-table__label">Checks</span>
+              <div className="flex flex-wrap gap-2">
+                <StatusIndicator {...presentation.checks} />
+                {presentation.review && <StatusIndicator {...presentation.review} />}
+              </div>
+            </td>
             <td><span className="build-task-table__label">Delivery</span><StatusIndicator {...presentation.delivery} /></td>
             <td><div className="build-task-table__actions">
               {rowArtifact && <button type="button" className="icon-btn" aria-label={`View code for ${task.task_id}`} title={`View code for ${task.task_id}`}

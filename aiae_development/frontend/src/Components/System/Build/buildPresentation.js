@@ -15,7 +15,8 @@ export function buildTaskPercent(tasks) {
   return tasks ? buildTaskProgress(tasks).percent : null;
 }
 
-export function buildRunStatus(run, candidate, blockedTask, deliveryBlocked, allComplete) {
+export function buildRunStatus(run, candidate, blockedTask, deliveryBlocked, allComplete, deliveryPending = false) {
+  if (run?.status === "running" && run.cancel_requested_at) return { label: "Stopping build…", status: "running" };
   if (run?.status === "queued") {
     return { label: run.current_step === "build_retry_scheduled" ? "Retry scheduled" : "Build queued", status: "running" };
   }
@@ -25,6 +26,7 @@ export function buildRunStatus(run, candidate, blockedTask, deliveryBlocked, all
   }
   if (isTechnicalBuildPause(run)) return { label: "Paused for technical review", status: "blocked", tone: "warning" };
   if (run?.status === "cancelled") return { label: "Build stopped", status: "blocked" };
+  if (deliveryPending) return { label: "Delivery pending", status: "blocked", tone: "warning" };
   if (deliveryBlocked) return { label: "Delivery blocked", status: "blocked", tone: "warning" };
   if (candidate?.status === "checks_failed") return { label: "Build checks failed", status: "failed" };
   if (blockedTask || run?.status === "failed") return { label: "Build stopped", status: "blocked", tone: "warning" };
@@ -36,17 +38,30 @@ export function taskPresentation(task, result) {
   const messages = logs.map((log) => log.message);
   const last = messages.at(-1) ?? "";
   const deliveryBlocked = task.status === "needs_attention" && /passed checks but its PR did not merge/.test(last);
+  const deliveryPending = deliveryBlocked && last.includes("Delivery pending.");
   const merged = task.status === "completed" && (result?.status === "merged" || Boolean(task.last_merged_artifact_id && task.last_merged_artifact_id === task.artifact_id) || messages.some((message) => /tested and merged into development/.test(message)));
   const gitFree = task.status === "completed" && (result?.status === "not_requested" || messages.some((message) => /Git delivery not requested/.test(message)));
   const lastPass = logs.findLastIndex(({ step, message }) =>
-    ["review", "sensitivity"].includes(step) ||
+    ["review", "code_review_changes", "code_review_passed", "sensitivity"].includes(step) ||
     /Build checks passed|passed checks but its PR did not merge|^Reviewing application behaviour and code/.test(message));
+  const reviewIndex = logs.findLastIndex(({ step, message }) =>
+    ["review", "code_review_changes", "code_review_passed"].includes(step) ||
+    /^Updating the application to address code review findings$/.test(message));
+  const reviewActivity = logs[reviewIndex];
   const lastCheck = messages.findLastIndex((message) => /Running application and acceptance tests/i.test(message));
   const lastRepair = logs.findLastIndex(({ step, message }) =>
     ["diagnosis", "repair", "verification_revision", "task_retry"].includes(step) ||
     /^(?:Identifying the source, test or environment failure|Repairing application|Applying a targeted repair|Updating the application to address code review findings|Applying the saved failure diagnosis)/i.test(message));
   const lastInvalidating = Math.max(lastRepair, messages.findLastIndex((message) => /^TASK-\d+:|Generating application files|Updating application files|Running application and acceptance tests|checks failed|Build stopped/i.test(message)));
-  const passed = task.status === "completed" || deliveryBlocked || task.status === "in_progress" && lastPass >= 0 && lastPass > lastInvalidating;
+  const reviewChanges = reviewActivity?.step === "code_review_changes" || reviewActivity?.step === "recovery";
+  const review = task.status === "completed" || !reviewActivity ? null
+    : reviewChanges ? { label: "Code review requested changes", status: "needs-attention", tone: "warning" }
+      : reviewIndex < lastInvalidating ? null
+        : reviewActivity.step === "code_review_passed" ? { label: "Code review passed", status: "passed" }
+          : { label: "Code review in progress", status: "running" };
+  const passed = task.status === "completed" || deliveryBlocked ||
+    (task.status === "in_progress" || task.status === "needs_attention" && reviewChanges) &&
+    lastPass >= 0 && lastPass > lastInvalidating;
   const checking = task.status === "in_progress" && /Running application and acceptance tests/i.test(messages[lastInvalidating] ?? "");
   const repairing = task.status === "in_progress" && lastRepair >= 0 && lastRepair === lastInvalidating &&
     (lastCheck >= 0 || logs.some(({ step }) => step === "task_retry"));
@@ -62,11 +77,11 @@ export function taskPresentation(task, result) {
   const delivery = outsideRevision && task.last_merged_artifact_id ? { label: "Previously merged", status: "completed", tone: "neutral" }
     : merged ? { label: "Merged", status: "completed" }
     : gitFree ? { label: "Not required", status: "not-started", tone: "neutral" }
-      : deliveryBlocked ? { label: "Blocked", status: "blocked", tone: "warning" }
+      : deliveryBlocked ? { label: deliveryPending ? "Pending" : "Blocked", status: "blocked", tone: "warning" }
         : delivering ? { label: "In progress", status: "running", tone: "info" }
           : task.status !== "completed" && task.last_merged_artifact_id ? { label: "Previously merged", status: "completed", tone: "neutral" }
             : { label: task.status === "completed" ? "Not recorded" : "Waiting", status: "not-started", tone: "neutral" };
-  return { checks, delivery, deliveryBlocked };
+  return { checks, review, delivery, deliveryBlocked, deliveryPending };
 }
 
 export function buildActivity(tasks, logs) {
@@ -87,7 +102,7 @@ export function buildActivity(tasks, logs) {
 export function logSeverity(message, { expectedFailure = false, earlierAttempt = false } = {}) {
   if (earlierAttempt) return "neutral";
   const text = String(message ?? "").replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g"), "").trim();
-  if (/^Identifying the source, test or environment failure\b|^Checking that acceptance tests detect\b|^Retrying the saved application after a failed check\b|^Applying a targeted repair from failed checks\b/i.test(text) || /^AIAE_NATIVE_REPORT=/.test(text)) return "neutral";
+  if (/^Identifying the source, test or environment failure\b|^Checking that acceptance tests detect\b|^Retrying the saved application after a failed check\b|^Applying a targeted repair from failed checks\b|^Applying the saved failure diagnosis(?: before checking again)?$/i.test(text) || /^AIAE_NATIVE_REPORT=/.test(text)) return "neutral";
   if (expectedFailure && /\b(?:failed|failures?|AssertionError)\b/i.test(text) && !/\b(?:TimeoutError|ConnectionError|ImportError|ModuleNotFoundError|RuntimeError)\b/.test(text)) return "neutral";
   const meaningful = text.replace(/\b(?:0|no)\s+(?:errors?|failures?|failed|warnings?)\b/gi, "");
   if (/\b(?:unavailable|failed|failure|errors?|exceptions?|traceback|[A-Za-z]+Error|[A-Za-z]+Exception)\b|could not|unable to/i.test(meaningful)) return "error";
@@ -116,6 +131,17 @@ export function checkOutcome(check) {
 
 export function latestBaseline(checks) {
   return checks.findLast((check) => check.purpose === "baseline") ?? null;
+}
+
+export function acceptanceRepairHistory(value) {
+  const taskId = value?.task_execution?.task_id;
+  return (value?.verification_revisions ?? [])
+    .filter((revision) => !taskId || revision.task_id === taskId)
+    .map((revision) => {
+      const check = (value.checks ?? []).findLast((item) =>
+        item.purpose === "baseline" && item.verification_sha256 === revision.revised_sha256);
+      return { revision, check, outcome: check ? checkOutcome(check).label : "No rerun recorded" };
+    });
 }
 
 export function reviewForCheck(reviews, check) {
