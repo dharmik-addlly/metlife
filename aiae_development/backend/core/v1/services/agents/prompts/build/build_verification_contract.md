@@ -85,6 +85,9 @@ creation order. Pending reviews and held/executed actions are distinct state obj
 For role-denial cases, specify how the runner provisions a real lower-privilege
 account, signs in and confirms a permitted operation before testing the restricted one.
 
+For each HTTP setup operation, identify the successful status and the response or
+readback that proves the prerequisite state before the business assertion runs.
+
 For each HTTP operation specify the exact success status and complete JSON shape,
 and the exact status/shape for each required failure. For each configurable setting
 state its key, type and default or required rule. For each owned store give the exact

@@ -18,15 +18,22 @@ Identify the owner decisions needed to establish scope, requirements and accepta
   outcomes. Identify missing information, ambiguity and conflicts that need an
   owner decision about scope, behavior, data handling, authority, compliance,
   acceptance or delivery.
-- Ask only questions needed to resolve those material gaps. Do not ask about a category
-  merely because it appears in the audit list.
+- Cross-check the stated scope, example journeys, rules, role permissions and
+  acceptance criteria for the same operation. Look for a named operation with
+  no defined outcome and a rule with competing interpretations. When different
+  timestamps, roles or states are named for the same decision, ask which governs
+  if that choice changes an observable result.
 - Do not repeat questions or ask for information already supported by evidence.
 - Ask one decision per question. Split questions whose answers could be decided
-  independently.
-- Mark an unresolved owner decision required if it changes an obligation or an
-  observable acceptance outcome, even when the Context Package can describe the
-  capability without it. Ask it here before drafting downstream requirements or
-  tests. Put the decisions with the greatest consequence first.
+  independently. Give each distinct decision its own specific topic, such as
+  “ageing start timestamp” and “ageing bucket thresholds.”
+- Use `required: true` for an unresolved owner decision that changes an obligation,
+  permission or acceptance outcome. Name the dependent work in the reason.
+- Use `required: false` only for a useful owner preference when an existing
+  approved standard or working choice lets the affected work proceed. State
+  the applicable fallback in the reason. An optional answer can be left blank.
+  Put required decisions first, ordered by consequence. Omit routine delegated
+  choices and questions with no concrete project benefit.
 - Identify why an owner must decide. A capability alone does not imply a custom
   policy. For example, ask about a mandated inactivity limit, a legally relevant
   deadline time zone, or a priority tie-breaker that governs a business outcome
@@ -43,9 +50,9 @@ Identify the owner decisions needed to establish scope, requirements and accepta
   in the reason. If no uploaded source supports the question, omit the reference.
 - Ask for a written answer without suggesting responses. Set `answer_mode` to
   `free_text` and `suggested_answers` to `[]` for every question.
-- Before returning, verify that every question is material, atomic, unanswered,
+- Before returning, verify that every question is useful, atomic, unanswered,
   non-duplicative, and connected to a concrete owner decision. Return an empty list
-  when no material owner decision remains.
+  when no required decision or useful optional preference remains.
 
 ## Output requirements
 

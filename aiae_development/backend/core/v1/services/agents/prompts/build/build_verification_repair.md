@@ -32,14 +32,41 @@ the held request. A blocking Event.wait in a synchronous browser callback can ca
 the response to complete before the test reaches its pending-state assertions.
 Treat the model diagnosis as a hypothesis: reconcile it with actual source and native
 execution evidence before selecting the correction.
+Trace fixture inputs through the candidate setup evidence. Check that the setup
+creates the required state before running the assertion. An import success only
+proves ingestion. For a batch of eligible records, establish the eligible state,
+age, exclusions and population size before checking the approved limit. Preserve
+that limit and any remaining-count assertion. Read prior corrections for the
+affected file and avoid repeating a setup that produced the same wrong state.
+When the same case fails across repairs, identify the earliest prerequisite that
+was never established. Assert each setup operation succeeded, verify the exact
+record is in the required state, then invoke the documented transition and
+assert its effect on that record. Avoid another guessed endpoint or pre-seeded
+record. If public setup cannot establish the state, use independently verified
+developer-test evidence through the existing runner contract.
+For successful setup HTTP requests in isolated pytest, use the runner fixture
+`assert_http_setup(request, expected_status, step=..., expected_fields=...)` to
+check the agreed response. Use a documented public readback when the initial
+response cannot prove state. Keep the original business assertion after setup.
+For a timed hold and release, create a record that is eligible for the action,
+complete mandatory approvals for that exact record, and assert that it is held
+before advancing the clock. Then assert release of the same record. Read the
+approved meaning of each permission flag. Preserve the separate suppression
+case. Use storage inspection only to observe the outcome. Resolve the record
+using the identity returned by setup. Never fall back to the first loaded row
+when the expected record is absent. Invoke a timing evaluation trigger only
+when the approved contract provides one. A read of an unrelated application
+view is insufficient evidence that the required release process ran.
 In in-process execution, AIAE_PROJECT_DIR is the exact candidate root and
 AIAE_VERIFICATION_DIR identifies the protected test root. In isolated HTTP
 verification, use AIAE_ACCEPTANCE_URL for application requests. The verifier has
 no direct candidate filesystem or AIAE_PROJECT_DIR. Use test controls explicitly
-provided by the selected runtime for the behaviors they support. Where the original
-case requires a developer storage or internal integration check unavailable through
-those controls, keep each observable outcome in the process where its prerequisites
-are available. Call the isolated pytest fixture assert_developer_result(report, name) with
+provided by the selected runtime for the behaviors they support. Read-only
+storage inspection cannot insert records or change their state. Use the existing
+developer-test evidence channel when a private setup is necessary and a matching
+executed developer test exercises the real operation with that setup. Keep each
+observable outcome in the process that can arrange and verify its prerequisites.
+Call the isolated pytest fixture assert_developer_result(report, name) with
 the agreed JUnit report and exact developer test name. The fixture requires one
 passing entry in the controller's results.json. Select the original
 acceptance function name or test_tc_<digits>_<outcome> with the original TC digits.

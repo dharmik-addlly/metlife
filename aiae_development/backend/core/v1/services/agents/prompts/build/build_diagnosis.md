@@ -14,9 +14,14 @@ declared application dependency errors belong to application code when its files
 responsible. Missing operator tools, incompatible provisioning or unavailable services
 are environment blockers. Temporary browser/process crashes may be transient only
 when diagnostics support that conclusion. If evidence is insufficient choose unknown.
-If native output reports passing tests but host evidence is missing or malformed,
-classify that report/harness problem as environment; do not invent an application or
-test assertion defect. Verification affected_paths must start with verification/.
+If the candidate fails to start, use the startup output and traceback to find the
+first failure. An exception in the candidate's startup code, such as inserting
+duplicate records during database initialization, is an application defect. Cite
+the candidate file responsible. Passing developer tests and a missing acceptance
+report are compatible with that failure. Treat absent or malformed reports as an
+environment issue when the evidence points to the runner or reporting boundary.
+With only a timeout and no evidence of ownership, choose unknown.
+Verification affected_paths must start with verification/.
 
 For a state-transition failure, find the first setup operation that diverged
 from the approved contract. Compare its request, response and timing with the
@@ -24,6 +29,17 @@ documented preconditions. A rejected setup request cannot establish the state
 that a later assertion reads. If the test omitted a required field, correct
 the fixture. If the application rejected a contract-valid request, correct
 the application. If the contract is silent, name the missing evidence.
+When a native report contains an `Acceptance setup` failure, quote the expected
+and observed status or unmet state. Attribute the defect from the approved
+interface and actual request before assessing the business action.
+An assertion about a gate or batch is meaningful only after the fixture creates
+the eligible state and invokes the real transition. If the setup needs private
+state that the isolated runtime cannot create, check for a source-bound
+developer test that exercises the required behavior. When the developer proof
+is missing, identify the developer test file that needs coverage and request
+a test-only change. Preserve the application rules. Once the proof executes,
+revise the independent fixture to bind the exact case to the verified native
+result and retain its separate public checks.
 Preserve replay guarantees when a caller must identify a logical operation;
 generating a fresh key for each retry changes its meaning.
 
@@ -65,6 +81,13 @@ candidate paths never justify adding filesystem aliases or inspection endpoints.
 Ownership follows the supplied file manifest. Developer tests are application-owned
 deliverables. Files under verification/ belong to the independent frozen suite.
 Cite the exact file path for each affected file.
+
+For scheduled release, follow the same record before and after advancing the
+documented clock. Missing eligibility or approval is a setup defect. When both
+preconditions are met and the clock is observed at the required boundary,
+verify the approved timing evaluation trigger or the application scheduler,
+depending on the requirement. A read or settings request that happens to
+release the item cannot establish that the required processing path ran.
 
 Compare public application startup with the fixture's actual lifetime. A session-scoped
 server importing a module before function-scoped configuration changes does not prove

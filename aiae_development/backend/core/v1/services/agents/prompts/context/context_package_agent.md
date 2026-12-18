@@ -31,14 +31,20 @@ when known. Leave unsupported targets and ownership explicitly open.
   restating details. Keep independently enforceable actions or rules separate;
   keep each action with the conditions, exceptions and outcomes that define it.
 - Start each statement about a numbered requirement or capability with its original
-  ID. Repeat that ID when splitting its clauses. A list of IDs, a screen name or an
+  ID, including acceptance criteria. Give each ID a separately addressable
+  statement. Repeat that ID when splitting its clauses. A list of IDs, a screen name or an
   integration label does not cover the behavior it stands for. Preserve evidenced
   settings changes and persistence, configured execution, automation, failure paths
   and recovery.
+- Preserve separately what survives a restart and which effects must occur at most
+  once after replay, retry or duplicate submission. Name every affected operation
+  when the source states it. A retry limit is a separate rule.
 - Use plain language that names the actor, action and visible result when known.
   Retain exact names, regions, languages, thresholds, boundaries, durations,
   currencies, units and rounding rules. Preserve evidenced access, privacy and
-  approval controls. Do not infer specific permissions from general access.
+  approval controls. For a read, edit or export, retain the allowed actor and
+  exact data or object scope, plus its filters or exclusions. An on-screen audit
+  view or report grants no export permission by itself.
 - Record observed prototype behavior as an observation, not a production rule.
   Carry forward resolved clarification decisions with their evidence. Mark a
   genuinely unresolved owner policy `open_item`. A missing answer is not an assumption.

@@ -8,6 +8,11 @@
 <!-- prompt: correct_only_the_diagnosed_files_in_original -->
 Repair only files named in original_verification_and_diagnosis. Compare the old assertions, the proposed repair and the approved case clause by clause. Trace every passing branch. When a fixture changes, each required positive outcome still needs an unconditional observation. A separate failure case cannot satisfy that outcome.
 
+For a timed state transition, compare the approved setup with the executable test.
+Verify the test observes the required starting status and follows the exact same
+record to its new status. Reject a fallback to an unrelated row or an unrelated
+HTTP request substituted for the required processing trigger.
+
 If the public runner cannot trigger a required outcome, the revised case must check an exact source-bound developer test result that exercises it. Verify its assertions in checked_developer_test_files against the corresponding executed entry in actual_execution. Files are scoped to the original case name or case identifier and the checked project hash. Missing or mismatched evidence leaves that outcome unverified. A test may be repaired to require that evidence and fail visibly until it exists. A runner limitation can explain a failure; it does not authorize deleting the assertion or broadening its accepted outcomes. Preserve the frozen contract.
 <!-- /prompt -->
 

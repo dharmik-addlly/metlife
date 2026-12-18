@@ -26,7 +26,8 @@ assertions in the original technical evidence. A case primarily proving an
 internal side effect stays technical when its visible journey is already covered.
 
 Describe a required outage, delay or failure fixture as a prearranged test
-condition. A business tester uses the product without mocks, developer tools,
+condition and state what the tester can observe to confirm readiness.
+A business tester uses the product without mocks, developer tools,
 direct API probes or privileged access. Never invent a visible result to
 translate a purely technical assertion. Give a concise evidence-based reason
 for each classification.

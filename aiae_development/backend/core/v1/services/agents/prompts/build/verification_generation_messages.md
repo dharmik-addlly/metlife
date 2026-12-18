@@ -52,6 +52,8 @@ Use the supplied contract without changing its paths, response shapes or setting
 <!-- prompt: isolated_http_verification -->
 Call the running application through AIAE_ACCEPTANCE_URL for public behavior. Read frozen tests from AIAE_VERIFICATION_DIR. The verifier has no application checkout or AIAE_PROJECT_DIR. Do not import candidate source, read its private store, or launch another app. For expiry cases use the worker's provisioned AIAE_ACCEPTANCE_RESET_TOKEN_TTL_SECONDS, AIAE_ACCEPTANCE_VERIFICATION_TOKEN_TTL_SECONDS or AIAE_ACCEPTANCE_SESSION_TTL_SECONDS as applicable.
 
+Assert the expected status and required state for each HTTP setup step before testing the business outcome. For successful setup requests in isolated pytest, use the provisioned fixture `assert_http_setup(request, expected_status, step="Short setup label", expected_fields={{"status": "active"}})` with a real urllib Request and contract-defined values. Pass `expected_fields={{}}` to capture a JSON object for a follow-up check, or omit it only for a status-only prerequisite. When a later action needs a record, verify its required state and use the resulting ID. Use the ordinary test client for the business action or an expected rejection. Setup failure reports expose status and unmet field names without request details or response values.
+
 For internal outcomes such as source structure or private log emission, check the runner-produced developer result through its documented report channel. For a source-only case, bind the exact case ID to a developer test that asserts that structure. A public status does not establish that private outcome.
 <!-- /prompt -->
 

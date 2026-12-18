@@ -21,9 +21,10 @@ IDs; it never passes the gate. A real coverage gap or unknown outcome must remai
 blocked. Be conservative: missing assertions, intuition and an easier alternative
 fault are not evidence that the first mutation was equivalent.
 
-For coverage_gap provide case_quotes keyed by each mapped test ID. Quote the
-approved case's exact observable obligation. Compare the mutated behavior against
-that obligation, including the actors, setup, result, and persistent side effects.
+For coverage_gap, explain which mapped case misses the fault and why. Compare the
+mutated behavior against the supplied approved obligation, including the actors,
+setup, result, and persistent side effects. Omit case_quotes. The controller
+records the approved text for the cases already bound to this experiment.
 A difference from the implementation alone does not establish a contractual
 violation. When either response satisfies the approved case, assess equivalence
 using the surviving production guards and explain the durable result. Reserve
