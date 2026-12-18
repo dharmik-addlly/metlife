@@ -29,6 +29,10 @@ class GitHubUnavailableError(DomainError):
         self, *, reason: str = "unavailable", http_status: int | None = None
     ) -> None:
         """Expose a fixed, credential-free integration error."""
+        self.retryable_delivery = reason in {
+            "timeout",
+            "connection",
+        } or http_status in {500, 502, 503, 504}
         messages = {
             "timeout": "The GitHub request timed out. Retry the operation.",
             "connection": "Could not connect to GitHub. Check connectivity and retry.",

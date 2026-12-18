@@ -19,7 +19,7 @@ import httpx
 from google import genai
 from google.auth import load_credentials_from_file
 from google.auth.credentials import Credentials
-from google.auth.exceptions import DefaultCredentialsError, RefreshError
+from google.auth.exceptions import DefaultCredentialsError, RefreshError, TransportError
 from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel, ValidationError
@@ -277,7 +277,7 @@ class GeminiAIProvider:
             raise
         except genai_errors.APIError as exc:
             self._raise_unavailable(self._api_error_code(exc.code), exc)
-        except httpx.RequestError as exc:
+        except (httpx.RequestError, TransportError) as exc:
             self._raise_unavailable("provider_unavailable", exc)
         except Exception as exc:
             status_code = getattr(exc, "code", None)

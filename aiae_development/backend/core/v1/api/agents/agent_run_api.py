@@ -31,6 +31,7 @@ router = APIRouter()
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
 Session = Annotated[AsyncSession, Depends(get_db)]
 _TERMINAL = {"waiting_human", "completed", "failed", "cancelled"}
+_STREAM_SECONDS = 30
 
 
 @router.post(
@@ -107,7 +108,7 @@ async def stream_agent_run_events(
     session: Session,
     after: int = Query(default=0, ge=0),
 ) -> StreamingResponse:
-    """Replay persisted events over SSE until the submitted command finishes."""
+    """Replay durable events over bounded, reconnectable SSE connections."""
     run = await AgentRunService.read(session, principal, system_id, run_id)
     poll_interval = 0.2 if run.action == "chat" else 1
     header = request.headers.get("last-event-id")
@@ -118,7 +119,13 @@ async def stream_agent_run_events(
         """Yield replayable events while releasing the database between polls."""
         cursor = after
         idle_polls = 0
-        while not await request.is_disconnected():
+        # A long-running worker must not keep an old API process draining forever
+        # during reload. EventSource reconnects with Last-Event-ID; work continues.
+        deadline = asyncio.get_running_loop().time() + _STREAM_SECONDS
+        while (
+            asyncio.get_running_loop().time() < deadline
+            and not await request.is_disconnected()
+        ):
             events, run_status, event_sequence = await AgentRunService.event_page(
                 session, principal, system_id, run_id, cursor
             )
