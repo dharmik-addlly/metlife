@@ -27,7 +27,11 @@ from core.v1.services.prototype.draft_cache import (
     reviewed_draft,
 )
 from core.v1.services.prototype.drafting import draft_prototype
-from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
+from core.v1.services.prototype.schemas import (
+    PrototypeApplication,
+    PrototypeBrowserCheck,
+    PrototypePlan,
+)
 from core.v1.services.prototype.validation import invalid, validate_document
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
@@ -37,6 +41,75 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_business_checks_run_even_without_unverified_links(self):
+        identifier = uuid4()
+        source = "# REQ-001\nReview permission before contacting a lead."
+        original = AISource(
+            uuid4(), "brief.md", "general_document", "text/markdown", "Review consent."
+        )
+        evidence = ApprovedEvidence(
+            system_version_id=uuid4(),
+            artifact_id=identifier,
+            object_id=identifier,
+            checksum_sha256=hashlib.sha256(source.encode()).hexdigest(),
+            classification=ArtifactClassification.INTERNAL,
+            fingerprint="business-checks-fixture",
+            source=AISource(
+                identifier,
+                "requirements.md",
+                "requirement_baseline",
+                "text/markdown",
+                source,
+            ),
+            review_messages=(),
+            prior=None,
+        )
+        plan = prototype_plan()
+        plan.browser_checks = [
+            PrototypeBrowserCheck.model_validate(
+                {
+                    "title": "Save a decision",
+                    "steps": [
+                        {"action": "click", "selector": "#save"},
+                        {
+                            "action": "text",
+                            "selector": "#result",
+                            "value": "Decision saved",
+                        },
+                    ],
+                }
+            )
+        ]
+        provider = LifecycleProvider(
+            [_agent_result(plan, "plan"), _agent_result(application_output(), "html")]
+        )
+        with (
+            patch(
+                "core.v1.services.prototype.drafting.prepare_prototype_browser",
+                return_value="browser",
+            ),
+            patch(
+                "core.v1.services.prototype.browser_review._run_probe",
+                return_value=(0, ""),
+            ) as probe,
+            patch.object(provider, "generate", wraps=provider.generate) as generate,
+        ):
+            await draft_prototype(provider, evidence, source_documents=(original,))
+
+        payload = probe.await_args.args[0]
+        self.assertEqual(payload["transitions"], [])
+        self.assertEqual(payload["checks"], [plan.browser_checks[0].model_dump()])
+        for call in generate.await_args_list:
+            self.assertIn(original, call.args[0].sources)
+        self.assertIn(
+            '"business_checks": ["Save a decision"]',
+            next(
+                s.content
+                for s in generate.await_args.args[0].sources
+                if s.category == "prototype_browser_evidence"
+            ),
+        )
+
     async def test_repeated_rejection_regenerates_from_approved_inputs(self):
         draft = application_output()
         unchanged = PrototypeApplicationRevision(

@@ -141,6 +141,27 @@ class BrowserProbeStartupTests(TestCase):
 
 
 class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
+    async def test_same_screen_acceptance_uses_the_existing_browser_review(self):
+        checks = [
+            {
+                "title": "Save a record",
+                "steps": [
+                    {"action": "click", "selector": "#save"},
+                    {"action": "text", "selector": "#result", "value": "Changes saved"},
+                ],
+            }
+        ]
+        with (
+            patch(
+                "core.v1.services.prototype.browser_review._run_probe",
+                return_value=(2, "Save a record: expected Changes saved at #result"),
+            ) as probe,
+            self.assertRaises(ProviderUnavailableError) as error,
+        ):
+            await verify_rendered_navigation(_HTML, [], checks=checks)
+        self.assertEqual(probe.await_args.args[0]["checks"], checks)
+        self.assertIn("expected Changes saved at #result", error.exception.detail)
+
     async def test_browser_unavailability_is_not_a_navigation_defect(self):
         unavailable = ConflictError("The isolated browser is unavailable.")
         with (
@@ -159,6 +180,29 @@ class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
     "Set AIAE_RUN_CONTAINER_TESTS=1 to run offline Chromium.",
 )
 class PrototypeNavigationTests(IsolatedAsyncioTestCase):
+    async def test_failed_action_outcome_rejects_an_otherwise_navigable_preview(self):
+        checks = [
+            {
+                "title": "Save changes",
+                "steps": [
+                    {"action": "click", "selector": "[data-demo-account]:first-child"},
+                    {"action": "click", "selector": "#sign-in"},
+                    {"action": "click", "selector": "#row"},
+                    {"action": "click", "selector": "#save"},
+                    {"action": "text", "selector": "#result", "value": "Changes saved"},
+                ],
+            }
+        ]
+        await verify_rendered_navigation(_HTML, [], checks=checks)
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(
+                _HTML.replace("'Changes saved'", "'Changes saved pending review'"),
+                [],
+                checks=checks,
+            )
+        self.assertIn("Save changes", caught.exception.detail)
+        self.assertIn("#result", caught.exception.detail)
+
     async def test_syntax_error_reports_the_missing_separator_location(self):
         invalid = _HTML.replace("<script>", "<script>console.log('preview')var marker;")
         with self.assertRaises(ProviderUnavailableError) as caught:

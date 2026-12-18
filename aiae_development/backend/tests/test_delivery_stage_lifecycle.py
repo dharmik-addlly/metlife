@@ -761,6 +761,86 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         )
         self.assertEqual([str(key) for key in saved_ids], [identity])
 
+    async def test_synthetic_data_restores_explicit_action_inputs_without_model_repair(
+        self,
+    ):
+        step = (
+            "Fill customer reference with 'CUST-1001', policy reference with "
+            "'POL-2001', and description with 'Update residential address'."
+        )
+        await self.artifact(
+            "test_case_baseline",
+            f"## TC-001\n- **Steps:**\n1. {step}\n2. Submit the form.\n"
+            "- **Expected result:** A new case exists after submission.\n",
+        )
+        await self.prepare_synthetic_stage()
+        draft = dataset()
+        draft.scenario_coverage = [CaseFixture(test_id="TC-001", rows=[])]
+        self.provider = LifecycleProvider([_agent_result(draft, "dataset")])
+
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as generate:
+            response = await self._stream({"action": "start_synthetic_data"})
+
+        event = self._event_data(response, "synthetic_data_completed")
+        schemas = [call.args[0].response_schema for call in generate.await_args_list]
+        self.assertEqual(schemas, [SyntheticDataset, ArtifactQualityReview])
+        saved = await self.client.get(
+            f"/systems/{self.system.id}/synthetic-data/{event['synthetic_data_artifact_id']}"
+        )
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["scenario_coverage"][0]["execution_input"], step)
+
+    async def test_synthetic_data_review_receives_cross_record_evidence(self):
+        await self.artifact(
+            "test_case_baseline", "## TC-001\nUse a product and its owner."
+        )
+        await self.prepare_synthetic_stage()
+        draft = dataset()
+        draft.scenario_coverage = [
+            CaseFixture.model_validate(
+                {
+                    "test_id": "TC-001",
+                    "rows": [
+                        {"entity_id": "ENT-001", "row": 1},
+                        {"entity_id": "ENT-002", "row": 1},
+                    ],
+                }
+            )
+        ]
+        repaired = draft.model_copy(deep=True)
+        repaired.scenario_coverage[0].rows[0].row = 2
+        self.provider = LifecycleProvider(
+            [_agent_result(draft, "dataset"), _agent_result(repaired, "repair")]
+        )
+        generate = self.provider.generate
+        reviewed = []
+
+        async def respond(request):
+            result = await generate(request)
+            if request.response_schema is ArtifactQualityReview:
+                reviewed.append(request)
+                if len(reviewed) == 1:
+                    verdict = result.output.coverage[0]
+                    verdict.status = "conflict"
+                    verdict.candidate_location = "/tables/1/rows/0/1"
+                    verdict.explanation = "The selected product belongs to owner 2."
+            return result
+
+        with patch.object(self.provider, "generate", side_effect=respond):
+            response = await self._stream({"action": "start_synthetic_data"})
+
+        self._event_data(response, "synthetic_data_completed")
+        self.assertEqual(len(reviewed), 2)
+        warnings = next(
+            s for s in reviewed[0].sources if s.category == "fixture_link_evidence"
+        )
+        self.assertIn("TC-001: selected ENT-002 row 1", warnings.content)
+        self.assertTrue(
+            all(s.category != "fixture_link_evidence" for s in reviewed[1].sources)
+        )
+
     async def test_synthetic_data_recovers_missing_database_population_in_one_run(self):
         quote = (
             "A total of 50 products exist across all users in the application database."

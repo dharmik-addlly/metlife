@@ -40,6 +40,7 @@ from core.v1.services.data_design.schemas import (
     TargetEntity,
     TargetField,
 )
+from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
@@ -260,6 +261,89 @@ def model_result():
 
 class DataDesignLifecycleTests(RequirementsLifecycleCase):
     """Exercise the actual agent graph, persistence and role based decisions."""
+
+    async def test_incomplete_or_unquoted_reviews_retry_without_redrafting(self):
+        thread = await self._complete_requirements()
+        source = await self._upload_source_document(
+            "approved-flow-rules.md", "Only contact leads with confirmed consent."
+        )
+        excluded = await self._upload_source_document(
+            "excluded-notes.md", "A draft with unapproved changes to the flow."
+        )
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+                model_result(),
+                _agent_result(azure_architecture(), "a"),
+            ]
+        )
+        generate_fixture = self.provider.generate
+        reviewed = {"mappings": [], "steps": [], "relationships": [], "views": []}
+        architecture_requests = []
+
+        async def generate(request):
+            result = await generate_fixture(request)
+            if request.response_schema is ArchitectureDesign:
+                architecture_requests.append(request)
+            if request.response_schema is not ArtifactQualityReview:
+                return result
+            candidate = json.loads(request.sources[-1].content)
+            for section, drafts in reviewed.items():
+                if section not in candidate:
+                    continue
+                drafts.append(candidate)
+                if section == "views":
+                    architecture_requests.append(request)
+                if len(drafts) == 1:
+                    verdict = next(
+                        (
+                            entry
+                            for entry in result.output.coverage
+                            if entry.evidence == "REQ-001"
+                        ),
+                        None,
+                    )
+                    if verdict is None:
+                        break
+                    if section in {"mappings", "relationships"}:
+                        verdict.evidence = "Generic completeness"
+                    elif section == "steps":
+                        verdict.candidate_location = "/steps/0/transitions/0/condition"
+                        verdict.candidate_quote = "A condition missing from the draft"
+                    else:
+                        verdict.candidate_location = "/views/0/edges/0/label"
+                        verdict.candidate_quote = "An edge missing from the diagram"
+                break
+            return result
+
+        with patch.object(self.provider, "generate", side_effect=generate):
+            started = await self._stream(
+                {
+                    "action": "start_data_design",
+                    "conversation_id": str(thread),
+                    "source_artifact_ids": [str(source)],
+                }
+            )
+            response = started
+            for step in ("mapping", "flow", "model"):
+                artifact_id = self._event_data(response, f"data_{step}_completed")[
+                    "data_design_artifact_id"
+                ]
+                response = await self._decide_data(thread, step, artifact_id)
+
+        self.assertEqual(
+            parse_sse(response.text)[-1][0], "waiting_for_architecture_approval"
+        )
+        for request in architecture_requests:
+            supplied = {item.artifact_id: item.content for item in request.sources}
+            self.assertIn("Only contact leads", supplied[source])
+            self.assertNotIn(excluded, supplied)
+        for section, drafts in reviewed.items():
+            with self.subTest(section=section):
+                self.assertEqual(len(drafts), 2)
+                self.assertEqual(drafts[0], drafts[1])
 
     async def test_mapping_and_review_receive_saved_business_answers(self) -> None:
         await self._complete_requirements()
@@ -1515,6 +1599,9 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             side_effect=requirements_with_scenario_reference,
         ):
             await self._complete_requirements()
+        test_source = await self._upload_source_document(
+            "approved-test-rules.md", "Contact requires confirmed consent."
+        )
         self.session.add(
             WorkItem(
                 system_version_id=self.system.working_version_id,
@@ -1680,6 +1767,14 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertIn("establishing a usable session", review_instruction)
         self.assertIn("multiple successful creates", review_instruction)
         self.assertEqual(first_review, second_review)
+        for request in (draft, first_review):
+            matching = [
+                item.content
+                for item in request.sources
+                if item.artifact_id == test_source
+            ]
+            self.assertEqual(len(matching), 1)
+            self.assertIn("Contact requires confirmed consent.", matching[0])
         case_event = self._event_data(cases, "test_cases_completed")
         test_id = UUID(str(case_event["test_case_baseline_artifact_id"]))
         conversation_id = UUID(str(case_event["conversation_id"]))
@@ -1719,6 +1814,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 "data_flow_design",
                 "entity_relationship_design",
                 "architecture_design",
+                "general_document",
             },
         )
 

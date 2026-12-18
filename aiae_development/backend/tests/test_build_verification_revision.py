@@ -147,8 +147,28 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
             ],
             explanation="Normalize whitespace while retaining each expected result",
         )
+        silent_setup = good.model_copy(
+            update={
+                "files": [
+                    good.files[0].model_copy(
+                        update={
+                            "content": good.files[0].content.replace(
+                                "def test_home():\n",
+                                "import urllib.request\n"
+                                "def test_home():\n"
+                                "    try:\n"
+                                "        urllib.request.urlopen(setup_request)\n"
+                                "    except Exception:\n"
+                                "        pass\n",
+                            )
+                        }
+                    )
+                ]
+            }
+        )
         provider.generate.side_effect = [
             SimpleNamespace(output=bad),
+            SimpleNamespace(output=silent_setup),
             SimpleNamespace(output=good),
         ]
         with TemporaryDirectory() as tmp:
@@ -177,7 +197,7 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
                 VerificationFileRepair.model_validate_json(cache.read_bytes()), good
             )
         self.assertEqual(suite.files, good.files)
-        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(provider.generate.await_count, 3)
         review.assert_awaited_once()
 
     def fixture(self, path=None):
@@ -191,6 +211,8 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
                 SimpleNamespace(
                     image_id="sha256:test",
                     project_sha256="prior",
+                    attempt=0,
+                    failed_test_names=[suite.cases[0].test_name],
                     log="Actual native strict-mode error",
                     model_dump=lambda: {"log": "Actual native strict-mode error"},
                 )
@@ -397,6 +419,15 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(evidence, request.messages[0].text)
             self.assertIn("Actual native strict-mode error", evidence)
             diagnosed = json.loads(evidence)
+            self.assertEqual(
+                diagnosed["recent_case_failures"],
+                [
+                    {
+                        "check_run": 1,
+                        "test_names": [previous.verification.cases[0].test_name],
+                    }
+                ],
+            )
             self.assertTrue(
                 any(
                     row["path"] == "app.py"

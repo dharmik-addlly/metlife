@@ -11,15 +11,19 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
 
-from config.v1.build_config import BuildConfig
+from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.build.checkpoint import (
     discard_completed_workspace,
     expire_persisted_workspaces,
     mark_persisted_workspace,
 )
-from core.v1.services.build.diagnosis import browser_locator_gaps, diagnose_failure
-from core.v1.services.build.drafting import draft_build
+from core.v1.services.build.diagnosis import (
+    browser_locator_gaps,
+    diagnose_failure,
+    repeated_verification_failure,
+)
+from core.v1.services.build.drafting import _run_build_checks, draft_build
 from core.v1.services.build.editing import ProjectRepair, apply_repair
 from core.v1.services.build.model_generation import BuildProvider, review_candidate
 from core.v1.services.build.reader import BuildReader
@@ -46,6 +50,7 @@ from tests.build_runtime_fixture import (
     ProfiledBuildProvider,
     build_test_profile,
     profiled_project,
+    project_repair,
 )
 from tests.test_build import project, reviewed_outcome, verification
 from utils.v1.errors import ProviderUnavailableError
@@ -213,6 +218,142 @@ class IntegrityTests(unittest.TestCase):
 
 
 class RecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_invalid_diagnosis_retries_once_with_executed_failure_evidence(self):
+        execution = check(passed=False, names=["test_home"]).model_copy(
+            update={"log": "Expected HTTP 200, received HTTP 500"}
+        )
+        supported = BuildDiagnosis(
+            category="application",
+            explanation="The application returned the wrong status.",
+            evidence=execution.log,
+            affected_paths=["app.py"],
+        )
+        for response in (
+            supported,
+            supported.model_copy(update={"evidence": "Database schema failure"}),
+        ):
+            with (
+                self.subTest(evidence=response.evidence),
+                patch(
+                    "core.v1.services.build.diagnosis.SourceEvidence.generate",
+                    side_effect=ProviderUnavailableError("provider_invalid_response"),
+                ) as primary,
+            ):
+                provider = SimpleNamespace(
+                    generate=AsyncMock(return_value=_agent_result(response, "focus"))
+                )
+                result = await diagnose_failure(
+                    provider,
+                    initial_request(build_evidence()),
+                    project(),
+                    execution,
+                    verification(),
+                )
+                primary.assert_awaited_once()
+                provider.generate.assert_awaited_once()
+                self.assertEqual(
+                    result.category,
+                    "application" if response == supported else "unknown",
+                )
+
+    async def test_stalled_verification_can_recover_through_a_source_repair(self):
+        original = profiled_project(500)
+        corrected = profiled_project()
+        provider = ProfiledBuildProvider(
+            [
+                _agent_result(verification(), "qa"),
+                _agent_result(original, "code"),
+                _agent_result(project_repair(original, corrected), "repair"),
+                _agent_result(
+                    CodeReviewAssessment(
+                        summary="Reviewed",
+                        verdict="ready",
+                        outcome_checks=[reviewed_outcome()],
+                    ),
+                    "review",
+                ),
+            ]
+        )
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.drafting.image_identity",
+                AsyncMock(return_value="sha256:test"),
+            ),
+            patch(
+                "core.v1.services.build.drafting.DockerBuildRunner.check",
+                side_effect=[check(passed=False), check()],
+            ) as execute,
+            patch(
+                "core.v1.services.build.drafting.repeated_verification_failure",
+                return_value=True,
+            ),
+            patch(
+                "core.v1.services.build.drafting.diagnose_failure",
+                return_value=BuildDiagnosis(
+                    category="application",
+                    explanation="The candidate returned the wrong status.",
+                    evidence="The native assertion failed on the response.",
+                    affected_paths=["app.py"],
+                ),
+            ) as diagnose,
+        ):
+            result = await draft_build(
+                provider,
+                build_evidence(),
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[build_test_profile()],
+                    AIAE_BUILD_AGENT_ENABLED=False,
+                    AIAE_BUILD_ROOT=Path(tmp),
+                    AIAE_BUILD_REPAIRS=1,
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+            )
+        diagnose.assert_awaited_once()
+        self.assertTrue(diagnose.await_args.kwargs["focused"])
+        self.assertEqual(execute.await_count, 2)
+        self.assertEqual(result.output.status, "checks_passed")
+        self.assertEqual(result.output.verification, verification())
+
+    async def test_rechecking_a_repair_preserves_the_full_approved_case_selection(self):
+        suite = verification()
+        first = suite.cases[0]
+        failed = first.model_copy(update={"test_id": "TC-002", "test_name": "test_g5"})
+        suite = suite.model_copy(update={"cases": [first, failed]})
+        prior = check(passed=False, names=[failed.test_name, "test_other_task"])
+        state = SimpleNamespace(
+            project=profiled_project(),
+            checks=[prior],
+            reviews=[],
+            native_receipt_origin=None,
+            requires_fresh_check=True,
+        )
+        runner = SimpleNamespace(
+            profile=BuildConfig(
+                _env_file=None,
+                AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "react-fastapi.json",
+            ).AIAE_BUILD_PROFILES[0],
+            check=AsyncMock(return_value=check()),
+        )
+        with TemporaryDirectory() as tmp:
+            await _run_build_checks(
+                state,
+                runner,
+                suite,
+                Path(tmp),
+                {first.test_id, failed.test_id},
+                lambda *_: None,
+            )
+        runner.check.assert_awaited_once()
+        self.assertEqual(
+            runner.check.await_args.kwargs,
+            {
+                "case_ids": {first.test_id, failed.test_id},
+                "priority_cases": ("test_g5",),
+            },
+        )
+
     async def test_rejected_fixture_repair_saves_failure_and_unchanged_inputs(self):
         suite = verification()
         candidate = profiled_project()
@@ -264,7 +405,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result.output.checks), 1)
         self.assertIn("did not pass validation", result.output.blocking_reason)
 
-    async def test_fixture_repair_keeps_prior_attempts_and_explains_limit(self):
+    async def test_repeated_fixture_failure_stops_after_worker_recovery(self):
         provider = ProfiledBuildProvider(
             [
                 _agent_result(verification(), "qa"),
@@ -280,6 +421,28 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             affected_paths=[f"verification/{target}"],
         )
         history = []
+        executions = 0
+
+        async def run_checks(project, suite, workspace, attempt, **kwargs):
+            nonlocal executions
+            executions += 1
+            if executions == 3:
+                raise RuntimeError("Worker interrupted")
+            return check(passed=False, names=["test_home"]).model_copy(
+                update={
+                    "attempt": attempt,
+                    "project_sha256": files_hash(project.files),
+                    "verification_sha256": files_hash(suite.files),
+                    "errors": 1,  # The focused run did not execute the full suite.
+                    "test_reports": {
+                        "acceptance/acceptance.xml": (
+                            '<testsuite><testcase name="test_home">'
+                            '<failure message="Expected a pending review"/>'
+                            "</testcase></testsuite>"
+                        )
+                    },
+                }
+            )
 
         async def repair(provider, request, failed, *args, **kwargs):
             history.append(list(failed.verification_revisions))
@@ -306,36 +469,57 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             ),
             patch(
                 "core.v1.services.build.drafting.DockerBuildRunner.check",
-                AsyncMock(return_value=check(passed=False)),
+                side_effect=run_checks,
             ) as execute,
             patch(
                 "core.v1.services.build.drafting.diagnose_failure",
                 AsyncMock(return_value=diagnosis),
-            ),
+            ) as diagnose,
             patch(
                 "core.v1.services.build.drafting.revise_verification",
                 side_effect=repair,
             ),
         ):
-            result = await draft_build(
-                provider,
-                build_evidence(),
-                BuildConfig(
-                    _env_file=None,
-                    AIAE_BUILD_PROFILES=[build_test_profile()],
-                    AIAE_BUILD_AGENT_ENABLED=False,
-                    AIAE_BUILD_ROOT=Path(tmp),
-                    AIAE_BUILD_REPAIRS=0,
-                    AIAE_BUILD_QA_REPAIR_LIMIT=2,
-                    AIAE_BUILD_VERIFICATION_PROBES=0,
-                ),
+            settings = BuildConfig(
+                _env_file=None,
+                AIAE_BUILD_PROFILES=[build_test_profile()],
+                AIAE_BUILD_AGENT_ENABLED=False,
+                AIAE_BUILD_ROOT=Path(tmp),
+                AIAE_BUILD_REPAIRS=0,
+                AIAE_BUILD_QA_REPAIR_LIMIT=3,
+                AIAE_BUILD_VERIFICATION_PROBES=0,
             )
+            evidence = build_evidence()
+            with self.assertRaisesRegex(RuntimeError, "Worker interrupted"):
+                await draft_build(provider, evidence, settings)
+            recovered = ProfiledBuildProvider([])
+            progress = []
+            result = await draft_build(recovered, evidence, settings, progress.append)
         self.assertEqual([len(prior) for prior in history], [0, 1])
-        self.assertEqual(execute.await_count, 3)
+        self.assertEqual(execute.await_count, 4)
+        self.assertEqual(diagnose.await_count, 2)
         self.assertEqual(result.output.status, "checks_failed")
-        self.assertIn("repair limit", result.output.blocking_reason)
-        self.assertIn(target, result.output.blocking_reason)
+        self.assertIn(
+            "same failure after two corrections", result.output.blocking_reason
+        )
+        self.assertIn(
+            "Resuming the saved build at checks", [item["message"] for item in progress]
+        )
         self.assertNotIn(ProjectRepair, [r.response_schema for r in provider.requests])
+        *prior, latest = result.output.checks
+        new_failure = latest.model_copy(
+            update={
+                "test_reports": {
+                    path: xml.replace("Expected a pending review", "Got HTTP 200")
+                    for path, xml in latest.test_reports.items()
+                }
+            }
+        )
+        self.assertFalse(
+            repeated_verification_failure(
+                [*prior, new_failure], result.output.verification_revisions, None
+            )
+        )
 
     async def test_startup_deadline_rechecks_the_saved_candidate_once(self):
         provider = ProfiledBuildProvider(

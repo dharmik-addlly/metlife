@@ -4,6 +4,7 @@ import unittest
 from uuid import UUID
 
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.schemas import (
     BusinessUATView,
     RequirementImplementationDetailOutput,
@@ -15,6 +16,7 @@ from core.v1.services.agents.runtime.schemas import (
 )
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.requirements.baseline_contract import (
+    require_acyclic_story_dependencies,
     require_business_views,
     scenario_heading_ids,
 )
@@ -25,6 +27,36 @@ from utils.v1.errors import ProviderUnavailableError
 
 class RequirementsRenderingTests(unittest.TestCase):
     """Verify complete requirement-to-test traceability."""
+
+    def test_story_dependencies_identify_cycles_and_preserve_external_names(self):
+        story = self._requirement_baseline().requirements[0]
+        invalid = [
+            story.model_copy(
+                update={"requirement_id": key, "dependencies": dependencies}
+            )
+            for key, dependencies in (
+                ("REQ-001", ["REQ-002"]),
+                ("REQ-002", ["REQ-001"]),
+                ("REQ-003", ["REQ-003"]),
+                ("REQ-004", ["REQ-999", "REQ-002", "REQ-002"]),
+                ("REQ-005", ["Mock policy administration service"]),
+            )
+        ]
+        with self.assertRaises(QualityReviewError) as failure:
+            require_acyclic_story_dependencies(invalid)
+        self.assertEqual(
+            set(failure.exception.item_reviews),
+            {"REQ-001", "REQ-002", "REQ-003", "REQ-004"},
+        )
+        self.assertIn("REQ-999", failure.exception.detail)
+        self.assertIn("Circular requirement prerequisites", failure.exception.detail)
+        require_acyclic_story_dependencies(
+            [
+                invalid[0].model_copy(update={"dependencies": []}),
+                invalid[1],
+                invalid[4],
+            ]
+        )
 
     def test_browser_reload_is_present_in_the_executable_steps(self):
         case = self._baseline("REQ-001").cases[0]

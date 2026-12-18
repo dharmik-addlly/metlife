@@ -474,7 +474,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         full_pass = check().model_copy(
             update={"executed_test_ids": ["TC-001", "TC-002"]}
         )
-        runner = SimpleNamespace(check=AsyncMock(return_value=full_pass))
+        runner = SimpleNamespace(profile=None, check=AsyncMock(return_value=full_pass))
         with TemporaryDirectory() as directory:
             args = (
                 state,
@@ -564,6 +564,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         corrected = historical.model_copy(update={"changed_paths": [target]})
         previous = SimpleNamespace(
             status="checks_failed",
+            blocking_reason=None,
             project=project(),
             checks=[
                 check(passed=False).model_copy(

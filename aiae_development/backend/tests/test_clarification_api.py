@@ -14,6 +14,7 @@ from starlette.datastructures import Headers, UploadFile
 
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
 from core.v1.services.agents.runtime.schemas import (
@@ -409,7 +410,10 @@ class ClarificationServiceTests(
             provider.requests[0].system_instruction,
             load_agent_prompt(AgentPromptName.CLARIFICATION),
         )
-        self.assertEqual(provider.requests[0].prompt_version, "clarification-v7")
+        self.assertEqual(
+            provider.requests[0].prompt_version,
+            gemini_config.GEMINI_CLARIFICATION_PROMPT_VERSION,
+        )
         self.assertEqual(provider.requests[0].messages[0].role, "user")
 
     async def test_citations_reference_each_supplied_document_once(self) -> None:
@@ -1035,6 +1039,7 @@ class ClarificationServiceTests(
                         "source",
                         "Which source is in use?",
                         QuestionAnswerMode.FREE_TEXT,
+                        required=False,
                     ),
                     self._question(
                         "notes",
@@ -1042,8 +1047,17 @@ class ClarificationServiceTests(
                         QuestionAnswerMode.FREE_TEXT,
                         required=False,
                     ),
+                    self._question(
+                        "source",
+                        "Which source is in use?",
+                        QuestionAnswerMode.FREE_TEXT,
+                    ),
                 ),
             )
+        )
+        self.assertEqual(
+            [(question.topic, question.is_required) for question in batch.questions],
+            [("source", True), ("notes", False)],
         )
         saved = await self._save_answers(
             ClarificationAnswersRequest(

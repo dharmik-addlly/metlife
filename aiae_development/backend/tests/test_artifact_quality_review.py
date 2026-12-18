@@ -505,6 +505,80 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             set(source_need_inventory(sources)), {"NEED-101", "NEED-102", "NEED-103"}
         )
 
+    async def test_context_review_cannot_skip_an_extracted_docx_acceptance_criterion(
+        self,
+    ):
+        sources = (
+            AISource(
+                uuid4(),
+                "Policy servicing brief",
+                "source_document",
+                "text/plain",
+                "Table 1\nRule ID\tCondition\tResult\n"
+                "RETRY-001\tThe call fails.\tRetry it.\n\n"
+                "Table 2\nID\tAcceptance criterion\n"
+                "AC-09\tAn approved update can be retried without duplicate effects.",
+            ),
+        )
+        candidate = ContextPackageOutput(
+            sections=[
+                ContextPackageSectionOutput(
+                    heading="Workflow",
+                    statements=[
+                        ContextPackageStatementOutput(
+                            text="AC-09 Retry an approved update.",
+                            classification="supported",
+                        )
+                    ],
+                )
+            ]
+        )
+        request = AIRequest(
+            "Draft Context", (), sources, type(candidate), "test", "v1", "low"
+        )
+        incomplete = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="Workflow",
+                    candidate_location="/sections/0/statements/0/text",
+                    candidate_quote="AC-09 Retry an approved update.",
+                    status="covered",
+                    explanation="The draft mentions retries.",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        repaired_review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="AC-09 prevents duplicate effects",
+                    candidate_location="/sections/0/statements/0/text",
+                    status="missing",
+                    explanation="The draft omits protection against duplicate effects.",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            AIResult(review, "fake", "test", 1, 1, 1, "a" * 64)
+            for review in (incomplete, repaired_review)
+        ]
+        with self.assertRaises(QualityReviewError) as failure:
+            await review_artifact(
+                provider, request, candidate, require_candidate_quotes=True
+            )
+        self.assertEqual(provider.generate.await_count, 2)
+        request_text = " ".join(
+            message.text
+            for message in provider.generate.call_args_list[0].args[0].messages
+        )
+        self.assertIn('Required coverage IDs: ["AC-09"]', request_text)
+        self.assertIn("duplicate effects", failure.exception.detail)
+        self.assertEqual(source_need_inventory(sources), {})
+
     async def test_context_quote_is_rebound_only_to_a_real_unambiguous_statement(self):
         candidate = ContextPackageOutput(
             sections=[

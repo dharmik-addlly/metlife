@@ -1,22 +1,38 @@
 """Exercise architecture references and actual ER-bound uploaded dataset values."""
 
+import hashlib
 import io
 import unittest
 from uuid import uuid4
 
 from openpyxl import Workbook
 
+from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.delivery_stages.fixture_links import fixture_link_warnings
+from core.v1.services.delivery_stages.fixture_repair import (
+    SyntheticDatasetRevision,
+    apply_fixture_revision,
+    fixture_revision_request,
+    reconcile_isolated_fixture_counts,
+)
 from core.v1.services.delivery_stages.importing import import_report
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureCoverage,
     ArchitectureEvidence,
     ArchitectureOmission,
     ArchitectureStackItem,
+    CaseFixture,
+    FixtureCount,
+    FixtureFilter,
+    FixtureRow,
+    SyntheticDataset,
+    SyntheticTable,
 )
 from core.v1.services.delivery_stages.validation import (
     valid_type,
     validate_architecture,
     validate_dataset,
+    validate_fixture_coverage,
 )
 from tests.delivery_stage_results import (
     architecture,
@@ -28,6 +44,194 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class DeliveryStageTests(unittest.TestCase):
+    def test_fixture_rejects_identical_setup_for_distinct_approved_mock_outcomes(self):
+        candidate = dataset()
+        row = FixtureRow(entity_id="ENT-002", row=1)
+        candidate.scenario_coverage = [
+            CaseFixture(test_id="TC-001", rows=[row]),
+            CaseFixture(test_id="TC-002", rows=[row]),
+        ]
+        cases = {
+            "TC-001": "## TC-001\n- **Preconditions:**\n"
+            "- Mock update fixture is available and configured "
+            "to return success on attempt 1.\n",
+            "TC-002": "## TC-002\n- **Preconditions:**\n"
+            "- Mock update fixture is configured to return failure on attempt 1 "
+            "and success on attempt 2.\n",
+        }
+        with self.assertRaises(ProviderUnavailableError) as error:
+            validate_fixture_coverage(candidate, cases)
+        self.assertIn(
+            "TC-001, TC-002 require different mock outcomes", error.exception.detail
+        )
+        candidate.scenario_coverage[1].execution_input = "Fail first, then succeed."
+        validate_fixture_coverage(candidate, cases)
+
+    def test_fixture_link_diagnostics_find_valid_keys_with_inconsistent_records(self):
+        candidate = dataset()
+        candidate.tables.append(
+            SyntheticTable(
+                entity_id="ENT-003",
+                columns=["id", "owner_id", "product_id"],
+                rows=[[1, 1, 1]],
+                record_count_rationale="One related order fixture.",
+            )
+        )
+        candidate.scenario_coverage = [
+            CaseFixture(
+                test_id="TC-001",
+                rows=[
+                    FixtureRow(entity_id="ENT-001", row=1),
+                    FixtureRow(entity_id="ENT-002", row=1),
+                ],
+            )
+        ]
+        model = er_model()
+        product = model.entities[1]
+        model.entities.append(
+            product.model_copy(
+                update={
+                    "entity_id": "ENT-003",
+                    "name": "orders",
+                    "purpose": "Product orders",
+                    "fields": [
+                        *product.fields[:2],
+                        product.fields[1].model_copy(update={"name": "product_id"}),
+                    ],
+                }
+            )
+        )
+        ownership = model.relationships[0]
+        model.relationships.extend(
+            [
+                ownership.model_copy(
+                    update={"relationship_id": "REL-002", "to_entity_id": "ENT-003"}
+                ),
+                ownership.model_copy(
+                    update={
+                        "relationship_id": "REL-003",
+                        "from_entity_id": "ENT-002",
+                        "to_entity_id": "ENT-003",
+                        "to_field": "product_id",
+                    }
+                ),
+            ]
+        )
+        before = candidate.model_dump()
+        self.assertTrue(validate_dataset(candidate, model)["ok"])
+        warnings = fixture_link_warnings(candidate, model)
+        self.assertEqual(len(warnings), 2)
+        self.assertIn("TC-001: selected ENT-002 row 1", warnings[0])
+        self.assertIn("ENT-003 row 1 has owner_id=1", warnings[1])
+        self.assertEqual(candidate.model_dump(), before)
+
+    def test_fixture_fresh_database_case_requires_an_empty_isolated_seed(self):
+        candidate = dataset()
+        case = CaseFixture(
+            test_id="TC-001", rows=[], execution_input="Execute the seed routine."
+        )
+        candidate.scenario_coverage = [case]
+        baseline = {
+            "TC-001": "## TC-001\n- **Preconditions:**\n"
+            "- The system database is freshly initialized and unpopulated.\n"
+            "- **Steps:**\n1. Execute the seed routine.\n",
+        }
+        with self.assertRaises(ProviderUnavailableError) as error:
+            validate_fixture_coverage(candidate, baseline)
+        self.assertIn("TC-001 requires an empty isolated seed", error.exception.detail)
+        case.seed_mode = "isolated"
+        validate_fixture_coverage(candidate, baseline)
+        case.rows = [FixtureRow(entity_id=candidate.tables[0].entity_id, row=1)]
+        with self.assertRaises(ProviderUnavailableError):
+            validate_fixture_coverage(candidate, baseline)
+
+    def test_targeted_fixture_repair_preserves_full_baseline_for_general_findings(self):
+        source = AISource(
+            uuid4(),
+            "cases.md",
+            "test_case_baseline",
+            "text/markdown",
+            "## TC-001\nTest intake.\n## TC-002\nTest authorization.\n",
+        )
+        request = AIRequest(
+            "Create fixtures", (), (source,), SyntheticDataset, "fixture", "v1", "low"
+        )
+        scoped = fixture_revision_request(request, dataset(), ["TC-001 needs input."])
+        self.assertEqual(scoped.sources[0].content, "## TC-001\nTest intake.\n")
+        general = fixture_revision_request(
+            request, dataset(), ["Check database keys.\nTC-001 needs input."]
+        )
+        self.assertEqual(general.sources, request.sources)
+
+    def test_repair_keeps_existing_case_setup_when_replacement_is_empty(self):
+        candidate = dataset()
+        case = CaseFixture(test_id="TC-001", rows=[], execution_input="Enter ID 'A'.")
+        candidate.scenario_coverage = [case]
+        revision = SyntheticDatasetRevision(
+            dataset_sha256=hashlib.sha256(
+                candidate.model_dump_json().encode()
+            ).hexdigest(),
+            scenario_coverage=[
+                CaseFixture(test_id="TC-001", rows=[]),
+                CaseFixture(test_id="TC-002", rows=[], execution_input="Enter ID 'B'."),
+            ],
+        )
+        repaired = apply_fixture_revision(candidate, revision)
+        self.assertEqual(
+            repaired.scenario_coverage, [case, revision.scenario_coverage[1]]
+        )
+
+    def test_isolated_counts_select_existing_rows_without_changing_other_cases(self):
+        candidate = dataset()
+        table = candidate.tables[1]
+        table.columns = ["key", "status"]
+        table.rows = [[1, "Open"], [2, "Open"], [3, "Completed"]]
+        quote = "The database contains 1 Open and 1 Completed."
+        isolated = CaseFixture(
+            test_id="TC-001",
+            seed_mode="isolated",
+            rows=[FixtureRow(entity_id=table.entity_id, row=i) for i in (1, 2)],
+            count_checks=[
+                FixtureCount(
+                    evidence_quote=quote,
+                    entity_id=table.entity_id,
+                    expected=1,
+                    filters=[
+                        FixtureFilter(column="status", operator="eq", value=value)
+                    ],
+                )
+                for value in ("Open", "Completed")
+            ],
+        )
+        shared = isolated.model_copy(
+            deep=True, update={"test_id": "TC-002", "seed_mode": "shared"}
+        )
+        candidate.scenario_coverage = [isolated, shared]
+        approved = {
+            case.test_id: f"## {case.test_id}\n- **Preconditions:**\n- {quote}\n"
+            for case in (isolated, shared)
+        }
+
+        reconcile_isolated_fixture_counts(candidate, approved, {})
+        self.assertEqual([row.row for row in isolated.rows], [1, 3])
+        self.assertEqual([row.row for row in shared.rows], [1, 2])
+        self.assertEqual(table.rows, [[1, "Open"], [2, "Open"], [3, "Completed"]])
+
+    def test_fixture_coverage_reports_all_empty_and_missing_cases(self):
+        candidate = dataset()
+        candidate.scenario_coverage = [
+            CaseFixture(test_id="TC-001", rows=[]),
+            CaseFixture(test_id="TC-002", rows=[], execution_input=" "),
+        ]
+        with self.assertRaises(ProviderUnavailableError) as error:
+            validate_fixture_coverage(candidate, {"TC-001", "TC-002", "TC-003"})
+        for item in (
+            "TC-001 needs",
+            "TC-002 needs",
+            "Missing fixture dispositions for TC-003",
+        ):
+            self.assertIn(item, error.exception.detail)
+
     def test_structured_cells_use_json_strings_and_enforce_declared_shape(self):
         for declaration, good, bad in (
             ("object", '{"journey":"S6","events":[]}', "[]"),

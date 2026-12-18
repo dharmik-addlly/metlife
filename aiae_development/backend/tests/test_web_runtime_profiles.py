@@ -97,6 +97,10 @@ class IsolatedHttpContainerTests(unittest.IsolatedAsyncioTestCase):
                 "    if os.environ.get('AIAE_ISOLATED_ACCEPTANCE') != '1':\n"
                 "        start_response('503 Service Unavailable', [])\n"
                 "        return [b'fixture unavailable']\n"
+                "    if environ['PATH_INFO'] == '/setup':\n"
+                "        start_response('201 Created',"
+                " [('Content-Type', 'application/json')])\n"
+                '        return [b\'{"id": "fixture-1", "status": "active"}\']\n'
                 "    start_response('200 OK', [('Content-Type', 'text/html')])\n"
                 "    data = Path(os.environ['AIAE_DATA_DIR'])\n"
                 "    visible = (Path('/verification').exists() or "
@@ -138,9 +142,9 @@ class IsolatedHttpContainerTests(unittest.IsolatedAsyncioTestCase):
         )
         tests = (
             "import json\nimport os\nfrom pathlib import Path\n"
-            "from urllib.request import urlopen\n"
+            "from urllib.request import Request, urlopen\n"
             "from playwright.sync_api import sync_playwright\n\n"
-            "def test_http():\n"
+            "def test_http(assert_http_setup):\n"
             "    assert not Path('/project').exists()\n"
             "    assert not Path('/work/project').exists()\n"
             "    assert not Path('/work/data').exists()\n"
@@ -158,6 +162,10 @@ class IsolatedHttpContainerTests(unittest.IsolatedAsyncioTestCase):
             " for key in keys)\n"
             "    assert lifetimes == '20,21,22'\n"
             "    url = os.environ['AIAE_ACCEPTANCE_URL']\n"
+            "    record = assert_http_setup(\n"
+            "        Request(url + '/setup', data=b'{}'), 201,\n"
+            "        step='Create fixture', expected_fields={'status': 'active'})\n"
+            "    assert record['id'] == 'fixture-1'\n"
             "    with urlopen(url, timeout=5) as response:\n"
             "        expected = f'<h1>ready {lifetimes}</h1>'.encode()\n"
             "        assert response.read() == expected\n\n"
@@ -224,6 +232,17 @@ class IsolatedHttpContainerTests(unittest.IsolatedAsyncioTestCase):
             probe = await runner.check(
                 project, suite, workspace, 4, negative_control=True
             )
+            bad_setup = project.model_copy(deep=True)
+            app = bad_setup.files[0]
+            app.content = app.content.replace('"status": "active"', '"status": "held"')
+            blocked = await runner.check(
+                bad_setup,
+                suite,
+                workspace,
+                5,
+                case_ids={"TC-001"},
+                capture_visuals=False,
+            )
         self.assertFalse(failed.passed)
         self.assertNotIn("Phase: verification preflight", failed.log)
         self.assertEqual(failed.failed_test_names, ["test_http"], failed.log)
@@ -235,6 +254,13 @@ class IsolatedHttpContainerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(probe.skipped, 0, probe.log)
         self.assertEqual(probe.executed_test_ids, ["TC-001", "TC-002"], probe.log)
         self.assertCountEqual(probe.failed_test_names, ["test_http", "test_browser"])
+        self.assertFalse(blocked.passed)
+        self.assertEqual(blocked.failed_test_names, ["test_http"])
+        self.assertIn(
+            "Acceptance setup [Create fixture]: "
+            "response did not establish required fields: status.",
+            blocked.test_reports["acceptance/acceptance.xml"],
+        )
 
 
 @unittest.skipUnless(

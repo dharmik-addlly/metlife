@@ -6,7 +6,9 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.quality_review_models import ReviewFinding
 from core.v1.services.data_design.generation import DataDesignGenerationService
+from core.v1.services.data_design.mapping_repair import MappingRepair
 from core.v1.services.data_design.rendering import DataDesignRenderer
 from core.v1.services.data_design.schemas import (
     DataFlowStep,
@@ -33,6 +35,32 @@ _LEAD_ID_MAPPING = {"MAP-001": ("ENT-001", "lead_id")}
 
 class DataDesignRenderingTests(unittest.TestCase):
     """Reject structurally valid provider results that break approved references."""
+
+    def test_fully_feasible_cannot_still_need_required_data(self):
+        output = mapping_result().output
+        output.mappings[0].status = "confirmed"
+        output.feature_feasibility[0].status = "fully_feasible"
+
+        with self.assertRaises(ProviderUnavailableError) as exc:
+            DataDesignRenderer.mapping(
+                output, {"SRC-001": {"consent_status"}}, {"REQ-001"}
+            )
+
+        self.assertIn("still needs additional data", exc.exception.detail)
+
+    def test_mapping_repair_accepts_exact_review_field_pointer(self):
+        draft = mapping_result().output
+        finding = ReviewFinding(
+            location="/mappings/0/transformation",
+            issue="The transformation omits the required conversion.",
+            evidence="Convert the submitted code to the approved status.",
+            correction="Name the approved conversion.",
+            severity="material",
+            confidence="high",
+        )
+        repair = MappingRepair.from_findings(draft, [finding])
+        self.assertIsNotNone(repair)
+        self.assertEqual(repair.fields, {("SRC-001", "consent_status")})
 
     def test_identifier_locator_must_exist_in_the_specific_cited_source(self):
         source_id = uuid4()
@@ -586,6 +614,14 @@ class DataDesignRenderingTests(unittest.TestCase):
             DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING)
         for name in ("REL-001", "REL-002", "ENT-001.lead_id", "ENT-002.lead_id"):
             self.assertIn(name, caught.exception.detail)
+
+    def test_one_to_many_child_key_cannot_prevent_multiple_records(self):
+        output = self._related_model()
+        output.entities[1].fields[0].unique = True
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            DataDesignRenderer.model(output, {"ENT-001", "ENT-002"}, _LEAD_ID_MAPPING)
+        self.assertIn("REL-001", caught.exception.detail)
+        self.assertIn("child field cannot be unique", caught.exception.detail)
 
     @staticmethod
     def _related_model():

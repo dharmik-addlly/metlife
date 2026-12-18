@@ -434,9 +434,9 @@ export default function ConversationPanel({
 
   const send = async (text) => {
     const message = text.trim();
-    if (text.length > 2000) { setError("Use 2,000 characters or fewer."); return; }
     if (savingAnswer.isLoading) return;
     if (decisionId) {
+      if (text.length > 2000) { setError("Use 2,000 characters or fewer."); return; }
       if (!message || !decision || savingAnswer.isLoading || !buildDecisions.currentData?.can_answer) return;
       setError("");
       try {
@@ -458,10 +458,6 @@ export default function ConversationPanel({
     setError("");
     setAnswerSaved(false);
     setStopped(false);
-    if (noteContext.length + message.length > 10000) {
-      setNoteError("This question and answer are too long to send together.");
-      return;
-    }
     const body = composeReviewReply(noteContext, message);
     const reviewArtifactId = !noteContext && notesArtifact && !notesArtifact.draft
       && (openQuestionCount > 0 || review.loading)
@@ -470,7 +466,8 @@ export default function ConversationPanel({
       ? notesArtifact.artifact_id : undefined;
     setNoteError("");
     try {
-      if (inBuild && decisions.length && buildDecisions.currentData?.can_answer && !noteContext && !attached.length
+      // Only short replies fit the separate Build decision endpoint.
+      if (inBuild && message.length <= 2000 && decisions.length && buildDecisions.currentData?.can_answer && !noteContext && !attached.length
         && (/^(?:\*\*)?\d{1,3}\\?[.)]\s/.test(message)
           || /^(use|adopt|allow|set|keep|choose|only|no|enable|disable|enforce|require|we (will|need|want|require))\b/i.test(message))) {
         const result = await answerDecision({ systemId, scopeKey: buildDecisions.currentData.scope_key, message }).unwrap();
@@ -692,7 +689,7 @@ export default function ConversationPanel({
                 onClick={() => pickerRef.current?.click()}>
                 <PaperClipIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
               </button>}
-              <textarea ref={inputRef} rows={1} maxLength={decisionId ? 2000 : Math.min(2000, Math.max(0, 10000 - noteContext.length))}
+              <textarea ref={inputRef} rows={1} maxLength={decisionId ? 2000 : undefined}
                 className="max-h-[120px] min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-base leading-5 text-ink outline-none placeholder:text-ink-3 sm:text-sm"
                 placeholder={decisionId ? "Type your answer…" : selectedNotes.length ? "Ask about the attached notes…"
                   : inBuild && decisions.length ? "Ask a question or answer Build decisions…"

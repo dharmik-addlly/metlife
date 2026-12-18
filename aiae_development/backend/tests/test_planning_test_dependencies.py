@@ -58,6 +58,21 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         self.plan.tasks[1].test_ids = ["TC-002"]
         validate_test_placement(self.plan, self.cases)
 
+    def test_new_audits_cite_the_effect_while_old_plans_keep_their_quote(self):
+        text = self.text.replace(
+            "Open the UI and confirm permission.",
+            "- **Preconditions:**\n- Open the UI and confirm permission.\n"
+            "- **Expected result:** Confirmation invokes the mock service.\n"
+            "The response is recorded.",
+        )
+        audit = TestPrerequisites(cases=self.cases)
+        validate_prerequisites(audit, self.plan, text)
+        with self.assertRaises(ProviderUnavailableError) as error:
+            validate_prerequisites(audit, self.plan, text, require_outcome_quote=True)
+        self.assertIn("TC-001: cite an exact clause", error.exception.detail)
+        audit.cases[0].test_quote = "the mock service. The response is recorded."
+        validate_prerequisites(audit, self.plan, text, require_outcome_quote=True)
+
     def test_transitive_prerequisites_are_available(self):
         third = self.plan.tasks[1].model_copy(
             update={"task_id": "TASK-003", "test_ids": []}

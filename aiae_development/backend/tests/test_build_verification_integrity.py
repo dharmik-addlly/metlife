@@ -10,10 +10,32 @@ from core.v1.services.build.verification_integrity import (
     reject_duplicate_keys,
     reject_fixed_due_date_fixtures,
     reject_placeholder_assertions,
+    reject_swallowed_http_setup,
 )
 
 
 class VerificationIntegrityTests(unittest.TestCase):
+    def test_setup_cannot_turn_an_http_error_into_empty_gate_state(self):
+        path = "test_gate_setup.py"
+        unsafe = ProjectFile(
+            path=path,
+            content=(
+                "def test_pending_gate():\n"
+                "    try:\n"
+                "        with urllib.request.urlopen(req) as response:\n"
+                "            items = json.load(response)['items']\n"
+                "    except Exception:\n"
+                "        items = []\n"
+                "    assert items\n"
+            ),
+        )
+        with self.assertRaisesRegex(ValueError, "HTTP test setup swallows"):
+            reject_swallowed_http_setup([unsafe])
+        visible = unsafe.model_copy(
+            update={"content": unsafe.content.replace("items = []", "raise")}
+        )
+        reject_swallowed_http_setup([visible])
+
     def test_api_readback_cannot_replace_an_explicit_browser_reload(self):
         path = "test_register.py"
         suite = VerificationSuite(

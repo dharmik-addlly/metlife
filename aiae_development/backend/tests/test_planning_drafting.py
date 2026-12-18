@@ -9,6 +9,7 @@ from uuid import uuid4
 from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.delivery_stages.schemas import CaseFixture, SyntheticDataset
 from core.v1.services.lifecycle.evidence_service import (
     ApprovedEvidence,
     PriorEvidence,
@@ -80,6 +81,100 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
                 AIMessage(role="user", text="Preserve the original scope."),
             ),
         )
+
+    async def test_pinned_brd_and_failed_fixture_check_reach_the_existing_reviews(self):
+        evidence = self.evidence(
+            "## TC-001\n- **Preconditions:**\n- The database is empty.\n"
+            "- **Expected result:** Seeding succeeds.\n"
+            "## TC-002\n- **Expected result:** A prohibited action is blocked."
+        )
+        brd = AISource(
+            uuid4(),
+            "requirements.txt",
+            "source_document",
+            "text/plain",
+            "Original business requirements for repeatable seeding.",
+        )
+        dataset = SyntheticDataset(
+            title="Approved fixture",
+            tables=[],
+            scenario_coverage=[
+                CaseFixture(test_id="TC-001", rows=[], execution_input="Seed data."),
+                CaseFixture(
+                    test_id="TC-002",
+                    rows=[],
+                    disposition="no_data",
+                    reason="Checks only the permission guard.",
+                ),
+            ],
+            limitations=[],
+        )
+        identifier = uuid4()
+        evidence = replace(
+            evidence,
+            additional=(
+                *evidence.additional,
+                PriorEvidence(
+                    artifact_id=identifier,
+                    object_id=identifier,
+                    checksum_sha256="fixture-data",
+                    classification=ArtifactClassification.INTERNAL,
+                    source=AISource(
+                        identifier,
+                        "fixtures.json",
+                        "synthetic_dataset",
+                        "application/json",
+                        dataset.model_dump_json(),
+                    ),
+                ),
+            ),
+        )
+        plan = task_plan()
+        ledger = PlanningObligations(
+            criteria=[source for task in plan.tasks for source in task.source_criteria]
+        )
+        prerequisites = TestPrerequisites(
+            cases=[
+                TestPrerequisite(
+                    test_id="TC-001",
+                    test_quote="Seeding succeeds.",
+                    required_task_ids=[task.task_id for task in plan.tasks],
+                    reason="Open an isolated empty database before running the test.",
+                ),
+                TestPrerequisite(
+                    test_id="TC-002",
+                    test_quote="A prohibited action is blocked.",
+                    required_task_ids=["TASK-002"],
+                    reason="Exercises the backend guard independently.",
+                ),
+            ]
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(output, "fixture")
+            for output in (
+                ledger,
+                self.verdict("REQ-001"),
+                plan,
+                prerequisites,
+                self.verdict("OBL-001", "OBL-002", "TC-001", "TC-002"),
+            )
+        ]
+        result = await draft_implementation_plan(
+            provider, evidence, source_documents=(brd,)
+        )
+        requests = [call.args[0] for call in provider.generate.call_args_list]
+        self.assertEqual(len(requests), 5)
+        for index in (0, 1, 2, 4):
+            self.assertIn(brd, requests[index].sources)
+        for index in (2, 3, 4):
+            checks = next(
+                s
+                for s in requests[index].sources
+                if s.category == "planning_fixture_checks"
+            )
+            self.assertIn("TC-001 requires an empty isolated seed", checks.content)
+        self.assertNotIn(brd.artifact_id, {i.artifact_id for i in result.output.inputs})
 
     @patch(
         "core.v1.services.planning.drafting.audit_test_dependencies",

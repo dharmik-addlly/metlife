@@ -282,6 +282,74 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             )
         )
 
+    async def test_circular_requirements_are_repaired_without_rewriting_other_stories(
+        self,
+    ):
+        original_generate = LifecycleProvider.generate
+        repaired_ids = []
+        full_rewrites = 0
+
+        def cyclic_baseline(context_id):
+            result = requirements_result(context_id)
+            original = result.output.requirements[0]
+            stories = []
+            for key, title, dependencies in (
+                ("REQ-001", "Reviewer approval", ["REQ-002"]),
+                ("REQ-002", "Mock update", ["REQ-001"]),
+                ("REQ-003", "Record lookup", []),
+            ):
+                scenarios = [
+                    scenario.model_copy(
+                        update={
+                            "scenario_id": scenario.scenario_id.replace("REQ-001", key)
+                        }
+                    )
+                    for scenario in original.acceptance_scenarios
+                ]
+                stories.append(
+                    original.model_copy(
+                        update={
+                            "requirement_id": key,
+                            "title": title,
+                            "dependencies": dependencies,
+                            "acceptance_scenarios": scenarios,
+                        }
+                    )
+                )
+            return [
+                replace(
+                    result,
+                    output=result.output.model_copy(update={"requirements": stories}),
+                )
+            ]
+
+        async def generate(provider, request: AIRequest) -> AIResult:
+            nonlocal full_rewrites
+            if request.response_schema is RequirementsBaselineOutput:
+                full_rewrites += 1
+            result = await original_generate(provider, request)
+            if (
+                request.response_schema is RequirementOutput
+                and "Repair ONLY" in request.messages[-1].text
+            ):
+                story = result.output
+                repaired_ids.append(story.requirement_id)
+                if story.requirement_id == "REQ-001":
+                    return replace(
+                        result, output=story.model_copy(update={"dependencies": []})
+                    )
+            return result
+
+        with patch.object(LifecycleProvider, "generate", generate):
+            await self.approve_context(cyclic_baseline)
+
+        response = self.requirements_started_response
+        self.assertIsNotNone(
+            self._event_data(response, "requirements_completed"), response.text
+        )
+        self.assertCountEqual(repaired_ids, ["REQ-001", "REQ-002"])
+        self.assertEqual(full_rewrites, 0)
+
     async def test_worker_resumes_failed_review_without_redrafting_requirements(self):
         package_id = await self.draft_context()
         self.provider = LifecycleProvider([requirements_result(package_id)] * 2)
@@ -424,7 +492,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                 [
                     request
                     for request in context_provider.requests
-                    if request.prompt_version == "context-package-v14"
+                    if request.response_schema is ContextPackageOutput
                 ]
             ),
             1,

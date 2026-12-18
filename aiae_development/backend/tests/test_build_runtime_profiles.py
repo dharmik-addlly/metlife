@@ -2,10 +2,15 @@
 
 import base64
 import json
+import sys
 import unittest
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
+from urllib.error import HTTPError
+from urllib.request import Request
 
 from pydantic import ValidationError
 
@@ -46,6 +51,104 @@ from utils.v1.errors import ConflictError
 
 
 class RuntimeContractTests(unittest.TestCase):
+    def test_http_setup_checks_real_status_and_required_json_state(self):
+        from core.v1.services.build import profile_harness
+
+        request = Request(
+            "http://127.0.0.1:8000/intake?token=private-value",
+            data=b"{}",
+            headers={"Authorization": "Bearer private-value"},
+        )
+
+        class Reply(BytesIO):
+            status = 201
+
+        with (
+            patch.dict(
+                profile_harness.os.environ,
+                {"AIAE_ACCEPTANCE_URL": "http://127.0.0.1:8000"},
+            ),
+            patch.object(profile_harness, "build_opener") as opener,
+        ):
+            opener.return_value.open.return_value = Reply(
+                b'{"id":"lead-1","status":"active"}'
+            )
+            result = profile_harness.require_http_setup(
+                request,
+                201,
+                step="Create eligible lead",
+                expected_fields={"status": "active"},
+            )
+            self.assertEqual(result["id"], "lead-1")
+            opener.return_value.open.assert_called_once_with(request, timeout=10)
+
+            opener.return_value.open.return_value = Reply(
+                b'{"id":"lead-1","status":"private-value"}'
+            )
+            with self.assertRaisesRegex(
+                AssertionError, "required fields: status"
+            ) as err:
+                profile_harness.require_http_setup(
+                    request,
+                    201,
+                    step="Create eligible lead",
+                    expected_fields={"status": "active"},
+                )
+            self.assertNotIn("private-value", str(err.exception))
+
+            opener.return_value.open.side_effect = HTTPError(
+                request.full_url, 403, "private-value", None, None
+            )
+            with self.assertRaisesRegex(
+                AssertionError, "expected HTTP 201, observed HTTP 403"
+            ) as err:
+                profile_harness.require_http_setup(
+                    request, 201, step="Create eligible lead"
+                )
+            self.assertNotIn("private-value", str(err.exception))
+            self.assertNotIn("token=", str(err.exception))
+
+    def test_repaired_case_runs_first_without_dropping_regression_cases(self):
+        from core.v1.services.build import profile_harness
+
+        selected = ["test_first", "test_g5", "test_last"]
+        command = acceptance_argv(
+            {"acceptance_filter_args": ["-k", "${TEST_NAMES}"]},
+            ["python", "-m", "pytest", "/verification"],
+            selected,
+            isolated=True,
+            priority_cases=("test_g5",),
+        )
+        items = [SimpleNamespace(name=name) for name in (*selected, "test_other_task")]
+        config = SimpleNamespace(hook=Mock())
+
+        def collect(args, *, plugins):
+            self.assertIn("--maxfail=1", args)
+            plugins[-1].pytest_collection_modifyitems(config, items)
+            return 0
+
+        with (
+            patch.object(profile_harness.sys, "argv", command[2:]),
+            patch.dict(
+                sys.modules,
+                {
+                    "pytest": SimpleNamespace(
+                        main=collect,
+                        fixture=lambda fn=None, **_: (
+                            fn if fn is not None else lambda f: f
+                        ),
+                    )
+                },
+            ),
+            self.assertRaises(SystemExit) as finished,
+        ):
+            profile_harness.main()
+        self.assertEqual(finished.exception.code, 0)
+        self.assertEqual(
+            [item.name for item in items], ["test_g5", "test_first", "test_last"]
+        )
+        config.hook.pytest_deselected.assert_called_once()
+
     def test_probe_and_standard_verification_share_read_only_inputs(self):
         runner = ProfileBuildRunner(native_profile("python"), "image", 120)
         for phase in ("verify", "verify_probe", "verify_imports", "visual_verify"):
