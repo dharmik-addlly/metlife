@@ -87,7 +87,7 @@ class ConversationResponse(StrictResponse):
 class MessageCreateRequest(StrictRequest):
     """Validate the API input for message create."""
 
-    body: str = Field(min_length=1, max_length=MAX_MESSAGE_BODY_LENGTH)
+    body: str = Field(min_length=1)
     artifact_ids: list[UUID] = Field(default_factory=list)
 
 

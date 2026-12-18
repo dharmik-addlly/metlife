@@ -272,7 +272,7 @@ class ChatAction(SourceSelectionRequest):
         min_length=1,
         max_length=MAX_CONVERSATION_VIEW_KEY_LENGTH,
     )
-    message: str = Field(min_length=1, max_length=MAX_MESSAGE_BODY_LENGTH)
+    message: str = Field(min_length=1)
     review_intent: Literal["answer", "suggest"] | None = None
     review_artifact_id: UUID | None = None
 

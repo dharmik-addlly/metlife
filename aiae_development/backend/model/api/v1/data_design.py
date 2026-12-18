@@ -46,17 +46,19 @@ class DataDesignDecisionRequest(StrictRequest):
     step: DataDesignStep
     decision: ContextDecision
     revise_after_request: bool = False
-    comment: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=MAX_MESSAGE_BODY_LENGTH,
-    )
+    comment: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def require_change_comment(self) -> DataDesignDecisionRequest:
         """Require actionable feedback whenever a reviewer requests changes."""
         if self.decision is ContextDecision.REQUEST_CHANGES and not self.comment:
             raise ValueError("Requesting changes requires a comment.")
+        if len(self.comment or "") > MAX_MESSAGE_BODY_LENGTH and not (
+            self.step is DataDesignStep.FLOW and self.revise_after_request
+        ):
+            raise ValueError(
+                f"Comment cannot exceed {MAX_MESSAGE_BODY_LENGTH} characters."
+            )
         if (
             self.revise_after_request
             and self.decision is not ContextDecision.REQUEST_CHANGES
