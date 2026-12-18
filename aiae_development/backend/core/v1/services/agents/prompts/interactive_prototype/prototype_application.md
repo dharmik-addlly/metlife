@@ -16,6 +16,25 @@ local state. Keep one in-memory application state for records, derived counts, r
 and any approved application history. A successful action updates every affected view that shows the record.
 Never show a success message when no state changed.
 
+- Keep the approved order of checks, routing, task creation, approval and effects.
+  Where the evidence requires it, show held or failed prerequisites before routing.
+  An ineligible sample must reach its own status and available next action.
+- Apply a decision only to an eligible record awaiting that decision. Track the
+  reviewed snapshot or action in the in-memory demo. Repeating a completed action
+  must leave its result and effect count unchanged. Where automatic retries are in
+  scope, use a deterministic simulated outcome and show the attempt sequence and
+  final result with no extra operator click per attempt.
+- Make search, filter and sort controls change the same data shown in queues and
+  any export preview. Show the scoped rows and fields before export. Keep audit
+  display separate where the evidence does. For required uploads, include the
+  actual file control and show captured file metadata, checklist outcomes and retry
+  feedback without pretending to upload or persist a file in a real store.
+- Explain the demo boundaries where they affect the journey. Demo sign-in selects
+  a sample identity. Mock decisions and writes affect preview data. A browser reload
+  restores the sample, so the preview can demonstrate a modeled pause/resume flow
+  within the session only. Keep real authentication and restart verification in the
+  executable product tests.
+
 For editable flows:
 
 - Keep unsaved input per record or form in memory across internal navigation,
@@ -137,6 +156,10 @@ of calling screen navigation or updating state directly. Titles and hints use th
 application's supported languages, keyed by language code. Follow one sample record
 from entry through the planned work to its observable
 outcome. Demonstrate the actual validation and corrected retry when applicable.
+Implement the stable selectors from the reviewed `browser_checks` on the visible
+controls or rendered outcomes they describe. The host exercises those controls
+separately from the guided demo. Show the outcome from the same application state
+used by ordinary clicks and key presses.
 The host replays steps from a fresh sample for Back and Retry, so each run must finish
 its state update before returning. Verify the final result against rendered state.
 The host supplies navigation, step count and spotlight. Keep these outside the operator UI.

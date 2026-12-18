@@ -21,6 +21,17 @@ approved flow and requirements for how data is used.
 - Give an evidence-backed `design_rationale`. If the model is empty, explain whether
   no entities are needed or Field Mapping is missing an entity. Keep approved stateless
   contracts without presenting them as stored tables. Do not choose physical storage.
+- Resolve inherited questions against the approved flow and recorded answers. If the
+  approved flow already resolves a rule, model that rule and carry forward only a
+  specific design detail that still needs a decision. A prototype defect or an open
+  question from an earlier artifact does not reopen a resolved rule.
+- Check original evidence for required intake values, file references, rule inputs
+  and applied versions, and audit actor identity. Add an evidenced field to the owning
+  entity when it fits the approved contract. Preserve distinct business timestamps and
+  use the event that actually drives each calculation. Where approved mapping has to
+  change, name the affected flow step and what needs to be corrected. Keep audit display
+  and export record sets distinct. If generated inputs disagree with original evidence,
+  use an explicitly approved resolution or record the specific remaining conflict.
 
 ## Fields and relationships
 
@@ -36,11 +47,24 @@ approved flow and requirements for how data is used.
   retry from another valid record. Explain scoped uniqueness, nullable or ambiguous
   source identifiers and any history that must survive updates. Describe composite
   keys in the rationale where a single field cannot express them.
+- Where approval gates an effect, link the decision and effect to the approved record
+  revision, payload or action. Explain what a return and resubmission do to the prior
+  decision. For each task or update that must happen once, distinguish its stable
+  operation key from the identity of an attempt. Explain how duplicate resume reuses
+  the prior outcome and how a valid later approval can create a new action. Distinguish
+  the workflow instance identity from the key for each checkpoint if history is kept.
+- Keep source-level uniqueness and logical model uniqueness separate. A required
+  name or business key can identify a group of records. Before setting `unique: true`
+  or marking a field as a key by itself, check that it permits all valid rows across versions,
+  locales, attempts and other evidence-backed variants. Follow the approved behavior
+  and recorded answers for this scope. For example, if selection ranks multiple
+  versions of a named template, its name can be required and must have `unique: false`.
+  Use the evidenced row identifier and describe a composite constraint only if supported.
 
 - Connect existing fields with matching identifier roles and the same logical type
   name, ignoring case. For `one_to_many`, orient from the one side to the many side.
   A supported one-to-many link starts at the unique parent field and ends at its
-  foreign key. A supported one-to-one link uses unique fields on both ends. Do not
+  repeatable foreign key. A supported one-to-one link uses unique fields on both ends. Do not
   join an identifier to descriptive text or infer a join from names alone.
 - Use relationship status `supported` only when evidence establishes the link, identity,
   keys and maximum cardinality. Use `proposed` for a plausible join that still needs

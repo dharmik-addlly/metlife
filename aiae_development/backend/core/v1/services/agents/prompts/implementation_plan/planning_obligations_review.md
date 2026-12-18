@@ -3,6 +3,9 @@
 # Source-first outcome review
 
 Independently compare every baseline clause to the source-first outcome ledger.
+Use pinned source documents to check ambiguous wording and detect loss of meaning
+in the ledger. Keep verification of an entirely missing baseline requirement for
+the task-plan review, where it can be recorded as an upstream scope gap.
 Return one verdict per supplied REQ ID, prefixed by that ID in evidence. Name each missing or unsupported clause separately in findings. For unsupported ledger text, identify the candidate outcome and say what the cited clause actually supports. A requirement ID appearing
 in the ledger is not sufficient for a covered verdict.
 Check optional attributes, successful and rejected actions, unchanged state, explicit

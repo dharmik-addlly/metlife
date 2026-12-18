@@ -28,12 +28,23 @@ implementation stories. Every requirement must cite that approved package.
 - Classify each story as business, functional, non-functional, or control. Include
   explicit exclusions and evidenced dependencies. Use another baseline REQ ID for an
   internal dependency and a precise name for an external dependency.
+- A dependency means another capability must already exist to deliver this story.
+  Keep the list direct, unique and acyclic. Record later consumers and return paths
+  in the behavior. For example, a mock update depends on approval. Approval can
+  release the update without depending on it.
 
 ## Implementation detail and uncertainty
 
 - Add only the applicable user experience, business rule, integration, identity and
   security, data, observability, and operations details. State trigger or input, rule,
   state change or processing, observable result, and supported failure behavior.
+- Preserve the order of approved workflow checks. A saved intake does not prove
+  that document or policy checks passed. Keep distinct outcomes for missing
+  evidence, discrepancies, rejection and return for correction.
+- Preserve duplicate prevention separately from retry limits. Name which updates,
+  tasks or other effects must occur only once when the evidence requires it.
+  Keep view, edit and export permissions separate, with the approved actor, data
+  scope and filters for each.
 - Carry source-backed decision tables into the owning story. Preserve each
   predicate, precedence and result so two inputs on opposite sides of a rule
   have independently verifiable outcomes. Retain any pilot-only scope.
@@ -60,6 +71,10 @@ implementation stories. Every requirement must cite that approved package.
 
 ## Acceptance scenarios
 
+Identify the starting business state and who can observe the outcome. When a gate
+or permission blocks an action, preserve the evidenced record or effect that
+stays unchanged.
+
 - Derive scenario types and counts from each requirement's actual obligations and
   risks. Include positive, negative, boundary, edge, failure, consent, permission or
   recovery cases only when applicable and independently meaningful. Every story needs
@@ -82,6 +97,9 @@ implementation stories. Every requirement must cite that approved package.
 - If creating records requires unique identifiers, include an outcome comparing the
   identifiers of multiple successful creates. Keep an undecided format or assignment
   scheme separate from the uniqueness rule.
+- When repeat delivery or resume must be safe, exercise the same logical action
+  twice and assert the count of the affected task or update. For process-restart
+  recovery, verify the same case and its checkpoint after the process restarts.
 
 ## Final audit and output
 
@@ -94,6 +112,10 @@ owner decisions already recorded as open items in the approved Context. When
 Context records no open items return an empty `open_questions` list. Omit
 duplicates. Do not approve or advance the lifecycle. Return only the requirement
 baseline schema.
+
+When Context supplies acceptance IDs, keep them with the owning story and the
+scenario that proves each obligation. An ID in a description alone does not
+cover its acceptance outcome.
 
 Keep each field focused on its evidenced obligation. Do not append internal reasoning,
 repeated schema-validation commentary, compliance assurances or conversational text to

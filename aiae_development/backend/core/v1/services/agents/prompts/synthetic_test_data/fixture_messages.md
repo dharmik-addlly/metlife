@@ -24,8 +24,14 @@ quoted evidence. Return the requested repair schema.
 <!-- Purpose: Reduces repair output while preserving stable row references. -->
 <!-- prompt: targeted_revision -->
 Return SyntheticDatasetRevision bound to the supplied dataset_sha256. Include only
-changes needed for the findings. For a mapping defect, replace the affected
-scenario_coverage entry using existing valid rows. Use row_edits to replace an
+changes needed for the findings. The supplied test case document may show only the
+cases involved in the repair. Keep the rest of the existing case mappings. For a
+mapping defect, replace the affected
+scenario_coverage entry using existing valid rows. When a case still has no setup,
+copy explicit input values from its approved steps, or cite the exact starting
+rows it uses. Include every case listed with a structural setup error in the repair.
+Keep valid case entries out of the patch unless a changed row makes their setup invalid.
+Never clear a case's only setup while addressing another finding. Use row_edits to replace an
 existing one-based row or append consecutive new rows after the last existing row.
 Supply values in the existing column order. Keep row positions stable. Recheck
 every case that uses a changed row, including shared seed counts and actor access.

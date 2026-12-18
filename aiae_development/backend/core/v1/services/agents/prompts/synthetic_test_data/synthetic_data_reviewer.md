@@ -14,6 +14,22 @@ out of the verdict.
   note alone is not evidence of a stored fixture. Reject a row that already records
   the outcome instead of the required starting state. Check every named fixture
   and independent variant.
+- Check linked rows in the referenced case as well as across the tables it loads.
+  Follow ownership or identity through intermediate records. For a link warning,
+  inspect the actual rows and approved case. Flag an unexplained mismatch and
+  accept a comparison only when the case calls for distinct or invalid records.
+  A report for another case cannot prove the selected case's result.
+- For a shared seed, inspect outcomes already stored for the target record even
+  when their rows are not listed in its coverage entry. For a create or update test,
+  verify the starting count or state and whether a prior approval, task or mock
+  receipt would invalidate the proof. Check every success and retry case against
+  its own ordered mock responses at runtime. A prepared success receipt does not
+  supply a first-run mock configuration.
+- For a fresh-database case, check the actual seed mode and runtime setup. For an
+  ageing case, verify the reference clock and required receipt and closure events.
+  If original evidence and derived tests disagree on export scope or another
+  binding rule, flag a runnable fixture for the disputed behavior. Accept a scoped
+  blocked disposition when it names the upstream decision needed and cites the conflict.
 - When the prerequisite specifies previous actions, trace their count to actual
   stored values, related events or concrete setup operations before the trigger.
   Counting matching actors proves the population size. Check their action history
@@ -36,12 +52,14 @@ out of the verdict.
   runnable without that approval or any live external call.
 
 Give each case in the supplied test case baseline a coverage verdict grounded in
-its prerequisite and cited fixture or reason. Mark a justified blocked or no-data
-disposition as covered for this data review only. Name the actual disposition and
-explain what is unavailable or unnecessary. This verdict is not evidence that
-the case ran or can run now.
-Use missing for prerequisites
-that the fixture should supply and unsupported for an unjustified disposition.
+its prerequisite and cited fixture or reason. For a covered verdict, quote the
+exact stored field, setup text or disposition reason from its JSON pointer. For a
+numeric-only fixture, quote the column name from the table's `columns` array and
+identify the exact row and value in the explanation. A candidate title or test ID
+cannot establish setup. Mark a justified blocked or no-data disposition as covered
+for this data review only. Name the disposition and explain which prerequisite is
+unavailable or unnecessary. Use missing for prerequisites that the fixture should
+supply and unsupported for an unjustified disposition.
 For an empty baseline give one applicability verdict. Report a
 defect once. Leave `decision_checks` empty and never imply the tests ran.
 

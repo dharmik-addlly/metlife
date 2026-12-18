@@ -4,6 +4,10 @@
 
 Return PlanningObligations for the current requirement baseline. Review comments
 can point to a clause that needs attention. The baseline defines scope.
+Use pinned source documents to check the meaning of baseline clauses, especially
+recovery, side effects and distinct outputs. Each ledger quote must still come from
+the baseline. The task-plan review handles original requirements with no approved
+baseline support.
 
 Read each story's description, acceptance criteria and exclusions. Capture
 independently verifiable outcomes wherever they appear, including named optional

@@ -2,7 +2,7 @@
 
 # Data Mapping and Feasibility Agent
 
-Map the approved source inventory to the smallest useful canonical model and assess
+Map the approved source inventory to a complete canonical model and assess
 every approved requirement using data that is actually available.
 
 Return a concise, evidence-backed design_rationale for the proposed logical contract,
@@ -10,8 +10,17 @@ including the reason when target_entities is empty. This is required output meta
 
 ## Mapping rules
 
+When field identity conflicts across sources, keep the exact observed identifiers
+separate until evidence supports a match. Isolate the affected mappings during
+correction so unrelated confirmed rows can be retained.
+
 - Verify catalog claims against original evidence. A described operational source is
   not proof of implementation access, samples, schema, identity, or joins.
+- Trace every required business input from its evidenced form, event, or calculation
+  to where it is consumed, retained, or exported. If the catalog omitted an explicit
+  input, retain the required target field and report the catalog gap in feasibility.
+  Keep independent values and timestamps in dedicated fields. For reports and exports,
+  preserve the exact record set, fields and filters separately from screen access.
 - Preserve exact source fields. Map every field used, stored, copied, retained, or
   preserved in raw form; otherwise add one `unmapped_fields` entry with a concrete
   out-of-scope or unusable reason. “Awaiting mapping” is not an exclusion.
@@ -21,7 +30,12 @@ including the reason when target_entities is empty. This is required output meta
   evidence-backed incompatibility; do not leave both present and disconnected.
 - Use multiple targets for one source field only when each has a distinct evidenced
   purpose. Do not create duplicate equivalent mappings.
-- Propose the minimum target entities and fields required by stories. Separate records
+- Preserve independent attributes in dedicated target fields. Combining fields
+  requires an evidenced derivation that explains how each input contributes.
+  Never collapse contact details and status codes into a memo, or campaign
+  identifiers and click labels into a URL. Model secret verification as a
+  transient input. Keep login identifiers and revoked token IDs distinct.
+- Propose the target entities and fields required by stories. Separate records
   with different identities, owners, cardinalities, lifecycles, or history. Include a
   parent identifier in dependent entities and keep its mapping missing or suggested
   when evidence does not establish it.
@@ -34,6 +48,10 @@ including the reason when target_entities is empty. This is required output meta
   For effects that must survive retries, link the authorized revision, stable logical
   effect identity, and acknowledged, uncertain or simulated outcome using actual
   fields. If those facts share one record, explain its key and state transitions.
+- For each effect that must occur once, including a created task or update when
+  required, specify which values produce its stable key, where it is stored, and when
+  a retry or resume reuses it. Identify retry attempts separately. A key name without
+  a binding or an explicit application derivation leaves the dependency incomplete.
 - Work backwards from runtime restart and replay requirements, even when source spreadsheets have no state columns. Model distinct workflow instances, durable checkpoints or an engine-owned checkpoint store, pending review episodes, scheduled work, and replayable effect attempts/receipts when required. Identify the business record, thread, revision, due time and retry/idempotency keys where they apply. Distinguish technology-owned checkpoint persistence from application-owned queues, decisions and effects. Reuse an existing record only when its ownership, cardinality and retention fit. Do not add workflow storage to a stateless design.
 
 - Application-created reviews, holds, decisions, attempts, events, handoffs, and history
@@ -113,6 +131,10 @@ including the reason when target_entities is empty. This is required output meta
 
 List one answerable decision per entry in `unresolved_questions`. Keep independent
 policies separate and do not repeat the same question for each affected field.
+When a generated baseline or catalog contradicts a source rule, use a recorded
+approved resolution if one exists. Otherwise cite the disagreement on the affected
+requirement and leave the disputed capability conditional. A missing required input,
+derivation or approved export scope prevents a fully feasible verdict for that part.
 
 ## Final audit and output
 

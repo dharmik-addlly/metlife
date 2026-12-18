@@ -19,10 +19,20 @@ and preserve unrelated valid rows.
 - Plan exact counts before sharing records. Reuse only rows that preserve every
   case's prerequisites. Fix an as-of time for relative dates in `execution_input`
   using the approved rule, then recount each case after assembling the dataset.
+- Check linked records as a group. If a case names a customer and a policy, verify
+  the relationship between the two, including when both IDs exist independently.
+  If a test reads a case's history, approval or report, link those records to the
+  same case through the approved keys. Keep deliberately mismatched inputs local
+  to the negative test that requires them. If approved cases require conflicting
+  ownership for the same unique record and the seed cannot represent both, name the
+  affected case IDs and the upstream prerequisite that needs correction.
 - Use native JSON numbers, booleans and nulls, ISO dates and times, and valid JSON
   strings for structured fields. Preserve the declared object or array shape.
 
 ## Show how each test gets its data
+
+When a case depends on eligibility, record counts or state, reference the rows
+and exact values the test can verify after loading them.
 
 Give every approved case in the supplied test case baseline one
 `scenario_coverage` entry with its exact `test_id`. On revision, the supplied
@@ -31,6 +41,12 @@ additional cases. The host records explicitly deferred cases separately.
 Choose the disposition from the case's prerequisites. Seed the state before the
 first action, not the result being tested. Preserve exact named fixture IDs and
 provide every variant when one case explicitly requires several independent runs.
+For mutation tests, check the target record and its related rows across the seed
+the case actually loads. A task creation, policy update or rule evaluation test
+must be able to observe a new effect at the required trigger. Keep separate runtime
+setup for first-attempt success, transient recovery and retry exhaustion. Give the
+mock result for each permitted attempt in `execution_input`. An already persisted
+success or failure cannot configure a future response.
 
 - `fixture`: cite stored records by entity ID and one-based row, or give a concrete
   `execution_input`, or both. Invalid values belong only in execution inputs.
@@ -41,6 +57,10 @@ provide every variant when one case explicitly requires several independent runs
   the complete intended population plus required related records. Verify counts
   against the chosen seed before returning data. Switching modes without changing
   an incorrect seed does not fix it.
+  If an approved case starts with an unpopulated database, use an isolated seed
+  with no stored rows and describe initialization and the actor's supported runtime
+  setup. For reset tests that start from modified data, state what creates that
+  modified state and how the case verifies the restored result.
   If a case requires an actor to have performed an action several times, identify
   the stored counter or the related events that establish that history. When the
   seed lacks the history, give the operations, actor and repetitions needed to
@@ -72,3 +92,10 @@ safe local execution input and do not require external calls.
 Keep the approved field definitions and setup needed for credentials or signatures that the application issues. Do not seed those values as already issued unless the approved precondition requires it. Omit
 unavailable rows and their dependents. Reserve `limitations` for dataset-wide
 constraints. Never claim tests ran.
+
+Compare original material with derived test and data artifacts when available. For
+an unresolved contradiction such as a different export record set, name the input
+that requires a revision and keep the dependent fixture blocked. Preserve the
+remaining cases. For historical and ageing cases, bind every required time to its
+event and the case's reference clock. A duration label cannot replace the event
+from which the application must calculate it.

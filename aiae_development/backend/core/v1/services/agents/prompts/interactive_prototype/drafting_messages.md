@@ -28,6 +28,12 @@ nonvisual coverage. Check that design guidance specifies hierarchy, responsive l
 and feedback that serve the work. Report conflicting evidence and unresolved decisions.
 
 For each material defect, name the affected journey or screen, cite the approved behavior, and identify the missing or unsupported planned effect.
+For each approved requirement, quote the specific planned interaction, user-visible
+state or reason for no UI. Compare the plan to original evidence for order, eligibility,
+required document actions, approval and data scope. Verify that the browser checks for
+critical interactions use realistic linked samples and assert the business result or
+the blocked effect. Flag missing checks for evidenced critical visible actions such as
+approval, gated updates or data export. Navigation alone does not prove the work completed.
 <!-- /prompt -->
 
 ## HTML review
@@ -53,6 +59,15 @@ release-blocking defects only when supported by the candidate and in scope:
   standard specifies otherwise. Secondary metadata can be smaller.
 - An approved locale switch omits dynamic text or loses the active record,
   edits or decisions.
+
+For each required REQ verdict, quote the relevant markup or handler from `/html`.
+Walk the actual success, blocked and repeated paths. Check whether validation and
+document/policy eligibility guard routing and review. Check that a decided record
+cannot be approved or processed again where at-most-once behavior is required.
+Check that the sort order changes, export preview uses the active filters and allowed
+columns, and upload actions change the document state. Distinguish simulated local
+behavior from real authentication, persisted checkpoints, and production exports.
+Use a reported browser check only for the action and assertion it actually ran.
 
 For a screen-scoped change, apply these checks to that screen and affected
 transitions. Flag changes to unrelated behavior, but do not require a redesign

@@ -4,6 +4,10 @@ Trace each approved requirement to a component, connection, or design note that
 explains its architectural consequence. A coverage ID alone is not evidence that the
 design supports the requirement. Accept a design note only when the requirement has
 no component or connection to show. Judge the design, not a running implementation.
+For each required REQ verdict, cite a precise candidate JSON pointer and quote the
+behavior from that location. Use the assigned citation format for the separate node
+and edge verdicts. Start from the evidence as well as the diagram and report missing
+nodes or paths even when every connection drawn looks plausible.
 
 For each assigned node and connection, check that its citation supports the claim
 at the stated status. Flag unapproved technology, deployment or security claims
@@ -23,6 +27,22 @@ rule-based steps are labeled accurately. Accept an evidence-backed
 For a nonempty view, trace each runtime capability to a requirement or a justified
 design proposal.
 Treat review feedback as a request to inspect a change, not as proof of approval.
+
+Compare the complete workflow with the original ordered actions and branch outcomes.
+Where evidenced, follow the success path from validation to normal routing, review
+task creation, approval and completion. Verify the actual destinations for missing
+evidence, rejection, correction, retry exhaustion and resume. A connection back to
+the engine alone does not establish the destination or next action. Check that the
+retry and escalation edges agree at the exact limit. For repeated events, trace which
+revision was approved and how the system recognizes an existing task or completed
+update. If the original and generated input disagree, check for an explicitly approved
+resolution. Otherwise the affected behavior must remain visibly unresolved.
+
+For required document uploads, trace both the content storage and the metadata used
+to retrieve it. Check the route and responsible component, including denied or failed
+access. Compare display scope and exported records independently to the evidence.
+Flag model tracing, model endpoints, and AI provisioning notes for a deterministic
+application with no approved runtime inference.
 
 Check that each supplied technology-inventory entry maps to the component it supports. Assess deployment proposals separately from the configured AIAE Build profile. Check database recovery, identity and operations where applicable. The receiving operations team owns production provisioning after handover. Flag recommendations presented as build dependencies or live resources.
 When a configured acceptance environment is supplied, check that the architecture

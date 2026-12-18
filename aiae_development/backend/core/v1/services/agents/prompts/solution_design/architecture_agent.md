@@ -13,6 +13,10 @@ component, such as documentation or handover. Explain the reason in `rationale`.
 
 ## Evidence and decisions
 
+For isolation, permissions and recovery, distinguish the proposed control, the
+evidenced configuration and the observed runtime result. When verification is
+pending, state the expected allowed and denied outcomes.
+
 For each node and connection, set status to `approved` for a confirmed design
 choice, `proposed` for a recommendation, or `unresolved` when a material decision
 is open. Design approval is not proof of deployment or runtime verification.
@@ -21,6 +25,10 @@ artifact_id of an approved source with a short exact quote from that source.
 Omit quote for REQ IDs. Use the prior draft only as revision context. For a
 proposal, cite the constraint that motivates it and state what still needs review.
 Keep unresolved choices explicit in unresolved_inputs.
+Compare consequential workflow ordering, access and export scope with the original
+material when supplied. If generated inputs disagree, apply an explicitly approved
+resolution. Otherwise name the conflicting clauses and affected capability in
+`unresolved_inputs` and leave that path unresolved.
 
 In decisions, record only material choices. State the relevant constraint, feasible
 options, chosen or proposed approach, consequence and how to verify it. Use approved
@@ -39,6 +47,11 @@ dependencies describe what the user sees on failure and how the system recovers
 within the approved scope. In controls record the relevant mechanism and observable
 proof for each material boundary or failure. Refer to secret configuration by name
 only. Ground hosting, redundancy and enabled integrations in project evidence.
+For evidenced uploads, show the path from the user through the API to the content
+store or storage adapter, and the metadata or reference used to retrieve the file.
+Show the approved retrieval scope and the path for unavailable or invalid files.
+Show each external or simulated service at its consuming component. Keep audit
+display and exports tied to their own supported record sets and permissions.
 
 ## Technology inventory and production target
 
@@ -85,6 +98,14 @@ model-assisted tasks, deterministic rules, human decisions and external triggers
 separately. Use connections for real order, branch conditions, pause/resume and retry
 paths. For work that must survive interruption, identify the durable state,
 the execution identity and the caller that resumes it.
+Walk the success path in source order. Where required, make intake validation,
+prerequisite checks, normal routing, creation of review work, the reviewer decision,
+the resulting operation, and completion individually traceable. Connect each evidenced
+outcome to its actual destination, owner or terminal result. Show the checks repeated
+after a correction. Use the approved numerical limit on the retry and escalation edges,
+with attempts and retries distinguished. Show which approved revision is checked before
+an effect, where its stable operation key and recorded result are read, and what happens
+if that effect already succeeded.
 Do not create a missing agent or invent a transition from a numbering gap. An engine
 box connected to a generic model box does not describe a required workflow.
 

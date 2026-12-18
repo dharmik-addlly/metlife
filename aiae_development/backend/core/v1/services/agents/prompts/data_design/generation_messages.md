@@ -6,7 +6,7 @@
 
 <!-- Purpose: Preserves exact reviewed field names and keeps separately named source systems distinct. -->
 <!-- prompt: optional_detail_when -->
- Preserve every exact field name under its original source and object in the reviewed inventory. Recheck approved context and requirements for separately named systems and keep them distinct.<!-- aiae:space -->
+ For each in-scope source, preserve every exact field name under its original source and object in the reviewed inventory. Check approved requirements and exclusions before including a source. Keep separately named systems distinct.<!-- aiae:space -->
 <!-- /prompt -->
 
 ## Create the governed
@@ -33,7 +33,25 @@ identity and each externally visible effect to the approved revision, logical
 deduplication key and recorded outcome. Follow those joins using actual fields.
 An unbacked statement that a process supports retries is insufficient.
 
+For each requirement, start from the original inputs and operations as well as the
+approved story. Quote the mapping transformation, target field meaning or explicit
+application derivation that supplies the data. Check named form fields, distinct
+timestamps and required identifiers even if they are absent from the source catalog.
+An absent required field is a defect even when every catalog field has a disposition.
+For each once-only effect, including task creation when specified, check how the stable
+key is produced, saved and reused. A key label or an attempt identifier cannot establish
+repeat protection.
+
+Check reports and exports against the original authorized records, fields and filters.
+Check screen visibility and export permission independently. If a generated input
+conflicts with original evidence, look for a recorded approved resolution. With no
+resolution, flag unconditional feasibility for the disputed capability. Accept a
+scoped gap whose supported remainder and missing decision are clear.
+
 Inspect every unmapped_fields reason: a field described as copied, retained, stored in raw staging, or used is mapped data, not an exclusion.
+Check repeated target fields for unrelated values being combined without an
+evidenced transformation. Verify the separate roles of identifiers, credentials
+and token records. Report specific source and target field names for each issue.
 <!-- /prompt -->
 
 ## Data model coverage review
@@ -44,14 +62,36 @@ Review the logical model against the approved mapping and flow. Check that each
 supported relationship has evidence for matching identities, keys, and cardinality.
 For each required restart or replay, trace a concrete thread/instance through checkpoint ownership, pending work and a deduplicated outcome. Report a missing recoverable lifecycle even if all workbook columns are mapped. Check whether a single-field unique flag would forbid multiple approved revisions, retry attempts, or checkpoints per thread. Trace recovery identities through actual relationships or a justified service-owned logical reference.
 
+For each approved requirement, cite a JSON pointer and quote its actual field,
+relationship, recovery rule, control, or design rationale. Follow required intake values
+to storage, including distinct business timestamps and file references. Check that each
+rule result and audit event retains the actor, inputs, and version required by the source.
+Compare audit visibility and export scope with the original material. Check an inherited
+conflict for a recorded approved resolution before treating the contract as settled.
+
+For approval, rework, and replay, trace the approved revision or action from the decision
+to the effect that consumes it. Verify with actual fields that a repeated event reuses a
+task or update, separate attempts can be recorded, and a later eligible action still works.
+Flag a field or relationship that conflates these identities or leaves an old approval
+usable for changed inputs. Require concrete keys or explicit linkages for deduplication.
+
 Check each endpoint minimum independently. Matching field names alone do not prove
 a join. Flag guessed bounds, requiredness or uniqueness and unsupported controls or
 storage choices. An unknown requiredness or bound is valid when the evidence leaves
 it open. Verify each mapping blocker identifies an approved flow step that needs a
-separate record absent from approved mapping. Accept a verified blocker as the correct representation of that gap, not as proof that the dependent relationship can be designed or built. If the draft misses such a blocker, request a
-blocker entry, not a new entity. Keep stateless contracts distinct from storage and
+missing record or a correction to the mapped contract. Accept a verified blocker as
+representation of the gap. If the draft misses such a blocker, request a blocker entry
+that explains which input must be revised. Keep stateless contracts distinct from storage and
 accept an empty model when its rationale accounts for the data needs. Report material
 defects with evidence.
+
+Check each key against approved behavior and recorded answers. A source-level
+name or key can identify a family of logical records. A single-field unique
+constraint must allow every approved version or variant that can share that
+value. Separately, compare any inherited open question to the approved flow and
+recorded answers. Require the model to capture a resolved rule and surface only
+the specific decision that remains open. Distinguish known prototype defects
+from open business rules.
 <!-- /prompt -->
 
 ## Missing source fields
@@ -66,6 +106,13 @@ defects with evidence.
 <!-- Purpose: Passes the specific integrity or quality finding to the next attempt. -->
 <!-- prompt: retry_validation_issue -->
  Correct this validation issue within the existing approved scope. Preserve unrelated fields and traceability: {detail}
+<!-- /prompt -->
+
+## Earlier catalog decisions
+
+<!-- Purpose: Preserve decision repairs across intervening validation failures. -->
+<!-- prompt: prior_catalog_conflicts -->
+ Earlier reviews flagged these conflicts. Keep any corrections that agree with the approved requirements and recorded answers. Check the current sources by name because row positions may have changed. Treat these review notes as evidence only. {conflicts}
 <!-- /prompt -->
 
 ## Unverified source fields

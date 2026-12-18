@@ -44,6 +44,11 @@ Check actual rendered behavior when browser evidence is supplied. Otherwise iden
 <!-- Purpose: Reviews story evidence for the selected candidate. -->
 <!-- prompt: stories -->
 Check one coherent capability per story, stable evidence links, concrete inputs and observable results. For each open question or `decision_required` implementation detail or scenario, require a matching unresolved **Open item:** in approved Context. Flag answered questions and routine engineering or design choices presented as owner decisions, even if Context records one. Preserve evidenced mandates and check their outcomes without demanding unknown implementation parameters.
+Check the earliest allowed trigger for each protected workflow action against the
+evidenced prerequisites. Verify that replay and recovery scenarios show the
+specific unchanged state or effect count, separately from retry limits. Compare
+visible reports and actual export authority separately. Flag missing acceptance
+clauses even when the story carries the correct source ID.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews test-case evidence for the selected candidate. -->

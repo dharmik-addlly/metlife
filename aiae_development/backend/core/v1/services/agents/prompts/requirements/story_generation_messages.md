@@ -20,6 +20,9 @@ operator roles, automation, integration boundaries and configurable behavior. Se
 observed compatibility defaults from unapproved production policy. Do not copy defects
 or silently reduce the reference to a smaller demonstration. Do not invent
 out-of-scope technology, integrations or business rules. There is no story-count target.
+Retain workflow prerequisites and distinct blocked, returned and successful
+outcomes in the owning planned outcome. Include evidenced attachment handling,
+task creation and management, audit visibility and exports with their own scope.
 Use the brief's coherent capability boundaries. Related lifecycle operations within
 one capability belong together with detailed scenarios, not separate requirements
 for each API endpoint or button. Separate distinct business capabilities and
@@ -79,6 +82,8 @@ Expand ONLY this planned story into complete implementation details and observab
 {story_model_dump_json}
 Other planned IDs/titles, to identify dependencies only when the supplied evidence requires them:
 {plan_stories}
+Name only prerequisites the assigned story genuinely needs. A later action
+triggered by this story is not its prerequisite.
 <!-- /prompt -->
 
 ## Optional detail when

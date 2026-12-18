@@ -27,6 +27,11 @@ Check the successful action explicitly: input validation criteria do not establi
 that a valid action creates or returns its required result. "Field is required"
 alone does not establish which action is prevented or what remains unchanged.
 Do not demand boundaries, roles, storage, screens or policies absent from evidence.
+Cross-check the pinned original requirements for mandatory user actions, recovery
+and duplicate-effect controls, and distinct outputs lost in the derived baseline.
+When current approved evidence does not support implementing a missing original
+clause, require an open decision that names it and identifies dependent work.
+Use any later explicit approved decision that resolves the issue.
 
 ## Outcomes to source: correctness
 
@@ -44,6 +49,14 @@ Review the plan after test placement. Each task's test_ids should match the
 approved cases assigned to it by the prerequisite audit.
 Return exactly one verdict per supplied TC ID, prefixed by that ID in evidence.
 Check its prerequisite mapping against the original setup, actions and results.
+Read the full Expected result. Verify each observable effect against its capability
+owner in the assigned task's scope. For a required downstream call, require the
+service or an explicit observable test double. A status change or audit entry alone
+cannot establish that the call happened.
+Inspect supplied fixture findings against the pinned data and planned setup. A mapped
+case with a fixture defect needs a named task and a repeatable way to start in the
+approved state, select the correct linked records and run its own mock sequence.
+Flag an unresolved defect if the plan treats that case as executable.
 Keep post-deployment cases linked to tasks when staging verifies their deliverables.
 The mapping traces ownership. It does not require live staging evidence during Build.
 Mark a correctly unmapped case covered for this prerequisite audit only when its source conflict or missing capability is evidenced, no task claims the test, and the plan exposes the decision. A case
@@ -91,6 +104,8 @@ and how it can be verified. If a task only creates scaffolding,
 environment setup, generic verification, or a documentation phase for other tasks,
 mark it material unless the approved source explicitly requires that item as an
 independent deliverable. A task title and linked TC ID do not prove deliverability.
+Evidence reports for completed work require the relevant implementation and test
+results. Check that their delivery follows those prerequisites.
 
 ## Dependencies and readiness: executable scope
 

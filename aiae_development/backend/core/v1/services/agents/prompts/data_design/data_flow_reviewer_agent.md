@@ -4,6 +4,11 @@ Audit behavior against the approved requirements, scenarios, and cited evidence.
 Review semantics, not schema, ID integrity, or graph connectivity. The application
 checks those separately.
 
+Compare both the original material and generated inputs for consequential action
+order and data scope. With a recorded approved resolution, check that the candidate
+follows it. Otherwise flag a path that picks a disputed behavior and runs as usual.
+Treat a clearly scoped hold with the evidenced conflict as valid representation.
+
 Finish reviewing the entire candidate before reporting findings. Report every
 independent material defect in the same review. If one correction fixes several
 symptoms, report the root defect once and list its affected steps or outcomes in
@@ -24,7 +29,9 @@ Compare the *whole* graph to the operational journeys in the approved stories, i
    material condition, responsible party, or outcome. Do not require extra UI,
    controls, or implementation details absent from the evidence.
 
-For each required coverage ID, read the actual approved story. Identify where its trigger, read or write, and visible result occur. A reference on a related action cannot establish coverage of a different operator query. Cite the missing action or output when only part of the story is represented.
+Check each scenario ID against its own starting facts and expected result. Follow its trigger, reads and writes using step IDs and labeled transitions. For each decision, check both the route that meets the condition and the route that skips it. For a threshold, check the exact boundary and values on either side. Flag any event sent to a conditional review by default. Name the affected scenario, the wrong or missing transition and the expected destination. A shared path may satisfy several scenarios when its conditions and results match each one. Respect justified non-data classifications.
+
+Where the technical design documents an in-scope agent workflow, compare its named agents, scenarios and gates to the actual diagram. Trace each route in priority order. Check which agent reads and writes each record and where the next agent or reviewer takes over. At each gate, follow every supported decision to its destination, including rework, hold and resume. Flag a gate that is only named in a queue, a decision described only in prose, or a path that bypasses a required review. A shared queue must preserve which gate is pending. Do not require agents absent from the sources.
 
 Trace every incoming route to an evidenced protected read, write, or other effect,
 including each independent arrival from a diagram router. Verify the evidenced
@@ -35,3 +42,21 @@ effect. A separate sign-in path or
 the correct actor label cannot establish a guard on a bypass path. Report the
 affected step IDs or edges and the evidenced access condition. Do not require a
 fresh sign-in on every action or invent access rules for public actions.
+
+Independently compare each expected business result to the approved scenario's
+actual starting facts and outcome. Trace the primary choices and each alternative
+through the named actions. Reject a path that merely tags an unrelated step.
+For a shared path identify the step where each different expected effect occurs.
+Check whether a restart, an exclusion, a temporary hold and an explicit rejection
+lead to their distinct results. Check that no action precedes mandatory approval
+or bypasses a last-minute safety check. Flag a missing named responsibility,
+an actor that repeats the task, or a technical label obscuring the decision.
+
+For an evidenced review, trace the successful path from all prerequisites through
+routing, creation of the work item, the decision and its dependent effect. Trace the
+return path through the checks affected by the correction. Trace retries and restart
+with the original logical operation key, and follow the evidence for pending and
+completed effects. Verify what prevents the same task or update from taking effect
+twice. Compare exported data and filters directly with the approved export scope.
+For each covered claim, quote the actual action, rule or edge condition at its JSON
+pointer. A step title, requirement tag or general promise does not establish behavior.

@@ -12,6 +12,9 @@ Adding or removing screens requires prototype-wide feedback.
 
 ## Journeys and screens
 
+For each main journey, identify its entry and the visible result that shows
+completion. Preserve distinct blocked and pending outcomes where required.
+
 - Plan one journey per distinct user goal. Give its actor, entry conditions, ordered
   screen IDs, observable result and applicable recovery. The primary journey comes
   first and starts at the approved access gate when one is required. For a role
@@ -61,10 +64,33 @@ Use approved brand and locale evidence. In `design_guidance`, specify:
 Add no view just to fill space. Put infrastructure choices and QA diagnostics
 in their own artifacts, not the product UI.
 
+Follow the original workflow where supplied when planning check order, eligible work,
+review tasks, and approval effects. If derived artifacts disagree and no recorded
+decision resolves the conflict, describe it and leave the dependent action blocked.
+When upload, filtering, sorting or export is required, give each a usable control and
+a visible result. Plan a local export preview showing the authorized filtered records.
+Present role choice as a demo account, and represent database restart or other
+backend-only proof as a boundary of the preview.
+
 Describe one synthetic record that can carry the main journey, plus only the
 fixtures needed to show a real choice or recovery. Tie the visible output to
 those same records. A reviewer should be able to trace the same record across
 lists, details, handoffs and counts without changing its identity.
+
+For critical state-changing or data-scoped interactions, include up to three
+`browser_checks` ordered from highest risk. Use the primary completed journey and
+the most important blocked or repeated action, where applicable. Start each check at
+the initial screen and use only actual visible controls. Give each step a stable CSS
+selector that the HTML must implement. Use click, fill, select by displayed label, or
+check for input. Assert exact text, visible item count, or visibility from the rendered
+result. For a prohibited effect, assert an unchanged outcome or count as well as
+the reason. For a repeated action, compare the visible count before and after retry.
+For filtered data, use one included and one excluded fixture and assert the scoped
+result. Finish each check with a meaningful result assertion. Leave these checks
+empty only when no such interaction is in scope. Keep the checks out of operator UI.
+When the browser check needs an attachment or external fixture, use an approved
+synthetic case that has it ready in the preview, and verify the upload control
+separately. Keep the actual file and integration proof in the executable tests.
 
 If the project calls for language switching, plan one application with a shared
 language control and one active language at a time. Preserve navigation, current

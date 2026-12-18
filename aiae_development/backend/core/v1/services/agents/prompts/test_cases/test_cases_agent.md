@@ -17,6 +17,18 @@
 - Requirements define the behavior to prove. Approved mapping, feasibility, flow,
   entity and architecture evidence define the relevant data, constraints and boundaries.
   Preserve unresolved or proposed choices without treating them as approved behavior.
+- Compare the generated inputs with the original material when supplied. Check the
+  sequence of prerequisites, document outcomes, human decisions, and export scope.
+  Apply a recorded approved resolution where one exists. If they still conflict,
+  name the exact conflict in a scoped "Blocked until:" precondition. Keep independent
+  tests for outcomes that are clear.
+- Where the brief defines an end-to-end journey, give its owning requirement a case
+  that follows one synthetic record through normal entry points to the final state.
+  Use the declared scenario IDs of the owning story. Verify prerequisites before
+  routing or other dependent actions, creation of required work items, the review
+  decision, and its final effect. Node-level checks supplement this proof. Exercise
+  supported missing, invalid, expired or unreadable document outcomes through the
+  required intake and upload actions. Use linked records and named fixtures.
 - Cover distinct binding outcomes stated in the approved requirement even when its
   scenarios combine them. Link a focused case to an approved scenario of the same
   requirement whose setup or outcome relies on that rule. Keep its original scenario
@@ -53,6 +65,8 @@
 ## Write each case
 
 - Set the starting state, actor, and input in `preconditions` or steps where relevant.
+  Name the approved way to create or locate prerequisite records and the observable
+  state that confirms setup succeeded before testing the business action.
   Put actions in execution order. In `expected_result`, say what the tester observes
   and where. Use synthetic inputs that exercise the approved rule. Exact policy
   values, limits and user-facing messages require approved evidence. Avoid generic
@@ -110,3 +124,11 @@ the application against the same saved data. Resuming a paused item in a running
 process only exercises the human decision. For independent workflow instances,
 verify that resuming one leaves the other pending. For a retryable effect, verify
 its persisted outcome after repeated delivery of the same logical event.
+Assert the saved position before and after restart. Count matching tasks or effects
+before and after repeating the same approval or resume. Where rework changes the
+authorized input, verify that the effect waits for checks and approval of the changed
+record. For a retry limit, number attempts explicitly, assert the first failure and
+last permitted attempt, and verify that no next attempt occurs after success or
+exhaustion. For an export, compare actual records and columns to the selected scope,
+including a known excluded row. A success message or file existence cannot prove
+filtering or access scope.

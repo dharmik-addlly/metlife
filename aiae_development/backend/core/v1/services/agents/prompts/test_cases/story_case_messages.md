@@ -25,4 +25,17 @@ cannot prove uniqueness. Apply these checks only where evidenced. For missing pr
 use the owning REQ ID as item_key, cite the approved rule and scenario, and specify
 the minimum additional setup, actions, or assertions. Preserve approved scenario
 linkage and other valid cases.
+
+Independently compare the candidate to the original material where supplied. Check
+that an evidenced end-to-end journey proves ordered prerequisites, routing, creation
+of reviewer work and the final outcome using the same record. A single node call
+cannot prove that path. Check the negative branch that fails a prerequisite before
+the protected action. For correction, restart or repeated decision, require the
+asserted saved position, the expected final state and counts of affected records or
+actions. Match the retry numbering to the approved limit and check the stop condition.
+When uploads and exports are in scope, inspect actual input fixtures, observable
+document outcomes, and the asserted exported records and columns. A case that only
+asserts a download or tests the wrong record set is incomplete. Report unresolved
+source conflicts as gaps in the dependent proof, and accept a properly scoped blocked
+case that cites the discrepancy without asserting a guessed outcome.
 <!-- /prompt -->

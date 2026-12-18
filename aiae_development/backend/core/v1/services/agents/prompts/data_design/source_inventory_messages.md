@@ -13,6 +13,9 @@ in the answer separately, including the last field in a long list. Preserve exac
 technical names, abbreviations, numeric qualifiers and punctuation.
 Do not list workbook headings, question labels or questionnaire column names as
 business data fields. A question alone does not prove a field is available.
+Use acceptance tests and run logs as evidence of behavior. Include a test workbook
+as a data source only when the application itself reads or writes it. Preserve
+the operational inputs and rules documented by the tests.
 If a questionnaire row is marked pending or asks to confirm fields, its example
 field list is unconfirmed; record the gap without adding those fields as available.
 Distinguish an observed sample or schema from a discovery answer or a question.

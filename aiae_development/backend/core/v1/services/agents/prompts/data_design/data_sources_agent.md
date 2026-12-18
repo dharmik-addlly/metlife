@@ -7,6 +7,13 @@ requirements.
 
 ## Source identity and readiness
 
+- Check each proposed source against the approved requirements, including their
+  exclusions. The document inventory can describe earlier versions. When an
+  approved input replaces an excluded legacy file, list only the current input
+  for that use. A missing legacy file is not an outstanding dependency.
+- Check each gap against recorded answers and the approved rules. Omit questions
+  they resolve, even if an older implementation lacks the agreed behavior.
+  Keep independent gaps such as missing access or unavailable samples.
 - Distinguish `origin=existing` from `origin=application_created`. The latter applies
   only when supplied requirements explicitly authorize building that new application-owned store,
   input contract or generated data. Include `creation_authority` as an EXACT quote
@@ -21,6 +28,9 @@ requirements.
 - Create a separate source for each system, interface, file, stream, reference dataset,
   destination, or business-owned object whose identity, owner, direction, access,
   lifecycle, or fields differ. Do not combine separately named systems.
+- Multiple documents can cite the same physical table. Keep a single entry for
+  that table and retain every supporting reference and field. A document that
+  quotes or exports a reference table does not establish a separate destination.
 - Follow approved runtime behavior as well as imports. For systems that resume work,
   identify application-owned business events, pending decisions, scheduled work and
   effect receipts where supported. Distinguish an engine-managed checkpoint store.
@@ -38,6 +48,8 @@ requirements.
   record the missing origin or ownership; never derive it from a filename.
 - An uploaded questionnaire, interview, clarification answer, or discovery workbook is
   evidence about named systems, not itself an operational source.
+- Test cases and run logs describe expected behavior. Include the workbook itself
+  only when approved requirements call for the application to read or write it.
 
 ## Fields and uploaded profiles
 
@@ -52,6 +64,9 @@ requirements.
 - Do not turn filenames, counts, sample values, narrative labels, or aliases into extra
   fields or systems. Uploaded sample access applies only to that file and does not prove
   production integration, ownership, or authoritative semantics.
+- A field dictionary describes the workbook it documents. If the underlying
+  workbook is absent, keep those fields as described and record the missing
+  sample. Draft the mapping and state which checks need the actual workbook.
 
 ## Coverage and output
 
