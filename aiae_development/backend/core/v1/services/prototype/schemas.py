@@ -4,10 +4,17 @@ The model chooses screens, fields, journeys and visual design from approved evid
 These contracts describe the saved result without prescribing a business screen set.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 JourneyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -97,6 +104,50 @@ class PrototypeJourney(PrototypeModel):
     recovery: JourneyText | None = None
 
 
+class PrototypeBrowserStep(PrototypeModel):
+    """Operate a visible control or assert an observable result using CSS."""
+
+    action: Literal["click", "fill", "select", "check", "text", "count", "visible"]
+    selector: str = Field(min_length=1, max_length=160)
+    value: str | None = Field(default=None, max_length=300)
+
+    @model_validator(mode="after")
+    def check_action_value(self) -> Self:
+        """Require only the argument that the selected browser operation accepts."""
+        if not self.selector.strip() or ">>" in self.selector:
+            raise ValueError("Use a nonempty CSS selector without automation syntax.")
+        if (self.value is not None) != (
+            self.action in {"fill", "select", "text", "count"}
+        ):
+            raise ValueError("Only fill, select, text, and count require a value.")
+        if self.action == "count" and (
+            not self.value.isascii()
+            or not self.value.isdecimal()
+            or len(self.value) > 5
+        ):
+            raise ValueError("A count must be a non-negative integer as text.")
+        if self.action in {"text", "select"} and not self.value.strip():
+            raise ValueError("Supply the visible text or option label to match.")
+        return self
+
+
+class PrototypeBrowserCheck(PrototypeModel):
+    """Name one business action and the outcome a reviewer can observe."""
+
+    title: JourneyText = Field(max_length=120)
+    steps: list[PrototypeBrowserStep] = Field(min_length=2, max_length=24)
+
+    @model_validator(mode="after")
+    def check_sequence(self) -> Self:
+        """Require a control action followed by an observable assertion."""
+        assertions = {"text", "count", "visible"}
+        if self.steps[-1].action not in assertions or all(
+            step.action in assertions for step in self.steps
+        ):
+            raise ValueError("Exercise a control and finish by asserting the result.")
+        return self
+
+
 class PrototypePlan(PrototypeModel):
     """Return the full screen inventory before individual HTML generation."""
 
@@ -111,6 +162,9 @@ class PrototypePlan(PrototypeModel):
     coverage: list[PrototypeCoverage] = Field(min_length=1)
     open_decisions: list[str]
     criterion_coverage: list[PrototypeCriterion] = Field(default_factory=list)
+    browser_checks: list[PrototypeBrowserCheck] = Field(
+        default_factory=list, max_length=3
+    )
 
 
 class PrototypeScreen(PrototypeModel):
