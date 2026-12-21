@@ -165,7 +165,7 @@ async def generate_stories(
             )
         ),
         response_schema=StoryPlan,
-        prompt_version="story-plan-v4",
+        prompt_version="story-plan-v5",
         thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
     )
     planning_results = []

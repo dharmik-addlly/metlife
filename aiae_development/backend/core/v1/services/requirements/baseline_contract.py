@@ -4,11 +4,20 @@ downstream stages use its identifiers, section headings, and traceability links.
 """
 
 import re
+from collections import Counter
 from collections.abc import Iterable
+from graphlib import CycleError, TopologicalSorter
 
 from pydantic import ValidationError
 
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    CoverageCheck,
+    ReviewFinding,
+    ScopedRepairReview,
+)
 from core.v1.services.agents.runtime.schemas import (
     BusinessUATView,
     RequirementOutput,
@@ -115,6 +124,93 @@ def _invalid(detail: str) -> None:
     error = ProviderUnavailableError("provider_invalid_response")
     error.detail = detail
     raise error
+
+
+def require_acyclic_story_dependencies(stories: Iterable[RequirementOutput]) -> None:
+    """Validate internal prerequisites and send defects to the scoped story repair."""
+    dependencies = {
+        story.requirement_id: [
+            name.strip()
+            for name in story.dependencies
+            if re.fullmatch(r"REQ-[0-9]+", name.strip())
+        ]
+        for story in stories
+    }
+    findings: dict[str, list[ReviewFinding]] = {}
+
+    def reject(key: str, issue: str, evidence: str) -> None:
+        findings.setdefault(key, []).append(
+            ReviewFinding(
+                item_key=key,
+                location=f"{key}.dependencies",
+                issue=issue,
+                evidence=evidence,
+                correction=(
+                    "Keep only real implementation prerequisites. Put runtime "
+                    "transitions and later consumers in behavior or scenarios."
+                ),
+                severity="material",
+                confidence="high",
+            )
+        )
+
+    for key, targets in dependencies.items():
+        unknown = sorted(set(targets) - dependencies.keys())
+        if unknown:
+            reject(
+                key,
+                "Internal prerequisite IDs are absent from the baseline.",
+                ", ".join(unknown),
+            )
+        repeated = sorted(
+            target for target, count in Counter(targets).items() if count > 1
+        )
+        if repeated:
+            reject(key, "Internal prerequisite IDs repeat.", ", ".join(repeated))
+
+    try:
+        TopologicalSorter(dependencies).prepare()
+    except CycleError:
+        for key, targets in dependencies.items():
+            pending = [(target, (key, target)) for target in dict.fromkeys(targets)]
+            seen = set()
+            while pending:
+                target, chain = pending.pop()
+                if target == key:
+                    reject(
+                        key,
+                        "Circular requirement prerequisites prevent build ordering.",
+                        " depends on ".join(chain),
+                    )
+                    break
+                if target in seen:
+                    continue
+                seen.add(target)
+                pending.extend(
+                    (prerequisite, (*chain, prerequisite))
+                    for prerequisite in dependencies.get(target, ())
+                )
+
+    if findings:
+        error = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    CoverageCheck(
+                        evidence="Declared internal requirement prerequisites",
+                        candidate_location="/requirements",
+                        status="conflict",
+                        explanation="The prerequisite graph has invalid links.",
+                    )
+                ],
+                decision_checks=[],
+                findings=[finding for story in findings.values() for finding in story],
+            )
+        )
+        error.item_reviews = {
+            key: ScopedRepairReview(coverage=[], decision_checks=[], findings=items)
+            for key, items in findings.items()
+        }
+        raise error
 
 
 def context_has_no_open_items(sources: Iterable[AISource]) -> bool:
