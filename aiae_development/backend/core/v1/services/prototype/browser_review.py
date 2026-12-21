@@ -59,14 +59,16 @@ async def verify_rendered_navigation(
     entry_transitions: list[tuple[str, str]] | None = None,
     journeys: list[tuple[str, list[str]]] | None = None,
     browser_image: str | None = None,
+    checks: list[dict] | None = None,
 ) -> None:
-    """Check rendered links and sign-in journeys in the contained preview."""
+    """Check navigation and visible outcomes in the contained preview."""
     code, detail = await _run_probe(
         {
             "current": application_document(html, "", {}),
             "transitions": transitions,
             "entry_transitions": entry_transitions or [],
             "journeys": journeys or [],
+            "checks": checks or [],
         },
         browser_image=browser_image,
     )
