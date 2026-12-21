@@ -151,6 +151,8 @@ def validate_plan(
             if action.target_screen_id and action.target_screen_id not in screen_ids:
                 invalid(f"{screen.screen_id} links to an unknown screen.")
     _validate_journeys(plan)
+    if not plan.screens and plan.browser_checks:
+        invalid("A plan without screens cannot include browser interactions.")
     for item in plan.coverage:
         mapped = {
             s.screen_id
