@@ -16,6 +16,7 @@ from playwright.sync_api import (
     Frame,
     Locator,
     Page,
+    expect,
     sync_playwright,
 )
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
@@ -82,8 +83,7 @@ def check_inline_syntax(page: Page, html: str) -> str | None:
                 return (
                     "The browser could not parse the preview JavaScript. "
                     f"Check inline script {index}, line {line + 1}, "
-                    f"column {column + 1}."
-                    + edge
+                    f"column {column + 1}." + edge
                 )
     finally:
         session.detach()
@@ -136,6 +136,36 @@ def preview_frame(page: Page, html: str) -> Frame:
     assert frame is not None
     frame.wait_for_function("typeof window.prototypePreview?.navigate === 'function'")
     return frame
+
+
+def verify_business_check(frame: Frame, check: dict) -> None:
+    """Use native controls and check visible results without calling app internals."""
+    for index, step in enumerate(check["steps"], 1):
+        selector = step["selector"]
+        locator = frame.locator(f"css={selector}").filter(visible=True)
+        value = step.get("value")
+        try:
+            match step["action"]:
+                case "click":
+                    locator.click()
+                case "fill":
+                    locator.fill(value)
+                case "select":
+                    locator.select_option(label=value)
+                case "check":
+                    locator.check()
+                case "text":
+                    expect(locator).to_have_text(value, timeout=2500)
+                case "count":
+                    expect(locator).to_have_count(int(value), timeout=2500)
+                case "visible":
+                    expect(locator).to_be_visible(timeout=2500)
+        except (Error, AssertionError) as error:
+            detail = str(error).partition("\n")[0][:180]
+            raise Error(
+                f"{check['title']}, step {index} ({step['action']} at {selector}): "
+                f"{detail}"
+            ) from None
 
 
 def demo_account(frame: Frame, entry: str, actor: str) -> None:
@@ -549,6 +579,16 @@ def main() -> int:
                         "visible results. " + "; ".join(broken)
                     )
                     return 2
+                for check in payload.get("checks", []):
+                    errors.clear()
+                    try:
+                        frame = preview_frame(page, payload["current"])
+                        verify_business_check(frame, check)
+                        if errors:
+                            raise Error(script_failure(errors))
+                    except Error as error:
+                        print("Business interaction failed. " + str(error))
+                        return 2
             return 0
         for width in (390, 1440):
             snapshots = []
