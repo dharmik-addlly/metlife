@@ -438,12 +438,52 @@ class ClarificationServiceTests(
             [f"[requirements.txt | {source.id}]"],
         )
 
-    async def test_generate_empty_batch_allows_understanding(self) -> None:
-        response = await self._generate(
-            InspectingProvider(self.session, self._result()),
+    async def test_empty_first_pass_can_recover_required_and_optional_questions(self):
+        source, _ = await self._add_source(
+            b"Separate records may share a recipient. Cancel mail on withdrawal. "
+            b"Pending reviews wait indefinitely by default."
+        )
+        required = self._question(
+            "Withdrawal scope",
+            "Which records does a withdrawal cover?",
+            QuestionAnswerMode.FREE_TEXT,
+        )
+        required.source_references = [f"[requirements.txt | {source.id}]"]
+        optional = self._question(
+            "Review reminders",
+            "Should reviewers receive a reminder while a decision is pending?",
+            QuestionAnswerMode.FREE_TEXT,
+            required=False,
+        )
+        provider = InspectingProvider(
+            self.session,
+            result_sequence=[self._result(), self._result(optional, required)],
         )
 
+        response = await self._generate(provider)
+
+        first, review = provider.requests
+        self.assertEqual(review.sources, first.sources)
+        self.assertEqual(review.messages, first.messages)
+        self.assertNotEqual(review.system_instruction, first.system_instruction)
+        self.assertEqual(
+            [(item.question, item.is_required) for item in response.questions],
+            [(required.question, True), (optional.question, False)],
+        )
+        self.assertEqual(
+            response.questions[0].source_references, required.source_references
+        )
         execution = await self._latest_execution()
+        self.assertEqual(execution.input_token_count, 42)
+        self.assertEqual(execution.output_token_count, 26)
+        self.assertEqual(execution.latency_ms, 14)
+
+    async def test_generate_empty_batch_allows_understanding(self) -> None:
+        provider = InspectingProvider(self.session, self._result())
+        response = await self._generate(provider)
+
+        execution = await self._latest_execution()
+        self.assertEqual(len(provider.requests), 2)
         question_count = await self.session.scalar(
             select(func.count(Message.id)).where(
                 Message.conversation_id == self.conversation_id,

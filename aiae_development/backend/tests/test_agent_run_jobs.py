@@ -197,6 +197,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.provider = LifecycleProvider(
             [
                 _agent_result(ClarificationBatchOutput(), "c"),
+                _agent_result(ClarificationBatchOutput(), "d"),
                 _package_result("before review"),
             ]
         )
@@ -322,7 +323,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.assertIn("clarification_completed", {event.event_type for event in events})
         self.assertNotIn("waiting_for_answers", {event.event_type for event in events})
         self.assertEqual(events[-2].event_type, "waiting_for_approval")
-        self.assertEqual(len(self.provider.requests), 2)
+        self.assertEqual(len(self.provider.requests), 3)
         self.assertEqual(events[-1].event_type, "agent_run_waiting")
         penultimate_sequence = events[-2].sequence
         final_sequence = events[-1].sequence

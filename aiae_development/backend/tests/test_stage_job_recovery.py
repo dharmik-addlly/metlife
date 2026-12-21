@@ -100,6 +100,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.provider = LifecycleProvider(
             [
                 _agent_result(ClarificationBatchOutput(), "c"),
+                _agent_result(ClarificationBatchOutput(), "d"),
                 _package_result("before review"),
             ]
         )

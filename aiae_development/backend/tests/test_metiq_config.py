@@ -32,7 +32,7 @@ class GeminiConfigTests(unittest.TestCase):
         self.assertEqual(config.GEMINI_REVIEW_THINKING_LEVEL, "high")
         self.assertEqual(
             config.GEMINI_CLARIFICATION_PROMPT_VERSION,
-            "clarification-v8",
+            "clarification-v9",
         )
         self.assertEqual(
             config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION,

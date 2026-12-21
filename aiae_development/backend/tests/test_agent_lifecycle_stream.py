@@ -154,6 +154,7 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
         self.provider.results[0] = _agent_result(
             ClarificationBatchOutput(questions=[]), "c"
         )
+        self.provider.results.insert(1, _agent_result(ClarificationBatchOutput(), "d"))
 
         response = await self._stream({"action": "start_context"})
 
