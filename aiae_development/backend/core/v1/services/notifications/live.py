@@ -90,7 +90,7 @@ class NotificationSignals:
                         connection.terminate()
             await asyncio.sleep(5)
 
-    async def stream(self, key: str, *, duration: float = 300) -> AsyncIterator[str]:
+    async def stream(self, key: str, *, duration: float = 30) -> AsyncIterator[str]:
         """Only send refresh signals. The existing API authorizes every inbox read."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + duration

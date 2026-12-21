@@ -72,6 +72,33 @@ _PURPOSE_FOCUS: dict[EvidencePurpose, str] = {
 }
 
 
+_WORKFLOW_TABLE = re.compile(
+    r"^(?:agent|(?:approval |decision )?gate|scenario|journey|route|step)"
+    r"(?: name| id)? *[\t|]",
+    re.I,
+)
+_WORKFLOW_DEFINITION = re.compile(
+    r"^(?:(?:agent|gate|scenario|journey|route|step) +)?[AGS]\d+\b"
+    r"(?: *[·:–—-]| +[^\t|]+[\t|])|^(?:agent|gate|scenario|journey) *[:·]",
+    re.I,
+)
+
+
+def _workflow_excerpt(text: str) -> str:
+    """Keep original workflow rows alongside a potentially lossy cached summary."""
+    rows = {}
+    in_table = False
+    for line in text.splitlines():
+        row = line.strip(" \t|#*")
+        if "\t" not in row and "|" not in row:
+            in_table = False
+        elif _WORKFLOW_TABLE.match(row):
+            in_table = True
+        if in_table or _WORKFLOW_DEFINITION.match(row):
+            rows[line] = None
+    return label_untrusted_text("\n".join(rows)) + "\n" if rows else ""
+
+
 @dataclass(frozen=True, slots=True)
 class _EvidenceProgress:
     """Report document and chunk counts for one source being prepared."""
@@ -151,6 +178,7 @@ class LargeSourceEvidence:
         *,
         purpose: EvidencePurpose = "context_package",
         focus: str | None = None,
+        preserve_workflow: bool = False,
         progress: ProgressReporter | None = None,
         progress_stage: str = "context",
         session: AsyncSession | None = None,
@@ -265,22 +293,28 @@ class LargeSourceEvidence:
                 )
                 continue
             checksum = checksums[source.artifact_id]
+            excerpt = _workflow_excerpt(source.content) if preserve_workflow else ""
+            available = (
+                config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+                - prepared_bytes
+                - per_source * (documents_total - index)
+                - LargeSourceEvidence._bytes(excerpt)
+            )
+            if excerpt and available <= 0:
+                raise ProviderUnavailableError("source_evidence_too_dense")
             digest = await LargeSourceEvidence._cached_digest(
                 source,
                 checksum,
-                per_source,
+                min(per_source, available) if excerpt else per_source,
                 purpose,
                 focus,
                 provider,
                 storage,
                 config,
                 source_progress,
-                fallback_target=(
-                    config.GEMINI_MAX_PREPARED_SOURCE_BYTES
-                    - prepared_bytes
-                    - per_source * (documents_total - index)
-                ),
+                fallback_target=available,
             )
+            digest = excerpt + digest
             prepared.append(replace(source, content=digest))
             prepared_bytes += LargeSourceEvidence._bytes(digest)
             source_candidates[index - 1] = replace(source, content="")

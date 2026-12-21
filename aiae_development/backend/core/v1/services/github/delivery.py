@@ -5,6 +5,7 @@ Require checks and approved scope before merging development.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -12,7 +13,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.integrations.github.client import GitHubClient
+from core.v1.integrations.github.client import GitHubClient, GitHubUnavailableError
 from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.validation import files_hash
@@ -107,7 +108,38 @@ async def deliver_build(
     task: bool = False,
     automated_delivery: bool = False,
 ) -> dict:
-    """Publish tested bytes, reconcile retries and merge only the exact PR head."""
+    """Retry transient GitHub failures from the committed receipt and recheck scope."""
+    for delay in (1, 2, None):
+        receipt = await _deliver_build_once(
+            session,
+            principal,
+            system_id,
+            artifact_id,
+            storage,
+            client,
+            correlation_id,
+            task=task,
+            automated_delivery=automated_delivery,
+        )
+        if receipt.get("status") != "pending" or delay is None:
+            return receipt
+        await asyncio.sleep(delay)
+    raise AssertionError("Unreachable GitHub delivery retry")
+
+
+async def _deliver_build_once(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+    storage: ArtifactStorage,
+    client: GitHubClient,
+    correlation_id: UUID,
+    *,
+    task: bool,
+    automated_delivery: bool,
+) -> dict:
+    """Publish tested bytes and reconcile or merge only the exact PR head."""
     bundle = await (
         qualified_task_build(
             session,
@@ -242,70 +274,88 @@ async def deliver_build(
             raise ConflictError(
                 "The exact development replacement approval is unavailable."
             )
-        published = await publish_snapshot(
-            bundle.project,
-            name,
-            branch,
-            token,
-            expected_base,
-            repo.get("default_branch"),
-            commit_text=commit_message(
-                subject,
-                str(artifact_id),
-                source_hash,
-                bundle.task_execution.task_id if task else None,
-                bundle.task_execution.requirement_ids
-                if task
-                else [r for item in bundle.project.tasks for r in item.requirement_ids],
-            ),
-            **({"replace_base": True} if replace_base else {}),
-        )
-        data.update(
-            published,
-            status="pushed",
-            feature_branch=branch,
-            repository=name,
-            artifact_id=str(artifact_id),
-            base_branch="development",
-            tests_gate_passed=bundle.checks[-1].passed,
-            tests_gate_source_sha256=bundle.checks[-1].project_sha256,
-        )
-        receipt.receipt = dict(data)
-        pulls = await client.request(
-            "GET",
-            path + "/pulls",
-            token,
-            expected_type=list,
-            params={
-                "state": "all",
-                "head": name.split("/")[0] + ":" + branch,
-                "base": "development",
-                "per_page": 100,
-            },
-        )
-        if not isinstance(pulls, list) or len(pulls) > 1:
-            raise ConflictError("Ambiguous existing delivery pull requests.")
-        pull = (
-            pulls[0]
-            if pulls
-            else await client.request(
-                "POST",
+        number = data.get("pull_request")
+        if number is None:
+            published = await publish_snapshot(
+                bundle.project,
+                name,
+                branch,
+                token,
+                expected_base,
+                repo.get("default_branch"),
+                commit_text=commit_message(
+                    subject,
+                    str(artifact_id),
+                    source_hash,
+                    bundle.task_execution.task_id if task else None,
+                    bundle.task_execution.requirement_ids
+                    if task
+                    else [
+                        r for item in bundle.project.tasks for r in item.requirement_ids
+                    ],
+                ),
+                **({"replace_base": True} if replace_base else {}),
+            )
+            data.update(
+                published,
+                status="pushed",
+                feature_branch=branch,
+                repository=name,
+                artifact_id=str(artifact_id),
+                base_branch="development",
+                tests_gate_passed=bundle.checks[-1].passed,
+                tests_gate_source_sha256=bundle.checks[-1].project_sha256,
+            )
+            receipt.receipt = dict(data)
+            pulls = await client.request(
+                "GET",
                 path + "/pulls",
                 token,
-                json={
-                    "title": subject,
-                    "head": branch,
+                expected_type=list,
+                params={
+                    "state": "all",
+                    "head": name.split("/")[0] + ":" + branch,
                     "base": "development",
-                    "body": "Generated from approved AIAE requirements and plan. "
-                    "Container acceptance checks passed.\n\n"
-                    + "Build artifact: "
-                    + str(artifact_id)
-                    + "\nSource SHA-256: "
-                    + source_hash,
+                    "per_page": 100,
                 },
             )
-        )
-        number = pull.get("number")
+            if not isinstance(pulls, list) or len(pulls) > 1:
+                raise ConflictError("Ambiguous existing delivery pull requests.")
+            pull = (
+                pulls[0]
+                if pulls
+                else await client.request(
+                    "POST",
+                    path + "/pulls",
+                    token,
+                    json={
+                        "title": subject,
+                        "head": branch,
+                        "base": "development",
+                        "body": "Generated from approved AIAE requirements and plan. "
+                        "Container acceptance checks passed.\n\n"
+                        + "Build artifact: "
+                        + str(artifact_id)
+                        + "\nSource SHA-256: "
+                        + source_hash,
+                    },
+                )
+            )
+            number = pull.get("number")
+        elif (
+            data.get("repository") != name
+            or data.get("feature_branch") != branch
+            or data.get("base_branch") != "development"
+            or data.get("source_sha256") != source_hash
+            or data.get("tests_gate_source_sha256") != source_hash
+            or data.get("tests_gate_passed") is not True
+            or not re.fullmatch(
+                r"[0-9a-f]{40}|[0-9a-f]{64}", str(data.get("head_sha", ""))
+            )
+        ):
+            raise ConflictError(
+                "The recorded pull request differs from the tested source."
+            )
         if type(number) is not int or number <= 0:
             raise ConflictError("GitHub returned an invalid pull-request identity.")
         pull = await client.request("GET", path + f"/pulls/{number}", token)
@@ -379,7 +429,14 @@ async def deliver_build(
             correlation_id,
         )
     except DomainError as error:
-        data.update(status="blocked", message=error.message)
+        if isinstance(error, GitHubUnavailableError) and error.retryable_delivery:
+            data.update(
+                status="pending",
+                message="Delivery pending. GitHub did not confirm delivery. "
+                "The passing build is saved and delivery can be retried.",
+            )
+        else:
+            data.update(status="blocked", message=error.message)
     receipt.receipt = data
     receipt.updated_at = datetime.now(UTC)
     await session.commit()

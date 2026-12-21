@@ -42,10 +42,12 @@ from core.v1.services.build.prompt_context import native_acceptance_instruction
 from core.v1.services.build.schemas import (
     BuildBundle,
     BuildDiagnosis,
+    ProjectFile,
     VerificationFileRepair,
     VerificationRevision,
     VerificationSuite,
 )
+from core.v1.services.build.source_evidence import SourceEvidence
 from core.v1.services.build.validation import files_hash, validate_suite
 from core.v1.services.build.verification_generation import (
     verification_checkpoint,
@@ -56,6 +58,7 @@ from core.v1.services.build.verification_integrity import (
     missing_browser_reloads,
     reject_duplicate_keys,
     reject_fixed_due_date_fixtures,
+    reject_swallowed_http_setup,
     validate_case_links,
     verification_case_citations,
     verification_case_references,
@@ -71,6 +74,57 @@ class FixtureCorrectionRequired(Exception):
         """Retain the verified native locations for the existing repair route."""
         super().__init__(diagnosis.explanation)
         self.diagnosis = diagnosis
+
+
+def reject_unsupported_control_paths(file: ProjectFile) -> None:
+    """Check literal URLs derived from the isolated QA control address."""
+    if PurePosixPath(file.path).suffix != ".py":
+        return
+    tree = ast.parse(file.content, filename=file.path)
+    aliases = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(part, ast.Constant)
+            and part.value == "AIAE_ACCEPTANCE_CONTROL_URL"
+            for part in ast.walk(node.value)
+        )
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    control_paths = {
+        "/restart",
+        "/reset",
+        "/clock/advance",
+        "/storage",
+        "/storage/lock",
+        "/storage/unlock",
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.JoinedStr) and len(node.values) >= 2:
+            base, suffix = node.values[:2]
+            if isinstance(base, ast.FormattedValue):
+                base = base.value
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            base, suffix = node.left, node.right
+        else:
+            continue
+        if (
+            isinstance(base, ast.Name)
+            and base.id in aliases
+            and isinstance(suffix, ast.Constant)
+            and isinstance(suffix.value, str)
+            and suffix.value.startswith("/")
+        ):
+            path = suffix.value.partition("?")[0]
+            if path not in control_paths:
+                raise ValueError(
+                    f"{file.path}:{node.lineno} uses unsupported QA control path "
+                    f"{path}. Arrange data through approved application operations or "
+                    "a source-bound developer test. The QA controller cannot run SQL "
+                    "or insert fixture records."
+                )
 
 
 async def review_fixture_corrections(
@@ -459,6 +513,13 @@ async def revise_verification(
             )
             and any(name in file.content for name in names)
         ]
+    setup_diagnostics = diagnosis.explanation + "\n" + diagnosis.evidence
+    setup_paths = [
+        file.path for file in previous.project.files if file.path in setup_diagnostics
+    ]
+    target_names = {
+        case.test_name for case in suite.cases if shared or case.test_id in target_ids
+    }
     evidence = json.dumps(
         {
             "diagnosis": diagnosis.model_dump(mode="json"),
@@ -473,6 +534,26 @@ async def revise_verification(
             "original_suite_sha256": files_hash(suite.files),
             "actual_execution": check_feedback(previous.checks[-1]),
             "checked_developer_test_files": checked_developer_tests,
+            "candidate_setup_evidence": json.loads(
+                SourceEvidence(previous.project).initial_context(
+                    setup_paths, diagnostics=setup_diagnostics
+                )
+            )["excerpts"]
+            if setup_paths
+            else [],
+            "previous_fixture_revisions": [
+                revision.model_dump(include={"changed_paths", "explanation"})
+                for revision in previous.verification_revisions[-8:]
+                if allowed.intersection(
+                    path.removeprefix("verification/")
+                    for path in revision.changed_paths
+                )
+            ],
+            "recent_case_failures": [
+                {"check_run": check.attempt + 1, "test_names": sorted(failed)}
+                for check in previous.checks[-8:]
+                if (failed := target_names.intersection(check.failed_test_names))
+            ],
         }
     )
     instruction = load_agent_prompt(AgentPromptName.BUILD_VERIFICATION_REPAIR)
@@ -517,8 +598,11 @@ async def revise_verification(
             )
         if any(original[path] == file for path, file in changed.items()):
             raise ValueError("QA corrections must change the diagnosed file bytes.")
+        reject_swallowed_http_setup(value.files)
         test_names = {case.test_name for case in suite.cases}
         for path, file in changed.items():
+            if profile and profile.id == "react-fastapi":
+                reject_unsupported_control_paths(file)
             reject_dropped_mapping_assertions(
                 original[path].content, file.content, path, test_names
             )

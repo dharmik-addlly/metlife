@@ -271,6 +271,7 @@ async def _recent_runs(
             "status": run.status,
             "current_stage": run.current_stage,
             "current_step": run.current_step,
+            "cancel_requested_at": run.cancel_requested_at,
             **(
                 {"retry_eligible_at": run.lease_expires_at}
                 if run.status == "queued"

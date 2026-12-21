@@ -87,7 +87,7 @@ async def record_provider_failure(
             findings = [
                 {
                     key: value[:2000] if isinstance(value, str) else value
-                    for key, value in finding.items()
+                    for key, value in finding.model_dump(mode="json").items()
                     if key
                     in {
                         "item_key",
@@ -98,7 +98,7 @@ async def record_provider_failure(
                         "confidence",
                     }
                 }
-                for finding in json.loads(exc.detail)["findings"][:20]
+                for finding in exc.review.findings[:20]
             ]
         if findings:
             message = QUALITY_REVIEW_PAUSE

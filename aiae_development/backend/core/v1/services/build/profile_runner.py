@@ -55,6 +55,7 @@ class ProfileBuildRunner:
         *,
         negative_control: bool = False,
         case_ids: set[str] | None = None,
+        priority_cases: tuple[str, ...] = (),
     ) -> BuildCheck:
         """Collect actual setup, build, native test and cleanup evidence."""
         selected = verification.model_copy(
@@ -174,12 +175,11 @@ class ProfileBuildRunner:
                         [
                             "docker",
                             "exec",
-                            "--detach",
                             name,
                             self.profile.controller,
                             "-I",
                             "/profile_harness.py",
-                            "serve",
+                            "start_acceptance",
                         ],
                     ),
                     (
@@ -191,6 +191,10 @@ class ProfileBuildRunner:
                             [case.test_name for case in selected.cases]
                             if negative_control or case_ids is not None
                             else [],
+                            phase="verify_probe" if negative_control else "verify",
+                            priority_cases=priority_cases
+                            if not negative_control
+                            else (),
                         ),
                     ),
                 ]
@@ -368,7 +372,10 @@ class ProfileBuildRunner:
         name: str,
         selected: list[str],
         *,
-        phase: Literal["verify", "visual_verify", "verify_imports"] = "verify",
+        phase: Literal[
+            "verify", "verify_probe", "visual_verify", "verify_imports"
+        ] = "verify",
+        priority_cases: tuple[str, ...] = (),
     ) -> list[str]:
         """Start a read-only verifier with only the inputs its phase needs."""
         profile = self.profile
@@ -379,7 +386,7 @@ class ProfileBuildRunner:
             )
         else:
             mounts += _read_only_mount(base / "verification", "/verification")
-        if phase == "verify":
+        if phase in {"verify", "verify_probe"}:
             mounts += _read_only_mount(base / "runtime.json", "/runtime.json")
             mounts += _read_only_mount(base / "developer-reports", "/developer-reports")
         return [
@@ -407,6 +414,11 @@ class ProfileBuildRunner:
             "-I",
             "/profile_harness.py",
             phase,
+            *(
+                ["--aiae-priority-cases", json.dumps(priority_cases)]
+                if priority_cases
+                else []
+            ),
             *selected,
         ]
 

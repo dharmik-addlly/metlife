@@ -32,6 +32,8 @@ from core.v1.services.delivery_stages.architecture_profile import (
     acceptance_environment,
     architecture_profile_id,
 )
+from core.v1.services.delivery_stages.schemas import CaseFixture, SyntheticDataset
+from core.v1.services.delivery_stages.validation import validate_fixture_coverage
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import (
     PlanningBundle,
@@ -61,6 +63,7 @@ from core.v1.services.requirements.case_baseline import (
     post_deployment_cases,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
+from utils.v1.errors import ProviderUnavailableError
 
 
 def _ledger_review_subjects(value: PlanningObligations) -> dict[str, tuple[str, str]]:
@@ -92,21 +95,53 @@ def _recheck_plan_rejection(detail: str) -> bool:
     )
 
 
+def _fixture_readiness_evidence(
+    sources: tuple[AISource, ...], test_text: str
+) -> tuple[AISource, ...]:
+    """Reuse generated-fixture validation when a saved dataset has case coverage."""
+    source = next((s for s in sources if s.category == "synthetic_dataset"), None)
+    if source is None or not isinstance(source.content, str):
+        return ()
+    try:
+        dataset = SyntheticDataset.model_validate_json(source.content)
+    except ValidationError:
+        return ()
+    if dataset.origin != "generated" or any(
+        not isinstance(item, CaseFixture) for item in dataset.scenario_coverage
+    ):
+        return ()
+    try:
+        validate_fixture_coverage(dataset, case_sections(test_text))
+    except ProviderUnavailableError as error:
+        content = error.detail
+        return (
+            AISource(
+                uuid5(NAMESPACE_URL, content),
+                "approved-fixture-checks.txt",
+                "planning_fixture_checks",
+                "text/plain",
+                content,
+            ),
+        )
+    return ()
+
+
 async def draft_implementation_plan(
     provider: AIProvider,
     evidence: ApprovedEvidence,
     progress: ProgressReporter | None = None,
     *,
     storage: ArtifactStorage | None = None,
+    source_documents: tuple[AISource, ...] = (),
 ) -> AIResult:
     """Return a reviewed many-to-many task plan bound to approved input identities."""
     sources = (evidence.source, *(item.source for item in evidence.additional))
     requirement_ids = set(requirement_sections(str(evidence.source.content)))
     tests = next(s for s in sources if s.category == "test_case_baseline")
-    test_ids = set(case_sections(str(tests.content)))
-    holds = optional_case_holds(str(tests.content)) | post_deployment_cases(
-        str(tests.content)
-    )
+    test_text = str(tests.content)
+    test_ids = set(case_sections(test_text))
+    holds = optional_case_holds(test_text) | post_deployment_cases(test_text)
+    fixture_checks = _fixture_readiness_evidence(sources, test_text)
     if not requirement_ids:
         from core.v1.services.prototype.validation import invalid
 
@@ -123,7 +158,7 @@ async def draft_implementation_plan(
             ),
             *evidence.generation_messages,
         ),
-        sources=(evidence.source,),
+        sources=(evidence.source, *source_documents),
         response_schema=PlanningObligations,
         model=gemini_config.GEMINI_MODEL,
         prompt_version=gemini_config.GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION
@@ -182,6 +217,8 @@ async def draft_implementation_plan(
         ),
         sources=(
             *sources,
+            *source_documents,
+            *fixture_checks,
             *((evidence.prior.source,) if evidence.prior else ()),
             AISource(
                 artifact_id=uuid5(NAMESPACE_URL, ledger),

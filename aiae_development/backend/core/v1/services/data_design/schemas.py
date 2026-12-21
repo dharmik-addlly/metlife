@@ -253,7 +253,7 @@ class Relationship(StructuredOutput):
 
 
 class MappingBlocker(StructuredOutput):
-    """Identify a flow step whose required entity is absent from approved mapping."""
+    """Identify a flow step that needs a correction to approved mapping."""
 
     flow_step_id: str = Field(pattern=r"^STEP-[0-9]{3}$")
     reason: str = Field(min_length=1, max_length=350)

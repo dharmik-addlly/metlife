@@ -12,7 +12,7 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from time import perf_counter
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +30,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
+    AISource,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
@@ -40,9 +41,12 @@ from core.v1.services.delivery_stages.architecture_profile import (
     record_architecture_profile,
     workspace_architecture_policy,
 )
+from core.v1.services.delivery_stages.fixture_links import fixture_link_warnings
 from core.v1.services.delivery_stages.fixture_repair import (
     format_fixture_feedback,
     include_isolated_fixture_parents,
+    reconcile_isolated_fixture_counts,
+    restore_explicit_fixture_inputs,
 )
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
@@ -55,6 +59,9 @@ from core.v1.services.delivery_stages.validation import (
     validate_architecture,
     validate_dataset,
     validate_fixture_coverage,
+)
+from core.v1.services.lifecycle.approved_source_documents import (
+    approved_source_documents,
 )
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable
 from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
@@ -79,6 +86,7 @@ from core.v1.services.requirements.case_baseline import (
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
+from utils.v1.enum import ArtifactClassification
 
 
 class DeliveryStageService:
@@ -150,7 +158,7 @@ class DeliveryStageService:
             )
             if recovered is not None:
                 return recovered
-        prompt_version = "architecture-v12" if is_architecture else "synthetic-data-v12"
+        prompt_version = "architecture-v13" if is_architecture else "synthetic-data-v13"
         profiles = BuildConfig().AIAE_BUILD_PROFILES if is_architecture else []
         profile = planned_profile(profiles)
         instruction = load_agent_prompt(spec.prompt)
@@ -183,6 +191,17 @@ class DeliveryStageService:
         approved_inputs = (
             evidence.source,
             *(item.source for item in evidence.additional),
+        )
+        architecture_sources = approved_inputs
+        requirement_ids = (
+            set(
+                re.findall(
+                    r"(?m)^#{1,6}[ \t]+(REQ-[0-9]{3,})(?=[ \t:·]|$)",
+                    str(evidence.source.content),
+                )
+            )
+            if is_architecture
+            else set()
         )
         generation_inputs = (
             approved_inputs
@@ -232,7 +251,7 @@ class DeliveryStageService:
                     for source in generation_inputs
                     if source.category == "test_case_baseline"
                 ),
-                prompt_version="synthetic-data-review-v9",
+                prompt_version="synthetic-data-review-v10",
             )
             if not is_architecture and uploaded is None
             else None
@@ -242,22 +261,19 @@ class DeliveryStageService:
         database_totals = {}
         data_model = None
         fixture_schema = None
+        fixture_review_sources: tuple[AISource, ...] = ()
         usage = []
 
         def validate(output: ArchitectureDesign | SyntheticDataset) -> None:
             """Enforce schema identities and constraints before persisting output."""
+            nonlocal fixture_review_sources
             if is_architecture:
                 validate_architecture(
                     output,
-                    set(
-                        re.findall(
-                            r"(?m)^#{1,6}[ \t]+(REQ-[0-9]{3,})(?=[ \t:·]|$)",
-                            evidence.source.content,
-                        )
-                    ),
+                    requirement_ids,
                     {
                         str(item.artifact_id): item.content
-                        for item in approved_inputs
+                        for item in architecture_sources
                         if isinstance(item.content, str)
                     },
                     require_deployment=True,
@@ -265,6 +281,10 @@ class DeliveryStageService:
             else:
                 assert data_model is not None
                 if uploaded is None:
+                    restore_explicit_fixture_inputs(output, expected_cases)
+                    reconcile_isolated_fixture_counts(
+                        output, expected_cases, database_totals
+                    )
                     include_isolated_fixture_parents(output, data_model)
                 report = validate_dataset(output, data_model)
                 if not report["ok"]:
@@ -273,9 +293,48 @@ class DeliveryStageService:
                     validate_fixture_coverage(
                         output, expected_cases, approved_totals=database_totals
                     )
+                    assert fixture_schema is not None
+                    fixture_review_sources = (fixture_schema,)
+                    warnings = fixture_link_warnings(output, data_model)
+                    if warnings:
+                        report = json.dumps(
+                            {"count": len(warnings), "warnings": warnings[:30]}
+                        )
+                        fixture_review_sources += (
+                            AISource(
+                                artifact_id=uuid5(NAMESPACE_URL, report),
+                                display_name="fixture-link-evidence.json",
+                                category="fixture_link_evidence",
+                                media_type="application/json",
+                                content=report,
+                            ),
+                        )
 
         try:
-            if not is_architecture:
+            if is_architecture:
+                assert provider is not None
+                original = await approved_source_documents(
+                    session,
+                    principal,
+                    system_id,
+                    evidence,
+                    provider,
+                    storage,
+                    progress,
+                    stage=stage,
+                )
+                if original is not None:
+                    architecture_sources = (*approved_inputs, *original.sources)
+                    request = replace(
+                        request, sources=(*request.sources, *original.sources)
+                    )
+                    evidence = replace(
+                        evidence,
+                        classification=ArtifactClassification.most_restrictive(
+                            evidence.classification, original.classification
+                        ),
+                    )
+            else:
                 design = next(
                     source
                     for source in approved_inputs
@@ -285,6 +344,31 @@ class DeliveryStageService:
                     design.content
                 )
             if dataset_review is not None:
+                assert provider is not None
+                original = await approved_source_documents(
+                    session,
+                    principal,
+                    system_id,
+                    evidence,
+                    provider,
+                    storage,
+                    progress,
+                    stage=stage,
+                )
+                if original is not None:
+                    request = replace(
+                        request, sources=(*request.sources, *original.sources)
+                    )
+                    dataset_review = replace(
+                        dataset_review,
+                        sources=(*dataset_review.sources, *original.sources),
+                    )
+                    evidence = replace(
+                        evidence,
+                        classification=ArtifactClassification.most_restrictive(
+                            evidence.classification, original.classification
+                        ),
+                    )
                 baseline = dataset_review.sources[0]
                 baseline_text = str(baseline.content)
                 try:
@@ -311,7 +395,8 @@ class DeliveryStageService:
                         ),
                     )
                     dataset_review = replace(
-                        dataset_review, sources=(fixture_baseline,)
+                        dataset_review,
+                        sources=(fixture_baseline, *dataset_review.sources[1:]),
                     )
                 assert data_model is not None
                 fixture_schema = replace(
@@ -398,10 +483,21 @@ class DeliveryStageService:
                         evidence.generation_messages if is_architecture else None
                     ),
                     review_request=dataset_review,
-                    review_sources=(lambda: (fixture_schema,))
+                    review_sources=(lambda: fixture_review_sources)
                     if fixture_schema is not None
                     else None,
-                    required_coverage_ids=set(expected_cases),
+                    required_coverage_ids=requirement_ids
+                    if is_architecture
+                    else set(expected_cases),
+                    recheck_rejected=(
+                        lambda detail: (
+                            "needs a stored row or a concrete execution input."
+                            in detail
+                            or "Missing fixture dispositions for " in detail
+                        )
+                    )
+                    if dataset_review is not None
+                    else None,
                     reserve_review_repair=dataset_review is not None,
                     format_repair_feedback=format_fixture_feedback
                     if dataset_review is not None

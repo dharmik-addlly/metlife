@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from core.v1.integrations.github.client import GitHubUnavailableError
 from core.v1.services.build.schemas import BuildProject
 from core.v1.services.build.validation import files_hash, validate_files
 from core.v1.services.code_change.repository_utils import git_bytes
@@ -103,6 +104,8 @@ async def publish_snapshot(
                 )
                 return value.decode().strip()
             except ConflictError as error:
+                if isinstance(error.__cause__, TimeoutError):
+                    raise GitHubUnavailableError(reason="timeout") from error
                 # Git may echo a credential helper or remote failure. Never forward it.
                 raise ConflictError(
                     "Git delivery failed; verify repository access and retry."

@@ -5,7 +5,9 @@ then creates concise Markdown while preserving the provider output as canonical 
 """
 
 import json
+import logging
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -16,9 +18,14 @@ from core.v1.services.data_design.schemas import (
     DataFlowDesign,
     DataSourceCatalog,
     EntityRelationshipDesign,
+    FieldMapping,
     MappingFeasibilityDesign,
+    TargetEntity,
+    UnmappedSourceField,
 )
 from utils.v1.errors import ProviderUnavailableError
+
+logger = logging.getLogger(__name__)
 
 _MERMAID_LABEL_ESCAPES = str.maketrans(
     {character: f"#{ord(character)};" for character in '"%#\\`|<>'}
@@ -51,7 +58,7 @@ class DataDesignRenderer:
         value = DataSourceCatalog.model_validate(output)
         for profile_source in profiles:
             profile = json.loads(profile_source.content)
-            for sheet in profile["worksheets"]:
+            for number, sheet in enumerate(profile["worksheets"], 1):
                 matching = [
                     source
                     for source in value.sources
@@ -70,10 +77,19 @@ class DataDesignRenderer:
                     for field in source.fields
                     if field.availability == "verified"
                 } - expected
-                if expected - present or extra_verified:
+                missing = expected - present
+                if missing or extra_verified:
+                    logger.warning(
+                        "Workbook column mismatch: artifact_id=%s worksheet_number=%d "
+                        "missing_columns=%d unobserved_verified_columns=%d",
+                        profile_source.artifact_id,
+                        number,
+                        len(missing),
+                        len(extra_verified),
+                    )
                     DataDesignRenderer._invalid(
                         f"Exact columns for {profile_source.display_name} / "
-                        f"{sheet['worksheet']}: missing={sorted(expected - present)}, "
+                        f"{sheet['worksheet']}: missing={sorted(missing)}, "
                         f"unobserved verified={sorted(extra_verified)}. "
                         "Keep each worksheet in its own source "
                         "with the exact object_name "
@@ -235,6 +251,105 @@ class DataDesignRenderer:
         return DataDesignRenderer._finish(value, lines)
 
     @staticmethod
+    def mapping_fields(
+        entities: list[TargetEntity],
+        mappings: list[FieldMapping],
+        unmapped_fields: list[UnmappedSourceField],
+        source_fields: dict[str, set[str]],
+        requirement_ids: set[str],
+    ) -> None:
+        """Validate one field group or the complete set against its exact scope."""
+        targets = {
+            entity.entity_id: {f.name for f in entity.fields} for entity in entities
+        }
+        DataDesignRenderer._unique([item.entity_id for item in entities], "entity")
+        DataDesignRenderer._unique([item.mapping_id for item in mappings], "mapping")
+        issues = []
+        copies = defaultdict(set)
+        for item in mappings:
+            prefix, _, field = item.source_field.rpartition(".")
+            if field.casefold() in {"password", "passwd", "password_hash"} and (
+                item.target_field.casefold()
+                in {"email", "email_address", "user_id", "username"}
+            ):
+                issues.append(
+                    f"{item.mapping_id}: {item.source_field} cannot populate "
+                    f"{item.target_entity_id}.{item.target_field}. Use a separate "
+                    "credential verification input and never store a plaintext secret."
+                )
+            # A direct copy has one input within a record. Conditional fallbacks
+            # and derived values still need semantic review.
+            rule = item.transformation.casefold()
+            if rule.startswith("copy ") and not re.search(
+                r"\b(if|when|unless|otherwise|fallback|combine|append)\b", rule
+            ):
+                key = (item.source_id, prefix, item.target_entity_id, item.target_field)
+                copies[key].add(item.source_field)
+            if item.source_field not in source_fields.get(item.source_id, set()):
+                issues.append(
+                    f"{item.mapping_id}: unknown source field "
+                    f"{item.source_id}.{item.source_field} in this scope."
+                )
+            if item.target_entity_id not in targets:
+                issues.append(
+                    f"{item.mapping_id}: unknown target entity {item.target_entity_id}."
+                )
+            elif item.target_field not in targets[item.target_entity_id]:
+                issues.append(
+                    f"{item.mapping_id}: unknown target field "
+                    f"{item.target_entity_id}.{item.target_field} for "
+                    f"{item.source_id}.{item.source_field}."
+                )
+            if unknown := set(item.requirement_ids) - requirement_ids:
+                issues.append(
+                    f"{item.mapping_id}: unknown requirement IDs {sorted(unknown)}."
+                )
+        for (source, _, entity, target), names in copies.items():
+            if len(names) > 1:
+                issues.append(
+                    f"{source} fields {sorted(names)} all copy into {entity}.{target}. "
+                    "Use distinct targets or explain the evidenced combination rule."
+                )
+        active = []
+        for item in unmapped_fields:
+            if re.search(
+                r"(?<!not )\b(?:managed by|mapped (?:to|via|by)|stored (?:in|by))"
+                r"\s+ENT-\d{3}\b",
+                item.reason,
+                re.IGNORECASE,
+            ):
+                active.append(f"{item.source_id}.{item.source_field}")
+            if item.source_field not in source_fields.get(item.source_id, set()):
+                issues.append(
+                    f"Unknown unmapped field {item.source_id}.{item.source_field} "
+                    "in this scope."
+                )
+        if active:
+            issues.append(
+                "Fields described as managed by a target entity need an explicit "
+                "mapping or an evidenced exclusion: " + ", ".join(active)
+            )
+        mapped = {(item.source_id, item.source_field) for item in mappings}
+        omitted = {(item.source_id, item.source_field) for item in unmapped_fields}
+        expected = {
+            (source, field)
+            for source, fields in source_fields.items()
+            for field in fields
+        }
+        if mapped & omitted:
+            issues.append(
+                f"Fields both mapped and excluded: {sorted(mapped & omitted)}"
+            )
+        if expected - mapped - omitted:
+            issues.append(
+                "Map or explicitly explain these source fields in unmapped_fields: "
+                + str(sorted(expected - mapped - omitted))
+            )
+
+        if issues:
+            DataDesignRenderer._invalid("\n".join(issues))
+
+    @staticmethod
     def mapping(
         output: BaseModel,
         source_fields: dict[str, set[str]],
@@ -245,58 +360,14 @@ class DataDesignRenderer:
         value = MappingFeasibilityDesign.model_validate(output)
         if not value.target_entities and not value.design_rationale.strip():
             DataDesignRenderer._invalid("Explain why no target entities are required.")
-        entity_ids = {item.entity_id for item in value.target_entities}
+        DataDesignRenderer.mapping_fields(
+            value.target_entities,
+            value.mappings,
+            value.unmapped_fields,
+            source_fields,
+            requirement_ids,
+        )
         mapping_ids = {item.mapping_id for item in value.mappings}
-        DataDesignRenderer._unique(
-            [item.entity_id for item in value.target_entities], "entity"
-        )
-        DataDesignRenderer._unique(
-            [item.mapping_id for item in value.mappings], "mapping"
-        )
-        for item in value.mappings:
-            DataDesignRenderer._subset({item.source_id}, set(source_fields), "source")
-            DataDesignRenderer._subset(
-                {item.source_field}, source_fields[item.source_id], "source field"
-            )
-            DataDesignRenderer._subset(
-                {item.target_entity_id}, entity_ids, "target entity"
-            )
-            target_fields = next(
-                entity.fields
-                for entity in value.target_entities
-                if entity.entity_id == item.target_entity_id
-            )
-            DataDesignRenderer._subset(
-                {item.target_field},
-                {field.name for field in target_fields},
-                "target field",
-            )
-            DataDesignRenderer._subset(
-                set(item.requirement_ids), requirement_ids, "requirement"
-            )
-        for item in value.unmapped_fields:
-            DataDesignRenderer._subset(
-                {item.source_id}, set(source_fields), "unmapped source"
-            )
-            DataDesignRenderer._subset(
-                {item.source_field}, source_fields[item.source_id], "unmapped field"
-            )
-        mapped = {(item.source_id, item.source_field) for item in value.mappings}
-        omitted = {
-            (item.source_id, item.source_field) for item in value.unmapped_fields
-        }
-        expected = {
-            (source, field)
-            for source, fields in source_fields.items()
-            for field in fields
-        }
-        if mapped & omitted:
-            DataDesignRenderer._invalid("A field cannot be both mapped and excluded.")
-        if expected - mapped - omitted:
-            DataDesignRenderer._invalid(
-                "Map or explicitly explain these source fields in unmapped_fields: "
-                + str(sorted(expected - mapped - omitted))
-            )
         covered = {item.requirement_id for item in value.feature_feasibility}
         if covered != requirement_ids:
             DataDesignRenderer._invalid(
@@ -307,7 +378,10 @@ class DataDesignRenderer:
         )
         issues = []
         for item in value.feature_feasibility:
-            DataDesignRenderer._subset(set(item.mapping_ids), mapping_ids, "mapping")
+            if unknown := set(item.mapping_ids) - mapping_ids:
+                issues.append(
+                    f"{item.requirement_id}: unknown mapping IDs {sorted(unknown)}."
+                )
             selected_mappings = [
                 mapping
                 for mapping in value.mappings
@@ -341,6 +415,11 @@ class DataDesignRenderer:
                 issues.append(
                     f"{item.requirement_id}: unknown data dependency cannot "
                     "be fully feasible."
+                )
+            if item.status == "fully_feasible" and item.additional_data_needed:
+                issues.append(
+                    f"{item.requirement_id} cannot be fully feasible while it still "
+                    "needs additional data or a business decision."
                 )
             if (
                 item.status == "fully_feasible"
@@ -725,13 +804,15 @@ class DataDesignRenderer:
                 DataDesignRenderer._invalid(
                     "A relationship with unknown maximum cardinality must be proposed."
                 )
-            if (
-                relation.status == "supported"
-                and relation.cardinality == "one_to_many"
-                and (relation.from_entity_id, relation.from_field)
-                not in unique_endpoints
-            ):
-                key_issues.append(f"{endpoints} requires a unique parent field.")
+            if relation.status == "supported" and relation.cardinality == "one_to_many":
+                parent_key = (relation.from_entity_id, relation.from_field)
+                if parent_key not in unique_endpoints:
+                    key_issues.append(f"{endpoints} requires a unique parent field.")
+                if (relation.to_entity_id, relation.to_field) in unique_endpoints:
+                    key_issues.append(
+                        f"{endpoints}: the child field cannot be unique on its own "
+                        "when the parent supports multiple child records."
+                    )
             if (
                 relation.status == "supported"
                 and relation.cardinality == "one_to_one"
@@ -744,9 +825,9 @@ class DataDesignRenderer:
         if key_issues:
             DataDesignRenderer._invalid(
                 "\n".join(key_issues)
-                + "\nUse an evidenced unique parent or correct the direction. When "
-                "uniqueness or a composite join remains unconfirmed, mark the link "
-                "proposed and explain its basis."
+                + "\nAlign the keys, direction, and cardinality with the evidence. "
+                "If uniqueness or a composite join remains unconfirmed, mark the "
+                "link proposed and explain its basis."
             )
         lines = ["# Entity Relationship Diagram", "", value.design_rationale, ""]
         if value.entities:

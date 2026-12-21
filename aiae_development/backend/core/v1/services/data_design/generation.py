@@ -36,6 +36,8 @@ from core.v1.services.data_design.evidence import (
     DataDesignEvidence,
     DataDesignEvidenceService,
 )
+from core.v1.services.data_design.mapping_batches import generate_mapping
+from core.v1.services.data_design.mapping_repair import MappingRepair
 from core.v1.services.data_design.persistence import DataDesignPersistence
 from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
@@ -44,9 +46,14 @@ from core.v1.services.data_design.rendering import (
 )
 from core.v1.services.data_design.schemas import (
     DataSourceCatalog,
+    DataSourceInventoryDraft,
     EntityRelationshipDesign,
 )
 from core.v1.services.data_design.source_inventory import DataDesignSourceInventory
+from core.v1.services.data_design.source_reconciliation import (
+    qualify_catalog_evidence,
+    reconcile_database_references,
+)
 from core.v1.services.data_design.specs import SPECS, DataDesignSpec
 from core.v1.services.data_design.tabular_evidence import prepare_workbooks
 from core.v1.services.lifecycle.evidence_queries import approved_requirement_items
@@ -58,6 +65,7 @@ from core.v1.services.lifecycle.generation_failures import (
     fail_provider,
     fail_staging,
 )
+from core.v1.services.requirements.baseline_contract import scenario_heading_ids
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from model.api.v1.auth import CurrentPrincipal
@@ -165,6 +173,7 @@ class DataDesignGenerationService:
                     provider,
                     storage,
                     purpose="data_design",
+                    preserve_workflow=step is DataDesignStep.FLOW,
                     progress=progress,
                     progress_stage=stage,
                 )
@@ -195,18 +204,25 @@ class DataDesignGenerationService:
             correlation_id=correlation_id,
         )
         requirement_ids: set[str] = set()
-        if step is not DataDesignStep.MODEL:
-            requirements = next(
-                item
-                for item in evidence.inputs
-                if item.source.category == "requirement_baseline"
+        scenario_ids: set[str] = set()
+        requirements = next(
+            item
+            for item in evidence.inputs
+            if item.source.category == "requirement_baseline"
+        )
+        items = approved_requirement_items(
+            evidence.system_version_id, requirements.artifact_id
+        )
+        if step is DataDesignStep.FLOW:
+            rows = await session.execute(
+                items.with_only_columns(WorkItem.item_key, WorkItem.acceptance_criteria)
             )
+            for key, criteria in rows:
+                requirement_ids.add(key)
+                scenario_ids.update(scenario_heading_ids(criteria or "", key))
+        else:
             requirement_ids.update(
-                await session.scalars(
-                    approved_requirement_items(
-                        evidence.system_version_id, requirements.artifact_id
-                    ).with_only_columns(WorkItem.item_key)
-                )
+                await session.scalars(items.with_only_columns(WorkItem.item_key))
             )
         await session.commit()
         request = AIRequest(
@@ -251,6 +267,7 @@ class DataDesignGenerationService:
                 tabular_profiles,
                 source_inventory,
                 progress,
+                scenario_ids=scenario_ids,
                 storage=storage,
                 correlation_id=correlation_id,
             )
@@ -309,6 +326,7 @@ class DataDesignGenerationService:
         source_inventory: AISource | None,
         progress: ProgressReporter | None,
         *,
+        scenario_ids: set[str] | None = None,
         storage: ArtifactStorage | None = None,
         correlation_id: UUID | None = None,
     ) -> tuple[AIResult, RenderedDataDesign]:
@@ -321,15 +339,28 @@ class DataDesignGenerationService:
             step="drafting",
             message=f"Creating {spec.progress_name}",
         )
+        reviewed_sources = (
+            DataSourceInventoryDraft.model_validate_json(
+                source_inventory.content
+            ).sources
+            if source_inventory is not None
+            else []
+        )
         generation_messages = request.messages
         review_request = request
         review_options = {}
+        if step in {DataDesignStep.MAPPING, DataDesignStep.FLOW, DataDesignStep.MODEL}:
+            # Require approved baseline IDs without making every raw source ID in scope.
+            review_options.update(
+                require_candidate_quotes=True,
+                enforce_source_inventory=False,
+                required_coverage_ids=requirement_ids | (scenario_ids or set()),
+            )
         if step is DataDesignStep.MAPPING:
             review_options["focus"] = render_prompt(
                 "data_design/generation_messages", "data_mapping_review_focus"
             )
         elif step is DataDesignStep.FLOW:
-            review_options["required_coverage_ids"] = requirement_ids
             review_options["focus"] = load_agent_prompt(
                 AgentPromptName.DATA_FLOW_REVIEWER
             )
@@ -337,7 +368,7 @@ class DataDesignGenerationService:
             review_options["focus"] = render_prompt(
                 "data_design/generation_messages", "data_model_review_focus"
             )
-        if step in {DataDesignStep.FLOW, DataDesignStep.MODEL}:
+        if step in {DataDesignStep.MAPPING, DataDesignStep.FLOW, DataDesignStep.MODEL}:
             review_options["include_generation_contract"] = False
             review_request = replace(
                 request,
@@ -395,14 +426,48 @@ class DataDesignGenerationService:
                     resume = None
                     await storage.delete(review_checkpoint)
                     saved = None
+        evidence_sources = (
+            *request.sources,
+            *(evidence.raw_context.sources if evidence.raw_context else ()),
+        )
+        prior_conflicts: dict[str, str] = {}
+        repair = None
         for attempt in range(_MAX_ATTEMPTS):
             missing_fields: set[str] = set()
             status_issue = ""
+            integrity_detail = None
             try:
-                result = (
-                    resume if resume is not None else await provider.generate(request)
-                )
+                if resume is not None:
+                    result = resume
+                elif step is DataDesignStep.MAPPING:
+                    result = await generate_mapping(
+                        provider,
+                        request,
+                        requirement_ids,
+                        progress,
+                        lambda output: DataDesignGenerationService._render(
+                            spec, output, evidence, requirement_ids
+                        ),
+                        evidence_sources,
+                        repair=repair,
+                    )
+                else:
+                    result = await provider.generate(request)
                 resume = None
+                if isinstance(result.output, DataSourceCatalog):
+                    sources = reconcile_database_references(
+                        result.output.sources, reviewed_sources
+                    )
+                    result = replace(
+                        result,
+                        output=result.output.model_copy(
+                            update={
+                                "sources": qualify_catalog_evidence(
+                                    sources, tabular_profiles
+                                )
+                            }
+                        ),
+                    )
                 if source_inventory is not None:
                     missing_fields, status_issue = (
                         DataDesignGenerationService._inventory_issues(
@@ -427,14 +492,7 @@ class DataDesignGenerationService:
                         )
                     DataDesignRenderer.reference_ids(
                         result.output,
-                        (
-                            *request.sources,
-                            *(
-                                evidence.raw_context.sources
-                                if evidence.raw_context
-                                else ()
-                            ),
-                        ),
+                        evidence_sources,
                     )
                     rendered = DataDesignGenerationService._render(
                         spec, result.output, evidence, requirement_ids
@@ -464,15 +522,10 @@ class DataDesignGenerationService:
                         storage=storage,
                         **review_options,
                     )
-                except QualityReviewError as exc:
+                except QualityReviewError:
                     if validation_error is not None:
-                        exc.detail = (
-                            "Integrity: "
-                            + getattr(
-                                validation_error, "detail", validation_error.message
-                            )
-                            + "\n"
-                            f"Quality: {exc.detail}"
+                        integrity_detail = getattr(
+                            validation_error, "detail", validation_error.message
                         )
                     raise
                 if validation_error is not None:
@@ -537,11 +590,40 @@ class DataDesignGenerationService:
                 if status_issue:
                     correction += f" {status_issue}"
                 if detail := getattr(exc, "detail", None):
+                    if integrity_detail is not None:
+                        detail = f"Integrity: {integrity_detail}\nQuality: {detail}"
                     correction += render_prompt(
                         "data_design/generation_messages",
                         "retry_validation_issue",
                         detail=detail,
                     )
+                if prior_conflicts:
+                    correction += render_prompt(
+                        "data_design/generation_messages",
+                        "prior_catalog_conflicts",
+                        conflicts=json.dumps(prior_conflicts, ensure_ascii=False),
+                    )
+                if step is DataDesignStep.SOURCES and isinstance(
+                    exc, QualityReviewError
+                ):
+                    # Earlier source IDs and array positions may now point to
+                    # different rows. Retain the decision, not the old location.
+                    for check in exc.review.decision_checks:
+                        if check.status == "conflict":
+                            prior_conflicts[check.pending_decision] = check.explanation
+                if (
+                    step is DataDesignStep.MAPPING
+                    and gemini_config.AIAE_MAPPING_SCOPED_REPAIR_ENABLED
+                    and repair is None
+                    and isinstance(exc, QualityReviewError)
+                    and result is not None
+                ):
+                    repair = MappingRepair.from_findings(
+                        result.output, exc.review.findings
+                    )
+                else:
+                    # A failed partial correction may require a different target plan.
+                    repair = None
                 request = replace(
                     request,
                     thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,

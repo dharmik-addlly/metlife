@@ -5,6 +5,7 @@ before their required capabilities exist in the task's dependency scope.
 """
 
 import json
+import re
 from dataclasses import replace
 from graphlib import CycleError, TopologicalSorter
 from uuid import NAMESPACE_URL, uuid5
@@ -37,6 +38,7 @@ TEST_PLACEMENT_FEEDBACK = (
     "or repair the dependency graph. Preserve its business assertions."
 )
 UNMAPPED_TEST_NOTE = " · Approved acceptance test has no supported task mapping. "
+_EXPECTED_RESULT = re.compile(r"(?ms)^- \*\*Expected result:\*\*\s*(.*?)(?=^- \*\*|\Z)")
 
 
 def _missing_task_test_note(task_id: str) -> str:
@@ -47,7 +49,13 @@ def _missing_task_test_note(task_id: str) -> str:
     )
 
 
-def validate_prerequisites(value: TestPrerequisites, plan: TaskPlan, text: str) -> None:
+def validate_prerequisites(
+    value: TestPrerequisites,
+    plan: TaskPlan,
+    text: str,
+    *,
+    require_outcome_quote: bool = False,
+) -> None:
     """Reject missing cases, invented task IDs and cross-case or fabricated quotes."""
     sections = case_sections(text)
     keys = [c.test_id for c in value.cases]
@@ -67,12 +75,24 @@ def validate_prerequisites(value: TestPrerequisites, plan: TaskPlan, text: str) 
             or not set(case.required_task_ids) <= tasks
         ):
             invalid(case.test_id + ": prerequisite tasks must be unique supplied IDs.")
-        if not case.test_quote.strip() or " ".join(
-            case.test_quote.split()
-        ) not in " ".join(sections[case.test_id].split()):
+        section = sections[case.test_id]
+        quote = " ".join(case.test_quote.split())
+        if not quote or quote not in " ".join(section.split()):
             invalid(
                 case.test_id
                 + ": quote the prerequisite from this case's original text."
+            )
+        if (
+            require_outcome_quote
+            and case.status == "mapped"
+            and (expected := _EXPECTED_RESULT.search(section))
+            and expected[1].strip()
+            and quote not in " ".join(expected[1].split())
+        ):
+            invalid(
+                f"{case.test_id}: cite an exact clause from the Expected result. "
+                "Explain which task implements each asserted effect and which tasks "
+                "supply the prerequisites."
             )
 
 
@@ -363,7 +383,12 @@ async def audit_test_dependencies(
         sources=tuple(
             s
             for s in request.sources
-            if s.category in {"requirement_baseline", "test_case_baseline"}
+            if s.category
+            in {
+                "requirement_baseline",
+                "test_case_baseline",
+                "planning_fixture_checks",
+            }
         )
         + (
             AISource(
@@ -375,14 +400,16 @@ async def audit_test_dependencies(
             ),
         ),
         response_schema=TestPrerequisites,
-        prompt_version=request.prompt_version + "-test-prerequisites-v2",
+        prompt_version=request.prompt_version + "-test-prerequisites-v3",
         model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
         thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
     )
     return await reviewed_draft(
         provider,
         audit_request,
-        lambda v: validate_prerequisites(v, plan, text),
+        lambda v: validate_prerequisites(
+            v, plan, text, require_outcome_quote=review_with_plan
+        ),
         None
         if review_with_plan
         else (

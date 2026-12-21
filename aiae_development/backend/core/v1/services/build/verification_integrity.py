@@ -505,6 +505,56 @@ def missing_browser_reloads(
     return issues
 
 
+def reject_swallowed_http_setup(files: list[ProjectFile]) -> None:
+    """Keep the original HTTP failure visible when test setup cannot finish."""
+
+    def masks_failure(statement: ast.stmt) -> bool:
+        if isinstance(statement, (ast.Pass, ast.Continue)):
+            return True
+        if not isinstance(statement, ast.Assign):
+            return False
+        value = statement.value
+        return (
+            isinstance(value, (ast.List, ast.Tuple))
+            and not value.elts
+            or isinstance(value, ast.Dict)
+            and not value.keys
+        )
+
+    for file in files:
+        if not file.path.endswith(".py"):
+            continue
+        for node in ast.walk(ast.parse(file.content, filename=file.path)):
+            if not isinstance(node, ast.Try):
+                continue
+            calls_urlopen = any(
+                isinstance(part, ast.Call)
+                and (
+                    isinstance(part.func, ast.Attribute)
+                    and part.func.attr == "urlopen"
+                    or isinstance(part.func, ast.Name)
+                    and part.func.id == "urlopen"
+                )
+                for statement in node.body
+                for part in ast.walk(statement)
+            )
+            if not calls_urlopen:
+                continue
+            for handler in node.handlers:
+                broad = handler.type is None or (
+                    isinstance(handler.type, ast.Name)
+                    and handler.type.id in {"Exception", "BaseException"}
+                )
+                if broad and all(
+                    masks_failure(statement) for statement in handler.body
+                ):
+                    raise ValueError(
+                        f"{file.path}:{handler.lineno}: HTTP test setup swallows "
+                        "request failures. Let the exception surface or fail with "
+                        "the endpoint and response status. Verify the setup outcome."
+                    )
+
+
 def reject_placeholder_assertions(
     files: list[ProjectFile], *, test_prefix: str = "test"
 ) -> None:

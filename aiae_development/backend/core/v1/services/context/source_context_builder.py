@@ -120,6 +120,7 @@ class SourceContextBuilder:
         large_corpus: bool = False,
         defer_content: bool = False,
         include_message_sources: bool = True,
+        skip_ineligible_sources: bool = False,
         progress: ProgressReporter | None = None,
         progress_stage: str = "context",
     ) -> SourceContext:
@@ -165,7 +166,7 @@ class SourceContextBuilder:
             snapshots,
             storage,
             version_id,
-            explicitly_selected=selected_ids,
+            explicitly_selected=set() if skip_ineligible_sources else selected_ids,
             large_corpus=large_corpus,
             defer_content=defer_content,
             progress=progress,

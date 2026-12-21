@@ -61,9 +61,22 @@ _LEGACY_RUN_REPLY = "I already started that change. Its status is shown above."
 _QUESTION = re.compile(
     r"^(?:what|why|when|where|who|how|does|is|are|should|would|could it)\b", re.I
 )
+_REDRAW_VERB = r"re-?(?:create|generate|draw)"
+_REDRAW_REQUEST = re.compile(
+    r"^(?:(?:hey|hi|hello),?\s+)?(?:(?:can|could|would) you\s+)?"
+    rf"(?:please\s+)?{_REDRAW_VERB}\b",
+    re.I,
+)
+_FLOW_TARGET = re.compile(r"\s+(?:the\s+)?(?:actual\s+)?data[ -]?flow\b", re.I)
+_KEEP_REQUIREMENTS = re.compile(
+    r"\b(?:do not|don['’]t)\s+(?:change|update|edit|revise|touch)\s+"
+    r"(?:the\s+)?approved\s+(?:business\s+)?requirements(?=\s*(?:[.!?;]|$))",
+    re.I,
+)
 _SUPPRESS = re.compile(
     r"\b(?:do not|don['’]t|never)\s+"
-    r"(?:save|apply|execute|update|change|edit|revise|set|remove|add|replace|touch)"
+    rf"(?:save|apply|execute|update|change|edit|revise|set|remove|add|replace|touch|{_REDRAW_VERB})"
+    r"|\b(?:chat only|here only|only (?:in (?:the )?chat|here))\b"
     r"|\b(?:hypothetical|what if|only explain|just show|just explain|example of)\b",
     re.I,
 )
@@ -94,15 +107,22 @@ def confirms_change(text: str) -> bool:
     return bool(_CONFIRM.fullmatch(text.strip()))
 
 
+def is_redraw_request(text: str) -> bool:
+    """Recognize a redraw command even when the request also mentions versions."""
+    return bool(_REDRAW_REQUEST.match(text.lstrip()))
+
+
 def may_request_change(text: str) -> bool:
     """Never mutate the project for questions, examples, or explicit opt-outs."""
     text = text.strip()
-    if text.startswith(('"', "'", "“", "‘", "`", ">")):
+    redraw = _REDRAW_REQUEST.match(text)
+    if redraw and _FLOW_TARGET.match(text, redraw.end()):
+        # A restriction on the inputs is compatible with revising the diagram.
+        text = _KEEP_REQUIREMENTS.sub("", text)
+    if text.startswith(('"', "'", "“", "‘", "`", ">")) or _SUPPRESS.search(text):
         return False
     return confirms_change(text) or bool(
-        not _QUESTION.match(text)
-        and not _SUPPRESS.search(text)
-        and _CHANGE.search(text)
+        redraw or (not _QUESTION.match(text) and _CHANGE.search(text))
     )
 
 
@@ -227,6 +247,14 @@ async def queue_chat_change(
             stage_change.artifact_id,
             stage_change.change,
         )
+        if kind == "data_flow_design" and is_redraw_request(human_turn.body):
+            # Keep the user's exact instructions and any resolved discussion references.
+            instructions = human_turn.body.strip()
+            change = (
+                instructions
+                if change in instructions
+                else f"{instructions}\n\n{change}"
+            )
     else:
         raise ConflictError("Name the requirement or deliverable you want to change.")
     feedback_id = uuid5(NAMESPACE_URL, f"aiae:chat-change:{human_turn.id}")
@@ -256,6 +284,8 @@ async def queue_chat_change(
             )
         elif retry_run.action == "refresh_context":
             feedback_id = UUID(retry_run.request_payload["feedback_id"])
+        elif kind == "data_flow_design" and retry_run.action == "decide_data_design":
+            change = retry_run.request_payload["comment"]
 
     if kind in _DATA_STEPS or kind in _REVIEW_ACTIONS:
         if scope.system.current_stage != deliverable_stage(kind):

@@ -8,6 +8,7 @@ Ambiguous sheets remain full source evidence. Profiles are scoped to immutable u
 import asyncio
 import hashlib
 import json
+import re
 from collections import Counter
 from dataclasses import replace
 from datetime import date, datetime, time
@@ -170,6 +171,23 @@ def _profile(data: bytes, layout: WorkbookLayout) -> dict | None:
         workbook.close()
 
 
+def _has_test_cases(filename: str, profile: dict) -> bool:
+    """Recognize test documentation even when every sheet is rectangular."""
+    for sheet in profile["worksheets"]:
+        columns = {
+            " ".join(column["name"].casefold().replace("_", " ").split())
+            for column in sheet["columns"]
+        }
+        if not {"expected result", "actual result"} <= columns:
+            continue
+        if columns & {"test case", "test case id", "test scenario", "test steps"}:
+            return True
+        title = f"{filename} {sheet['worksheet']}".casefold().replace("_", " ")
+        if "scenario" in columns and re.search(r"\b(?:uat|tests?|testing)\b", title):
+            return True
+    return False
+
+
 async def prepare_workbooks(
     context: SourceContext,
     session: AsyncSession,
@@ -184,7 +202,7 @@ async def prepare_workbooks(
             _LAYOUT_PROMPT
             + gemini_config.GEMINI_MODEL
             + gemini_config.GEMINI_THINKING_LEVEL
-            + ":profile-v1"
+            + ":profile-v2"
         ).encode()
     ).hexdigest()
     for source in context.sources:
@@ -192,9 +210,13 @@ async def prepare_workbooks(
             prepared.append(source)
             continue
         identity = identities[source.artifact_id]
+        # Both the upload category and the filename inform layout classification.
+        layout_key = hashlib.sha256(
+            json.dumps((version, source.category, source.display_name)).encode()
+        ).hexdigest()
         key = (
             f"evidence/{source.artifact_id}/"
-            f"{identity.checksum_sha256}-{version}.table.json"
+            f"{identity.checksum_sha256}-{layout_key}.table.json"
         )
         cached = await read_json(storage, key, 25_000_000)
         if (
@@ -234,7 +256,7 @@ async def prepare_workbooks(
                     ),
                     response_schema=WorkbookLayout,
                     model=gemini_config.GEMINI_MODEL,
-                    prompt_version="workbook-layout-v1",
+                    prompt_version="workbook-layout-v2",
                     thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
                 )
             )
@@ -251,6 +273,14 @@ async def prepare_workbooks(
                     ).hexdigest(),
                 },
             )
+        # Apply this after cache lookup too. A layout identifies header rows,
+        # while test plans need their original cases, settings and outcomes.
+        if (
+            profile is not None
+            and source.category != "data_sample"
+            and _has_test_cases(source.display_name, profile)
+        ):
+            profile = None
         prepared.append(
             replace(
                 source,

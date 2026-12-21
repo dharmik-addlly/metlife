@@ -82,6 +82,7 @@ class QualityReviewError(ProviderUnavailableError):
             "provider_invalid_response",
             message=f"The generated content did not pass the evidence checks{scope}.",
         )
+        self.review = review
         self.detail = review.model_dump_json()
         self.item_reviews: dict[str, ScopedRepairReview] = {}
 
@@ -273,20 +274,22 @@ _NEED_ID = re.compile(r"\b[A-Z][A-Z0-9_]*-[0-9]+\b")
 COVERAGE_ID = re.compile(r"^\s*(?:\*\*|`)?([\w-]+)(?=[\s:`*]|$)")
 
 
-def source_need_inventory(sources: tuple[AISource, ...]) -> dict[str, str]:
-    """Retain explicit Markdown need IDs; never infer business scope from code."""
+def source_need_inventory(
+    sources: tuple[AISource, ...], *, include_context_tables: bool = False
+) -> dict[str, str]:
+    """Find explicit needs, including extracted acceptance tables for Context."""
     inventory = {}
     for source in sources:
         if not isinstance(source.content, str):
             continue
-        in_table = False
+        table_separator = None
         fence = None
         for line in source.content.splitlines():
             stripped = line.strip()
             if stripped.startswith(("```", "~~~")):
                 marker = stripped[:3]
                 fence = None if fence == marker else marker if fence is None else fence
-                in_table = False
+                table_separator = None
                 continue
             if fence:
                 continue
@@ -298,21 +301,45 @@ def source_need_inventory(sources: tuple[AISource, ...]) -> dict[str, str]:
                 )
                 if match:
                     inventory.setdefault(match.group(), line)
-            cells = [cell.strip().strip("`") for cell in stripped.strip("|").split("|")]
-            if len(cells) < 2 or "|" not in stripped:
-                in_table = False
+            separator = (
+                "\t"
+                if include_context_tables
+                and "\t" in stripped
+                and (table_separator == "\t" or "|" not in stripped)
+                else "|"
+            )
+            cells = [
+                cell.strip().strip("`") for cell in stripped.strip("|").split(separator)
+            ]
+            if len(cells) < 2 or separator not in stripped:
+                table_separator = None
                 continue
-            if cells[0].casefold() in {
+            id_heading, need_heading = (
+                " ".join(cell.casefold().split()) for cell in cells[:2]
+            )
+            ordinary_id_header = id_heading in {
                 "id",
                 "requirement id",
                 "capability id",
                 "need id",
-            }:
-                in_table = any(
-                    word in cells[1].casefold()
+            }
+            acceptance_id_header = include_context_tables and id_heading in {
+                "acceptance criterion id",
+                "acceptance criteria id",
+            }
+            if ordinary_id_header or acceptance_id_header:
+                is_need_table = any(
+                    word in need_heading
                     for word in ("requirement", "capability", "need", "outcome")
                 )
-            elif in_table and _NEED_ID.fullmatch(cells[0]):
+                is_acceptance_table = include_context_tables and need_heading in {
+                    "acceptance criterion",
+                    "acceptance criteria",
+                }
+                table_separator = (
+                    separator if is_need_table or is_acceptance_table else None
+                )
+            elif table_separator == separator and _NEED_ID.fullmatch(cells[0]):
                 inventory.setdefault(cells[0], line)
     return inventory
 
@@ -382,7 +409,10 @@ async def review_artifact(
     started = perf_counter()
     candidate = output.model_dump_json()
     inventory = (
-        source_need_inventory(request.sources)
+        source_need_inventory(
+            request.sources,
+            include_context_tables=isinstance(output, ContextPackageOutput),
+        )
         if require_candidate_quotes and enforce_source_inventory
         else {}
     )

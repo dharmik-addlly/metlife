@@ -737,7 +737,8 @@ class ClarificationService:
         included: list[ClarificationQuestionOutput] = []
         seen_questions = set(answered_questions)
         seen_topics = set()
-        for question in questions:
+        # A duplicate optional suggestion must not suppress a required decision.
+        for question in sorted(questions, key=lambda item: not item.required):
             topic = question.topic.casefold()
             key = question_key(question.question)
             if (

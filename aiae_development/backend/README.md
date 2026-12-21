@@ -20,11 +20,20 @@ cd aiae_development/backend
 cp .env.sample .env
 # Set POSTGRES_PASSWORD in .env to your local PostgreSQL password.
 uv sync --locked
-uv run uvicorn fastapi_application:application --env-file .env --reload --host 127.0.0.1 --port 8000
+uv run uvicorn fastapi_application:application --env-file .env --reload --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 5
 ```
 
 Run Uvicorn from the backend directory because the current imports are relative
 to that directory. Stop the server with `Ctrl+C`.
+
+Keep `--timeout-graceful-shutdown 5` when using your own launch command. Open
+notification and build event streams can otherwise keep the old server waiting
+indefinitely during a reload. The reloader stops accepting requests while it
+waits, so status requests queue and eventually time out. The five-second bound
+lets the old streams close so a replacement server can start; browser event
+streams reconnect and replay saved build progress. Durable builds continue in
+the separate agent worker. Apply this setting once by restarting the API with
+the command above; the worker does not need to be restarted.
 
 ### Run the agent worker
 
@@ -225,6 +234,22 @@ Prototype in `solution_design`, and Build. Planning approval advances to Prototy
 prototype approval advances to `build`. Lead journeys, timers,
 dormant-lead workers, deployment, and production monitoring remain outside the
 current implementation.
+
+## Field mapping retries
+
+For catalogs with more than 64 fields, the worker generates one target design
+and maps groups of up to 64 fields in parallel. When all blocking findings
+identify specific mapping rows or exclusions, the worker can retry just those
+inputs. It retains the other bindings, recalculates feasibility and sends the
+complete design through validation and quality review. A feasibility-only
+correction reuses the existing bindings. Ambiguous findings, changes to the
+target design and a failed partial correction trigger full generation on the
+next available attempt.
+
+This optimization defaults to enabled in development and disabled elsewhere.
+To restore full regeneration after review, set
+`AIAE_MAPPING_SCOPED_REPAIR_ENABLED=false` and restart the worker. The flag
+does not change approval requirements or previously saved artifacts.
 
 ## Implementation Planning
 

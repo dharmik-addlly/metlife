@@ -4,6 +4,7 @@ Each bounded experiment runs the original acceptance suite against a disposable
 mutant. Only an actual mapped assertion failure demonstrates fault sensitivity.
 """
 
+import ast
 import hashlib
 import json
 from collections import Counter
@@ -23,9 +24,14 @@ from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIR
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.editing import FileEdit, ProjectRepair, apply_repair
 from core.v1.services.build.model_generation import generate_checked
+from core.v1.services.build.native_contract import (
+    cited_developer_test_names,
+    profile_hash,
+)
 from core.v1.services.build.runner import DockerBuildRunner
 from core.v1.services.build.schemas import (
     BuildBundle,
+    BuildCheck,
     BuildDiagnosis,
     BuildModel,
     BuildProject,
@@ -36,6 +42,7 @@ from core.v1.services.build.schemas import (
 from core.v1.services.build.validation import executor_identity, files_hash
 from core.v1.services.build.verification_integrity import verification_case_citations
 from core.v1.services.requirements.case_baseline import case_sections
+from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
 
 
@@ -67,6 +74,19 @@ def mutation_path(path: str) -> bool:
     )
 
 
+def _complete_probe(check: BuildCheck, expected_ids: set[str]) -> bool:
+    """Only interpret a fault when every selected case produced usable evidence."""
+    return (
+        check.purpose == "negative_control"
+        and bool(expected_ids)
+        and set(check.executed_test_ids or ()) == expected_ids
+        and check.tests_run >= len(expected_ids)
+        and not (check.timed_out or check.errors or check.skipped)
+        # A runner error can leave assertion failures in a partial report.
+        and check.exit_code == (1 if check.failures else 0)
+    )
+
+
 def surviving_controls(bundle: BuildBundle | None) -> list[VerificationExperiment]:
     """Bind a measured survivor to the exact baseline, protected files and runner."""
     if bundle is None or bundle.status != "checks_failed":
@@ -90,15 +110,8 @@ def surviving_controls(bundle: BuildBundle | None) -> list[VerificationExperimen
             or item.control_reviews[-1].verdict != "coverage_gap"
             or not item.trials
             or item.trials[-1] != trial
-            or trial.purpose != "negative_control"
+            or not _complete_probe(trial, set(item.expected_test_ids))
             or trial.exit_code != 0
-            or trial.timed_out
-            or trial.errors
-            or trial.failures
-            or trial.skipped
-            or not trial.tests_run
-            or not item.expected_test_ids
-            or set(trial.executed_test_ids or ()) != set(item.expected_test_ids)
             or not files
             or len(files) != len(paths)
             or files_hash(files) != trial.verification_sha256
@@ -132,7 +145,9 @@ def control_diagnosis(
     ids = {key for item in controls for key in item.expected_test_ids}
     cited = verification_case_citations(suite, ids)
     if set(cited) != ids or any(
-        not item.control_reviews
+        not _complete_probe(item.check, set(item.expected_test_ids))
+        or item.check.failures
+        or not item.control_reviews
         or item.control_reviews[-1].verdict != "coverage_gap"
         or set(item.control_reviews[-1].case_quotes) != set(item.expected_test_ids)
         for item in controls
@@ -157,6 +172,117 @@ def control_diagnosis(
     )
 
 
+def strengthen_developer_test(
+    project: BuildProject,
+    suite: VerificationSuite,
+    baseline: BuildCheck,
+    controls: list[VerificationExperiment],
+    profile: BuildRuntimeProfile,
+    protected_paths: frozenset[str],
+) -> BuildProject | None:
+    """Try one strict comparison in the developer test cited by the missed case."""
+    ids = {key for item in controls for key in item.expected_test_ids}
+    cited = verification_case_citations(suite, ids)
+    if (
+        not profile.acceptance_server
+        or not baseline.passed
+        or baseline.project_sha256 != files_hash(project.files)
+        or baseline.verification_sha256 != files_hash(suite.files)
+        or control_diagnosis(suite, controls) is None
+    ):
+        return None
+    names = cited_developer_test_names(
+        baseline.test_reports,
+        profile.developer_reports,
+        [body for _, body in cited.values()],
+    )
+    if len(names) != 1:
+        return None
+    [name] = names
+    edits = []
+    matched = False
+    for file in project.files:
+        if (
+            file.path in protected_paths
+            or not file.path.endswith(".py")
+            or name not in file.content
+            or not any(
+                PurePosixPath(file.path).match(pattern)
+                for pattern in profile.developer_test_globs
+            )
+        ):
+            continue
+        try:
+            functions = ast.parse(file.content).body
+        except SyntaxError:
+            return None
+        for test in functions:
+            if (
+                not isinstance(test, (ast.FunctionDef, ast.AsyncFunctionDef))
+                or test.name != name
+            ):
+                continue
+            if matched:
+                return None
+            matched = True
+            for node in ast.walk(test):
+                if not isinstance(node, ast.Assert) or not isinstance(
+                    node.test, ast.Compare
+                ):
+                    continue
+                ops = node.test.ops
+                if len(ops) != 1 or not isinstance(ops[0], (ast.GtE, ast.LtE)):
+                    continue
+                operator = ">=" if isinstance(ops[0], ast.GtE) else "<="
+                old = ast.get_source_segment(file.content, node.test)
+                left_text = ast.get_source_segment(file.content, node.test.left)
+                right_text = ast.get_source_segment(
+                    file.content, node.test.comparators[0]
+                )
+                if not old or not left_text or not right_text:
+                    continue
+                between = old[len(left_text) : -len(right_text)]
+                if between.strip() == operator and file.content.count(old) == 1:
+                    new = (
+                        left_text + between.replace(operator, operator[0]) + right_text
+                    )
+                    edits.append(FileEdit(path=file.path, old_text=old, new_text=new))
+    if len(edits) == 1:
+        return apply_repair(project, ProjectRepair(edits=edits))
+    return None
+
+
+def _saved_probe(
+    root: Path,
+    mutant: BuildProject,
+    suite: VerificationSuite,
+    runner: DockerBuildRunner,
+) -> BuildCheck | None:
+    """Reuse a measured trial only when its source, case selection and runner match."""
+    source_sha = files_hash(mutant.files)
+    suite_sha = files_hash(suite.files)
+    executor = executor_identity()
+    profile = getattr(runner, "profile", None)
+    runtime_sha = profile_hash(profile) if profile else None
+    case_ids = {case.test_id for case in suite.cases}
+    for path in sorted(root.glob("trial-*.json")):
+        try:
+            check = BuildCheck.model_validate_json(path.read_bytes())
+        except OSError, ValueError:
+            continue
+        if (
+            _complete_probe(check, case_ids)
+            and check.project_sha256 == source_sha
+            and check.verification_sha256 == suite_sha
+            and check.executor_sha256 == executor
+            and check.image_id == getattr(runner, "image_id", None)
+            and check.runtime_sha256 == runtime_sha
+            and (check.exit_code == 0 or check.failed_test_names)
+        ):
+            return check
+    return None
+
+
 async def assess_verification(
     provider: AIProvider,
     request: AIRequest,
@@ -167,6 +293,7 @@ async def assess_verification(
     count: int,
     *,
     previous: BuildBundle | None = None,
+    replay_from: tuple[BuildProject, list[VerificationExperiment]] | None = None,
 ) -> list[VerificationExperiment]:
     """Require actual mapped assertion failures; crashes never establish sensitivity."""
     if not suite.cases:
@@ -181,7 +308,10 @@ async def assess_verification(
             if source.category in {"requirement_baseline", "test_case_baseline"}
         ),
     )
-    retained = surviving_controls(previous)
+    retained = replay_from[1] if replay_from else surviving_controls(previous)
+    original_project = (
+        replay_from[0] if replay_from else previous.project if previous else None
+    )
     approved_cases = {
         key: body
         for source in request.sources
@@ -207,7 +337,11 @@ async def assess_verification(
             + "".join(
                 item.check.project_sha256
                 + item.check.verification_sha256
-                + item.control_reviews[-1].model_dump_json()
+                + (
+                    item.control_reviews[-1].model_dump_json()
+                    if item.control_reviews
+                    else ""
+                )
                 + json.dumps(item.expected_test_ids)
                 for item in retained
             )
@@ -254,7 +388,7 @@ async def assess_verification(
                 if file.path.endswith(".py"):
                     compile(file.content, file.path, "exec")
 
-    additional = max(0, count - len(retained))
+    additional = 0 if replay_from else max(0, count - len(retained))
     fresh = []
     if additional and plan_path.is_file():
         plan = VerificationChallenges.model_validate_json(plan_path.read_text())
@@ -300,8 +434,8 @@ async def assess_verification(
         for revision in range(2):
             replay = isinstance(experiment, VerificationExperiment)
             if replay:
-                assert previous is not None
-                original = {f.path: f for f in previous.project.files}
+                assert original_project is not None
+                original = {f.path: f for f in original_project.files}
                 current = {f.path: f for f in project.files}
                 changed = [
                     f for f in experiment.mutant.files if f != original.get(f.path)
@@ -366,9 +500,12 @@ async def assess_verification(
             )
             # A pre-upgrade survivor needs contract adjudication. Its original
             # measurement suffices only when all checked bytes and runner inputs match.
-            check = (
+            saved = _saved_probe(attempt_root, mutant, selected_suite, runner)
+            check = saved or (
                 experiment.check
                 if replay
+                and previous is not None
+                and replay_from is None
                 and previous.checks[-1].project_sha256 == files_hash(project.files)
                 and experiment.check.verification_sha256 == files_hash(selected_files)
                 and experiment.check.image_id == getattr(runner, "image_id", None)
@@ -383,27 +520,24 @@ async def assess_verification(
                 )
             )
             trials.append(check)
-            if not replay:
+            if saved is None and not replay:
                 save_snapshot(attempt_root / f"design-{run_index}.json", experiment)
-            save_snapshot(attempt_root / f"trial-{run_index}.json", check)
-            detected = (
-                check.exit_code != 0
-                and check.failures > 0
-                and check.tests_run > 0
-                and not check.timed_out
-                and check.errors == 0
-                and check.skipped == 0
-                and bool(selected_names & set(check.failed_test_names))
+            if saved is None:
+                save_snapshot(attempt_root / f"trial-{run_index}.json", check)
+            complete = _complete_probe(check, set(experiment.expected_test_ids))
+            if not complete:
+                # Keep the trial for diagnosis. No AI redesign can supply missing
+                # execution evidence, and a resumed run must repeat this probe.
+                detected = False
+                break
+            detected = check.failures > 0 and bool(
+                selected_names & set(check.failed_test_names)
             )
-            inconclusive = (
-                check.timed_out
-                or check.errors > 0
-                or check.skipped > 0
-                or check.tests_run == 0
-                or (check.failures > 0 and not detected)
-            )
+            inconclusive = check.failures > 0 and not detected
             if (
                 replay
+                and previous is not None
+                and replay_from is None
                 and not detected
                 and not inconclusive
                 and previous.project.files == project.files
@@ -415,28 +549,21 @@ async def assess_verification(
                 )
             ):
                 control_reviews.append(experiment.control_reviews[-1])
-            elif not detected and not inconclusive:
+            elif not detected and not inconclusive and replay_from is None:
                 baseline_files = {file.path: file.content for file in project.files}
                 mutant_files = {file.path: file.content for file in mutant.files}
+                mapped_cases = {
+                    key: approved_cases[key]
+                    for key in experiment.expected_test_ids
+                    if key in approved_cases
+                }
 
                 def validate_review(
                     value: VerificationControlReview,
                     baseline_files: dict[str, str] = baseline_files,
                     mutant_files: dict[str, str] = mutant_files,
-                    expected: frozenset[str] = frozenset(experiment.expected_test_ids),
                 ) -> None:
                     """Require source evidence for an equivalent controlled fault."""
-                    if value.verdict == "coverage_gap" and (
-                        set(value.case_quotes) != expected
-                        or any(
-                            not quote.strip()
-                            or quote not in approved_cases.get(key, "")
-                            for key, quote in value.case_quotes.items()
-                        )
-                    ):
-                        raise ValueError(
-                            "Quote each mapped case’s approved obligation verbatim."
-                        )
                     if value.verdict == "equivalent" and not value.evidence:
                         raise ValueError(
                             "Equivalence requires exact surviving source guards."
@@ -466,11 +593,7 @@ async def assess_verification(
                                     "build/verification_strength_messages",
                                     "baseline_source",
                                     approved=json.dumps(
-                                        {
-                                            key: approved_cases.get(key)
-                                            for key in experiment.expected_test_ids
-                                        },
-                                        ensure_ascii=False,
+                                        mapped_cases, ensure_ascii=False
                                     ),
                                     source_json=source_json,
                                     experiment_model_dump_json=design,
@@ -482,10 +605,27 @@ async def assess_verification(
                     ),
                     validate_review,
                 )
+                if control_review.verdict == "coverage_gap":
+                    if mapped_cases.keys() != set(experiment.expected_test_ids):
+                        control_review = VerificationControlReview(
+                            verdict="unknown",
+                            explanation="Missing approved case evidence.",
+                        )
+                    else:
+                        case_quotes = {
+                            key: body.partition("\n- **Expected result:**")[2]
+                            .strip()
+                            .split("\n", 1)[0]
+                            or body.strip()
+                            for key, body in mapped_cases.items()
+                        }
+                        control_review = control_review.model_copy(
+                            update={"case_quotes": case_quotes}
+                        )
                 control_reviews.append(control_review)
                 save_snapshot(attempt_root / "control-review.json", control_review)
                 inconclusive = control_review.verdict == "equivalent"
-            if detected or not inconclusive or revision == 1:
+            if replay_from or detected or not inconclusive or revision == 1:
                 break
             original_ids = set(experiment.expected_test_ids)
 
@@ -562,9 +702,12 @@ async def assess_verification(
             check=check,
             detected=detected,
             verification_files=[file.path for file in selected_files],
-            trials=trials,
-            control_reviews=control_reviews,
+            trials=[*experiment.trials, *trials] if replay_from and replay else trials,
+            control_reviews=experiment.control_reviews
+            if replay_from and replay
+            else control_reviews,
         )
-        save_snapshot(path, result)
+        if complete:
+            save_snapshot(path, result)
         results.append(result)
     return results

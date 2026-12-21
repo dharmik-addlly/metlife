@@ -54,6 +54,7 @@ from core.v1.services.build.diagnosis import (
     browser_locator_gaps,
     diagnose_failure,
     reject_repeated_source_failure,
+    repeated_verification_failure,
     source_gate_failure,
 )
 from core.v1.services.build.editing import (
@@ -133,6 +134,7 @@ from core.v1.services.build.verification_revision import (
 from core.v1.services.build.verification_strength import (
     assess_verification,
     control_diagnosis,
+    strengthen_developer_test,
 )
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
@@ -362,14 +364,37 @@ async def _run_build_checks(
         if p.name.removeprefix("attempt-").isdigit()
     ]
     run_index = max([c.attempt for c in state.checks] + indices, default=-1) + 1
+    priority_cases = ()
+    prior = state.checks[-1] if state.checks else None
+    if (
+        runner.profile
+        and runner.profile.id == "react-fastapi"
+        and prior
+        and prior.purpose == "baseline"
+        and prior.failed_test_names
+        and (
+            prior.project_sha256 != files_hash(state.project.files)
+            or prior.verification_sha256 != files_hash(verification.files)
+        )
+    ):
+        priority_cases = tuple(
+            case.test_name
+            for case in verification.cases
+            if (active_case_ids is None or case.test_id in active_case_ids)
+            and case.test_name in prior.failed_test_names
+        )
     report(
-        "checks", "Running application and acceptance tests in an isolated container"
+        "checks",
+        "Running application and acceptance tests in an isolated container. "
+        "Previously failed cases run first."
+        if priority_cases
+        else "Running application and acceptance tests in an isolated container",
     )
     args = (state.project, verification, workspace, run_index)
-    result = (
-        await runner.check(*args)
-        if active_case_ids is None
-        else await runner.check(*args, case_ids=active_case_ids)
+    result = await runner.check(
+        *args,
+        **({"case_ids": active_case_ids} if active_case_ids is not None else {}),
+        **({"priority_cases": priority_cases} if priority_cases else {}),
     )
     state.checks.append(result)
     save_snapshot(workspace / f"check-{run_index}.json", result)
@@ -526,18 +551,50 @@ def can_repair_verification(
     affected_paths: list[str],
 ) -> bool:
     """Bound the work done on each diagnosed file during one worker cycle."""
-    if not settings.AIAE_BUILD_QA_REPAIR_ENABLED or not affected_paths:
-        return False
+    return (
+        verification_repair_pause(revisions, task_id, settings, affected_paths) is None
+    )
+
+
+def verification_repair_pause(
+    revisions: list[VerificationRevision],
+    task_id: str | None,
+    settings: BuildConfig,
+    affected_paths: list[str],
+) -> str | None:
+    """Explain why the independently scoped fixture repair cannot run."""
+    if (
+        not settings.AIAE_BUILD_QA_REPAIR_ENABLED
+        or not settings.AIAE_BUILD_QA_REPAIR_LIMIT
+    ):
+        return "Automatic acceptance-test repair is disabled."
+    if not affected_paths:
+        return "The diagnosis did not identify a test file for a safe correction."
     uses = Counter(
         path
         for row in revisions
         if task_id is None or row.task_id == task_id
         for path in {name.removeprefix("verification/") for name in row.changed_paths}
     )
-    return all(
-        uses[path.removeprefix("verification/")] < settings.AIAE_BUILD_QA_REPAIR_LIMIT
+    exhausted = [
+        path
         for path in affected_paths
-    )
+        if uses[path.removeprefix("verification/")]
+        >= settings.AIAE_BUILD_QA_REPAIR_LIMIT
+    ]
+    if exhausted:
+        return (
+            "The automatic acceptance-test repair limit was reached for "
+            + ", ".join(exhausted)
+            + "."
+        )
+    return None
+
+
+VERIFICATION_REPAIR_STALLED = (
+    "The acceptance test reported the same failure after two corrections. "
+    "AIAE saved the failing check and repair history."
+)
 
 
 def can_repair_saved_verification(bundle: BuildBundle, settings: BuildConfig) -> bool:
@@ -549,6 +606,7 @@ def can_repair_saved_verification(bundle: BuildBundle, settings: BuildConfig) ->
     check = bundle.checks[-1]
     return (
         diagnosis.category == "verification"
+        and bundle.blocking_reason != VERIFICATION_REPAIR_STALLED
         and can_repair_verification([], None, settings, diagnosis.affected_paths)
         and paths <= {file.path for file in bundle.verification.files}
         and check.purpose == "baseline"
@@ -557,7 +615,7 @@ def can_repair_saved_verification(bundle: BuildBundle, settings: BuildConfig) ->
         and check.verification_sha256 == files_hash(bundle.verification.files)
         and (
             not check.passed
-            or bundle.blocking_reason == "verification: " + diagnosis.explanation
+            or (bundle.blocking_reason or "").startswith("verification: ")
         )
     )
 
@@ -2108,6 +2166,7 @@ async def _draft_build(
                 except FixtureCorrectionRequired as error:
                     fixture_diagnosis = error.diagnosis
                 if ready:
+                    report("code_review_passed", "Code review passed")
                     if inherited_plan is not plan and task_metadata:
                         assert state.reviews
                         paths = sorted(
@@ -2140,15 +2199,32 @@ async def _draft_build(
                         validate_project(state.project, plan, profile)
                         save()
                     break
-                if (
-                    fixture_diagnosis is None
-                    and state.attempt < settings.AIAE_BUILD_REPAIRS
-                ):
+                if fixture_diagnosis is None:
                     report(
-                        "recovery",
-                        "Updating the application to address code review findings",
+                        "code_review_changes",
+                        "Tests passed. Code review requested changes.",
                     )
+                    if state.attempt < settings.AIAE_BUILD_REPAIRS:
+                        report(
+                            "recovery",
+                            "Updating the application to address code review findings",
+                        )
             if not result.passed or fixture_diagnosis is not None:
+                stalled_verification = (
+                    not result.passed
+                    and repeated_verification_failure(
+                        [*(cycle_prior.checks if cycle_prior else ()), *state.checks],
+                        verification_revisions,
+                        task_id,
+                    )
+                )
+                if (
+                    stalled_verification
+                    and state.attempt >= settings.AIAE_BUILD_REPAIRS
+                ):
+                    blocking_reason = VERIFICATION_REPAIR_STALLED
+                    report("recovery", blocking_reason)
+                    break
                 if not result.passed and (
                     locator_gaps := browser_locator_gaps(
                         result, verification, state.project
@@ -2157,7 +2233,9 @@ async def _draft_build(
                     state.feedback += "\n" + locator_gaps
                 report(
                     "diagnosis",
-                    "Identifying the source, test or environment failure",
+                    "Rechecking whether the failed test reveals an application defect"
+                    if stalled_verification
+                    else "Identifying the source, test or environment failure",
                 )
                 prepared = None
 
@@ -2190,6 +2268,7 @@ async def _draft_build(
                     state.project,
                     result,
                     verification,
+                    focused=stalled_verification,
                     cache_root=settings.AIAE_BUILD_ROOT,
                     verification_revision=verification_revisions[-1]
                     if verification_revisions
@@ -2218,12 +2297,21 @@ async def _draft_build(
                     state.phase = "checks"
                     save()
                     continue
-                if diagnosis.category == "verification" and can_repair_verification(
-                    verification_revisions[cycle_start:],
-                    task_id,
-                    settings,
-                    diagnosis.affected_paths,
-                ):
+                if stalled_verification and diagnosis.category != "application":
+                    blocking_reason = VERIFICATION_REPAIR_STALLED
+                    report("recovery", blocking_reason)
+                    break
+                if diagnosis.category == "verification":
+                    pause = verification_repair_pause(
+                        verification_revisions[cycle_start:],
+                        task_id,
+                        settings,
+                        diagnosis.affected_paths,
+                    )
+                    if pause is not None:
+                        blocking_reason = "verification: " + pause
+                        report("recovery", pause)
+                        break
                     report(
                         "verification_revision",
                         f"{check_label} found a test defect. "
@@ -2241,19 +2329,39 @@ async def _draft_build(
                         latency_ms=int((perf_counter() - started) * 1000),
                         workspace_key=state.workspace_key,
                         runtime=profile,
+                        verification_revisions=verification_revisions,
                     )
-                    verification, revision = await revise_verification(
-                        provider,
-                        request,
-                        failed,
-                        case_ids,
-                        requirements,
-                        profile,
-                        settings.AIAE_BUILD_ROOT / "verification-revisions",
-                        **({"require_all_paths": True} if fixture_diagnosis else {}),
-                    )
+                    try:
+                        verification, revision = await revise_verification(
+                            provider,
+                            request,
+                            failed,
+                            case_ids,
+                            requirements,
+                            profile,
+                            settings.AIAE_BUILD_ROOT / "verification-revisions",
+                            **(
+                                {"require_all_paths": True} if fixture_diagnosis else {}
+                            ),
+                        )
+                    except ProviderUnavailableError as error:
+                        if error.error_code != "provider_invalid_response":
+                            raise
+                        pause = (
+                            "The proposed acceptance-test correction did not pass "
+                            "validation. The saved test and application are available "
+                            "for review."
+                        )
+                        blocking_reason = "verification: " + pause
+                        report("recovery", pause)
+                        break
                     verification_revisions.append(
                         revision.model_copy(update={"task_id": task_id})
+                    )
+                    report(
+                        "verification_revision",
+                        "Saved acceptance-test correction. Rerunning checks on "
+                        "the same application.",
                     )
                     base_messages = coding_messages()
                     state.requires_fresh_check = True
@@ -2316,13 +2424,80 @@ async def _draft_build(
                 settings.AIAE_BUILD_VERIFICATION_PROBES,
                 previous=previous,
             )
-            if not all(item.detected for item in experiments):
+            unresolved = [item for item in experiments if not item.detected]
+            if (
+                unresolved
+                and settings.AIAE_BUILD_QA_REPAIR_ENABLED
+                and settings.AIAE_BUILD_QA_REPAIR_LIMIT
+                and not (task_scope and task_scope.revision_review)
+                and (
+                    repaired := strengthen_developer_test(
+                        state.project,
+                        verification,
+                        state.checks[-1],
+                        unresolved,
+                        profile,
+                        protected_paths,
+                    )
+                )
+                is not None
+            ):
+                report(
+                    "verification_revision",
+                    "Rechecking a stronger developer assertion against the same fault",
+                )
+                replayed = await assess_verification(
+                    provider,
+                    request,
+                    repaired,
+                    sensitivity_suite,
+                    runner,
+                    workspace,
+                    settings.AIAE_BUILD_VERIFICATION_PROBES,
+                    replay_from=(state.project, experiments),
+                )
+                if all(item.detected for item in replayed):
+                    candidate = state.model_copy(
+                        update={
+                            "project": repaired,
+                            "checks": state.checks.copy(),
+                            "reviews": state.reviews.copy(),
+                            "requires_fresh_check": True,
+                        }
+                    )
+                    await _run_build_checks(
+                        candidate,
+                        runner,
+                        verification,
+                        workspace,
+                        active_case_ids,
+                        report,
+                    )
+                    if candidate.checks[-1].passed:
+                        report(
+                            "review",
+                            "Reviewing the candidate with the strengthened test",
+                        )
+                        if await _review_build_attempt(
+                            provider,
+                            request,
+                            candidate,
+                            verification,
+                            profile,
+                            evidence.review_messages,
+                            workspace,
+                            lambda: None,
+                            previous_candidate=previous,
+                        ):
+                            state = candidate
+                            experiments = replayed
+                            unresolved = []
+            if unresolved:
                 ready = False
                 blocking_reason = (
                     "Verification sensitivity was not demonstrated; review the "
                     "saved negative control before changing application code."
                 )
-                unresolved = [item for item in experiments if not item.detected]
                 diagnosis = control_diagnosis(verification, unresolved)
                 if diagnosis is not None:
                     state.diagnoses.append(diagnosis)

@@ -168,6 +168,11 @@ class CaseFixture(StructuredOutput):
     reason: str | None = None
     count_checks: list[FixtureCount] = Field(default_factory=list)
 
+    @property
+    def has_setup(self) -> bool:
+        """A runnable fixture has stored rows or nonblank execution input."""
+        return bool(self.rows or (self.execution_input or "").strip())
+
 
 class SyntheticDataset(StructuredOutput):
     """Synthetic or uploaded data retains exact schema identities and row values."""

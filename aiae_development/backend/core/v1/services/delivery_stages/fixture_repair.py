@@ -6,7 +6,9 @@ referenced parent rows from the approved dataset to preserve their relationships
 
 import hashlib
 import json
+import re
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from pydantic import Field, ValidationError
@@ -18,12 +20,148 @@ from core.v1.services.agents.runtime.schemas import StructuredOutput
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
     CaseFixture,
+    FixtureCount,
     FixtureRow,
     FixtureValue,
     SyntheticDataset,
     SyntheticTable,
 )
+from core.v1.services.requirements.case_baseline import case_sections
 from utils.v1.errors import ProviderUnavailableError
+
+_INPUT_ACTION = re.compile(
+    r"^(?:fill|enter|select|set|provide)\b|^(?:submit|create)\b.*\bwith\b", re.I
+)
+_QUOTED_VALUE = re.compile(r"(?<!\w)(?:'[^'\n]+'|\"[^\"\n]+\")")
+_BLANK_INPUT = re.compile(r"^leave\b.*\b(?:blank|empty|unselected)\b", re.I)
+_TEST_ID = re.compile(r"\bTC-\d{3,}\b")
+
+
+def restore_explicit_fixture_inputs(
+    dataset: SyntheticDataset, approved_cases: Mapping[str, str]
+) -> None:
+    """Copy concrete input steps from approved cases when fixture setup is empty."""
+    present = set()
+    for case in dataset.scenario_coverage:
+        if not isinstance(case, CaseFixture):
+            continue
+        present.add(case.test_id)
+        if case.disposition == "fixture" and not case.has_setup:
+            case.execution_input = _explicit_input(approved_cases.get(case.test_id, ""))
+    for test_id in sorted(approved_cases.keys() - present):
+        if execution_input := _explicit_input(approved_cases[test_id]):
+            dataset.scenario_coverage.append(
+                CaseFixture(test_id=test_id, rows=[], execution_input=execution_input)
+            )
+
+
+def _explicit_input(case_text: str) -> str | None:
+    """Use literal values from action steps and preserve intentional omissions."""
+    _, marker, steps = case_text.partition("\n- **Steps:**\n")
+    if not marker:
+        return None
+    actions = re.findall(r"(?m)^\d+\.\s+(.+)$", steps.partition("\n- **")[0])
+    explicit = {
+        step
+        for step in actions
+        if _INPUT_ACTION.search(step) and _QUOTED_VALUE.search(step)
+    }
+    if not explicit:
+        return None
+    return "\n".join(
+        step for step in actions if step in explicit or _BLANK_INPUT.search(step)
+    )
+
+
+def reconcile_isolated_fixture_counts(
+    dataset: SyntheticDataset,
+    approved_cases: Mapping[str, str],
+    approved_totals: Mapping[str, Sequence[FixtureCount]],
+) -> None:
+    """Select existing rows for independent, explicitly stated category counts."""
+    tables = {table.entity_id: table for table in dataset.tables}
+    for case in dataset.scenario_coverage:
+        if (
+            not isinstance(case, CaseFixture)
+            or case.disposition != "fixture"
+            or case.seed_mode != "isolated"
+            or not case.rows
+            or len(case.count_checks) < 2
+            or case.test_id in approved_totals
+        ):
+            continue
+        _, _, preconditions = approved_cases.get(case.test_id, "").partition(
+            "\n- **Preconditions:**"
+        )
+        prereqs = preconditions.partition("\n- **")[0]
+        counts = _category_counts(case.count_checks, prereqs)
+        if counts is None:
+            continue
+        entity_id, column, expected = counts
+        table = tables.get(entity_id)
+        if table is None or column not in table.columns:
+            continue
+        position = table.columns.index(column)
+        existing = {ref.row for ref in case.rows if ref.entity_id == entity_id}
+        buckets = {
+            value: [
+                index
+                for index, row in enumerate(table.rows, 1)
+                if position < len(row) and row[position] == value
+            ]
+            for value in expected
+        }
+        if any(len(buckets[value]) < count for value, count in expected.items()):
+            continue
+        selectable = {index for indexes in buckets.values() for index in indexes}
+        chosen = {
+            index
+            for value, count in expected.items()
+            for index in sorted(buckets[value], key=lambda n: (n not in existing, n))[
+                :count
+            ]
+        }
+        case.rows = [
+            row
+            for row in case.rows
+            if row.entity_id != entity_id
+            or row.row not in selectable
+            or row.row in chosen
+        ] + [
+            FixtureRow(entity_id=entity_id, row=index)
+            for index in sorted(chosen - existing)
+        ]
+
+
+def _category_counts(
+    checks: Sequence[FixtureCount], prerequisites: str
+) -> tuple[str, str, dict[str, int]] | None:
+    """Accept only single-column, disjoint buckets quoted from the prerequisites."""
+    fields = set()
+    expected = {}
+    for check in checks:
+        if len(check.filters) != 1 or check.evidence_quote not in prerequisites:
+            return None
+        condition = check.filters[0]
+        value = condition.value
+        if (
+            condition.operator != "eq"
+            or not isinstance(value, str)
+            or value in expected
+        ):
+            return None
+        label = re.sub(r"[^\w]+", " ", value).strip().casefold()
+        quote = re.sub(r"[^\w]+", " ", check.evidence_quote).casefold()
+        if not label or not re.search(
+            rf"\b{check.expected} {re.escape(label)}\b", quote
+        ):
+            return None
+        expected[value] = check.expected
+        fields.add((check.entity_id, condition.column))
+    if len(fields) != 1:
+        return None
+    entity_id, column = fields.pop()
+    return entity_id, column, expected
 
 
 def include_isolated_fixture_parents(
@@ -103,8 +241,33 @@ def fixture_revision_request(
 ) -> AIRequest:
     """Supply the current dataset once and request only the changed values."""
     content = candidate.model_dump_json()
+    lines = [
+        line.strip() for note in feedback for line in note.splitlines() if line.strip()
+    ]
+    test_ids = {test_id for line in lines for test_id in _TEST_ID.findall(line)}
+    sources = request.sources
+    if test_ids and all(
+        _TEST_ID.match(line) or line.startswith("Missing fixture dispositions for ")
+        for line in lines
+    ):
+        for source in request.sources:
+            if source.category != "test_case_baseline" or not isinstance(
+                source.content, str
+            ):
+                continue
+            cases = case_sections(source.content)
+            if test_ids < cases.keys():
+                scoped = replace(
+                    source,
+                    content="".join(
+                        section for key, section in cases.items() if key in test_ids
+                    ),
+                )
+                sources = tuple(scoped if item is source else item for item in sources)
+                break
     return replace(
         request,
+        sources=sources,
         response_schema=SyntheticDatasetRevision,
         prompt_version=request.prompt_version + "-fixture-repair-v1",
         system_instruction=request.system_instruction
@@ -180,8 +343,16 @@ def apply_fixture_revision(
     for case in revision.scenario_coverage:
         if case.test_id in changed:
             invalid("Supply each changed case mapping once using its approved test_id.")
-        cases[case.test_id] = case.model_copy(deep=True)
         changed.add(case.test_id)
+        previous = cases.get(case.test_id)
+        if (
+            previous is not None
+            and previous.disposition == case.disposition == "fixture"
+            and previous.has_setup
+            and not case.has_setup
+        ):
+            continue
+        cases[case.test_id] = case.model_copy(deep=True)
     output.tables = list(tables.values())
     output.scenario_coverage = list(cases.values())
     if revision.limitations is not None:

@@ -4,6 +4,7 @@ This domain reuses the existing execution, artifact, exact-input persistence and
 review machinery. It adds no planning tables or separate provider integration.
 """
 
+from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.runtime.progress import ProgressReporter
+from core.v1.services.lifecycle.approved_source_documents import (
+    approved_source_documents,
+)
 from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.lifecycle.execution_service import ExecutionService
@@ -28,7 +32,7 @@ from core.v1.services.planning.rendering import render_tasks
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
-from utils.v1.enum import RoleKey
+from utils.v1.enum import ArtifactClassification, RoleKey
 
 PLANNING_INPUTS = deliverable_inputs("implementation_plan")
 
@@ -85,8 +89,29 @@ class PlanningGenerationService:
             correlation_id=correlation_id,
         )
         try:
+            original = await approved_source_documents(
+                session,
+                principal,
+                system_id,
+                evidence,
+                provider,
+                storage,
+                progress,
+                stage="planning",
+            )
+            if original is not None:
+                evidence = replace(
+                    evidence,
+                    classification=ArtifactClassification.most_restrictive(
+                        evidence.classification, original.classification
+                    ),
+                )
             result = await draft_implementation_plan(
-                provider, evidence, progress, storage=storage
+                provider,
+                evidence,
+                progress,
+                storage=storage,
+                source_documents=original.sources if original is not None else (),
             )
         except BaseException as exc:
             await fail_provider(session, handle, exc)

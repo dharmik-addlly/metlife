@@ -551,6 +551,13 @@ async def reviewed_draft(
                 if coverage_subjects is not None
                 else {}
             )
+            if stage in {"architecture", "synthetic_data"} or (
+                required_coverage_ids is not None
+                and isinstance(output, (PrototypePlan, PrototypeApplication))
+            ):
+                review_options.update(
+                    require_candidate_quotes=True, enforce_source_inventory=False
+                )
             supplemental = review_sources() if review_sources is not None else ()
             if focus is not None:
                 review_context = independent_review or request

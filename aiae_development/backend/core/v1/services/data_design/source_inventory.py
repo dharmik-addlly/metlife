@@ -25,6 +25,10 @@ from core.v1.services.agents.runtime.progress import ProgressReporter, report_pr
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.services.data_design.schemas import DataSourceInventoryDraft
+from core.v1.services.data_design.source_reconciliation import (
+    qualify_catalog_evidence,
+    reconcile_database_references,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import ProviderUnavailableError
@@ -70,12 +74,22 @@ class DataDesignSourceInventory:
         cache_key = (
             f"evidence/{context.system_version_id}/inventory-{cache_identity}.json"
         )
+        profiles = tuple(
+            source for source in context.sources if source.category == "tabular_profile"
+        )
+
+        def reconcile(inventory: DataSourceInventoryDraft) -> DataSourceInventoryDraft:
+            sources = reconcile_database_references(inventory.sources)
+            return inventory.model_copy(
+                update={"sources": qualify_catalog_evidence(sources, profiles)}
+            )
+
         cached = await read_json(storage, cache_key, 25_000_000)
         if cached and cached.get("identity") == cache_identity:
             try:
                 inventory = DataSourceInventoryDraft.model_validate(cached["inventory"])
                 return DataDesignSourceInventory._as_source(
-                    inventory, "reviewed-data-source-inventory.json"
+                    reconcile(inventory), "reviewed-data-source-inventory.json"
                 )
             except KeyError, ValidationError:
                 pass
@@ -193,8 +207,8 @@ class DataDesignSourceInventory:
         drafts = [draft for draft in ordered if draft is not None]
         if not drafts:
             raise ProviderUnavailableError("source_evidence_incomplete")
-        merged = await DataDesignSourceInventory._merge_drafts(
-            drafts, provider, semaphore
+        merged = reconcile(
+            await DataDesignSourceInventory._merge_drafts(drafts, provider, semaphore)
         )
         await save_json(
             storage,

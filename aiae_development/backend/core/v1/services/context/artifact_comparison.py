@@ -12,6 +12,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.context.chat_changes import is_redraw_request
 from core.v1.services.context.source_references import markdown_reference
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -96,6 +97,8 @@ def comparison_request(
     message: str, stage: str
 ) -> tuple[list[str], list[int | str]] | None:
     """Recognize revision questions separately from commands that update artifacts."""
+    if is_redraw_request(message):
+        return None
     text = message.casefold()
     refs: list[int | str] = [
         int(match[1]) if match[1] else ("previous" if match[2] == "prior" else match[2])

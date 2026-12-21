@@ -31,8 +31,12 @@ from core.v1.services.agents.runtime.quality_review import (
     review_artifact,
 )
 from core.v1.services.agents.runtime.schemas import (
+    RequirementsBaselineOutput,
     TestCaseBaselineOutput,
     TestCaseRevisionOutput,
+)
+from core.v1.services.lifecycle.approved_source_documents import (
+    approved_source_documents,
 )
 from core.v1.services.lifecycle.evidence_queries import approved_requirement_items
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
@@ -50,6 +54,7 @@ from core.v1.services.requirements.baseline_contract import (
     highest_case_number,
     historical_ids,
     merge_case_revision,
+    require_acyclic_story_dependencies,
     require_business_views,
     require_case_revision,
     require_no_new_owner_decisions,
@@ -76,6 +81,7 @@ from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
 from model.database.v1 import WorkItem
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 _MAX_GENERATION_ATTEMPTS = 5
@@ -192,6 +198,7 @@ class RequirementsGenerationService:
         try:
             requirement_ids = None
             scenario_ids = None
+            original = None
             retired: set[str] = set()
             if evidence.prior is not None:
                 retired = historical_ids(
@@ -233,6 +240,23 @@ class RequirementsGenerationService:
                     )
                 requirement_ids = set(scenarios_by_story)
                 scenario_ids = set().union(*scenarios_by_story.values())
+                original = await approved_source_documents(
+                    session,
+                    principal,
+                    system_id,
+                    evidence,
+                    provider,
+                    storage,
+                    progress,
+                    stage=stage,
+                )
+                if original is not None:
+                    evidence = replace(
+                        evidence,
+                        classification=ArtifactClassification.most_restrictive(
+                            evidence.classification, original.classification
+                        ),
+                    )
             prior_case_revision = (
                 evidence.prior is not None and requirement_ids is not None
             )
@@ -308,6 +332,7 @@ class RequirementsGenerationService:
                 sources=(
                     evidence.source,
                     *(item.source for item in evidence.additional),
+                    *(original.sources if original is not None else ()),
                     *((evidence.prior.source,) if evidence.prior else ()),
                 ),
                 response_schema=TestCaseRevisionOutput if prior_cases else spec.schema,
@@ -344,6 +369,7 @@ class RequirementsGenerationService:
                             request.prompt_version,
                             request.model,
                             request.thinking_level,
+                            original.state_hash if original is not None else None,
                             [
                                 (message.role, message.text)
                                 for message in original_messages
@@ -435,6 +461,8 @@ class RequirementsGenerationService:
                         if prior_cases and not checking_prior
                         else result.output
                     )
+                    if isinstance(candidate, RequirementsBaselineOutput):
+                        require_acyclic_story_dependencies(candidate.requirements)
                     if closed_context:
                         require_no_new_owner_decisions(
                             has_open_questions=bool(candidate.open_questions),
@@ -496,6 +524,9 @@ class RequirementsGenerationService:
                             ),
                             require_candidate_quotes=True,
                             required_coverage_ids=scenario_ids,
+                            # Test cases cite approved scenarios, even when supplier
+                            # documents use a different requirement numbering scheme.
+                            enforce_source_inventory=requirement_ids is None,
                             retry_invalid_response=True,
                             storage=storage,
                         )

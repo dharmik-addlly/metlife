@@ -47,6 +47,7 @@ class DockerBuildRunner:
         negative_control: bool = False,
         case_ids: set[str] | None = None,
         capture_visuals: bool = True,
+        priority_cases: tuple[str, ...] = (),
     ) -> BuildCheck:
         """Write a fresh attempt; the coding model never modifies protected tests."""
         if self.profile:
@@ -62,6 +63,7 @@ class DockerBuildRunner:
                 attempt,
                 negative_control=negative_control,
                 case_ids=case_ids,
+                priority_cases=priority_cases,
             )
         if project.runtime_id != "python-stdlib":
             raise ConflictError("This build requires its saved runtime profile.")

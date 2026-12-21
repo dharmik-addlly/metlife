@@ -8,6 +8,7 @@ successful checks.
 import json
 import operator
 import re
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -302,6 +303,21 @@ def _fixture_count_error(
             )
         else:
             guidance = "Correct this case's selected rows and retain related records."
+            if len(matches) < check.expected and len(ordered) == 1:
+                condition = ordered[0]
+                if condition.operator == "eq":
+                    column = table.columns.index(condition.column)
+                    available = sum(
+                        column < len(row)
+                        and _matches_count_filter(row[column], condition)
+                        for row in table.rows
+                    )
+                    if available < check.expected:
+                        guidance = (
+                            f"{check.entity_id} has only {available} matching rows. "
+                            f"Append {check.expected - available} matching rows for "
+                            "this case and preserve existing rows."
+                        )
         return (
             f"{label}: expected {check.expected}, found {len(matches)} in the {seed} "
             f"seed (first matching dataset row numbers: {matches[:8]}). {guidance} "
@@ -312,6 +328,15 @@ def _fixture_count_error(
 
 
 _PRECONDITIONS = re.compile(r"(?ms)^- \*\*Preconditions:\*\*(.*?)(?=^- \*\*|\Z)")
+_EMPTY_DATABASE = re.compile(
+    r"\b(?:database|data store|datastore)\s+(?:is|starts|must be)\s+"
+    r"(?:freshly initialized and )?(?:empty|unpopulated)\b",
+    re.IGNORECASE,
+)
+_MOCK_SETUP = re.compile(
+    r"(?mi)^-\s*(mock [^\r\n]+?)\s+is\s+(?:available and\s+)?configured to ([^\r\n]+)"
+)
+_MOCK_OUTCOME = re.compile(r"\b(?:success|succeed|failure|fail)\b", re.IGNORECASE)
 _QUANTITY = r"\d+ [^\W\d_]+(?:[ -][^\W\d_]+)*"
 _BREAKDOWN = re.compile(
     rf"\b({_QUANTITY}),? (?:comprising|consisting of|including|made up of) "
@@ -509,17 +534,38 @@ def validate_fixture_coverage(
 ) -> None:
     """Bind each generated disposition to the approved cases and actual rows."""
     tables = {table.entity_id: table for table in output.tables}
-    count_errors = []
+    errors = []
     seen = set()
+    mock_setups = defaultdict(lambda: defaultdict(list))
     if output.origin != "generated" or output.source_sha256 is not None:
         invalid("Generated fixtures must not claim an upload or upload checksum.")
     for item in output.scenario_coverage:
         if not isinstance(item, CaseFixture):
-            invalid("Use test_id, rows and execution_input in scenario_coverage.")
+            errors.append("Use test_id, rows and execution_input in scenario_coverage.")
+            continue
         if item.test_id in seen or item.test_id not in tests:
-            invalid(f"Use one fixture entry per supplied case, not {item.test_id}.")
+            errors.append(
+                f"Use one fixture entry per supplied case, not {item.test_id}."
+            )
+            continue
         seen.add(item.test_id)
         has_execution_input = item.execution_input is not None
+        case_text = tests[item.test_id] if isinstance(tests, Mapping) else None
+        prerequisites = _PRECONDITIONS.search(case_text or "")
+        if (
+            prerequisites
+            and _EMPTY_DATABASE.search(prerequisites[1])
+            and item.disposition != "blocked"
+            and (
+                item.disposition != "fixture"
+                or item.seed_mode != "isolated"
+                or item.rows
+            )
+        ):
+            errors.append(
+                f"{item.test_id} requires an empty isolated seed. Use fixture with "
+                "seed_mode=isolated, rows=[], and the approved runtime setup."
+            )
         global_counts = (approved_totals or {}).get(item.test_id, ())
         if item.disposition != "fixture":
             if (
@@ -528,34 +574,51 @@ def validate_fixture_coverage(
                 or has_execution_input
                 or not (item.reason or "").strip()
             ):
-                count_errors.append(
+                errors.append(
                     f"{item.test_id} needs only a reason for {item.disposition}. "
                     "If setup is needed, use fixture and describe the execution input."
                 )
             if global_counts and item.disposition == "no_data":
-                invalid(
+                errors.append(
                     f"{item.test_id} has an approved stored dataset prerequisite, "
                     "not no-data."
                 )
             continue
-        if not item.rows and not has_execution_input:
-            invalid(f"{item.test_id} needs a stored row or a concrete execution input.")
+        if not item.has_setup:
+            errors.append(
+                f"{item.test_id} needs a stored row or a concrete execution input."
+            )
         rows = {(row.entity_id, row.row) for row in item.rows}
+        if prerequisites:
+            mocks = _MOCK_SETUP.findall(prerequisites[1])
+            if len(mocks) == 1:
+                service, configured = mocks[0]
+                profile = tuple(
+                    "success" if outcome.casefold().startswith("succ") else "failure"
+                    for outcome in _MOCK_OUTCOME.findall(configured)
+                )
+                if profile:
+                    setup = (
+                        service.casefold(),
+                        item.seed_mode,
+                        frozenset(rows),
+                        (item.execution_input or "").strip(),
+                    )
+                    mock_setups[setup][profile].append(item.test_id)
         if len(rows) != len(item.rows):
-            invalid(f"{item.test_id} cites the same fixture row more than once.")
+            errors.append(f"{item.test_id} cites the same fixture row more than once.")
         for entity, row in rows:
             if entity not in tables or row > len(tables[entity].rows):
-                invalid(
+                errors.append(
                     f"{item.test_id} cites unavailable fixture row {entity} #{row}."
                 )
 
-        case_text = tests[item.test_id] if isinstance(tests, Mapping) else None
         selected_by_entity: dict[str, set[int]] = {}
         if item.seed_mode == "isolated":
             for entity, row in rows:
                 selected_by_entity.setdefault(entity, set()).add(row)
         if case_text:
-            count_errors.extend(
+            errors.extend(
                 _breakdown_errors(
                     item,
                     case_text,
@@ -578,11 +641,21 @@ def validate_fixture_coverage(
                 else None,
             )
             if error:
-                count_errors.append(error)
+                errors.append(error)
     if missing := sorted(set(tests) - seen):
-        invalid("Missing fixture dispositions for " + ", ".join(missing) + ".")
-    if count_errors:
-        invalid("\n".join(dict.fromkeys(count_errors)))
+        errors.append("Missing fixture dispositions for " + ", ".join(missing) + ".")
+    for profiles in mock_setups.values():
+        if len(profiles) > 1:
+            case_ids = sorted(
+                test_id for group in profiles.values() for test_id in group
+            )
+            errors.append(
+                f"{', '.join(case_ids)} require different mock outcomes but share the "
+                "same seed and runtime setup. Supply each case's approved "
+                "response sequence."
+            )
+    if errors:
+        invalid("\n".join(dict.fromkeys(errors)))
 
 
 def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) -> dict:
@@ -601,6 +674,12 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
                 "message": "Include every ER entity exactly once; no extra tables.",
             }
         )
+    # Each isolated case is a separate database snapshot. Check non-primary
+    # uniqueness on each snapshot below.
+    isolated_catalog = bool(output.scenario_coverage) and all(
+        isinstance(case, CaseFixture) and case.seed_mode == "isolated"
+        for case in output.scenario_coverage
+    )
     values = {}
     for key, table in tables.items():
         if key not in entities:
@@ -624,7 +703,8 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
         unique = {
             n: set()
             for n, f in fields.items()
-            if f.unique or (f.primary_key and len(primary) == 1)
+            if (f.unique and not isolated_catalog)
+            or (f.primary_key and len(primary) == 1)
         }
         for index, row in enumerate(table.rows, 1):
             checks += 1

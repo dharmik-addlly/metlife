@@ -256,12 +256,17 @@ class DataDesignPersistence:
             for item in evidence.inputs
         ]
         if evidence.raw_context is not None:
+            used_sources = {
+                source.artifact_id for source in evidence.raw_context.sources
+            }
             identities.extend(
                 (
                     item.artifact_id,
                     item.object_id,
                     item.checksum_sha256,
-                    "source_document",
+                    "source_document"
+                    if item.artifact_id in used_sources
+                    else "source_document_skipped",
                 )
                 for item in evidence.raw_context.object_identities
             )

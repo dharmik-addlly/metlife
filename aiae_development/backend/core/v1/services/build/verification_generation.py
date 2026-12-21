@@ -63,6 +63,7 @@ from core.v1.services.build.verification_integrity import (
     baseline_case_links,
     reject_duplicate_keys,
     reject_fixed_due_date_fixtures,
+    reject_swallowed_http_setup,
 )
 from core.v1.services.requirements.case_baseline import case_sections
 from model.api.v1.build_runtime import BuildRuntimeProfile
@@ -233,6 +234,7 @@ async def _draft_verification(
         def check_candidate(suite: VerificationSuite) -> None:
             """Verify the candidate fixtures and their coverage before review."""
             reject_duplicate_keys(suite.files)
+            reject_swallowed_http_setup(suite.files)
             if profile and profile.id == "react-fastapi":
                 reject_fixed_due_date_fixtures(suite.files, request.sources)
             validate_suite(suite, cases, requirements, profile)
@@ -435,6 +437,7 @@ async def _draft_verification(
             async def check_part(value: VerificationSuite) -> None:
                 """Limit partition files before structural and semantic review."""
                 reject_duplicate_keys(value.files)
+                reject_swallowed_http_setup(value.files)
                 if profile and profile.id == "react-fastapi":
                     reject_fixed_due_date_fixtures(value.files, current.sources)
                 if len(value.files) > 2:

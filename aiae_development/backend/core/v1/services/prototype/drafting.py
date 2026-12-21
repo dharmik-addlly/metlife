@@ -65,9 +65,14 @@ async def draft_prototype(
     progress: ProgressReporter | None = None,
     *,
     storage: ArtifactStorage | None = None,
+    source_documents: tuple[AISource, ...] = (),
 ) -> AIResult:
     """Return a reviewed prototype bound to the exact approved input identities."""
-    sources = (evidence.source, *(item.source for item in evidence.additional))
+    sources = (
+        evidence.source,
+        *(item.source for item in evidence.additional),
+        *source_documents,
+    )
     task_source = next(
         (s for s in sources if s.category == "implementation_plan"), None
     )
@@ -195,6 +200,7 @@ async def draft_prototype(
         initial_candidate: BaseModel | None = None,
         recheck_rejected: Callable[[str], bool] | None = None,
         review_sources: Callable[[], tuple[AISource, ...]] | None = None,
+        covered_requirements: set[str] | None = None,
     ) -> BaseModel:
         """Reuse one reviewed draft or generate and validate its replacement."""
         return await reviewed_draft(
@@ -210,6 +216,7 @@ async def draft_prototype(
             recheck_rejected=recheck_rejected,
             review_messages=evidence.generation_messages,
             review_sources=review_sources,
+            required_coverage_ids=covered_requirements,
         )
 
     report_progress(
@@ -232,6 +239,7 @@ async def draft_prototype(
         check_inventory,
         render_prompt("interactive_prototype/drafting_messages", "inventory_review"),
         initial_candidate=previous_plan if evidence.revalidate_prior else None,
+        covered_requirements=requirement_ids,
     )
     assert isinstance(plan, PrototypePlan)
     report_progress(
@@ -244,6 +252,7 @@ async def draft_prototype(
     if plan.screens:
         plan_json = plan.model_dump_json()
         journeys = [(journey.actor, journey.screen_ids) for journey in plan.journeys]
+        checks = [item.model_dump(mode="json") for item in plan.browser_checks]
         verified_navigation = set()
         browser_evidence: tuple[AISource, ...] = ()
         entry_transitions = []
@@ -254,7 +263,9 @@ async def draft_prototype(
                 # Check the real sign-in and the immediate onward action as a
                 # sequence, with sign-in state carried into the next screen.
                 entry_transitions = list(pairwise(journey[:3]))
-        browser_image = await prepare_prototype_browser() if entry_transitions else None
+        browser_image = (
+            await prepare_prototype_browser() if entry_transitions or checks else None
+        )
 
         async def check_application(value: PrototypeApplication) -> None:
             """Validate generated markup against the approved prototype plan."""
@@ -263,16 +274,17 @@ async def draft_prototype(
             transitions = validate_application(
                 value, plan, defer_rendered_navigation=True
             )
-            if transitions or entry_transitions:
+            if transitions or entry_transitions or checks:
                 key = hashlib.sha256(value.html.encode()).digest()
                 if key not in verified_navigation:
-                    if entry_transitions:
+                    if entry_transitions or checks:
                         await verify_rendered_navigation(
                             value.html,
                             transitions,
                             entry_transitions=entry_transitions,
                             journeys=journeys,
                             browser_image=browser_image,
+                            **({"checks": checks} if checks else {}),
                         )
                     else:
                         await verify_rendered_navigation(value.html, transitions)
@@ -281,10 +293,15 @@ async def draft_prototype(
                     {
                         "html_sha256": key.hex(),
                         "result": "passed",
-                        "check": "Offline Chromium loaded the preview and exercised "
-                        "the listed transitions.",
+                        "check": "Offline Chromium exercised the listed navigation "
+                        "and business checks on this preview.",
                         "sign_in_journey": entry_transitions,
                         "additional_transitions": transitions,
+                        **(
+                            {"business_checks": [item["title"] for item in checks]}
+                            if checks
+                            else {}
+                        ),
                     }
                 )
                 browser_evidence = (
@@ -337,6 +354,11 @@ async def draft_prototype(
             ),
             max_attempts=5,
             review_sources=lambda: browser_evidence,
+            covered_requirements={
+                item.requirement_id
+                for item in plan.coverage
+                if item.disposition == "screens"
+            },
             # Before rendered links were checked in a browser, these valid
             # documents could be parked as structural failures.
             recheck_rejected=lambda detail: detail.startswith(

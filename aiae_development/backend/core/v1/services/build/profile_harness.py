@@ -11,6 +11,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import sqlite3
@@ -19,10 +20,12 @@ import sys
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from time import perf_counter, sleep
 from typing import TYPE_CHECKING
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -57,6 +60,38 @@ def wait_for_application(
         except OSError:
             sleep(0.1)
     raise RuntimeError(f"The candidate HTTP server did not start within {timeout:g}s.")
+
+
+def start_acceptance_application(
+    command: list[str], *, secrets: tuple[str, ...]
+) -> None:
+    """Wait for the detached server and surface its startup error before QA."""
+    with TemporaryFile() as log:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            wait_for_application(8000, process=process)
+        except RuntimeError:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            length = log.seek(0, os.SEEK_END)
+            log.seek(max(0, length - 8192))
+            details = log.read(8192).decode("utf-8", errors="replace")
+            for secret in secrets:
+                if secret:
+                    details = details.replace(secret, "[redacted]")
+            details = "\n".join(
+                "[parameters: redacted]" if line.startswith("[parameters:") else line
+                for line in details.splitlines()
+            )
+            print("Candidate startup output:\n" + details, flush=True)
+            raise
 
 
 def _inspect_rows(path: Path, table: str, columns: list[str]) -> list[dict]:
@@ -377,11 +412,26 @@ def assert_passed_developer_result(report: str, name: str) -> None:
 
 
 def acceptance_argv(
-    profile: dict, argv: list[str], selected: list[str], *, isolated: bool
+    profile: dict,
+    argv: list[str],
+    selected: list[str],
+    *,
+    isolated: bool,
+    negative_control: bool = False,
+    priority_cases: tuple[str, ...] = (),
 ) -> list[str]:
     """Keep custom selectors and bind the built-in pytest filter to exact names."""
+    if isolated:
+        # Override any profile default, including saved profiles with --maxfail=1.
+        # Probes need every selected result. Normal runs preserve the first failure.
+        argv = [*argv, "--maxfail=0" if negative_control else "--maxfail=1"]
     filters = profile.get("acceptance_filter_args", [])
     joiner = profile.get("acceptance_filter_joiner", " or ")
+    priority = (
+        ["--aiae-priority-cases", json.dumps(priority_cases)]
+        if isolated and priority_cases and not negative_control
+        else []
+    )
     if (
         selected
         and argv[1:3] == ["-m", "pytest"]
@@ -392,24 +442,95 @@ def acceptance_argv(
             *([sys.executable, "-I"] if isolated else [argv[0]]),
             "/profile_harness.py",
             "pytest" if isolated else "task_pytest",
+            *priority,
             "--aiae-exact-cases",
             json.dumps(selected),
             *argv[3:],
         ]
     if isolated:
-        argv = [sys.executable, "-I", "/profile_harness.py", "pytest", *argv[3:]]
+        argv = [
+            sys.executable,
+            "-I",
+            "/profile_harness.py",
+            "pytest",
+            *priority,
+            *argv[3:],
+        ]
     if selected:
         names = joiner.join(selected)
         return [*argv, *(arg.replace("${TEST_NAMES}", names) for arg in filters)]
     return argv
 
 
+class SetupRedirectHandler(HTTPRedirectHandler):
+    """Keep the response status attributable to the requested setup operation."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def require_http_setup(
+    request: Request,
+    expected_status: int,
+    *,
+    step: str,
+    expected_fields: dict | None = None,
+) -> dict | None:
+    """Execute a prerequisite on the isolated application and verify its outcome."""
+    if not re.fullmatch(r"[A-Za-z0-9 _-]{1,64}", step):
+        raise AssertionError("Use a short, non-sensitive label for acceptance setup.")
+    label = f"Acceptance setup [{step}]"
+    if not 200 <= expected_status <= 299:
+        raise AssertionError(f"{label}: expected a successful setup status.")
+    application = urlsplit(os.environ.get("AIAE_ACCEPTANCE_URL", ""))
+    target = urlsplit(request.full_url)
+    if application.scheme not in {"http", "https"} or (
+        target.scheme,
+        target.netloc,
+    ) != (application.scheme, application.netloc):
+        raise AssertionError(f"{label}: request must use the isolated application URL.")
+    try:
+        opener = build_opener(ProxyHandler({}), SetupRedirectHandler())
+        with opener.open(request, timeout=10) as response:
+            if response.status != expected_status:
+                raise AssertionError(
+                    f"{label}: expected HTTP {expected_status}, "
+                    f"observed HTTP {response.status}."
+                )
+            if expected_fields is None:
+                return None
+            payload = json.load(response)
+    except HTTPError as error:
+        error.close()
+        raise AssertionError(
+            f"{label}: expected HTTP {expected_status}, observed HTTP {error.code}."
+        ) from None
+    except URLError, TimeoutError:
+        raise AssertionError(f"{label}: request did not complete.") from None
+    except ValueError:
+        raise AssertionError(f"{label}: expected a JSON response object.") from None
+    if not isinstance(payload, dict):
+        raise AssertionError(f"{label}: expected a JSON response object.")
+    missing = [
+        field
+        for field, value in expected_fields.items()
+        if field not in payload or payload[field] != value
+    ]
+    if missing:
+        fields = ", ".join(
+            field if re.fullmatch(r"[A-Za-z0-9_.-]{1,48}", field) else "<field>"
+            for field in missing
+        )
+        raise AssertionError(
+            f"{label}: response did not establish required fields: {fields}."
+        )
+    return payload
+
+
 def main() -> None:
     """Execute only the requested environment or check phase as a non-root user."""
     phase = sys.argv[1]
     if phase in {"pytest", "task_pytest"}:
-        from urllib.request import ProxyHandler, Request, build_opener
-
         import pytest
 
         class IsolatedApplication:
@@ -419,6 +540,18 @@ def main() -> None:
             def assert_developer_result(self) -> Callable[[str, str], None]:
                 """Supply a source-bound assertion for a named developer result."""
                 return assert_passed_developer_result
+
+            @pytest.fixture
+            def assert_http_setup(self) -> Callable[..., dict | None]:
+                """Keep failed prerequisites distinct from later case assertions."""
+
+                def verify(*args, **kwargs) -> dict | None:
+                    try:
+                        return require_http_setup(*args, **kwargs)
+                    except AssertionError as error:
+                        pytest.fail(str(error), pytrace=False)
+
+                return verify
 
             @pytest.fixture(autouse=True)
             def isolated_application(self) -> None:
@@ -438,20 +571,31 @@ def main() -> None:
         if phase == "task_pytest":
             # The in-process profile invokes python -m pytest from the project cwd.
             sys.path[0] = os.getcwd()
+        priority = {}
+        if args[:1] == ["--aiae-priority-cases"]:
+            priority = {name: index for index, name in enumerate(json.loads(args[1]))}
+            args = args[2:]
+        wanted = None
         if args[:1] == ["--aiae-exact-cases"]:
             wanted = set(json.loads(args[1]))
             args = args[2:]
+        if wanted is not None or priority:
 
             class ExactCases:
-                """Restrict just this native invocation to its frozen case names."""
+                """Select approved case names and run known failures first."""
 
                 def pytest_collection_modifyitems(
                     self, config: pytest.Config, items: list[pytest.Item]
                 ) -> None:
-                    """Preserve order and report deselection to pytest."""
-                    omitted = [item for item in items if item.name not in wanted]
-                    config.hook.pytest_deselected(items=omitted)
-                    items[:] = [item for item in items if item.name in wanted]
+                    """Keep the full selection and reorder only priority cases."""
+                    if wanted is not None:
+                        omitted = [item for item in items if item.name not in wanted]
+                        config.hook.pytest_deselected(items=omitted)
+                        items[:] = [item for item in items if item.name in wanted]
+                    if priority:
+                        items.sort(
+                            key=lambda item: priority.get(item.name, len(priority))
+                        )
 
             plugins.append(ExactCases())
         sys.exit(pytest.main(args, plugins=plugins))
@@ -468,10 +612,25 @@ def main() -> None:
         return
     work = Path("/work")
     profile = json.loads(Path("/runtime.json").read_text())
+    if phase == "start_acceptance":
+        configured = profile.get("environment", {})
+        start_acceptance_application(
+            [sys.executable, "-I", __file__, "serve"],
+            secrets=tuple(
+                configured.get(key, "")
+                for key in ("JWT_SECRET", *ACCEPTANCE_ADMIN_KEYS)
+            ),
+        )
+        return
     project = work / "project"
     isolated = bool(profile.get("acceptance_server"))
-    if phase == "verify":
-        run_verifier(profile, sys.argv[2:])
+    if phase in {"verify", "verify_probe"}:
+        args = sys.argv[2:]
+        options = {}
+        if args[:1] == ["--aiae-priority-cases"]:
+            options["priority_cases"] = tuple(json.loads(args[1]))
+            args = args[2:]
+        run_verifier(profile, args, negative_control=phase == "verify_probe", **options)
         return
     if phase == "setup":
         shutil.copytree("/project", project)
@@ -629,7 +788,13 @@ def check_verifier_imports(root: Path) -> None:
         sys.exit(3)
 
 
-def run_verifier(profile: dict, selected: list[str]) -> None:
+def run_verifier(
+    profile: dict,
+    selected: list[str],
+    *,
+    negative_control: bool = False,
+    priority_cases: tuple[str, ...] = (),
+) -> None:
     """Use immutable tools and QA files in a container with only loopback access."""
     # The detached controller also prepares the candidate workspace before launch.
     wait_for_application(8000, timeout=APP_STARTUP_SECONDS + 10)
@@ -670,7 +835,12 @@ def run_verifier(profile: dict, selected: list[str]) -> None:
             .replace("${ACCEPTANCE_REPORT}", acceptance_report)
             .replace("${WORK}", str(root))
             for arg in acceptance_argv(
-                profile, command["argv"], selected, isolated=True
+                profile,
+                command["argv"],
+                selected,
+                isolated=True,
+                negative_control=negative_control,
+                priority_cases=priority_cases,
             )
         ]
         with subprocess.Popen(

@@ -27,17 +27,20 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_THINKING_LEVEL: Literal["low", "medium", "high"] = "medium"
     GEMINI_REVIEW_THINKING_LEVEL: Literal["low", "medium", "high"] = "high"
     GEMINI_ROUTING_THINKING_LEVEL: Literal["low", "medium", "high"] = "low"
-    GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v7"
-    GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v14"
-    GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v14"
-    GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v16"
-    GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v21"
+    GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v8"
+    GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v15"
+    GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v15"
+    GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v17"
+    GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v22"
     GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v8"
-    GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v14"
-    GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v18"
-    GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v15"
-    GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v18"
-    GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v29"
+    GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v15"
+    AIAE_MAPPING_SCOPED_REPAIR_ENABLED: bool = Field(
+        default_factory=lambda settings: settings["APP_ENVIRONMENT"] == "development"
+    )
+    GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v19-business"
+    GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v17"
+    GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v19"
+    GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v30"
     GEMINI_HISTORY_MESSAGE_LIMIT: int = Field(default=40, gt=0)
     GEMINI_MAX_SOURCE_ARTIFACTS: int = Field(default=20, gt=0)
     GEMINI_MAX_SOURCE_CHARACTERS: int = Field(default=300_000, gt=0)

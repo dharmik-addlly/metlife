@@ -166,6 +166,22 @@ class _ChatGrounding:
             )
         )
 
+    def provider_records(self, max_bytes: int) -> tuple[_GroundingRecord, ...]:
+        """Keep the newest turn and formal evidence intact as history grows."""
+        records = tuple(r for r in self.records if r is not self.project_record)
+        excess = sum(len(r.body.encode()) for r in records) - max_bytes
+        if excess <= 0:
+            return records
+
+        omitted = set()
+        for turn in self.history[:-1]:
+            # Keep a reply with its question when dropping older turns.
+            if excess <= 0 and turn.sender_type != MessageSenderType.AGENT:
+                break
+            omitted.add(turn.id)
+            excess -= len(turn.body.encode())
+        return tuple(r for r in records if r.id not in omitted)
+
     @property
     def has_formal_records(self) -> bool:
         """Return whether formal answers or an Understanding are available."""
@@ -894,8 +910,9 @@ class ContextChatService:
                 ),
                 text=message.body,
             )
-            for message in grounding.records
-            if message is not grounding.project_record
+            for message in grounding.provider_records(
+                gemini_config.GEMINI_MAX_GROUNDING_BYTES
+            )
         )
         instruction = load_agent_prompt(AgentPromptName.CONTEXT_CHAT)
         if grounding.project_record is not None:
@@ -1249,16 +1266,39 @@ async def _lifecycle_sources(
                 or artifact.kind.replace("_", " "),
                 category=f"saved_{artifact.kind}",
                 media_type="text/plain",
-                content=_artifact_excerpts(raw, query, per_artifact),
+                content=_artifact_excerpts(raw, query, per_artifact, artifact.kind),
             )
         )
     return tuple(sources), questions
 
 
-def _artifact_excerpts(raw: bytes, query: str, budget: int) -> str:
+def _flow_outline(raw: bytes) -> str:
+    """Keep routes together when detail would push later branches out of chat."""
+    try:
+        flow = json.loads(raw)
+        steps = [
+            {key: step[key] for key in ("step_id", "name", "actor", "transitions")}
+            for step in flow["steps"]
+        ]
+        outline = {"start_step_id": flow["start_step_id"], "steps": steps}
+    except ValueError, KeyError, TypeError:
+        return ""
+    return (
+        "[Saved flow routes]\n"
+        + json.dumps(outline, ensure_ascii=False, separators=(",", ":"))
+        + "\n\n"
+    )
+
+
+def _artifact_excerpts(raw: bytes, query: str, budget: int, kind: str = "") -> str:
     """Keep the introduction and prefer passages matching the current question."""
     if len(raw) <= budget:
         return raw.decode("utf-8", errors="replace")
+    if kind == "data_flow_design":
+        outline = _flow_outline(raw)
+        remaining = budget - len(outline.encode())
+        if outline and remaining >= 1000:
+            return outline + _artifact_excerpts(raw, query, remaining)
 
     # Overlap passages so identifiers and short sentences survive a boundary,
     # including in compact JSON without paragraph breaks.

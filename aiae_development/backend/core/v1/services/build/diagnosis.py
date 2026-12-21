@@ -12,7 +12,9 @@ from contextlib import suppress
 from dataclasses import replace
 from inspect import isawaitable
 from pathlib import Path
+from xml.etree.ElementTree import ParseError
 
+from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
 from config.v1.metiq_config import gemini_config
@@ -33,15 +35,89 @@ from core.v1.services.build.schemas import (
     VerificationSuite,
 )
 from core.v1.services.build.source_evidence import SourceEvidence
-from core.v1.services.build.structured_generation import request_digest
+from core.v1.services.build.structured_generation import (
+    generate_checked,
+    request_digest,
+)
 from core.v1.services.build.validation import files_hash
 from core.v1.services.build.verification_generation import verification_context
+from utils.v1.errors import ProviderUnavailableError
 
 
 class DiagnosedRepair(BuildDiagnosis):
     """Offer an optional source patch without authorizing test or runtime edits."""
 
     repair: ProjectRepair | None = None
+
+
+def _acceptance_assertions(
+    check: BuildCheck,
+) -> set[tuple[str, str, str, str]] | None:
+    """Identify stable assertion evidence without using model wording or suite bytes."""
+    if (
+        check.purpose != "baseline"
+        or not check.tests_run
+        or not check.exit_code
+        or check.timed_out
+    ):
+        return None
+    failures = set()
+    try:
+        for path, raw in check.test_reports.items():
+            if not path.startswith("acceptance/"):
+                continue
+            for case in fromstring(raw).iter("testcase"):
+                if case.find("error") is not None:
+                    return None
+                for failure in case.findall("failure"):
+                    message = " ".join(failure.get("message", "").split())
+                    name = case.get("name", "")
+                    if not (message and name):
+                        return None
+                    failures.add((path, case.get("classname", ""), name, message))
+    except ParseError, DefusedXmlException:
+        return None
+    return failures or None
+
+
+def repeated_verification_failure(
+    checks: list[BuildCheck],
+    revisions: list[VerificationRevision],
+    task_id: str | None,
+) -> bool:
+    """Stop after two test-only corrections produce the same native assertions."""
+    if len(checks) < 3:
+        return False
+    current = checks[-1]
+    failure = _acceptance_assertions(current)
+    if failure is None:
+        return False
+    edits = {
+        (revision.previous_sha256, revision.revised_sha256)
+        for revision in revisions
+        if revision.task_id == task_id
+    }
+    changed_suite = current.verification_sha256
+    corrections = 0
+    for prior in reversed(checks[:-1]):
+        if (
+            prior.project_sha256 != current.project_sha256
+            or prior.image_id != current.image_id
+            or prior.runtime_id != current.runtime_id
+            or prior.runtime_sha256 != current.runtime_sha256
+            or prior.executor_sha256 != current.executor_sha256
+            or _acceptance_assertions(prior) != failure
+        ):
+            return False
+        if prior.verification_sha256 == changed_suite:
+            continue
+        if (prior.verification_sha256, changed_suite) not in edits:
+            return False
+        changed_suite = prior.verification_sha256
+        corrections += 1
+        if corrections == 2:
+            return True
+    return False
 
 
 def source_gate_failure(result: BuildCheck) -> bool:
@@ -267,6 +343,86 @@ def _browser_launch_failure(result: BuildCheck) -> BuildDiagnosis | None:
     )
 
 
+def _startup_constraint_failure(
+    result: BuildCheck, project: BuildProject
+) -> BuildDiagnosis | None:
+    """Route a proven candidate SQLite uniqueness error without a model verdict."""
+    if result.acceptance_boundary != "isolated_http" or result.exit_code <= 0:
+        return None
+    _, _, output = result.log.partition(
+        "\nPhase: start candidate HTTP server\nCandidate startup output:\n"
+    )
+    trace = output.partition("\nNative evidence rejected:")[0]
+    error = re.search(
+        r"(?m)^(?:sqlalchemy\.exc\.IntegrityError: \(sqlite3\.IntegrityError\)"
+        r"|sqlite3\.IntegrityError:) (UNIQUE constraint failed: [\w., ]+)$",
+        trace,
+    )
+    if error is None:
+        return None
+    existing = {file.path for file in project.files}
+    paths = [
+        path
+        for path in re.findall(r'(?m)^  File "/work/project/([^"]+)", line \d+', trace)
+        if path in existing
+    ]
+    if not paths:
+        return None
+    return BuildDiagnosis(
+        category="application",
+        explanation=(
+            "The candidate application violated a database uniqueness constraint "
+            "during startup. Prevent duplicate entries within a single initialization "
+            "and across restarts. Keep the uniqueness constraint in place."
+        ),
+        evidence=error[1],
+        affected_paths=[paths[-1]],
+    )
+
+
+def _startup_readiness_timeout(result: BuildCheck) -> BuildDiagnosis | None:
+    """Allow a same-source recheck after an unexplained pre-acceptance timeout."""
+    if (
+        result.acceptance_boundary != "isolated_http"
+        or result.timed_out
+        or result.exit_code <= 0
+        or result.executed_test_ids
+        or result.failed_test_names
+    ):
+        return None
+    _, _, startup = result.log.partition("\nPhase: start candidate HTTP server\n")
+    launch, _, verifier = startup.partition("\nPhase: independent acceptance\n")
+    trace = (verifier or launch).partition("\nNative evidence rejected:")[0]
+    deadline = re.search(
+        r"(?m)^RuntimeError: The candidate HTTP server did not start within "
+        r"\d+(?:\.\d+)?s\.$",
+        trace,
+    )
+    output = launch.partition("Candidate startup output:\n")[2]
+    startup_lines = output.partition("Traceback (most recent call last):")[0]
+    if (
+        deadline is None
+        or 'File "/profile_harness.py"' not in trace
+        or 'File "/work/project/' in trace
+        or any(
+            line.strip() and not line.startswith("INFO:")
+            for line in startup_lines.splitlines()
+        )
+    ):
+        return None
+    return BuildDiagnosis(
+        category="transient",
+        explanation=(
+            "The candidate did not become ready before acceptance testing. "
+            "The runner recorded no application exception. Recheck the same "
+            "source and tests once in a fresh container to establish whether "
+            "the startup failure repeats."
+        ),
+        evidence=deadline[0],
+        affected_paths=[],
+    )
+
+
 async def diagnose_failure(
     provider: AIProvider,
     request: AIRequest,
@@ -277,8 +433,13 @@ async def diagnose_failure(
     check_repair: Callable[[ProjectRepair], Awaitable[None] | None] | None = None,
     verification_revision: VerificationRevision | None = None,
     cache_root: Path | None = None,
+    focused: bool = False,
 ) -> BuildDiagnosis:
     """Validate source citations; keep retry/stop/edit policy outside model control."""
+    if startup_failure := _startup_constraint_failure(result, project):
+        return startup_failure
+    if startup_timeout := _startup_readiness_timeout(result):
+        return startup_timeout
     if missing := _missing_verifier_imports(result, verification):
         return missing
     if browser_failure := _browser_launch_failure(result):
@@ -432,6 +593,93 @@ async def diagnose_failure(
             ),
         ),
     )
+
+    async def reconsider() -> BuildDiagnosis:
+        """Use one smaller structured request when the usual repair route stalls."""
+        examples = failures[:4]
+        failed_names = {
+            item["test"].partition("[")[0] for item in examples if item["test"]
+        }
+        selected = {
+            case.test_id
+            for case in verification.cases
+            if case.test_name in failed_names
+        }
+        evidence_text = [
+            text
+            for item in examples
+            for text in (item["message"], item["failure"])
+            if text
+        ]
+        runner_lines = [
+            line
+            for line in result.log.splitlines()
+            if line.strip() and not line.startswith("AIAE_NATIVE_REPORT=")
+        ]
+        if not evidence_text:
+            evidence_text = runner_lines
+        native = [" ".join(text.split()) for text in evidence_text]
+
+        def validate_focused(value: BuildDiagnosis) -> None:
+            validate(value)
+            if value.category in {"application", "verification", "transient"}:
+                quote = " ".join(value.evidence.split())
+                if len(quote) < 8 or not any(
+                    quote in observation for observation in native
+                ):
+                    raise ValueError(
+                        "Quote the actual failing test or runner evidence."
+                    )
+
+        scoped = verification_context(request, selected)
+        scoped = replace(
+            scoped,
+            response_schema=BuildDiagnosis,
+            model=diagnosis_request.model,
+            thinking_level=diagnosis_request.thinking_level,
+            system_instruction=render_prompt(
+                "build/diagnosis_messages", "focused_reassessment"
+            ),
+            messages=(
+                *revision_messages,
+                AIMessage(
+                    role="user",
+                    text=render_prompt(
+                        "build/diagnosis_messages",
+                        "current_source",
+                        prompt_project_project=source_context,
+                        verification_metadata=json.dumps(sorted(selected)),
+                        check_feedback_result=json.dumps(
+                            {
+                                "exit_code": result.exit_code,
+                                "runner_tail": "\n".join(runner_lines)[-4000:],
+                            }
+                        ),
+                        dumps_failures=json.dumps(examples),
+                    ),
+                ),
+            ),
+        )
+        try:
+            return await generate_checked(
+                provider, scoped, validate_focused, max_attempts=1
+            )
+        except ProviderUnavailableError as error:
+            if error.error_code not in {
+                "provider_invalid_response",
+                "provider_output_truncated",
+            }:
+                raise
+            return BuildDiagnosis(
+                category="unknown",
+                explanation="The focused check could not establish a supported repair.",
+                evidence=(
+                    evidence_text[0][:3000]
+                    if evidence_text
+                    else f"Runner exit code {result.exit_code}."
+                ),
+            )
+
     cache = None
     if cache_root is not None and not result.timed_out and result.executor_sha256:
         digest = request_digest(
@@ -439,6 +687,7 @@ async def diagnose_failure(
             provider,
             policy="failure-diagnosis-v1",
             repair=combined,
+            **({"focused": True} if focused else {}),
             source=files_hash(project.files),
             suite=files_hash(verification.files),
         )
@@ -446,10 +695,26 @@ async def diagnose_failure(
         with suppress(OSError, ValueError):
             cached = BuildDiagnosis.model_validate_json(cache.read_text())
             validate(cached)
-            if cached.category in {"application", "verification"}:
+            if focused or cached.category in {"application", "verification"}:
                 return cached
-    diagnosis = await evidence.generate(provider, diagnosis_request, validate_response)
-    if cache is not None and diagnosis.category in {"application", "verification"}:
+    if focused:
+        diagnosis = await reconsider()
+    else:
+        try:
+            diagnosis = await evidence.generate(
+                provider, diagnosis_request, validate_response
+            )
+        except ProviderUnavailableError as error:
+            # A rejected combined diagnosis and source patch stays rejected.
+            if combined or error.error_code not in {
+                "provider_invalid_response",
+                "provider_output_truncated",
+            }:
+                raise
+            diagnosis = await reconsider()
+    if cache is not None and (
+        focused or diagnosis.category in {"application", "verification"}
+    ):
         with suppress(OSError):
             save_snapshot(
                 cache,
