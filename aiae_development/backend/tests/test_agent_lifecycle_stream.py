@@ -166,6 +166,49 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
         self.assertNotIn("waiting_for_answers", response.text)
         self.assertIn("waiting_for_approval", response.text)
 
+    async def test_failed_context_start_rolls_back_stage_thread_and_audit(self):
+        from core.v1.services.conversation import ConversationService
+        from model.database.v1 import AuditEvent
+
+        self.session.autoflush = False
+        self.system.current_stage = LifecycleStage.INTAKE
+        await self.session.commit()
+        system_id = self.system.id
+        correlation = uuid4()
+        with (
+            patch.object(
+                ConversationService,
+                "_response",
+                side_effect=RuntimeError("interrupted"),
+            ),
+            self.assertRaisesRegex(RuntimeError, "interrupted"),
+        ):
+            await ConversationService.create_current(
+                self.session,
+                self.principal,
+                system_id,
+                stage_key=LifecycleStage.CONTEXT,
+                view_key="context",
+                start_context=True,
+                correlation_id=correlation,
+                commit=False,
+            )
+        await self.session.refresh(self.system)
+        self.assertEqual(self.system.current_stage, LifecycleStage.INTAKE)
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Conversation.id).where(
+                    Conversation.system_id == system_id,
+                    Conversation.view_key == "context",
+                )
+            )
+        )
+        self.assertIsNone(
+            await self.session.scalar(
+                select(AuditEvent.id).where(AuditEvent.correlation_id == correlation)
+            )
+        )
+
     async def test_start_context_advances_intake_and_creates_conversation(
         self,
     ) -> None:

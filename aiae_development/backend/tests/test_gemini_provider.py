@@ -368,6 +368,32 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(caught.exception.error_code, "provider_timeout")
         self.assertIn("time budget", caught.exception.detail)
 
+    async def test_failed_responses_retain_reported_usage_without_raw_text(self):
+        for finish in ("STOP", "MAX_TOKENS"):
+            response = FakeResponse(
+                parsed=None,
+                text="private rejected model output",
+                candidates=[FakeCandidate(finish)],
+                usage_metadata=FakeUsageMetadata(1200, 220, 800),
+            )
+            provider = GeminiAIProvider(
+                self.config,
+                client_factory=FakeClientFactory(
+                    FakeClient(FakeModels(response=response))
+                ),
+            )
+            journal = WorkflowObservations()
+            with self.assertRaises(ProviderUnavailableError):
+                await ObservedProvider(provider, journal).generate(self.request())
+            await provider.aclose()
+            (row,) = journal.rows
+            self.assertEqual(row["status"], "failed")
+            self.assertEqual(
+                (row["input_tokens"], row["output_tokens"], row["cached_input_tokens"]),
+                (1200, 220, 800),
+            )
+            self.assertNotIn("private rejected model output", str(row))
+
     async def test_provider_uses_vertex_v1_and_structured_output(self) -> None:
         output = GroundedChatOutput(
             answer="The goal is documented.",
@@ -564,7 +590,10 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         async def frames():
             yield FakeResponse(parsed=None, text='{"answer":')
             yield FakeResponse(
-                parsed=None, text='"cut', candidates=[FakeCandidate("MAX_TOKENS")]
+                parsed=None,
+                text='"cut',
+                candidates=[FakeCandidate("MAX_TOKENS")],
+                usage_metadata=FakeUsageMetadata(150, 75, 80),
             )
 
         with self.assertRaises(ProviderUnavailableError) as failure:
@@ -572,6 +601,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 frames(), GroundedChatOutput, lambda _: None
             )
         self.assertEqual(failure.exception.raw_response, '{"answer":"cut')
+        self.assertEqual(failure.exception.output_token_count, 75)
         self.assertEqual(failure.exception.error_code, "provider_output_truncated")
 
     def test_client_factory_and_client_boundary_do_not_use_any(self) -> None:

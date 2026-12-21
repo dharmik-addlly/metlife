@@ -149,6 +149,13 @@ test("Requirements hand off to review while the previous running snapshot is sti
     await page.goto(`${origin}${base}/requirements/review`);
     const progress = page.locator("[data-run-progress]");
     await progress.getByText("AIAE working", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Expand navigation" }).click();
+    await page.waitForFunction(() => {
+      const sidebar = document.querySelector("#app-system-sidebar").getBoundingClientRect();
+      const overlay = document.querySelector("[data-run-progress]").getBoundingClientRect();
+      return sidebar.width >= 263 && overlay.left >= sidebar.right - 1
+        && overlay.right <= window.innerWidth + 1;
+    });
     await page.waitForFunction(() => window.workflowStream);
     const refetch = page.waitForRequest((request) => request.url().endsWith(`${base}/lifecycle`));
     terminalSent = true;
@@ -162,7 +169,11 @@ test("Requirements hand off to review while the previous running snapshot is sti
     assert.equal(await page.getByRole("complementary", { name: "System" }).getByText("Working", { exact: true }).count(), 0);
 
     releaseLifecycle();
-    await page.getByText("Save a task", { exact: true }).waitFor();
+    const requirement = page.getByText("Save a task", { exact: true });
+    await requirement.waitFor();
+    const sidebar = page.locator("#app-system-sidebar");
+    const sidebarBounds = await sidebar.boundingBox();
+    assert.ok((await requirement.boundingBox()).x >= sidebarBounds.x + sidebarBounds.width);
     const approval = page.getByRole("button", { name: "Approve", exact: true });
     await approval.waitFor();
     assert.equal(await approval.isEnabled(), true);

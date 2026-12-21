@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FLOW_NODE_HEIGHT, FLOW_NODE_WIDTH, conditionDetailForDisplay, flowBranchConditions, flowCardLabel, flowCondition, isFlowDecision, layoutFlow, positionFlow, workflowCatalog, workflowOptions } from "../src/Components/System/Lifecycle/flowPresentation.js";
+import { FLOW_NODE_HEIGHT, FLOW_NODE_WIDTH, conditionDetailForDisplay, flowBranchConditions, flowCardLabel, flowCondition, isFlowDecision, layoutFlow, positionFlow, workflowCatalog, workflowOptions, workflowSteps } from "../src/Components/System/Lifecycle/flowPresentation.js";
 
 const edge = (to_step_id, condition = "Always") => ({ to_step_id, condition });
 const step = (step_id, name, transitions = [], fields = {}) => ({ step_id, name, transitions, ...fields });
@@ -149,4 +149,23 @@ test("preserves distinct saved conditions when two branches share a destination"
   const layout = layoutFlow(graph, "check");
   assert.deepEqual(ids(layout), ["check", "done"]);
   assert.deepEqual(layout.links.map(({ id, label }) => [id, label]), [["check-0", "Case A"], ["check-1", "Case B"]]);
+});
+
+test("saved workflow views share a start and only show their selected branches", () => {
+  const start = step("route", "Route request", [
+    edge("shared", "Consultation"), edge("shared", "Callback"), edge("closed", "Unavailable"),
+  ], { kind: "decision" });
+  const graph = index(start, step("shared", "Prepare handoff", [edge("closed")]), step("closed", "Close"));
+  const { entries, boundaries } = workflowCatalog(start, graph, [
+    { label: "Consultation", entry_step_id: "route", branches: [{ from_step_id: "route", condition: "Consultation" }] },
+    { label: "Callback", entry_step_id: "route", branches: [{ from_step_id: "route", condition: "Callback" }] },
+  ]);
+  assert.deepEqual(entries.map(({ label }) => label), ["Consultation", "Callback"]);
+  for (const view of entries) {
+    const scoped = layoutFlow(workflowSteps(graph, view.branches), view.to_step_id, { boundaries });
+    assert.deepEqual(ids(scoped), ["route", "shared"]);
+    assert.deepEqual(scoped.links.map(({ label }) => label), [view.label]);
+    assert.equal(scoped.nodes[1].step.continues, true);
+  }
+  assert.equal(layoutFlow(graph, "route", { complete: true }).links.length, 4);
 });

@@ -15,6 +15,7 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(15000);
     const errors = [];
+    let authenticated = true;
     page.on("pageerror", (error) => errors.push(error.message));
 
     const commands = [];
@@ -54,7 +55,16 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
       const api = pathname.slice("/api/v1".length);
       const json = (value) => route.fulfill({ json: value });
 
+      if (api === "/auth/logout") {
+        authenticated = false;
+        return json({});
+      }
+      if (api === "/auth/login") {
+        authenticated = true;
+        return json({});
+      }
       if (api === "/auth/me") {
+        if (!authenticated) return route.fulfill({ status: 401, json: {} });
         return json({ principal: { id: "reviewer", user_id: "reviewer",
           name: "Project Owner", is_workspace_admin: true } });
       }
@@ -157,33 +167,54 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     });
 
     await page.goto(`${origin}${base}/context/inputs`);
-    await page.getByRole("button", { name: /^Business requirements \(BRD\)/ }).click();
-    await page.getByLabel("Business requirements (BRD) uploads").locator('input[type="file"]').setInputFiles({
+    const canvas = page.locator("main.chat-content");
+    await page.getByRole("button", { name: "Expand navigation" }).waitFor();
+    const originalWidth = (await canvas.boundingBox()).width;
+    await page.getByRole("button", { name: "Expand navigation" }).click();
+    await page.getByRole("button", { name: "Collapse navigation" }).waitFor();
+    await page.waitForFunction(() => {
+      const sidebar = document.querySelector("#app-system-sidebar").getBoundingClientRect();
+      const content = document.querySelector("main.chat-content").getBoundingClientRect();
+      return sidebar.width >= 263 && content.left >= sidebar.right - 1
+        && content.right <= window.innerWidth + 1;
+    });
+    assert.ok((await canvas.boundingBox()).width < originalWidth);
+    await page.getByRole("button", { name: "Collapse navigation" }).click();
+    await page.getByRole("button", { name: "Open Files", exact: true }).click();
+    const filesDrawer = page.getByRole("dialog", { name: "Files" });
+    assert.ok(page.url().endsWith("/context/clarification"));
+    await filesDrawer.locator('input[type="file"]').setInputFiles({
       name: "requirements.txt", mimeType: "text/plain", buffer: Buffer.from("Each lead needs an owner."),
     });
     await page.getByRole("button", { name: "Preview requirements.txt" }).waitFor();
-    await Promise.all([
-      page.waitForResponse((response) => response.url().endsWith("/agent-runs") &&
-        response.request().method() === "POST"),
-      page.getByRole("link", { name: "Continue to clarification" }).click(),
-    ]);
-    await page.getByRole("textbox", { name: /Who assigns the lead owner/ }).fill("A sales manager.");
+    await filesDrawer.getByRole("button", { name: "Close", exact: true }).click();
+    const clarification = page.getByRole("textbox", { name: /Who assigns the lead owner/ });
+    await clarification.fill("A sales manager.");
+    assert.equal(await clarification.inputValue(), "A sales manager.");
     const destinations = [];
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame()) destinations.push(new URL(frame.url()).pathname);
     });
-    const accepted = page.waitForResponse((response) => response.url().endsWith("/agent-runs") &&
-      response.request().method() === "POST" && response.request().postDataJSON().action === "submit_answers");
-    await page.getByRole("button", { name: "Save answers", exact: true }).click();
-    await accepted;
-    await page.getByRole("button", { name: "Saving answers…" }).waitFor();
+    const submitAnswers = page.getByRole("button", { name: "Submit answers", exact: true });
+    await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith("/agent-runs") &&
+        response.request().method() === "POST" && response.request().postDataJSON().action === "submit_answers"),
+      submitAnswers.click(),
+    ]).catch(async (error) => {
+      throw new Error("Clarification submission did not reach the worker. Commands: " +
+        JSON.stringify(commands.map((command) => command.action)) + ". Visible content: " +
+        await page.locator("main").innerText(), { cause: error });
+    });
+    await page.getByRole("button", { name: "Checking answers…" }).waitFor();
     assert.ok(page.url().endsWith("/context/clarification"));
     answerRunVisible = true;
+    runs = [{ ...runs[0], status: "running", current_stage: "context_package" }];
     releaseAnswerRun();
     await page.waitForURL("**/context/package");
     assert.ok(!destinations.includes(`${base}/context/inputs`));
     runs = [{ ...runs[0], status: "completed", current_stage: "context_package" }];
     artifacts.context_package = saved("context-v1", "pending");
+    await page.reload();
     await page.getByRole("button", { name: "Approve Context package" }).click();
     await page.waitForURL("**/requirements/review");
 
@@ -213,6 +244,14 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     assert.deepEqual(commands.map(({ action }) => action), [
       "start_context", "submit_answers", "decide_context_package", "decide_final_tests",
     ]);
+    await page.getByRole("button", { name: "Account", exact: true }).click();
+    await page.getByText("Sign out", { exact: true }).click();
+    await page.getByRole("heading", { name: "Sign in to AIAE" }).waitFor();
+    await page.goto(origin + base + "/test/handover");
+    await page.getByLabel("Email or username", { exact: true }).fill("reviewer");
+    await page.locator('input[name="password"]').fill("test-password");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.waitForURL("**/systems");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

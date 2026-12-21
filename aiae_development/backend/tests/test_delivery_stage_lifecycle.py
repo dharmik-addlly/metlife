@@ -15,6 +15,7 @@ from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
 )
+from core.v1.services.agents.runtime.quality_review_models import ReviewCoveragePatch
 from core.v1.services.delivery_stages.fixture_repair import SyntheticDatasetRevision
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
@@ -488,6 +489,10 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
 
         async def respond(request):
             nonlocal review_attempt
+            if request.response_schema is ReviewCoveragePatch:
+                return _agent_result(
+                    ReviewCoveragePatch(corrections=[], missing_coverage=[]), "p"
+                )
             if request.response_schema is not ArtifactQualityReview:
                 return await generate(request)
             review_attempt += 1
@@ -502,9 +507,9 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.assertIs(draft.response_schema, ArchitectureDesign)
         self.assertEqual(
             [request.response_schema for request in reviews],
-            [ArtifactQualityReview] * 3,
+            [ArtifactQualityReview, ArtifactQualityReview, ReviewCoveragePatch],
         )
-        for request in (draft, *reviews):
+        for request in (draft, *reviews[:2]):
             for preference in (
                 "Azure Key Vault",
                 "METIQ adapter → model endpoint",

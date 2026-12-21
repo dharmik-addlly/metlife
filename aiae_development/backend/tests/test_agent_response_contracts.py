@@ -60,7 +60,7 @@ from core.v1.services.planning.schemas import (
 )
 from core.v1.services.prototype.application_revision import PrototypeApplicationRevision
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
-from core.v1.services.requirements.story_generation import StoryPlan
+from core.v1.services.requirements.story_generation import StoryPlan, StoryPlanPatch
 from model.api.v1.build_runtime import BuildRuntimeSelection
 from model.api.v1.code_change import CodeBuildAssessment, CodePlan, CodeReviewAssessment
 from model.api.v1.code_context import RepositorySelection
@@ -82,6 +82,7 @@ CONTRACTS = {
     AgentPromptName.CONTEXT_CHAT: (GroundedChatOutput,),
     AgentPromptName.REQUIREMENTS: (
         StoryPlan,
+        StoryPlanPatch,
         RequirementOutput,
         RequirementsBaselineOutput,
     ),
@@ -158,6 +159,10 @@ class AgentResponseContractTests(unittest.TestCase):
             AgentPromptName.CLARIFICATION: {"artifact_id"},
             AgentPromptName.DATA_SOURCES: {"tabular_profile"},
             AgentPromptName.DATA_MAPPING: {"application_created"},
+            AgentPromptName.DATA_FLOW_REVIEWER: {"non_flow_scenarios"}
+            & DataFlowDesign.model_fields.keys(),
+            AgentPromptName.PROTOTYPE_APPLICATION: {"browser_checks"}
+            & PrototypePlan.model_fields.keys(),
             AgentPromptName.BUILD_CODING_TOOLS: {
                 "assert_developer_result",
                 "next_offset",

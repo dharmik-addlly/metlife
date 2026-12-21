@@ -1,12 +1,14 @@
 """End to end coverage for the Data Design review gates."""
 
+import asyncio
 import hashlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
@@ -16,17 +18,23 @@ from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
     review_artifact,
 )
+from core.v1.services.agents.runtime.quality_review_models import ReviewCoveragePatch
 from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
     RequirementChangeProposalOutput,
     StageChangeOutput,
     TestCaseBaselineOutput,
 )
+from core.v1.services.data_design.generation import _apply_design_revision
 from core.v1.services.data_design.schemas import (
+    DataFlowBranchReference,
     DataFlowCitation,
     DataFlowDesign,
+    DataFlowRevision,
     DataFlowStep,
     DataFlowTransition,
+    DataFlowWorkflow,
+    DataModelRevision,
     DataSource,
     DataSourceCatalog,
     Entity,
@@ -44,7 +52,9 @@ from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
+from model.api.v1.context import RetryCurrentStepAction
 from model.api.v1.data_design import StartDataDesignAction
+from model.api.v1.requirements import DecideRequirementsAction
 from model.api.v1.system import SystemMemberCreateRequest, SystemUpdateRequest
 from model.api.v1.workspace import WorkspaceMemberCreateRequest
 from model.database.v1 import (
@@ -216,6 +226,20 @@ def flow_result(artifact_id: UUID | None = None):
                     evidence=evidence,
                 ),
             ],
+            workflows=[
+                DataFlowWorkflow(
+                    label=f"Contact decision {n}",
+                    entry_step_id="STEP-001",
+                    branches=[
+                        DataFlowBranchReference(
+                            from_step_id="STEP-001",
+                            condition="Permission data is available",
+                        ),
+                    ],
+                    scenario_ids=[f"REQ-001-SC-{n:02d}"],
+                )
+                for n in range(1, 5)
+            ],
             unresolved_questions=["Confirm the active consent values."],
         ),
         "f",
@@ -262,6 +286,16 @@ def model_result():
 class DataDesignLifecycleTests(RequirementsLifecycleCase):
     """Exercise the actual agent graph, persistence and role based decisions."""
 
+    def test_flow_repair_keeps_nullable_fields_and_other_steps(self):
+        original = flow_result().output
+        changed = original.steps[0].model_copy(
+            update={"actor": None, "description": "Read the recorded permission."}
+        )
+        output = _apply_design_revision(
+            original, DataFlowRevision(steps=[changed], remove_step_ids=[])
+        )
+        self.assertEqual(output.steps, [changed, *original.steps[1:]])
+
     async def test_incomplete_or_unquoted_reviews_retry_without_redrafting(self):
         thread = await self._complete_requirements()
         source = await self._upload_source_document(
@@ -281,9 +315,17 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
         generate_fixture = self.provider.generate
         reviewed = {"mappings": [], "steps": [], "relationships": [], "views": []}
+        coverage_patches = {}
         architecture_requests = []
 
         async def generate(request):
+            if request.response_schema is ReviewCoveragePatch:
+                candidate = json.loads(request.sources[-1].content)
+                section = next(key for key in coverage_patches if key in candidate)
+                reviewed[section].append(candidate)
+                if section == "views":
+                    architecture_requests.append(request)
+                return _agent_result(coverage_patches.pop(section), "q")
             result = await generate_fixture(request)
             if request.response_schema is ArchitectureDesign:
                 architecture_requests.append(request)
@@ -307,6 +349,24 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                     )
                     if verdict is None:
                         break
+                    if section in {"mappings", "relationships"}:
+                        coverage_patches[section] = ReviewCoveragePatch(
+                            corrections=[], missing_coverage=[verdict.model_copy()]
+                        )
+                    elif section in {"steps", "views"}:
+                        coverage_patches[section] = ReviewCoveragePatch.model_validate(
+                            {
+                                "corrections": [
+                                    {
+                                        "coverage_index": result.output.coverage.index(
+                                            verdict
+                                        ),
+                                        **verdict.model_dump(),
+                                    }
+                                ],
+                                "missing_coverage": [],
+                            }
+                        )
                     if section in {"mappings", "relationships"}:
                         verdict.evidence = "Generic completeness"
                     elif section == "steps":
@@ -336,6 +396,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(
             parse_sse(response.text)[-1][0], "waiting_for_architecture_approval"
         )
+        self.assertFalse(coverage_patches)
         for request in architecture_requests:
             supplied = {item.artifact_id: item.content for item in request.sources}
             self.assertIn("Only contact leads", supplied[source])
@@ -453,6 +514,236 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertIn("unknown_field", drafts[1].messages[-2].text)
         self.assertIn("unknown source field", drafts[1].messages[-1].text)
 
+    async def _interrupt_requirements_handoff(self, target=DataSourceCatalog):
+        await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER, RoleKey.QA_LEAD)
+        await self.session.commit()
+        await self._upload_source_document(
+            "input.md", "Lead source and field evidence."
+        )
+        requirement = self._event_data(
+            self.requirements_started_response, "requirements_completed"
+        )
+        return await self._interrupt_design_review(
+            DecideRequirementsAction(
+                action="decide_requirements",
+                decision="approve",
+                conversation_id=UUID(str(requirement["conversation_id"])),
+                artifact_id=UUID(str(requirement["requirement_baseline_artifact_id"])),
+            ),
+            target,
+        )
+
+    async def _interrupt_design_review(self, action, target):
+        entered = asyncio.Event()
+
+        async def interrupt_review(provider, request, candidate, **options):
+            if isinstance(candidate, target):
+                entered.set()
+                await asyncio.Future()
+            return await review_artifact(provider, request, candidate, **options)
+
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            side_effect=interrupt_review,
+        ):
+            return await self._interrupt_design_run(action, entered)
+
+    async def _interrupt_design_run(self, action, entered):
+        from tests.test_stage_job_recovery import isolated_stage_worker
+
+        worker, events = isolated_stage_worker(self)
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        admitted = await AgentRunService.submit(
+            self.session, self.principal, self.system.id, action, uuid4()
+        )
+        claim = asyncio.create_task(worker.run_once())
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=5)
+        finally:
+            claim.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await claim
+        run = await self.session.get(AgentRun, admitted.id, populate_existing=True)
+        self.assertEqual(run.status, "running")
+        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+        return worker, run, events
+
+    async def _reclaim_after_design_commit(self, step):
+        from core.v1.services.data_design.persistence import DataDesignPersistence
+
+        thread = await self._complete_requirements()
+        entered = asyncio.Event()
+        persist = DataDesignPersistence.persist
+
+        async def interrupt_after_commit(*args):
+            response = await persist(*args)
+            if response.step.value == step:
+                entered.set()
+                await asyncio.Future()
+            return response
+
+        with patch.object(
+            DataDesignPersistence, "persist", side_effect=interrupt_after_commit
+        ):
+            worker, run, events = await self._interrupt_design_run(
+                StartDataDesignAction(
+                    action="start_data_design", conversation_id=thread
+                ),
+                entered,
+            )
+        self.assertTrue(await worker.run_once())
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human", run.current_message)
+        self.assertEqual(events.count("data_sources_completed"), 1)
+        self.assertEqual(events.count("data_mapping_completed"), 1)
+        self.assertEqual(events.count("waiting_for_data_mapping_approval"), 1)
+
+    async def test_reclaim_after_source_commit_before_graph_checkpoint(self):
+        await self._reclaim_after_design_commit("sources")
+
+    async def test_reclaim_after_mapping_commit_before_graph_checkpoint(self):
+        await self._reclaim_after_design_commit("mapping")
+
+    async def test_reclaimed_design_start_resumes_mapping_review(self):
+        await self._complete_requirements()
+        selected = await self._upload_source_document("chosen.md", "Lead records.")
+        worker, run, events = await self._interrupt_design_review(
+            StartDataDesignAction(
+                action="start_data_design", source_artifact_ids=[selected]
+            ),
+            MappingFeasibilityDesign,
+        )
+        self.assertTrue(await worker.run_once())
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human", run.current_message)
+        self.assertEqual(events.count("data_sources_completed"), 1)
+        self.assertEqual(events.count("waiting_for_data_mapping_approval"), 1)
+        for schema in (DataSourceCatalog, MappingFeasibilityDesign):
+            self.assertEqual(
+                sum(r.response_schema is schema for r in self.provider.requests), 1
+            )
+
+    async def test_reclaimed_design_rejects_changed_selection(self):
+        thread = await self._complete_requirements()
+        worker, run, events = await self._interrupt_design_review(
+            StartDataDesignAction(action="start_data_design", conversation_id=thread),
+            MappingFeasibilityDesign,
+        )
+        run.request_payload = {
+            **run.request_payload,
+            "source_artifact_ids": [str(uuid4())],
+        }
+        await self.session.commit()
+        self.assertTrue(await worker.run_once())
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "failed")
+        self.assertIn("Field Mapping", run.current_message)
+        self.assertNotIn("data_mapping_completed", events)
+
+    async def test_reclaimed_design_rejects_invalidated_requirements(self):
+        thread = await self._complete_requirements()
+        worker, run, events = await self._interrupt_design_review(
+            StartDataDesignAction(action="start_data_design", conversation_id=thread),
+            MappingFeasibilityDesign,
+        )
+        approval = await self.session.scalar(
+            select(Approval).where(
+                Approval.subject_id == self.requirement_baseline_id,
+                Approval.status == "approved",
+            )
+        )
+        approval.invalidated_at = datetime.now(UTC)
+        await self.session.commit()
+        self.assertTrue(await worker.run_once())
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "failed")
+        self.assertEqual(events.count("data_sources_completed"), 1)
+        self.assertNotIn("data_mapping_completed", events)
+        self.assertNotIn("waiting_for_data_mapping_approval", events)
+
+    async def test_reclaimed_requirements_approval_resumes_source_review(self):
+        worker, run, events = await self._interrupt_requirements_handoff()
+        self.assertTrue(await worker.run_once())
+        await self.session.refresh(run)
+        self.assertEqual(
+            (run.status, run.attempt_count), ("waiting_human", 2), run.current_message
+        )
+        self.assertEqual(events.count("requirements_approval_recorded"), 1)
+        self.assertIn("waiting_for_data_mapping_approval", events)
+        for schema in (DataSourceCatalog, MappingFeasibilityDesign):
+            self.assertEqual(
+                sum(r.response_schema is schema for r in self.provider.requests), 1
+            )
+
+    async def test_reclaim_during_mapping_does_not_repeat_sources_or_approval(self):
+        worker, run, events = await self._interrupt_requirements_handoff(
+            MappingFeasibilityDesign
+        )
+        self.assertTrue(await worker.run_once())
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human", run.current_message)
+        self.assertEqual(events.count("requirements_approval_recorded"), 1)
+        self.assertEqual(events.count("data_sources_completed"), 1)
+        self.assertIn("waiting_for_data_mapping_approval", events)
+        self.assertEqual(
+            sum(
+                r.response_schema is MappingFeasibilityDesign
+                for r in self.provider.requests
+            ),
+            1,
+        )
+
+    async def test_reclaim_rejects_unrelated_command(self):
+        worker, run, events = await self._interrupt_requirements_handoff()
+        run.correlation_id = uuid4()
+        await self.session.commit()
+        self.assertTrue(await worker.run_once())
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "failed")
+        self.assertIn("handoff has changed", run.current_message)
+        self.assertNotIn("data_mapping_completed", events)
+        self.assertEqual(len(self.provider.results), 1)
+
+    async def test_reclaim_rejects_invalidated_requirements(self):
+        worker, run, events = await self._interrupt_requirements_handoff()
+        approval = await self.session.scalar(
+            select(Approval).where(
+                Approval.subject_id == UUID(run.request_payload["artifact_id"]),
+                Approval.status == "approved",
+            )
+        )
+        approval.invalidated_at = datetime.now(UTC)
+        await self.session.commit()
+        self.assertTrue(await worker.run_once())
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "failed")
+        self.assertNotIn("data_mapping_completed", events)
+        self.assertEqual(len(self.provider.results), 1)
+
+    async def test_retry_after_legacy_handoff_failure_resumes_source_review(self):
+        worker, run, events = await self._interrupt_requirements_handoff()
+        run.status = "failed"
+        run.lease_owner = run.lease_expires_at = None
+        run.error_code = "workflow_failed"
+        run.completed_at = datetime.now(UTC)
+        await self.session.commit()
+        retry = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            RetryCurrentStepAction(
+                action="retry_current_step", conversation_id=run.conversation_id
+            ),
+            uuid4(),
+        )
+        self.assertTrue(await worker.run_once())
+        restored = await self.session.get(AgentRun, retry.id, populate_existing=True)
+        self.assertEqual(restored.status, "waiting_human", restored.current_message)
+        self.assertEqual(events.count("requirements_approval_recorded"), 1)
+        self.assertIn("waiting_for_data_mapping_approval", events)
+
     async def test_durable_mapping_review_timeout_does_not_redraft_the_mapping(self):
         from tests.test_stage_job_recovery import isolated_stage_worker
 
@@ -488,6 +779,145 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertIn("waiting_for_data_mapping_approval", events)
         self.assertEqual(len(reviewed), 2)
         self.assertEqual(reviewed[0], reviewed[1])
+        self.assertEqual(
+            sum(
+                request.response_schema is MappingFeasibilityDesign
+                for request in self.provider.requests
+            ),
+            1,
+        )
+
+    async def test_late_mapping_cannot_replace_a_newer_draft(self):
+        from core.v1.services.data_design.evidence import DataDesignEvidenceService
+        from core.v1.services.data_design.generation import DataDesignGenerationService
+        from model.api.v1.data_design import DataDesignStep
+        from utils.v1.errors import ConflictError
+
+        thread = await self._complete_requirements()
+        self.provider = LifecycleProvider(
+            [data_sources_result(), mapping_result(), mapping_result()]
+        )
+        load = DataDesignEvidenceService.load
+        snapshot = None
+
+        async def remember(*args, **kwargs):
+            nonlocal snapshot
+            evidence = await load(*args, **kwargs)
+            if kwargs["step"] == DataDesignStep.MAPPING:
+                snapshot = evidence
+            return evidence
+
+        with patch.object(DataDesignEvidenceService, "load", side_effect=remember):
+            started = await self.client.post(
+                f"/systems/{self.system.id}/agent-stream",
+                json={"action": "start_data_design", "conversation_id": str(thread)},
+            )
+        self._event_data(started, "data_mapping_completed")
+        self.assertIsNotNone(snapshot)
+        self.assertIsNone(snapshot.prior)
+        with (
+            patch.object(DataDesignEvidenceService, "load", return_value=snapshot),
+            self.assertRaisesRegex(ConflictError, "newer artifact"),
+        ):
+            await DataDesignGenerationService.generate(
+                self.session,
+                self.principal,
+                self.system.id,
+                UUID(str(thread)),
+                self.provider,
+                self.storage,
+                uuid4(),
+                DataDesignStep.MAPPING,
+            )
+
+    async def test_lost_mapping_commit_ack_does_not_repeat_generation_or_approval(self):
+        from core.v1.services.lifecycle.execution_service import ExecutionService
+        from tests.test_stage_job_recovery import isolated_stage_worker
+
+        thread = await self._complete_requirements()
+        worker, events = isolated_stage_worker(self)
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        admitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartDataDesignAction(action="start_data_design", conversation_id=thread),
+            uuid4(),
+        )
+        commit_result = ExecutionService.commit_result
+        attempts = 0
+
+        async def lose_ack(session, *args):
+            nonlocal attempts
+            attempts += 1
+            commit = session.commit
+
+            async def acknowledge_late():
+                await commit()
+                raise DBAPIError(
+                    None, None, ConnectionError(), connection_invalidated=True
+                )
+
+            with patch.object(session, "commit", side_effect=acknowledge_late):
+                await commit_result(session, *args)
+
+        with patch.object(ExecutionService, "commit_result", side_effect=lose_ack):
+            self.assertTrue(await worker.run_once())
+        run = await self.session.get(AgentRun, admitted.id, populate_existing=True)
+        self.assertEqual(run.status, "waiting_human", run.error_code)
+        self.assertEqual(attempts, 2)
+        self.assertEqual(events.count("waiting_for_data_mapping_approval"), 1)
+        self.assertEqual(
+            sum(
+                req.response_schema is MappingFeasibilityDesign
+                for req in self.provider.requests
+            ),
+            1,
+        )
+
+    async def test_mapping_save_retry_reuses_the_reviewed_draft(self):
+        from core.v1.services.lifecycle.generated_artifact_service import (
+            GeneratedArtifactService,
+        )
+        from tests.test_stage_job_recovery import isolated_stage_worker
+
+        thread = await self._complete_requirements()
+        worker, events = isolated_stage_worker(self)
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        admitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartDataDesignAction(action="start_data_design", conversation_id=thread),
+            uuid4(),
+        )
+        add_models = GeneratedArtifactService.add_models
+        saves = 0
+
+        class SerializationFailure(Exception):
+            sqlstate = "40001"
+
+        async def add_with_transient_failure(session, staged, metadata):
+            nonlocal saves
+            if metadata.kind == "data_mapping_feasibility":
+                saves += 1
+                if saves == 1:
+                    raise DBAPIError(None, None, SerializationFailure())
+            return await add_models(session, staged, metadata)
+
+        with patch.object(
+            GeneratedArtifactService,
+            "add_models",
+            side_effect=add_with_transient_failure,
+        ):
+            self.assertTrue(await worker.run_once())
+            run = await self.session.get(AgentRun, admitted.id, populate_existing=True)
+            self.assertEqual(run.status, "queued", run.error_code)
+            self.assertTrue(await worker.run_once())
+            await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human", run.error_code)
+        self.assertEqual(saves, 2)
+        self.assertEqual(events.count("waiting_for_data_mapping_approval"), 1)
         self.assertEqual(
             sum(
                 request.response_schema is MappingFeasibilityDesign
@@ -603,7 +1033,21 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             MappingBlocker(flow_step_id="STEP-999", reason=reason)
         ]
         self.provider = LifecycleProvider(
-            [data_sources_result(), mapping_result(), flow, invalid, model]
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow,
+                invalid,
+                _agent_result(
+                    DataModelRevision(
+                        entities=[],
+                        relationships=[],
+                        remove_ids=[],
+                        mapping_blockers=model.output.mapping_blockers,
+                    ),
+                    "r",
+                ),
+            ]
         )
         started = await self.client.post(
             f"/systems/{self.system.id}/agent-stream",
@@ -627,7 +1071,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         sent = [call.args[0] for call in generate.call_args_list]
         self.assertEqual(
             [request.response_schema for request in sent],
-            [EntityRelationshipDesign, EntityRelationshipDesign, ArtifactQualityReview],
+            [EntityRelationshipDesign, DataModelRevision, ArtifactQualityReview],
         )
         self.assertIn("Check STEP-999", sent[1].messages[-1].text)
         failure, data = parse_sse(blocked.text)[-1]
@@ -676,7 +1120,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
     async def test_repair_receives_integrity_and_quality_findings_together(self):
         await self._complete_requirements()
         invalid = data_sources_result()
-        invalid.output.sources.append(invalid.output.sources[0].model_copy(deep=True))
+        invalid.output.sources[0].source_references = [str(uuid4())]
         self.provider = LifecycleProvider(
             [invalid, data_sources_result(), mapping_result()]
         )
@@ -1181,6 +1625,12 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
         new_flow = flow_result(revised)
         new_flow.output.steps[-1].requirement_ids.append("REQ-002")
+        new_flow.output.workflows.extend(
+            new_flow.output.workflows[0].model_copy(
+                update={"label": case.scenario_id, "scenario_ids": [case.scenario_id]}
+            )
+            for case in new_story.acceptance_scenarios
+        )
         self.provider = LifecycleProvider(
             [data_sources_result(), new_mapping, new_flow, model_result()]
         )
@@ -1404,7 +1854,23 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(run.request_payload["artifact_id"], flow)
         self.assertEqual(run.request_payload["step"], "flow")
         self.assertEqual(run.request_payload["decision"], "request_changes")
-        self.provider = LifecycleProvider([flow_result(self.requirement_baseline_id)])
+        draft_result = flow_result(self.requirement_baseline_id)
+        workflows = draft_result.output.workflows
+        assert workflows
+        workflows[0] = workflows[0].model_copy(
+            update={"label": "Review lead eligibility"}
+        )
+        draft_result.output.workflows = []
+        self.provider = LifecycleProvider(
+            [
+                draft_result,
+                _agent_result(DataFlowRevision(steps=[], remove_step_ids=[]), "n"),
+                _agent_result(
+                    DataFlowRevision(steps=[], remove_step_ids=[], workflows=workflows),
+                    "r",
+                ),
+            ]
+        )
         with patch(
             "core.v1.services.data_design.generation.review_artifact",
             wraps=review_artifact,
@@ -1419,6 +1885,22 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             "data_design_artifact_id"
         ]
         self.assertNotEqual(newer, flow)
+        repair, retry = [
+            request
+            for request in self.provider.requests
+            if request.response_schema is DataFlowRevision
+        ]
+        self.assertIn("Return selectable workflows", repair.messages[-1].text)
+        self.assertEqual(retry.messages[:-1], repair.messages)
+        self.assertIn("Revise the affected design", retry.messages[-1].text)
+        obj = await self.session.scalar(
+            select(ArtifactObject).where(ArtifactObject.artifact_id == UUID(newer))
+        )
+        saved = DataFlowDesign.model_validate_json(
+            await ArtifactEvidenceService.read_verified(self.storage, obj)
+        )
+        self.assertEqual(saved.steps, draft_result.output.steps)
+        self.assertEqual(saved.workflows, workflows)
         self.assertEqual(
             review.await_args.kwargs["required_coverage_ids"],
             {"REQ-001", *(f"REQ-001-SC-{n:02d}" for n in range(1, 5))},
@@ -1623,7 +2105,14 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 mapping_result(),
                 flow_result(self.requirement_baseline_id),
                 invalid_model,
-                model_result(),
+                _agent_result(
+                    DataModelRevision(
+                        entities=model_result().output.entities,
+                        relationships=[],
+                        remove_ids=["ENT-999"],
+                    ),
+                    "r",
+                ),
                 _agent_result(azure_architecture(), "a"),
                 test_cases_result(),
             ]
@@ -1709,7 +2198,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             [request.response_schema for request in sent],
             [
                 EntityRelationshipDesign,
-                EntityRelationshipDesign,
+                DataModelRevision,
                 ArtifactQualityReview,
                 ArtifactQualityReview,
             ],

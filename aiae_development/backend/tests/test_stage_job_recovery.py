@@ -1,15 +1,18 @@
 """Verify durable recovery through a real lifecycle graph with a scripted provider."""
 
+import asyncio
 from contextlib import asynccontextmanager, nullcontext
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 from sqlalchemy.orm import with_loader_criteria
 
 from core.v1.integrations.gemini.provider import GeminiAIProvider
 from core.v1.services.agents.jobs.service import AgentRunService
+from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.agents.jobs.worker import AgentRunWorker
 from core.v1.services.agents.runtime.quality_review import InvalidReviewResponseError
 from core.v1.services.agents.runtime.schemas import (
@@ -29,7 +32,14 @@ from model.api.v1.context import (
 )
 from model.api.v1.system import SystemUpdateRequest
 from model.api.v1.workspace import WorkspaceMemberCreateRequest
-from model.database.v1 import AccessAssignment, AgentRun, AgentRunEvent, Message
+from model.database.v1 import (
+    AccessAssignment,
+    AgentRun,
+    AgentRunEvent,
+    Artifact,
+    Conversation,
+    Message,
+)
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from tests.agent_stream_results import (
     LifecycleProvider,
@@ -40,6 +50,7 @@ from tests.agent_stream_results import (
 from utils.v1.enum import (
     AssignmentStatus,
     ContextDecision,
+    LifecycleStage,
     MessageKind,
     QuestionAnswerMode,
     ReviewGate,
@@ -50,7 +61,8 @@ from utils.v1.errors import ProviderUnavailableError
 
 def isolated_stage_worker(fixture):
     """Use the real queue on the rollback fixture's one project and connection."""
-    # Use the real queue and lease queries, limited to this fixture project.
+    # Match DatabaseManager so reads cannot hide missing flushes in worker paths.
+    fixture.session.autoflush = False
     system_id = fixture.system.id
 
     @event.listens_for(fixture.session.sync_session, "do_orm_execute")
@@ -118,6 +130,27 @@ class StageJobRecoveryTests(AgentLifecycleCase):
     async def execute(self, run):
         await self.worker.run_once()
         await self.session.refresh(run)
+
+    async def test_first_context_start_from_intake_with_worker_autoflush_disabled(self):
+        self.system.current_stage = LifecycleStage.INTAKE
+        await self.session.commit()
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context", view_key="context"),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, submitted.id)
+        await self.execute(run)
+        self.assertEqual((run.status, run.attempt_count), ("waiting_human", 1))
+        await self.session.refresh(self.system)
+        self.assertEqual(self.system.current_stage, LifecycleStage.CONTEXT)
+        thread = await self.session.get(Conversation, run.conversation_id)
+        self.assertEqual(thread.stage_key, LifecycleStage.CONTEXT)
+        self.assertEqual(thread.system_version_id, run.system_version_id)
+        self.assertEqual(thread.view_key, "context")
+        self.assertEqual(len(self.provider.requests), 1)
 
     async def test_clarification_rechecks_answers_until_required_gaps_close(self):
         first = await self.submit()
@@ -309,6 +342,67 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(events.count("stage_retry_scheduled"), 1)
         self.assertEqual(self.progress_events.count("waiting_for_approval"), 1)
 
+    async def test_reclaimed_worker_cannot_publish_its_late_context(self):
+        from model.database.v1 import Artifact
+
+        run = await self.submit()
+        system_id, run_id = self.system.id, run.id
+        generate = self.provider.generate
+
+        async def transfer_lease(request):
+            result = await generate(request)
+            if request.response_schema is ContextPackageOutput:
+                await self.session.execute(
+                    update(AgentRun)
+                    .where(AgentRun.id == run_id)
+                    .values(lease_owner="replacement", attempt_count=2)
+                    .execution_options(synchronize_session=False)
+                )
+                await self.session.commit()
+            return result
+
+        with patch.object(self.provider, "generate", side_effect=transfer_lease):
+            await self.execute(run)
+        self.assertEqual(run.lease_owner, "replacement")
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Artifact.id).where(
+                    Artifact.system_id == system_id, Artifact.kind == "context_package"
+                )
+            )
+        )
+
+    async def test_worker_recovery_retains_the_stage_model_retry_budget(self):
+        run = await self.submit()
+        starts = []
+
+        async def collect_start(_run_id, name, data):
+            if name == "workflow_observation" and data.get("status") == "running":
+                starts.append(data)
+
+        self.worker._record_event = collect_start
+        with (
+            patch("core.v1.services.telemetry.observations._STAGE_RECOVERY_LIMIT", 1),
+            patch.object(
+                self.provider,
+                "generate",
+                side_effect=ProviderUnavailableError("provider_timeout"),
+            ) as model,
+        ):
+            for _ in range(2):
+                await self.execute(run)
+                self.assertEqual(run.status, "queued")
+                self.assertEqual(len(starts), 1)
+                # Replay the start event that the live worker commits separately.
+                await AgentRunStore.append(
+                    self.session, run, "workflow_observation", starts.pop()
+                )
+                await self.session.commit()
+            await self.execute(run)
+        self.assertEqual(run.status, "failed")
+        self.assertEqual(run.error_code, "stage_recovery_budget_exhausted")
+        self.assertEqual(model.await_count, 2)
+
     async def test_unusable_verdict_preserves_checkpoint_and_stops_after_budget(self):
         run = await self.submit()
         with patch.object(
@@ -327,8 +421,16 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertFalse(await self.worker.run_once())
         self.assertNotIn("waiting_for_approval", self.progress_events)
 
-    async def test_provider_outage_retries_again_immediately(self):
+    async def test_provider_outage_releases_worker_until_backoff_expires(self):
         run = await self.submit()
+        starts = []
+
+        async def collect(run_id, name, data):
+            self.progress_events.append(name)
+            if name == "workflow_observation" and data.get("status") == "running":
+                starts.append(data)
+
+        self.worker._record_event = collect
         with patch.object(
             self.provider,
             "generate",
@@ -336,14 +438,85 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         ):
             await self.execute(run)
             self.assertEqual(run.status, "queued")
+            self.assertGreater(run.lease_expires_at, datetime.now(UTC))
+            self.assertFalse(await self.worker.run_once())
+            await self.session.refresh(run)
+            # The test uses one rollback-only connection. Persist the start
+            # observation the real worker would save on a second connection.
+            await AgentRunStore.append(
+                self.session, run, "workflow_observation", starts.pop()
+            )
+            run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await self.session.commit()
             await self.execute(run)
         self.assertEqual(run.status, "queued")
         self.assertEqual(run.attempt_count, 2)
-        self.assertIsNone(run.lease_expires_at)
+        self.assertGreater(run.lease_expires_at, datetime.now(UTC))
+        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
         await self.execute(run)
         self.assertEqual(run.status, "waiting_human")
         self.assertEqual(run.attempt_count, 3)
         self.assertEqual(self.progress_events.count("waiting_for_approval"), 1)
+        from core.v1.services.telemetry.metrics import project_token_usage
+
+        usage = await project_token_usage(self.system.id, self.principal, self.session)
+        self.assertGreater(usage["totals"]["requests"], 0)
+        self.assertEqual(
+            sum(item["requests"] for item in usage["by_activity"]),
+            usage["totals"]["requests"],
+        )
+        self.assertIn("repair", {item["activity"] for item in usage["by_activity"]})
+
+    async def test_reclaimed_context_approval_resumes_interrupted_requirements(self):
+        context = await self.submit()
+        await self.execute(context)
+        self.assertEqual(context.status, "waiting_human")
+        package_id = await self.session.scalar(
+            select(Artifact.id).where(
+                Artifact.system_id == self.system.id, Artifact.kind == "context_package"
+            )
+        )
+        self.assertIsNotNone(package_id)
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            DecideContextPackageAction(
+                action="decide_context_package",
+                conversation_id=self.conversation.id,
+                package_artifact_id=package_id,
+                decision=ContextDecision.APPROVE,
+            ),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, submitted.id)
+        entered = asyncio.Event()
+
+        async def interrupted_generation(request):
+            entered.set()
+            await asyncio.Future()
+
+        with patch.object(
+            self.provider, "generate", side_effect=interrupted_generation
+        ):
+            claim = asyncio.create_task(self.worker.run_once())
+            try:
+                await asyncio.wait_for(entered.wait(), timeout=5)
+            finally:
+                claim.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await claim
+
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "running")
+        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+        self.provider.results = [requirements_result(package_id)]
+        await self.execute(run)
+        self.assertEqual((run.status, run.attempt_count), ("waiting_human", 2))
+        self.assertEqual(self.progress_events.count("context_approval_recorded"), 1)
+        self.assertIn("requirements_completed", self.progress_events)
 
     async def test_different_reviewer_does_not_disable_generation_recovery(self):
         suffix = uuid4().hex

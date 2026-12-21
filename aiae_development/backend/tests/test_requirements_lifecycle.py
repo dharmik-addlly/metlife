@@ -11,12 +11,16 @@ from sqlalchemy import func, select, update
 from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
 from core.v1.services.agents.runtime.quality_review import review_artifact
-from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    ReviewCoveragePatch,
+)
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     RequirementOutput,
     RequirementsBaselineOutput,
 )
+from core.v1.services.agents.runtime.structured_response import parse_response
 from core.v1.services.context.large_source_evidence import EvidenceFact, EvidenceFacts
 from core.v1.services.lifecycle.artifact_decision_service import ArtifactDecisionService
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
@@ -210,6 +214,24 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             {"pending"},
         )
 
+    async def test_exhausted_story_repairs_do_not_restart_planning(self):
+        original = LifecycleProvider.generate
+        calls = []
+
+        async def generate(provider, request):
+            if request.response_schema is StoryPlan:
+                calls.append(request)
+                raise ProviderUnavailableError("provider_invalid_response")
+            return await original(provider, request)
+
+        with patch.object(LifecycleProvider, "generate", generate):
+            await self.approve_context()
+
+        self.assertEqual(len(calls), 3)
+        events = parse_sse(self.requirements_started_response.text)
+        self.assertEqual(events[-1][0], "workflow_failed")
+        self.assertNotIn("requirements_completed", [name for name, _ in events])
+
     async def test_invalid_review_retries_the_same_plan_and_draft(self) -> None:
         original_generate = LifecycleProvider.generate
         review_inputs: dict[str, list[str]] = {"stories": [], "requirements": []}
@@ -254,6 +276,11 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             nonlocal review_count, full_rewrites
             if request.response_schema is RequirementsBaselineOutput:
                 full_rewrites += 1
+            if request.response_schema is ReviewCoveragePatch:
+                review_count += 1
+                return _agent_result(
+                    ReviewCoveragePatch(corrections=[], missing_coverage=[]), "p"
+                )
             result = await original_generate(provider, request)
             if request.response_schema is ArtifactQualityReview:
                 candidate = request.sources[-1].content
@@ -370,8 +397,20 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
         original = self.provider.generate
         reviews = []
         draft_calls = []
+        correction = None
+        patches = 0
 
         async def generate(request):
+            nonlocal correction, patches
+            if request.response_schema is ReviewCoveragePatch:
+                patches += 1
+                reviews.append(request.sources[-1].content)
+                return _agent_result(
+                    correction
+                    if patches == 3
+                    else ReviewCoveragePatch(corrections=[], missing_coverage=[]),
+                    "p",
+                )
             if request.response_schema in (StoryPlan, RequirementOutput):
                 draft_calls.append(request.response_schema)
             result = await original(request)
@@ -379,10 +418,20 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                 candidate = request.sources[-1].content
                 if "requirements" in json.loads(candidate):
                     reviews.append(candidate)
-                    if len(reviews) <= 3:
-                        output = result.output.model_copy(deep=True)
-                        output.coverage[0].candidate_quote = "Absent from the draft."
-                        return replace(result, output=output)
+                    correction = ReviewCoveragePatch.model_validate(
+                        {
+                            "corrections": [
+                                {
+                                    "coverage_index": 0,
+                                    **result.output.coverage[0].model_dump(),
+                                }
+                            ],
+                            "missing_coverage": [],
+                        }
+                    )
+                    output = result.output.model_copy(deep=True)
+                    output.coverage[0].candidate_quote = "Absent from the draft."
+                    return replace(result, output=output)
             return result
 
         with patch.object(self.provider, "generate", side_effect=generate):
@@ -399,6 +448,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(run.status, "waiting_human", run.error_code)
         self.assertEqual(draft_calls, [StoryPlan, RequirementOutput])
         self.assertEqual(len(reviews), 4)
+        self.assertEqual(patches, 3)
         self.assertEqual(len(set(reviews)), 1)
         self.assertNotIn(saved[0], self.storage.values)
 
@@ -430,6 +480,56 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(started.status_code, 200, started.text)
         self.assertIsNotNone(self._event_data(started, "requirements_completed"))
         self.assertEqual(len(self.provider.requests), 2)
+
+    async def test_long_story_title_is_corrected_before_saving(self) -> None:
+        from core.v1.services.requirements.story_generation import StoryTitle
+
+        original_generate = LifecycleProvider.generate
+        boundary_title = "Lead consent".ljust(240, "x")
+        stories = []
+
+        async def generate(provider, request):
+            if request.response_schema not in (RequirementOutput, StoryTitle):
+                return await original_generate(provider, request)
+            if not stories:
+                result = await original_generate(provider, request)
+                stories.append(result)
+                long_story = result.output.model_dump(mode="json")
+                long_story["title"] = boundary_title + "x"
+                return replace(
+                    result,
+                    output=parse_response(json.dumps(long_story), RequirementOutput),
+                )
+
+            self.assertIs(request.response_schema, StoryTitle)
+            self.assertEqual(request.sources, ())
+            self.assertEqual(
+                json.loads(request.messages[-1].text), {"title": boundary_title + "x"}
+            )
+            self.assertIn("240 characters", request.system_instruction)
+            result = stories[0]
+            stories.append(result)
+            return replace(
+                result,
+                output=StoryTitle(title=boundary_title),
+            )
+
+        self.assertEqual(len(boundary_title), 240)
+        with patch.object(LifecycleProvider, "generate", new=generate):
+            await self.approve_context()
+
+        self._event_data(self.requirements_started_response, "requirements_completed")
+        self.assertEqual(len(stories), 2)
+        item = await self.session.scalar(
+            select(WorkItem).where(
+                WorkItem.system_version_id == self.system.working_version_id,
+                WorkItem.item_key == stories[0].output.requirement_id,
+            )
+        )
+        self.assertIsNotNone(item)
+        self.assertEqual(item.title, boundary_title)
+        self.assertIn(stories[0].output.description, item.description)
+        self.assertNotIn("Changed by retry", item.description)
 
     async def test_large_source_reaches_requirement_generation(self) -> None:
         category = await self.session.scalar(

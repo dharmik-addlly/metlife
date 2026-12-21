@@ -41,6 +41,40 @@ from utils.v1.errors import ConflictError
 
 
 class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
+    def test_changing_files_or_error_codes_cannot_mask_a_stalled_repair(self):
+        observations = [
+            CodingObservation(
+                sequence=i,
+                decision="continue",
+                source_sha256=f"{i:064x}",
+                latency_ms=1,
+                observations_json=json.dumps(
+                    {
+                        "patch": True,
+                        "execution": {"commands": [{"index": 1, "exit_code": code}]},
+                    }
+                ),
+            )
+            for i, code in enumerate([1, 1, 2, 1, 1, 2, 0])
+        ]
+        self.assertEqual(
+            coding_progress(CodingSession(observations=observations)),
+            [True, True, True, True, False, False, True],
+        )
+
+    def test_edits_before_any_failed_check_do_not_exhaust_repair_progress(self):
+        observations = [
+            CodingObservation(
+                sequence=i,
+                decision="continue",
+                source_sha256=f"{i:064x}",
+                latency_ms=1,
+                observations_json=json.dumps({"patch": True}),
+            )
+            for i in range(8)
+        ]
+        self.assertTrue(all(coding_progress(CodingSession(observations=observations))))
+
     def test_distinct_evidence_pages_count_as_discovery_but_repeats_do_not(self):
         page = {
             "artifact_id": "flow",

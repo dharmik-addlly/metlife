@@ -584,10 +584,10 @@ class DurableAgentRunTests(AgentLifecycleCase):
         second = await prepare()
         await second.aclose()
 
-    async def test_recovery_is_immediate_and_shares_the_worker_with_ready_jobs(
+    async def test_deferred_recovery_yields_to_ready_jobs_until_due(
         self,
     ) -> None:
-        """An older retry yields its place once and ignores its old local delay."""
+        """An older retry stays deferred until the provider backoff expires."""
         now = datetime.now(UTC)
         runs = [
             AgentRun(
@@ -615,6 +615,9 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.assertEqual(claimed.id, other.id)
         self.assertIsNone(await AgentRunQueue.claim(self.session, "second", 120))
         await AgentRunStore.finish(self.session, claimed, "completed")
+        self.assertIsNone(await AgentRunQueue.claim(self.session, "second", 120))
+        retry.lease_expires_at = now - timedelta(seconds=1)
+        await self.session.commit()
         claimed = await AgentRunQueue.claim(self.session, "second", 120)
         self.assertEqual(claimed.id, retry.id)
         self.assertIsNone(await AgentRunQueue.claim(self.session, "third", 120))
@@ -650,6 +653,30 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.assertEqual(claimed.id, abandoned.id)
         self.assertEqual(claimed.attempt_count, 2)
         self.assertEqual(deferred.status, "queued")
+
+    async def test_claim_uses_locked_values_even_with_a_cached_run(self):
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        cached = await self.session.get(AgentRun, submitted.id)
+        await self.session.execute(
+            update(AgentRun)
+            .where(AgentRun.id == submitted.id)
+            .values(
+                status="running",
+                attempt_count=3,
+                lease_owner="old",
+                lease_expires_at=datetime.now(UTC) - timedelta(seconds=1),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        self.assertEqual(cached.attempt_count, 0)
+        claimed = await AgentRunQueue.claim(self.session, "new", 120)
+        self.assertEqual(claimed.attempt_count, 4)
 
     async def test_expired_lease_is_recovered_without_duplicate_run(self) -> None:
         """Reclaim one abandoned run and preserve its ordered event history."""

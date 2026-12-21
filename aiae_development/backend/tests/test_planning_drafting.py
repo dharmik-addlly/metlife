@@ -8,7 +8,10 @@ from uuid import uuid4
 
 from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
-from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    ReviewCoveragePatch,
+)
 from core.v1.services.delivery_stages.schemas import CaseFixture, SyntheticDataset
 from core.v1.services.lifecycle.evidence_service import (
     ApprovedEvidence,
@@ -18,6 +21,7 @@ from core.v1.services.planning.drafting import draft_implementation_plan
 from core.v1.services.planning.schemas import (
     PlanningObligations,
     TaskPlan,
+    TaskPlanRevision,
     TestPrerequisite,
     TestPrerequisites,
 )
@@ -226,14 +230,18 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         defect = clear.model_copy(deep=True)
         defect.coverage[0].status = "missing"
         defect.coverage[0].explanation = "Clarify the affected permission outcome."
-        repaired = task_plan("Reviewed permission implementation")
+        repaired = task_plan()
+        repaired.tasks[
+            0
+        ].description = "Display the reviewed permission before contact."
+        revision = TaskPlanRevision(tasks=[repaired.tasks[0]], remove_task_ids=[])
         provider = AsyncMock()
         provider.generate.side_effect = [
             _agent_result(ledger, "o"),
             _agent_result(self.verdict("REQ-001"), "r"),
             _agent_result(plan, "p"),
             _agent_result(defect, "q"),
-            _agent_result(repaired, "s"),
+            _agent_result(revision, "s"),
             _agent_result(clear, "t"),
         ]
         storage = MemoryArtifactStorage()
@@ -242,7 +250,8 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.output.plan, repaired)
         requests = [call.args[0] for call in provider.generate.call_args_list]
         self.assertIs(requests[0].response_schema, PlanningObligations)
-        self.assertEqual([r.response_schema for r in requests].count(TaskPlan), 2)
+        self.assertEqual([r.response_schema for r in requests].count(TaskPlan), 1)
+        self.assertIs(requests[4].response_schema, TaskPlanRevision)
         task_request = requests[2]
         self.assertEqual(task_request.sources[-1].category, "planning_obligations")
         self.assertEqual(task_request.sources[-1].content, ledger.model_dump_json())
@@ -475,8 +484,9 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
                 plan,
                 mapped,
                 self.verdict("OBL-001"),
-                self.verdict("OBL-001", "OBL-001", "OBL-002", "TC-001"),
-                defect,
+                ReviewCoveragePatch(
+                    corrections=[], missing_coverage=defect.coverage[1:]
+                ),
                 unmapped,
                 clear,
             )
@@ -492,14 +502,13 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
                 TaskPlan,
                 TestPrerequisites,
                 ArtifactQualityReview,
-                ArtifactQualityReview,
-                ArtifactQualityReview,
+                ReviewCoveragePatch,
                 TestPrerequisites,
                 ArtifactQualityReview,
             ],
         )
         self.assertIn("OBL-002", requests[5].messages[-1].text)
-        self.assertIn("outside scope", requests[7].messages[-1].text)
+        self.assertIn("outside scope", requests[6].messages[-1].text)
         self.assertEqual(result.output.test_dependencies, unmapped.cases)
         self.assertTrue(all(not task.test_ids for task in result.output.plan.tasks))
         self.assertIn("TC-001", result.output.plan.open_decisions[0])

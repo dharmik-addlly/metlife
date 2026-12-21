@@ -106,6 +106,12 @@ class PromptContractTests(unittest.TestCase):
         self.assertEqual(saved.tables[0].entity_id, "ENT-001")
         self.assertEqual(saved.scenario_coverage[1].execution_input, "  ")
         self.assertEqual(saved.scenario_coverage[2].execution_input, "")
+        # A literal blank survives serialization, but cannot by itself describe
+        # how to execute a case. Supply a stored boundary row or concrete action.
+        with self.assertRaises(ProviderUnavailableError):
+            validate_fixture_coverage(saved, {"TC-001", "TC-002", "TC-003"})
+        saved.scenario_coverage[1].rows = [FixtureRow(entity_id="ENT-001", row=2)]
+        saved.scenario_coverage[2].execution_input = 'Submit name=""'
         validate_fixture_coverage(saved, {"TC-001", "TC-002", "TC-003"})
         saved.scenario_coverage[2].execution_input = None
         with self.assertRaises(ProviderUnavailableError):

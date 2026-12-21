@@ -41,6 +41,7 @@ from model.api.v1.conversation import ConversationCreateRequest
 from model.api.v1.system import SystemCreateRequest, SystemUpdateRequest
 from model.database.v1 import (
     AccessAssignment,
+    AgentRun,
     Artifact,
     ArtifactObject,
     AuditEvent,
@@ -755,7 +756,7 @@ class ClarificationServiceTests(
         version_lock_index = next(
             index
             for index, statement in enumerate(self.executed_sql)
-            if "FROM SYSTEM_VERSIONS" in statement and "FOR UPDATE" in statement
+            if "FROM SYSTEM_VERSIONS" in statement and "FOR NO KEY UPDATE" in statement
         )
         source_indexes = [
             index
@@ -1548,6 +1549,9 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 delete(Execution).where(Execution.system_id == self.system.id)
             )
             await session.execute(
+                delete(AgentRun).where(AgentRun.system_id == self.system.id)
+            )
+            await session.execute(
                 delete(Conversation).where(Conversation.system_id == self.system.id)
             )
             await session.execute(
@@ -1571,6 +1575,160 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             await session.execute(delete(User).where(User.id == self.user_id))
             await session.commit()
         await self.engine.dispose()
+
+    async def test_deferred_command_becoming_ready_cannot_overtake_uncommitted_claim(
+        self,
+    ):
+        from core.v1.services.agents.jobs.queue import AgentRunQueue
+
+        now = datetime.now(UTC)
+        async with AsyncSession(self.engine) as setup:
+            for i in range(2):
+                setup.add(
+                    AgentRun(
+                        system_id=self.system.id,
+                        system_version_id=self.system.working_version_id,
+                        created_by_id=self.principal.user_id,
+                        action="start_context",
+                        request_payload={},
+                        request_hash="a" * 64,
+                        correlation_id=uuid4(),
+                        status="queued",
+                        updated_at=now - timedelta(minutes=2 - i),
+                        lease_expires_at=None if i else now + timedelta(seconds=5),
+                    )
+                )
+            await setup.commit()
+        async with (
+            AsyncSession(self.engine) as first,
+            AsyncSession(self.engine) as other,
+        ):
+            # Keep both claims uncommitted. Only the older job's eligibility changes.
+            with (
+                patch.object(first, "commit", first.flush),
+                patch.object(other, "commit", other.flush),
+                patch("core.v1.services.agents.jobs.queue.datetime") as clock,
+            ):
+                clock.now.return_value = now
+                claimed = await AgentRunQueue.claim(
+                    first, "first", 120, chat_only=False
+                )
+                self.assertIsNotNone(claimed)
+                clock.now.return_value = now + timedelta(seconds=6)
+                self.assertIsNone(
+                    await asyncio.wait_for(
+                        AgentRunQueue.claim(other, "other", 120, chat_only=False), 3
+                    )
+                )
+
+                # The first worker still holds its claim. Work on another project
+                # in this workspace must remain immediately available.
+                project = await SystemService.create(
+                    other,
+                    self.principal,
+                    SystemCreateRequest(
+                        system_key=f"other-{uuid4().hex[:8]}",
+                        market_code="IN",
+                        lifecycle_template_key="aiae-standard",
+                        owners=[
+                            {
+                                "user_id": self.principal.user_id,
+                                "role_key": "data_owner",
+                            }
+                        ],
+                    ),
+                    uuid4(),
+                )
+                other.add(
+                    AgentRun(
+                        system_id=project.id,
+                        system_version_id=project.working_version_id,
+                        created_by_id=self.principal.user_id,
+                        action="start_context",
+                        request_payload={},
+                        request_hash="b" * 64,
+                        correlation_id=uuid4(),
+                        status="queued",
+                    )
+                )
+                await other.flush()
+                parallel = await asyncio.wait_for(
+                    AgentRunQueue.claim(other, "other", 120, chat_only=False), 3
+                )
+                self.assertEqual(parallel.system_id, project.id)
+
+    async def test_creating_successor_can_reference_version_during_save(self):
+        from core.v1.services.system.version_lock_service import (
+            SystemVersionLockService,
+        )
+        from core.v1.services.system.version_service import VersionService
+        from model.api.v1.system import SystemVersionCreateRequest
+
+        async with (
+            AsyncSession(self.engine) as saving,
+            AsyncSession(self.engine) as creating,
+        ):
+            await SystemVersionLockService.lock_exact(
+                saving, self.system.id, self.system.working_version_id
+            )
+            # The project is locked during version allocation. Its foreign key
+            # must not wait for the saver, which needs the same project next.
+            await creating.scalar(select(func.set_config("lock_timeout", "1s", True)))
+            with patch.object(creating, "commit", creating.flush):
+                version = await VersionService.create_version(
+                    creating,
+                    self.principal,
+                    self.system.id,
+                    SystemVersionCreateRequest(),
+                    uuid4(),
+                )
+            self.assertEqual(version.based_on_id, self.system.working_version_id)
+
+    async def test_job_submission_cannot_hold_project_while_waiting_for_version(self):
+        from core.v1.services.agents.jobs import AgentRunService
+        from core.v1.services.system.version_lock_service import (
+            SystemVersionLockService,
+        )
+        from model.api.v1.context import StartContextAction
+
+        async with (
+            AsyncSession(self.engine) as saving,
+            AsyncSession(self.engine) as submitting,
+        ):
+            await SystemVersionLockService.lock_exact(
+                saving, self.system.id, self.system.working_version_id
+            )
+            pid = await submitting.scalar(select(func.pg_backend_pid()))
+            task = asyncio.create_task(
+                AgentRunService.submit(
+                    submitting,
+                    self.principal,
+                    self.system.id,
+                    StartContextAction(
+                        action="start_context", conversation_id=self.conversation.id
+                    ),
+                    uuid4(),
+                    commit=False,
+                )
+            )
+            try:
+                async with asyncio.timeout(5):
+                    while not await saving.scalar(
+                        select(func.cardinality(func.pg_blocking_pids(pid)))
+                    ):
+                        if task.done():
+                            await task
+                            break
+                    # A save must be able to take its second lock without waiting
+                    # for the submitter that is already waiting for this save.
+                    await saving.scalar(
+                        select(System.id)
+                        .where(System.id == self.system.id)
+                        .with_for_update(nowait=True)
+                    )
+            finally:
+                await saving.rollback()
+                await asyncio.wait_for(task, 5)
 
     async def test_source_upload_waits_for_final_generation_commit(self) -> None:
         source_state_read = asyncio.Event()

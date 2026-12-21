@@ -576,6 +576,20 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         )
         self.assertEqual(len(list(messages)), 1)
 
+    async def test_exhausted_review_does_not_restart_the_same_build(self):
+        from core.v1.services.agents.runtime.quality_review import (
+            InvalidReviewResponseError,
+        )
+
+        run = await self.submit()
+        exhausted = InvalidReviewResponseError()
+        exhausted.recoverable_response = False
+        self.draft.side_effect = exhausted
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual((run.status, run.attempt_count), ("failed", 1))
+        self.assertFalse(await self.worker.run_once())
+
     async def test_repeated_provider_failures_pause_after_the_retry_budget(self):
         run = await self.submit()
         categories = (
@@ -588,7 +602,13 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
             await self.worker.run_once()
             await self.session.refresh(run)
             self.assertEqual(run.status, "queued")
-            self.assertIsNone(run.lease_expires_at)
+            if category == "provider_quota":
+                self.assertGreater(run.lease_expires_at, datetime.now(UTC))
+                self.assertFalse(await self.worker.run_once())
+                run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+                await self.session.commit()
+            else:
+                self.assertIsNone(run.lease_expires_at)
             self.assertEqual(run.attempt_count, index + 1)
         self.draft.side_effect = ProviderUnavailableError("provider_invalid_response")
         await self.worker.run_once()
@@ -646,7 +666,9 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         await self.worker.run_once()
         await self.session.refresh(revision)
         self.assertEqual(revision.status, "queued")
-        self.assertIsNone(revision.lease_expires_at)
+        self.assertGreater(revision.lease_expires_at, datetime.now(UTC))
+        revision.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
         self.output.status = "checks_passed"
         self.output.checks[0].exit_code = 0
         self.draft.side_effect = None

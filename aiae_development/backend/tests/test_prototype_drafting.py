@@ -22,6 +22,7 @@ from core.v1.services.prototype.application_revision import (
     PrototypeApplicationRevision,
     apply_revision,
 )
+from core.v1.services.prototype.browser_review import verify_rendered_navigation
 from core.v1.services.prototype.draft_cache import (
     _current_review_feedback,
     reviewed_draft,
@@ -41,6 +42,81 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_browser_receipt_reuses_only_identical_successful_checks(self):
+        storage = MemoryArtifactStorage()
+        image = "sha256:" + "a" * 64
+        options = dict(storage=storage, cache_scope="project", browser_image=image)
+        html = "<section>Business preview</section>"
+        transitions = [("SCR-001", "SCR-002")]
+        with patch(
+            "core.v1.services.prototype.browser_review.run_container",
+            new_callable=AsyncMock,
+        ) as run:
+            run.side_effect = [
+                (2, False, "Missing action"),
+                (0, False, ""),
+                (0, False, ""),
+                (0, False, ""),
+            ]
+            with self.assertRaises(ProviderUnavailableError):
+                await verify_rendered_navigation(html, transitions, **options)
+            await verify_rendered_navigation(html, transitions, **options)
+            await verify_rendered_navigation(html, transitions, **options)
+            self.assertEqual(run.await_count, 2)
+            await verify_rendered_navigation(html, [("SCR-001", "SCR-003")], **options)
+            await verify_rendered_navigation(
+                html, transitions, **{**options, "browser_image": "sha256:" + "b" * 64}
+            )
+            self.assertEqual(run.await_count, 4)
+
+    async def test_new_complete_review_replaces_resolved_findings_in_repair_prompt(
+        self,
+    ):
+        candidate = prototype_plan()
+        request = AIRequest(
+            "Plan the prototype", (), (), PrototypePlan, "fake", "v1", "low"
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(candidate, "d")
+
+        def rejected(issue):
+            return QualityReviewError(
+                ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="Approved journey",
+                            candidate_location="screens",
+                            status="covered",
+                            explanation="Journey is present.",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[
+                        dict(
+                            location="screens",
+                            issue=issue,
+                            evidence="Approved journey",
+                            correction="Update the named action.",
+                            severity="material",
+                            confidence="high",
+                        )
+                    ],
+                )
+            )
+
+        with patch(
+            "core.v1.services.prototype.draft_cache.review_artifact",
+            side_effect=[
+                rejected("Missing first action"),
+                rejected("Missing second action"),
+                _agent_result(candidate, "q"),
+            ],
+        ):
+            await reviewed_draft(provider, request, lambda _: None, "Review", [], None)
+        messages = provider.generate.call_args.args[0].messages
+        self.assertTrue(any("Missing second action" in m.text for m in messages))
+        self.assertFalse(any("Missing first action" in m.text for m in messages))
+
     async def test_business_checks_run_even_without_unverified_links(self):
         identifier = uuid4()
         source = "# REQ-001\nReview permission before contacting a lead."
@@ -580,7 +656,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch(
                 "core.v1.services.prototype.drafting.verify_rendered_navigation",
-                side_effect=lambda *_: invalid(
+                side_effect=lambda *_, **__: invalid(
                     "Put the real button or link for each listed action "
                     "inside its initial HTML."
                 ),
@@ -597,7 +673,12 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             new_callable=AsyncMock,
         ) as verify:
             result = await draft_prototype(resumed, evidence, storage=storage)
-        verify.assert_awaited_once_with(rendered.html, [("SCR-001", "SCR-002")])
+        verify.assert_awaited_once_with(
+            rendered.html,
+            [("SCR-001", "SCR-002")],
+            storage=storage,
+            cache_scope=str(evidence.artifact_id),
+        )
         resumed.generate.assert_awaited_once()
         self.assertIs(
             resumed.generate.call_args.args[0].response_schema, ArtifactQualityReview

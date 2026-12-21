@@ -341,7 +341,11 @@ def _agent_result(output: object, marker: str) -> AIResult:
         input_token_count=12,
         output_token_count=8,
         latency_ms=4,
-        response_hash=marker * 64,
+        response_hash=(
+            marker * 64
+            if len(marker) == 1
+            else hashlib.sha256(marker.encode()).hexdigest()
+        ),
     )
 
 

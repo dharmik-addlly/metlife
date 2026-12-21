@@ -1,5 +1,6 @@
 """Workbook profiles preserve evidence and fall back for ambiguous layouts."""
 
+import asyncio
 import hashlib
 import unittest
 from dataclasses import replace
@@ -174,6 +175,49 @@ class TabularCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prepared.sources[0].category, "tabular_profile")
         self.assertNotIn("Opt out", prepared.sources[0].content)
         self.assertEqual(provider.generate.await_count, 2)
+
+    async def test_independent_workbooks_overlap_but_database_reads_do_not(self):
+        data = workbook_bytes([["ID"], [1]])
+        context, session, storage, provider = self.workbook_context(
+            "first.xlsx", data, ("Records",)
+        )
+        second = replace(
+            context.sources[0], artifact_id=uuid4(), display_name="second.xlsx"
+        )
+        identity = replace(
+            context.object_identities[0],
+            artifact_id=second.artifact_id,
+            object_id=uuid4(),
+        )
+        context = replace(
+            context,
+            sources=(*context.sources, second),
+            object_identities=(*context.object_identities, identity),
+        )
+        both = asyncio.Event()
+        reading = False
+
+        async def load(*args):
+            nonlocal reading
+            self.assertFalse(reading)
+            reading = True
+            await asyncio.sleep(0)
+            reading = False
+            return SimpleNamespace(object_key="original")
+
+        async def generate(request):
+            if provider.generate.await_count == 2:
+                both.set()
+            await asyncio.wait_for(both.wait(), 2)
+            return provider.generate.return_value
+
+        session.get.side_effect = load
+        provider.generate.side_effect = generate
+        result = await prepare_workbooks(context, session, storage, provider)
+        self.assertEqual(
+            [s.artifact_id for s in result.sources],
+            [s.artifact_id for s in context.sources],
+        )
 
     async def test_profile_reused_and_changed_upload_invalidates_it(self):
         data = workbook_bytes([["ID"], [1]])
