@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { azureDeploymentGroups, infrastructureLabel, infrastructureStack, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "../src/Components/System/Lifecycle/infrastructureStack.js";
+import { aiNodeStatus, runtimeBindings, azureDeploymentGroups, infrastructureLabel, infrastructureLabels, infrastructureStack, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "../src/Components/System/Lifecycle/infrastructureStack.js";
 
 const nodes = [
   { node_id: "front", label: "Web Frontend Client", technology: "React.js SPA" },
@@ -122,4 +122,39 @@ test("the deployment diagram keeps verified service mappings and does not invent
     ["hosting", [["Azure Kubernetes Service (AKS)", ["front", "api"]]]],
     ["operations", [["Azure Key Vault", []], ["Private runtime", ["api"]]]],
   ]);
+});
+
+test("legacy stack labels do not hide distinct client, application and worker roles", () => {
+  const components = ["infra-staff-browser", "infra-frontend", "infra-intake-client", "infra-api", "infra-worker"]
+    .map((node_id, i) => ({ node_id, label: i < 2 ? "React frontend" : "FastAPI backend" }));
+  const labels = infrastructureLabels(components, "react-fastapi");
+  assert.deepEqual([...labels.values()], ["Staff browser", "React frontend", "Intake client", "FastAPI backend", "Worker"]);
+  assert.equal(components[4].label, "FastAPI backend");
+});
+
+test("selected AI roles are distinct from proposed tracing and pending model access", () => {
+  const bindings = runtimeBindings({ build_profile_id: "react-fastapi", technology_stack: [
+    { name: "langgraph", component_ids: ["api", "worker", "engine"] },
+    { name: "METIQ adapter", component_ids: ["adapter", "model"] },
+  ] });
+  assert.deepEqual([...bindings.graph], ["api", "worker", "engine"]);
+  const engine = { node_id: "engine", label: "Workflow", technology: "LangGraph", status: "proposed" };
+  assert.equal(aiNodeStatus(engine, bindings), undefined);
+  assert.equal(engine.status, "proposed");
+  assert.equal(aiNodeStatus(engine, runtimeBindings({})), "proposed");
+  assert.equal(aiNodeStatus({ node_id: "adapter", label: "METIQ adapter", status: "proposed" }, bindings), undefined);
+  assert.equal(aiNodeStatus({ label: "Writer", technology: "LangGraph bounded inference via METIQ", status: "proposed" }, bindings), undefined);
+  assert.equal(aiNodeStatus({ label: "LangSmith", status: "proposed" }, bindings), "proposed");
+  assert.equal(aiNodeStatus({ node_id: "model", label: "Model endpoint", status: "unresolved" }, bindings), "unresolved");
+  assert.equal(aiNodeStatus({ label: "Optional service", status: "proposed" }, bindings), "proposed");
+});
+
+test("shared AI components need one infrastructure card even when referenced from both views", () => {
+  const service = { layer: "deployment", name: "LangSmith", component_ids: ["infra-trace", "ai-trace", "api"] };
+  const view = { nodes: [...nodes, { node_id: "infra-trace", label: "LangSmith" }],
+    edges: [{ source: "api", target: "infra-trace" }] };
+  assert.deepEqual(infrastructureTopology({ technology_stack: [service] }, view).azureServices, []);
+  assert.deepEqual(runtimeAiStack({ kind: "ai", nodes: [
+    { label: "Workflow", technology: "LangGraph" }, { label: "LangSmith" }, { label: "METIQ" },
+  ] }), { orchestration: "LangGraph", observability: "LangSmith", model: "Pending selection", platform: "METIQ" });
 });

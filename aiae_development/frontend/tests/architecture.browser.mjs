@@ -69,6 +69,15 @@ test("Infrastructure connects the application and proposed Azure services on one
           const inference = node("llm", "METIQ adapter", "Model integration", "Draft a task summary.");
           const traces = node("traces", "LangSmith", "AI tracing", "Receives redacted traces.");
           const current = planned.views[0];
+          const steps = Array.from({ length: 9 }, (_, index) =>
+            node("step" + index, "Step " + index, "LangGraph", "Handles stage " + index + "."));
+          const workflow = { kind: "ai", title: "AI workflow", runtime_model: "Approved test model v2",
+            nodes: branchFixture ? [...steps, inference, traces] : [inference, traces],
+            edges: [edge("llm", "traces", "Emit redacted traces")] };
+          if (branchFixture) workflow.edges.push(
+            ...steps.map(({ node_id }, i) => edge(node_id, steps[i + 1]?.node_id ?? "llm", "Continue")),
+            edge("step8", "step0", "Retry"),
+          );
           const appView = branchFixture ? { ...current,
             nodes: [...current.nodes,
               { ...node("ingress", "API Gateway & Ingress", "HTTPS", "Routes API requests."), status: "proposed" },
@@ -92,7 +101,8 @@ test("Infrastructure connects the application and proposed Azure services on one
           return json({ ...planned, build_profile_id: null, configured_build_profile_id: "react-fastapi",
             configured_application_stack: planned.technology_stack.filter((item) => item.layer !== "azure"),
             technology_stack: cloud,
-            views: [appView, { kind: "ai", title: "AI workflow", runtime_model: "Approved test model v2", nodes: [inference, traces], edges: [edge("llm", "traces", "Emit redacted traces")] }],
+            component_descriptions: { step8: "Checks the request before sending it." },
+            views: [appView, workflow],
           });
         }
         if (api.endsWith("/architecture_design/versions")) return json([architecture]);
@@ -124,23 +134,24 @@ test("Infrastructure connects the application and proposed Azure services on one
       }
       await frontend.focus();
       await page.keyboard.press("Enter");
-      const component = page.getByRole("dialog", { name: "React frontend" });
-      await component.getByText("Returns results", { exact: true }).waitFor();
+      const description = page.getByRole("tooltip");
+      await description.waitFor();
+      assert.equal(await description.innerText(), "Displays tasks.");
+      assert.equal(await page.getByRole("dialog").count(), 0);
       await page.keyboard.press("Escape");
-      await component.waitFor({ state: "hidden" });
+      await description.waitFor({ state: "hidden" });
       await frontend.and(page.locator(":focus")).waitFor();
       await page.waitForFunction((width) => {
         const graph = document.querySelector('[aria-label="Application diagram"]');
         return graph && Math.abs(graph.getBoundingClientRect().width - width) < 2;
       }, canvasWidth);
       await apiManagement.click();
-      const service = page.getByRole("dialog", { name: "Azure API Management" });
-      await service.getByText("Ingress gateway and CORS", { exact: true }).waitFor();
-      await service.getByRole("button", { name: "FastAPI backend" }).click();
-      await page.getByRole("dialog", { name: "FastAPI backend" }).getByText("Saves task changes.").waitFor();
-      await page.keyboard.press("Escape");
-      await page.getByRole("dialog", { name: "FastAPI backend" }).waitFor({ state: "hidden" });
-      await apiManagement.and(page.locator(":focus")).waitFor();
+      await description.waitFor();
+      assert.equal(await description.innerText(), "Ingress gateway and CORS");
+      const bounds = await description.boundingBox();
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width);
+      await apiManagement.click();
+      await description.waitFor({ state: "hidden" });
       await page.getByRole("tab", { name: "AI architecture" }).click();
       if (width === 1440) {
         await page.getByRole("heading", { name: "AI not required" }).waitFor();
@@ -151,6 +162,11 @@ test("Infrastructure connects the application and proposed Azure services on one
         await stack.getByText("METIQ", { exact: true }).waitFor();
         await stack.getByText("Approved test model v2", { exact: true }).waitFor();
         await stack.getByText("LangSmith", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "METIQ adapter, approved" }).click();
+        await description.waitFor();
+        assert.equal(await description.innerText(), "Draft a task summary.");
+        await page.getByRole("tab", { name: "AI architecture" }).click();
+        await description.waitFor({ state: "hidden" });
       }
       branchFixture = true;
       await page.reload();
@@ -177,10 +193,26 @@ test("Infrastructure connects the application and proposed Azure services on one
         await page.screenshot({ path: join(process.env.AIAE_ARCHITECTURE_SCREENSHOTS, `notification-flow-${width}.png`) });
       }
       await diagram.getByRole("button", { name: "FastAPI backend, approved" }).click();
-      const backend = page.getByRole("dialog", { name: "FastAPI backend" });
-      await backend.getByText("Schedules reminders").waitFor();
-      await backend.getByRole("button", { name: "To Azure Key Vault" }).click();
-      await page.getByRole("dialog", { name: "Azure Key Vault" }).getByRole("button", { name: "FastAPI backend" }).waitFor();
+      await description.waitFor();
+      assert.equal(await description.innerText(), "Saves task changes.");
+      await diagram.locator(".react-flow__pane").click({ position: { x: 5, y: 5 } });
+      await description.waitFor({ state: "hidden" });
+      assert.equal(await page.getByRole("dialog").count(), 0);
+      await page.getByRole("tab", { name: "AI architecture" }).click();
+      const map = page.getByLabel("AI architecture diagram");
+      await map.getByRole("button", { name: "Step 0, approved" }).waitFor();
+      assert.equal(await map.locator("[data-architecture-node]").count(), 11);
+      assert.equal(await page.getByText("Find a node", { exact: true }).count(), 0);
+      assert.ok(await map.evaluate((element) => element.scrollWidth <= element.clientWidth + 1));
+      const last = map.getByRole("button", { name: "Step 8, approved" });
+      await last.focus();
+      await map.locator('[data-source="step8"][data-target="step0"]').waitFor({ state: "attached" });
+      assert.equal(await map.locator("[data-source]").count(), 3);
+      await last.click();
+      await description.waitFor();
+      assert.equal(await description.innerText(), "Checks the request before sending it.");
+      await page.keyboard.press("Escape");
+      await description.waitFor({ state: "hidden" });
       assert.deepEqual(errors, []);
       await page.close();
     }

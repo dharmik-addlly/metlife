@@ -112,6 +112,30 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
         saved = record_architecture_profile(draft, self.react)
         self.assertEqual(saved.technology_stack[-1], deployment)
 
+    def test_profile_keeps_clients_and_workers_distinct_from_the_application(self):
+        draft = architecture()
+        nodes = draft.views[0].nodes
+        for label, technology in (
+            ("Staff user browser", "Modern web browser"),
+            ("Direct intake and test clients", "HTTPS JSON API"),
+            ("Background worker", "Python worker sharing FastAPI domain code"),
+            ("React frontend", "React UI"),
+        ):
+            nodes.append(
+                nodes[0].model_copy(
+                    update={
+                        "node_id": label,
+                        "label": label,
+                        "technology": technology,
+                    }
+                )
+            )
+        saved = record_architecture_profile(draft, self.react)
+        self.assertEqual(saved.views[0].nodes[2:5], nodes[2:5])
+        stack = {item.name: item.component_ids for item in saved.technology_stack}
+        self.assertEqual(stack["React"], ["React frontend"])
+        self.assertEqual(stack["Python and FastAPI"], ["api"])
+
     def test_profile_preserves_azure_nodes_that_describe_their_workloads(self):
         draft = azure_architecture()
         aks = next(node for node in draft.views[0].nodes if node.node_id == "aks")

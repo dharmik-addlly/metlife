@@ -21,6 +21,7 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
     ArchitectureOmission,
+    ArchitectureRevision,
     ArchitectureStackItem,
     CaseFixture,
     SyntheticDataset,
@@ -316,8 +317,17 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         candidate.views[0].edges[0].evidence = [
             ArchitectureEvidence(reference_id=str(context.id), quote=approved_quote)
         ]
+        correction = ArchitectureRevision(
+            patches=[
+                dict(
+                    kind="infrastructure",
+                    remove_edge_indices=[0],
+                    add_edges=[candidate.views[0].edges[0]],
+                )
+            ]
+        )
         self.provider = LifecycleProvider(
-            [_agent_result(invalid_draft, "x"), _agent_result(candidate, "a")]
+            [_agent_result(invalid_draft, "x"), _agent_result(correction, "a")]
         )
         response = await self._stream({"action": "start_architecture"})
         self.assertNotIn(
@@ -348,8 +358,18 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             reason="Authentication and record management do not require AI.",
             evidence=[ArchitectureEvidence(reference_id="REQ-001")],
         )
-        self.provider = LifecycleProvider([_agent_result(revised, "b")])
+        revision = ArchitectureRevision(
+            views=[revised.views[1]], decisions=revised.decisions
+        )
+        self.provider = LifecycleProvider([_agent_result(revision, "b")])
         response = await self._stream({"action": "revise_architecture"})
+        self.assertIs(self.provider.requests[0].response_schema, ArchitectureRevision)
+        self.assertFalse(
+            any(
+                s.category == "prior_architecture_design"
+                for s in self.provider.requests[0].sources
+            )
+        )
         second = self._event_data(response, "architecture_completed")[
             "architecture_artifact_id"
         ]
@@ -419,7 +439,8 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         correction = reopened.json()
         self.assertTrue(correction["fresh_approvals_required"])
         self.assertEqual(correction["current_stage"], LifecycleStage.SOLUTION_DESIGN)
-        self.provider = LifecycleProvider([_agent_result(revised, "c")])
+        reopened_patch = ArchitectureRevision(decisions=[*revised.decisions, comment])
+        self.provider = LifecycleProvider([_agent_result(reopened_patch, "c")])
         response = await self._stream(
             {
                 "action": "start_architecture",
@@ -449,13 +470,28 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
                 component_ids=["db"],
             )
         ]
-        self.provider = LifecycleProvider(
-            [_agent_result(local_only, "a"), _agent_result(azure_architecture(), "b")]
+        azure = azure_architecture()
+        revision = ArchitectureRevision(
+            views=[azure.views[0]], technology_stack=azure.technology_stack
         )
-        response = await self._stream({"action": "start_architecture"})
+        self.provider = LifecycleProvider(
+            [_agent_result(local_only, "a"), _agent_result(revision, "b")]
+        )
+        generate = self.provider.generate
+        reviewed_profiles = []
+
+        async def observe_profile(request):
+            if request.response_schema is ArtifactQualityReview:
+                candidate = json.loads(request.sources[-1].content)
+                reviewed_profiles.append(candidate.get("build_profile_id"))
+            return await generate(request)
+
+        with patch.object(self.provider, "generate", side_effect=observe_profile):
+            response = await self._stream({"action": "start_architecture"})
         event = self._event_data(response, "architecture_completed")
         artifact_id = event["architecture_artifact_id"]
         self.assertEqual(len(self.provider.requests), 2)
+        self.assertIs(self.provider.requests[1].response_schema, ArchitectureRevision)
         self.assertIn(
             "Azure Kubernetes Service (AKS)",
             self.provider.requests[1].messages[-1].text,
@@ -464,6 +500,7 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             f"/systems/{self.system.id}/architectures/{artifact_id}"
         )
         self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(reviewed_profiles, [saved.json()["build_profile_id"]])
         nodes = {node["label"]: node for node in saved.json()["views"][0]["nodes"]}
         self.assertEqual(nodes["Azure Kubernetes Service (AKS)"]["status"], "proposed")
         self.assertIn("Azure Monitor", nodes)
@@ -513,6 +550,8 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             for preference in (
                 "Azure Key Vault",
                 "METIQ adapter → model endpoint",
+                "LangSmith is the only proposed addition",
+                "each infrastructure workload that runs it",
                 "record the actual llm",
                 "LangSmith for AI tracing and evaluation",
                 "only for the delivered application's runtime model use",

@@ -13,13 +13,15 @@ from core.v1.services.data_design.rendering import DataDesignRenderer
 from core.v1.services.data_design.schemas import (
     DataFlowStep,
     DataFlowTransition,
+    DataModelRevision,
     Entity,
     EntityField,
+    EntityRelationshipDesign,
     NonDataRequirement,
     RecoveryRecord,
     Relationship,
 )
-from core.v1.services.data_design.specs import FLOW_SPEC
+from core.v1.services.data_design.specs import FLOW_SPEC, MODEL_SPEC
 from tests.test_data_design_lifecycle import (
     data_sources_result,
     flow_result,
@@ -35,6 +37,54 @@ _LEAD_ID_MAPPING = {"MAP-001": ("ENT-001", "lead_id")}
 
 class DataDesignRenderingTests(unittest.TestCase):
     """Reject structurally valid provider results that break approved references."""
+
+    def test_model_prompts_use_endpoint_minimums_but_legacy_links_still_load(self):
+        for model in (EntityRelationshipDesign, DataModelRevision):
+            definitions = model.model_json_schema()["$defs"]
+            link = definitions["Relationship"]["properties"]
+            self.assertNotIn("required", link)
+            self.assertTrue({"from_minimum", "to_minimum"} <= link.keys())
+            self.assertIn("required", definitions["EntityField"]["properties"])
+        legacy = Relationship.model_validate(
+            {
+                "relationship_id": "REL-001",
+                "from_entity_id": "ENT-001",
+                "from_field": "lead_id",
+                "to_entity_id": "ENT-002",
+                "to_field": "lead_id",
+                "cardinality": "one_to_many",
+                "required": True,
+            }
+        )
+        self.assertTrue(legacy.required)
+
+    def test_model_cannot_silently_change_the_approved_field_contract(self):
+        mapping = mapping_result().output
+        evidence = Mock(
+            inputs=[
+                Mock(
+                    source=AISource(
+                        uuid4(),
+                        "mapping",
+                        "data_mapping_feasibility",
+                        "application/json",
+                        mapping.model_dump_json(),
+                    )
+                )
+            ]
+        )
+        model = model_result().output
+        DataDesignGenerationService._render(MODEL_SPEC, model, evidence, {"REQ-001"})
+        field = model.entities[0].fields[0]
+        field.required = False
+        field.data_type = "boolean"
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            DataDesignGenerationService._render(
+                MODEL_SPEC, model, evidence, {"REQ-001"}
+            )
+        self.assertIn("ENT-001.consent_status", caught.exception.detail)
+        self.assertIn("string", caught.exception.detail)
+        self.assertIn("required", caught.exception.detail)
 
     def test_fully_feasible_cannot_still_need_required_data(self):
         output = mapping_result().output
@@ -360,7 +410,8 @@ class DataDesignRenderingTests(unittest.TestCase):
         rendered = DataDesignRenderer.flow(
             output, {"REQ-001"}, _FLOW_DATA_IDS, scenario_ids=approved
         )
-        self.assertIn("Contact decision 1 (STEP-001)", rendered.markdown)
+        self.assertNotIn("Contact decision 1 (STEP-001)", rendered.markdown)
+        self.assertIn("Permission overview (STEP-001)", rendered.markdown)
         view.scenario_ids.append("REQ-001-SC-02")
         with self.assertRaises(ProviderUnavailableError) as error:
             DataDesignRenderer._validate_workflows(output, approved)
@@ -396,6 +447,8 @@ class DataDesignRenderingTests(unittest.TestCase):
         flow.steps.insert(1, middle)
         view = flow.workflows[0]
         flow.workflows = [view]
+        flow.required_views = []
+        flow.scenario_paths = []
         cases = set(view.scenario_ids)
         with self.assertRaises(ProviderUnavailableError) as error:
             DataDesignRenderer._validate_workflows(flow, cases)

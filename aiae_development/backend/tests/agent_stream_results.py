@@ -123,6 +123,13 @@ class LifecycleProvider:
                 r"\bREQ-\d{3,}-SC-\d{2,}\b", request.messages[-1].text
             )
             review_keys = list(dict.fromkeys([*subjects, *need_ids]))
+            if "start_step_id" in candidate:
+                for i, step in enumerate(candidate["steps"]):
+                    for key in review_keys:
+                        if key.partition("-SC-")[0] in step["requirement_ids"]:
+                            subjects.setdefault(
+                                key, (f"/steps/{i}/description", step["description"])
+                            )
             if "Native case paths: " in request.system_instruction:
                 from core.v1.services.build.schemas import VerificationSuite
                 from core.v1.services.build.verification_integrity import (

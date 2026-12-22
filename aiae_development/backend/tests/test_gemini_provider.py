@@ -675,6 +675,26 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("rejected the request", raised.exception.message)
                     self.assertFalse(raised.exception.recoverable)
 
+    async def test_transport_logs_only_safe_error_types(self):
+        cause = httpx.ConnectError("secret URL with token")
+        cause.__cause__ = ConnectionRefusedError("private address")
+        provider = GeminiAIProvider(
+            self.config, client_factory=client_factory_with_error(cause)
+        )
+        with (
+            self.assertLogs(
+                "core.v1.integrations.gemini.provider", logging.WARNING
+            ) as logs,
+            self.assertRaises(ProviderUnavailableError) as raised,
+        ):
+            await provider.generate(self.request(secret="secret prompt"))
+        self.assertEqual(raised.exception.error_code, "provider_unavailable")
+        text = " ".join(logs.output)
+        self.assertIn("ConnectError", text)
+        self.assertIn("ConnectionRefusedError", text)
+        self.assertNotIn("secret", text)
+        self.assertNotIn("private address", text)
+
     async def test_local_adapter_error_is_not_treated_as_a_provider_outage(self):
         provider = GeminiAIProvider(
             self.config,

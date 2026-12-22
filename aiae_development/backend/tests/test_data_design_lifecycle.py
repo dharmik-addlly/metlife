@@ -42,13 +42,18 @@ from core.v1.services.data_design.schemas import (
     EntityRelationshipDesign,
     FeatureFeasibility,
     FieldMapping,
+    FlowViewTarget,
     MappingBlocker,
     MappingFeasibilityDesign,
+    ScenarioPath,
     SourceField,
     TargetEntity,
     TargetField,
 )
-from core.v1.services.delivery_stages.schemas import ArchitectureDesign
+from core.v1.services.delivery_stages.schemas import (
+    ArchitectureDesign,
+    ArchitectureRevision,
+)
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
@@ -226,6 +231,21 @@ def flow_result(artifact_id: UUID | None = None):
                     evidence=evidence,
                 ),
             ],
+            required_views=[
+                FlowViewTarget(
+                    label="Permission overview",
+                    kind="operation",
+                    required_step_ids=["STEP-001", "STEP-002"],
+                )
+            ],
+            scenario_paths=[
+                ScenarioPath(
+                    scenario_id=f"REQ-001-SC-{n:02d}",
+                    trigger_step_id="STEP-001",
+                    result_step_ids=["STEP-002"],
+                )
+                for n in range(1, 5)
+            ],
             workflows=[
                 DataFlowWorkflow(
                     label=f"Contact decision {n}",
@@ -239,6 +259,19 @@ def flow_result(artifact_id: UUID | None = None):
                     scenario_ids=[f"REQ-001-SC-{n:02d}"],
                 )
                 for n in range(1, 5)
+            ]
+            + [
+                DataFlowWorkflow(
+                    label="Permission overview",
+                    entry_step_id="STEP-001",
+                    scenario_ids=[],
+                    branches=[
+                        DataFlowBranchReference(
+                            from_step_id="STEP-001",
+                            condition="Permission data is available",
+                        )
+                    ],
+                )
             ],
             unresolved_questions=["Confirm the active consent values."],
         ),
@@ -320,6 +353,11 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
 
         async def generate(request):
             if request.response_schema is ReviewCoveragePatch:
+                if not request.sources:
+                    self.assertIn(
+                        "Eligible keys by coverage index", request.messages[-1].text
+                    )
+                    return _agent_result(coverage_patches.pop("steps"), "q")
                 candidate = json.loads(request.sources[-1].content)
                 section = next(key for key in coverage_patches if key in candidate)
                 reviewed[section].append(candidate)
@@ -403,6 +441,9 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             self.assertNotIn(excluded, supplied)
         for section, drafts in reviewed.items():
             with self.subTest(section=section):
+                if section == "steps":
+                    self.assertEqual(len(drafts), 1)
+                    continue
                 self.assertEqual(len(drafts), 2)
                 self.assertEqual(drafts[0], drafts[1])
 
@@ -785,6 +826,69 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 for request in self.provider.requests
             ),
             1,
+        )
+
+    async def test_manual_flow_retry_recovers_transport_failure_without_redrafting(
+        self,
+    ):
+        from tests.test_stage_job_recovery import isolated_stage_worker
+
+        thread = await self._complete_requirements()
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+            ]
+        )
+        started = await self._stream(
+            {"action": "start_data_design", "conversation_id": str(thread)}
+        )
+        mapping = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        drafts = []
+
+        async def review(provider, request, candidate, **kwargs):
+            drafts.append(candidate.model_dump())
+            if len(drafts) < 3:
+                raise ProviderUnavailableError("provider_unavailable")
+            return await review_artifact(provider, request, candidate, **kwargs)
+
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            side_effect=review,
+        ):
+            failed = await self._decide_data(thread, "mapping", mapping)
+            self.assertEqual(
+                parse_sse(failed.text)[-1][0], "workflow_failed", failed.text
+            )
+            worker, events = isolated_stage_worker(self)
+            retry = await AgentRunService.submit(
+                self.session,
+                self.principal,
+                self.system.id,
+                RetryCurrentStepAction(
+                    action="retry_current_step", conversation_id=thread
+                ),
+                uuid4(),
+            )
+            self.assertTrue(await worker.run_once())
+            run = await self.session.get(AgentRun, retry.id, populate_existing=True)
+            self.assertEqual(run.status, "queued", run.current_message)
+            self.assertTrue(run.request_payload["_recovery_checkpoint_id"])
+            self.assertGreater(run.lease_expires_at, datetime.now(UTC))
+            run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await self.session.commit()
+            self.assertTrue(await worker.run_once())
+            await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human", run.current_message)
+        self.assertEqual(events.count("waiting_for_data_flow_approval"), 1)
+        self.assertEqual(events.count("data_flow_completed"), 1)
+        self.assertNotIn("data_design_approval_recorded", events)
+        self.assertEqual(drafts, [drafts[0]] * 3)
+        self.assertEqual(
+            sum(r.response_schema is DataFlowDesign for r in self.provider.requests), 1
         )
 
     async def test_late_mapping_cannot_replace_a_newer_draft(self):
@@ -1625,6 +1729,14 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
         new_flow = flow_result(revised)
         new_flow.output.steps[-1].requirement_ids.append("REQ-002")
+        new_flow.output.scenario_paths.extend(
+            ScenarioPath(
+                scenario_id=case.scenario_id,
+                trigger_step_id="STEP-001",
+                result_step_ids=["STEP-002"],
+            )
+            for case in new_story.acceptance_scenarios
+        )
         new_flow.output.workflows.extend(
             new_flow.output.workflows[0].model_copy(
                 update={"label": case.scenario_id, "scenario_ids": [case.scenario_id]}
@@ -1858,7 +1970,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         workflows = draft_result.output.workflows
         assert workflows
         workflows[0] = workflows[0].model_copy(
-            update={"label": "Review lead eligibility"}
+            update={"label": "Review lead eligibility", "scenario_ids": []}
         )
         draft_result.output.workflows = []
         self.provider = LifecycleProvider(
@@ -1900,7 +2012,8 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             await ArtifactEvidenceService.read_verified(self.storage, obj)
         )
         self.assertEqual(saved.steps, draft_result.output.steps)
-        self.assertEqual(saved.workflows, workflows)
+        self.assertEqual(saved.workflows, [workflows[0], workflows[-1]])
+        self.assertTrue(all(not v.scenario_ids for v in saved.workflows))
         self.assertEqual(
             review.await_args.kwargs["required_coverage_ids"],
             {"REQ-001", *(f"REQ-001-SC-{n:02d}" for n in range(1, 5))},
@@ -1915,7 +2028,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             "\n".join(item.text for item in draft.messages),
         )
 
-    async def test_reopened_er_keeps_thread_and_regenerates_architecture(self):
+    async def test_reopened_er_keeps_thread_and_patches_architecture(self):
         from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
 
         thread = await self._complete_requirements()
@@ -1969,11 +2082,13 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             any(comment in m.text for r in self.provider.requests for m in r.messages)
         )
 
-        self.provider = LifecycleProvider([_agent_result(azure_architecture(), "a")])
+        update = ArchitectureRevision(decisions=[comment])
+        self.provider = LifecycleProvider([_agent_result(update, "a")])
         new_er = self._event_data(revision, "data_model_completed")[
             "data_design_artifact_id"
         ]
         regenerated = await self._decide_data(thread, "model", new_er)
+        self.assertIs(self.provider.requests[0].response_schema, ArchitectureRevision)
         self.assertEqual(
             parse_sse(regenerated.text)[-1][0],
             "waiting_for_architecture_approval",

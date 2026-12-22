@@ -1,11 +1,11 @@
+import unittest
 from pathlib import Path
 
 import fastapi_application
-from tests.application_integration_fixture import FoundationApplicationCase
 
 
-class ApplicationRouteTests(FoundationApplicationCase):
-    async def test_openapi_contains_exact_unique_foundation_routes(self) -> None:
+class ApplicationRouteTests(unittest.TestCase):
+    def test_openapi_contains_exact_unique_foundation_routes(self) -> None:
         schema = fastapi_application.application.openapi()
         operations = [
             (path, method.upper(), details["operationId"])
@@ -94,6 +94,7 @@ class ApplicationRouteTests(FoundationApplicationCase):
                 "/api/v1/systems/{system_id}/artifacts/{artifact_id}/review-answers",
                 "GET",
             ),
+            ("/api/v1/systems/{system_id}/review-questions", "GET"),
             (
                 "/api/v1/systems/{system_id}/artifacts/{artifact_id}/change-requests",
                 "GET",
@@ -197,7 +198,7 @@ class ApplicationRouteTests(FoundationApplicationCase):
         )
         self.assertNotIn(("/api/v1/workspace", "POST"), expected)
 
-    async def test_openapi_exposes_one_clean_conversation_group(self) -> None:
+    def test_openapi_exposes_one_clean_conversation_group(self) -> None:
         schema = fastapi_application.application.openapi()
         paths = schema["paths"]
         conversation_paths = {
@@ -213,7 +214,7 @@ class ApplicationRouteTests(FoundationApplicationCase):
             ["Agent Workflows"],
         )
 
-    async def test_api_route_modules_remain_under_two_hundred_lines(self) -> None:
+    def test_api_route_modules_remain_under_two_hundred_lines(self) -> None:
         api_root = Path(__file__).parents[1] / "core" / "v1" / "api"
         route_files = list(api_root.rglob("*_api.py"))
         self.assertGreaterEqual(len(route_files), 5)

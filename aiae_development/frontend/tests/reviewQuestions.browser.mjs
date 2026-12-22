@@ -62,22 +62,7 @@ test("review questions can be answered in place without duplicate attachments", 
       });
       if (api.endsWith("/artifacts/data_source_catalog/content")) return json({ sources: [] });
       if (api.endsWith("/review-answers")) return json(answers);
-      if (api === `${base}/review-questions`) return json({
-        answers, unavailable: [], clarification: [],
-        groups: [
-          { artifact_id: "data_mapping_feasibility", kind: "data_mapping_feasibility", stage: "data_design",
-            title: "Field mapping", revision: 1, notes: questions.map((text, index) =>
-              ({ id: `question:${index + 1}`, label: `Question ${index + 1}`, text })) },
-          { artifact_id: "requirement_baseline", kind: "requirement_baseline", stage: "requirements",
-            title: "Business requirements", revision: 1, notes: [
-              { id: "question:1", label: "Question 1", text: questions[0] },
-            ] },
-          { artifact_id: "data_source_catalog", kind: "data_source_catalog", stage: "data_design",
-            title: "Data sources", revision: 1, notes: [
-              { id: "question:1", label: "Question 1", text: "Which workbook supplies consent?" },
-            ] },
-        ],
-      });
+      if (api === `${base}/review-questions`) errors.push("Unexpected project questions request");
       if (api === `${base}/conversations/${thread}`) return json({
         id: thread, view_key: "project-conversation:data_mapping_feasibility", status: "open",
         stage_key: "data_design", system_version_id: "working", messages: { items: messages, total: messages.length },
@@ -180,18 +165,8 @@ test("review questions can be answered in place without duplicate attachments", 
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${origin}${base}/context/clarification`);
-    await page.getByRole("button", { name: "Project questions" }).click();
-    await page.getByRole("heading", { name: "Open questions (1)" }).waitFor();
-    await page.getByText("Answered (2)", { exact: true }).click();
-    await page.getByRole("button", { name: "Business requirements · Version 1" }).waitFor();
-    await page.getByRole("button", { name: "Data sources · Version 1" }).click();
-    await pane.getByRole("link", { name: "Data sources · Version 1" }).waitFor();
-    const sourceAnswer = pane.getByRole("textbox", { name: "Your answer" });
-    await sourceAnswer.fill("Use the synthetic consent workbook.");
-    await pane.getByRole("button", { name: "Save answer" }).click();
-    await pane.getByRole("status").filter({ hasText: "Answer saved." }).waitFor();
-    assert.equal(commands.at(-1).review_artifact_id, "data_source_catalog");
-    assert.equal(commands.at(-1).section_kind, "data_source_catalog");
+    await page.getByRole("button", { name: "Conversation", exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Project questions" }).count(), 0);
     assert.deepEqual(errors, []);
   } catch (error) {
     console.info(errors, page.url(), (await page.locator("body").innerText()).slice(0, 1600));

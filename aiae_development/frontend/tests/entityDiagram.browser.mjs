@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { existsSync, statSync } from "node:fs";
+import { resolve, sep } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const origin = "http://localhost:8000";
+const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const project = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
+const base = `/systems/${project}`;
+const approval = { role: "technical_owner", approver_id: "reviewer", status: "pending" };
+const predecessorKinds = ["context_package", "requirement_baseline", "data_source_catalog", "data_mapping_feasibility", "data_flow_design", "entity_relationship_design"];
+const artifacts = Object.fromEntries(predecessorKinds.map((kind) => [kind, { artifact_id: kind, revision: 1, approvals: [{ ...approval, status: "approved" }] }]));
+artifacts.entity_relationship_design = { artifact_id: "model", revision: 1, mapping_artifact_id: "mapping-v1", approvals: [approval] };
+const id = { name: "lead_id", rationale: "Identifies the lead linked to this record.", data_type: "string", primary_key: true, required: true, mapping_ids: [], evidence_status: "approved", data_classification: "internal" };
+const model = {
+  entities: [
+    { entity_id: "ENT-001", name: "LeadRecord", fields: [id, { ...id, name: "linked_parent_lead_id", rationale: "Identifies the parent lead when two records are linked.", primary_key: false, mapping_ids: ["MAP-001"] }] },
+    { entity_id: "ENT-002", name: "Receipt", fields: [id, ...Array.from({ length: 5 }, (_, i) => ({ ...id, name: "value_" + i, rationale: "Stores the amount shown on the receipt.", primary_key: false }))] },
+  ],
+  relationships: [{ relationship_id: "REL-001", from_entity_id: "ENT-001", to_entity_id: "ENT-001",
+    from_field: "lead_id", to_field: "linked_parent_lead_id", status: "supported", cardinality: "one_to_many", from_minimum: 0, to_minimum: 0 }],
+  recovery_records: [{ entity_id: "ENT-001", identity_fields: ["lead_id"], recovery_rule: "Reuse the same lead." }],
+};
+test("Complete ER model stays stable on hover and expands fields inline", async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const width of [1440, 1080, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width === 390 });
+      page.setDefaultTimeout(6000);
+      const errors = [];
+      const mappingRequests = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.route("**/*", (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin) return route.abort();
+        if (!url.pathname.startsWith("/api/v1/")) {
+          const filename = resolve(dist, `.${decodeURIComponent(url.pathname)}`);
+          const isAsset = filename.startsWith(dist + sep) && existsSync(filename) && statSync(filename).isFile();
+          return route.fulfill({ path: isAsset ? filename : resolve(dist, "index.html") });
+        }
+        const api = url.pathname.slice("/api/v1".length);
+        const json = (value) => route.fulfill({ json: value });
+        if (api === "/auth/me") return json({ principal: { id: "reviewer", user_id: "reviewer", name: "Owner", is_workspace_admin: true } });
+        if (api === base) return json({ id: project, display_name: "Task management", status: "active", current_stage: "data_design", current_user_roles: ["technical_owner"], working_version_id: "working" });
+        if (api === `${base}/lifecycle`) return json({ artifacts, runs: [], current_stage: "data_design" });
+        if (api.endsWith("/artifacts/model/content")) return json(model);
+        if (api.endsWith("/artifacts/mapping-v1/content")) mappingRequests.push(api);
+        if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
+        if (api.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+        return json([]);
+      });
+      await page.goto(origin + base + "/data/model");
+      const diagram = page.getByLabel("Entity relationship diagram");
+      const lead = diagram.getByText("LeadRecord", { exact: true });
+      await lead.waitFor();
+      await diagram.locator(".react-flow__edge").first().waitFor({ state: "attached" });
+      assert.equal(await diagram.locator(".react-flow__edge").count(), model.relationships.length);
+      assert.equal(await diagram.locator(".react-flow__node").count(), model.entities.length);
+      assert.ok(await diagram.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      await diagram.getByRole("status").filter({ hasText: /tables/ }).waitFor();
+      assert.equal(await diagram.getByRole("button", { name: "Model view" }).count(), 0);
+      assert.deepEqual(mappingRequests, []);
+      await diagram.evaluate((el) => {
+        const changes = [];
+        const observer = new MutationObserver((records) => changes.push(...records));
+        observer.observe(el.querySelector(".react-flow__viewport"), {
+          attributes: true, childList: true, subtree: true,
+        });
+        el.finishHover = () => {
+          observer.disconnect();
+          return changes.map(({ target }) => target.nodeName);
+        };
+      });
+      await lead.hover();
+      await page.mouse.move(1, 1);
+      await lead.hover();
+      await page.mouse.move(1, 1);
+      assert.deepEqual(await diagram.evaluate((el) => el.finishHover()), []);
+      const tooltip = diagram.getByRole("tooltip");
+      const parent = diagram.getByText("linked_parent_lead_id", { exact: true });
+      const before = await lead.boundingBox();
+      if (width === 390) await parent.tap();
+      else await parent.hover();
+      await tooltip.waitFor();
+      assert.match(await tooltip.innerText(), /Identifies the parent lead when two records are linked\./);
+      const bounds = await tooltip.boundingBox();
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width);
+      assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 900);
+      assert.deepEqual(await lead.boundingBox(), before);
+      if (width === 390) await page.keyboard.press("Escape");
+      else await page.mouse.move(1, 1);
+      await tooltip.waitFor({ state: "hidden" });
+      await lead.focus();
+      await page.keyboard.press("Tab");
+      await tooltip.waitFor();
+      assert.match(await tooltip.innerText(), /Identifies the lead linked to this record\./);
+      await page.keyboard.press("Escape");
+      await tooltip.waitFor({ state: "hidden" });
+      await lead.click();
+      await diagram.getByRole("status").filter({ hasText: /Select the table again/ }).waitFor();
+      assert.equal(await lead.getAttribute("aria-pressed"), "true");
+      assert.equal(await page.getByRole("searchbox", { name: "Find a field" }).count(), 0);
+      const loop = diagram.locator(".react-flow__edge-path").first();
+      // The halfway point of this self-link is the vertical part of the loop.
+      const point = await loop.evaluate((path) => {
+        const { x, y } = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+        return { x, y };
+      });
+      await page.mouse.click(point.x, point.y);
+      await diagram.getByRole("status").filter({ hasText: /LeadRecord.linked_parent_lead_id/ }).waitFor();
+      const leadPosition = await lead.boundingBox();
+      await diagram.getByRole("button", { name: "Show full table Receipt" }).click();
+      assert.deepEqual(await lead.boundingBox(), leadPosition);
+      const expandedField = diagram.getByText("value_4", { exact: true });
+      await expandedField.waitFor();
+      if (width !== 390) {
+        await expandedField.hover();
+        await tooltip.waitFor();
+        assert.match(await tooltip.innerText(), /Stores the amount shown on the receipt\./);
+        await page.mouse.move(1, 1);
+        await tooltip.waitFor({ state: "hidden" });
+      }
+      assert.deepEqual(mappingRequests, []);
+      await diagram.getByRole("button", { name: "Collapse table Receipt" }).click();
+      assert.equal(await diagram.getByText("value_4", { exact: true }).count(), 0);
+      assert.equal(await diagram.locator(".react-flow__edge").count(), model.relationships.length);
+      if (width === 1440) {
+        await diagram.getByRole("button", { name: "Zoom out" }).click();
+        await page.waitForFunction(() => document.querySelector(".diagram-zoom").textContent === "83%");
+        await parent.hover();
+        await tooltip.waitFor();
+        assert.equal(await tooltip.evaluate((el) => getComputedStyle(el).fontSize), "14px");
+        await page.mouse.move(1, 1);
+      }
+      await diagram.getByRole("tab", { name: "Workflow recovery" }).click();
+      await diagram.getByText("Reuse the same lead.").waitFor();
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});

@@ -52,7 +52,7 @@ from utils.v1.enum import (
     QuestionAnswerMode,
     RoleKey,
 )
-from utils.v1.errors import AuthorizationError, ConflictError
+from utils.v1.errors import AuthorizationError, ConflictError, ProviderUnavailableError
 
 
 class FailingCheckpointSaver:
@@ -460,6 +460,79 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             replayed = [update async for update in updates]
         self.assertEqual(replayed[-1]["__interrupt__"], retried[-1]["__interrupt__"])
         stream.assert_not_called()
+
+    async def test_manual_recovery_requires_the_same_failed_task_and_checkpoint(self):
+        state = self._state("lifecycle")
+        owner, checkpoint, task_id = str(uuid4()), str(uuid4()), str(uuid4())
+        task = SimpleNamespace(
+            id=task_id, name="data_flow_agent", error="connection lost"
+        )
+        snapshot = SimpleNamespace(
+            values=state,
+            config={"configurable": {"checkpoint_id": checkpoint}},
+            metadata={"aiae_workflow_correlation_id": owner},
+            tasks=[task],
+            interrupts=(),
+        )
+        graph = self.manager._require_graph()
+        with (
+            patch.object(graph, "aget_state", return_value=snapshot),
+            patch.object(graph, "astream") as stream,
+        ):
+            for identifier, origin in (
+                (checkpoint, None),
+                (str(uuid4()), (owner, task.name, task_id)),
+                (checkpoint, (str(uuid4()), task.name, task_id)),
+                (checkpoint, (owner, "data_mapping_agent", task_id)),
+                (checkpoint, (owner, task.name, str(uuid4()))),
+            ):
+                with self.subTest(origin=origin), self.assertRaises(ConflictError):
+                    await self.manager.prepare_retry_stream(
+                        state,
+                        self._runtime(),
+                        recovery_checkpoint_id=identifier,
+                        recovery_origin=origin,
+                    )
+            snapshot.interrupts = ("approval",)
+            with self.assertRaises(ConflictError):
+                await self.manager.prepare_retry_stream(
+                    state,
+                    self._runtime(),
+                    recovery_checkpoint_id=checkpoint,
+                    recovery_origin=(owner, task.name, task_id),
+                )
+            stream.assert_not_called()
+
+    async def test_manual_retry_does_not_attach_to_checkpoint_changed_during_failure(
+        self,
+    ):
+        state = self._state("lifecycle")
+        owner = str(uuid4())
+        task = SimpleNamespace(id=str(uuid4()), name="data_flow_agent", error="failure")
+
+        def checkpoint():
+            return SimpleNamespace(
+                values=state,
+                config={"configurable": {"checkpoint_id": str(uuid4())}},
+                metadata={"aiae_workflow_correlation_id": owner},
+                tasks=[task],
+                interrupts=(),
+            )
+
+        async def disconnect(*args, **kwargs):
+            yield "custom", {"stage": "data_flow"}
+            raise ProviderUnavailableError("provider_unavailable")
+
+        graph = self.manager._require_graph()
+        with (
+            patch.object(graph, "aget_state", side_effect=[checkpoint(), checkpoint()]),
+            patch.object(graph, "astream", side_effect=disconnect),
+        ):
+            updates = await self.manager.prepare_retry_stream(state, self._runtime())
+            with self.assertRaises(ProviderUnavailableError) as raised:
+                _ = [update async for update in updates]
+        self.assertIsNone(raised.exception.recovery_checkpoint_id)
+        self.assertIsNone(raised.exception.recovery_origin)
 
     async def test_retry_replays_completed_work_without_executing_graph(self):
         state = self._state("lifecycle")

@@ -85,7 +85,20 @@ test("notification inbox updates live and opens a current review directly", asyn
         current_user_roles: ["business_owner"], working_version_id: "working",
       });
       if (api === `${base}/lifecycle`) return json({ artifacts, runs: [], current_stage: "data_design" });
-      if (api.endsWith("/artifacts/data_flow_design/content")) return json({ steps: [] });
+      if (api.endsWith("/artifacts/data_flow_design/content")) return json({
+        start_step_id: "STEP-001",
+        steps: [
+          { step_id: "STEP-001", name: "Check classification confidence", kind: "decision",
+            description: "Send low-confidence leads for human review.", requirement_ids: ["REQ-004"],
+            rules: ["Continue when confidence is at least 0.60."],
+            transitions: [
+              { condition: "Confidence at least 0.60", to_step_id: "STEP-002" },
+              { condition: "Confidence below 0.60", to_step_id: "STEP-003" },
+            ] },
+          { step_id: "STEP-002", name: "Continue nurturing", kind: "outcome", transitions: [] },
+          { step_id: "STEP-003", name: "Request human review", kind: "outcome", transitions: [] },
+        ],
+      });
       if (api.endsWith("/review-answers") || api.endsWith("/change-requests")) return json([]);
       if (api.endsWith("/versions")) {
         const artifact = artifacts[api.split("/").at(-2)];
@@ -217,6 +230,16 @@ test("notification inbox updates live and opens a current review directly", asyn
     await page.getByRole("region", { name: "Application data flow" }).waitFor();
     assert.equal(await page.getByRole("dialog", { name: /review and approval required: data flow/i }).count(), 0);
     assert.deepEqual(markPayload, { notification_ids: current.notification_ids, is_read: true });
+    const stepDetails = page.getByRole("button", { name: "View details for Check classification confidence" });
+    const stepDialog = page.getByRole("dialog", { name: "Check classification confidence" });
+    await stepDetails.click({ timeout: 4000 });
+    await stepDialog.getByText("Continue when confidence is at least 0.60.").waitFor();
+    await stepDialog.getByRole("button", { name: "Close" }).click();
+    await page.locator("dialog.flow-details").waitFor({ state: "detached" });
+    await stepDetails.press("Enter");
+    await stepDialog.waitFor();
+    await page.keyboard.press("Escape");
+    await stepDialog.waitFor({ state: "hidden" });
     await bell.and(page.getByRole("button", { name: "Notifications", exact: true })).waitFor();
     pending.unshift(incoming);
     await push();

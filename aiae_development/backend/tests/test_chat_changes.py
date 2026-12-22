@@ -753,7 +753,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         self.assertEqual(reply.status_code, 403, reply.text)
         self.assertIn("read-only", reply.text)
 
-    async def test_pending_context_is_revised_by_the_same_send(self):
+    async def test_pending_context_revision_runs_after_confirmation(self):
         started = await self._stream({"action": "start_context"})
         question = await self.session.scalar(
             select(Message).where(
@@ -775,7 +775,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         original = self._event_data(answered, "context_package_completed")[
             "context_package_artifact_id"
         ]
-        reply = await self.chat(
+        proposal = await self.chat(
             "Update the Context package to make the scope explicit.",
             stage="context",
             output=GroundedChatOutput(
@@ -786,6 +786,11 @@ class ChatChangesTests(RequirementsLifecycleCase):
                     kind="context_package", change="Make the scope explicit."
                 ),
             ),
+        )
+        self.assertIsNone(proposal.change_run_id)
+        self.assertIn("Confirm to draft this version for review.", proposal.body)
+        reply = await self.chat(
+            "do it", stage="context", thread=proposal.conversation_id
         )
         self.assertIsNotNone(reply.change_run_id, reply.body)
         run = await self.session.get(AgentRun, reply.change_run_id)
