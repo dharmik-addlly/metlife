@@ -10,7 +10,7 @@ const dist = fileURLToPath(new URL("../dist", import.meta.url));
 const project = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
 const base = `/systems/${project}`;
 const approval = { role: "technical_owner", approver_id: "reviewer", status: "pending" };
-const architecture = { artifact_id: "arch-v2", revision: 2, conversation_id: "architecture", approvals: [approval] };
+const architecture = { artifact_id: "arch-v2", revision: 2, conversation_id: "architecture", approvals: [{ ...approval, status: "approved" }] };
 const predecessorKinds = ["context_package", "requirement_baseline", "data_source_catalog", "data_mapping_feasibility", "data_flow_design", "entity_relationship_design"];
 const artifacts = Object.fromEntries(predecessorKinds.map((kind) => [kind, { artifact_id: kind, revision: 1, approvals: [{ ...approval, status: "approved" }] }]));
 artifacts.architecture_design = architecture;
@@ -24,7 +24,7 @@ const planned = {
       node("api", "Backend Application API Service", "Python and FastAPI", "Saves task changes."),
       node("db", "Primary Relational Database", "Relational database", "Stores task records."),
     ], edges: [edge("web", "api", "Loads tasks"), edge("api", "db", "Saves tasks"), edge("api", "web", "Returns results")] },
-    { kind: "ai", title: "AI not required", nodes: [], edges: [], not_applicable: { reason: "Task management uses business rules.", evidence: [] } },
+    { kind: "ai", title: "AI not required", nodes: [], edges: [], not_applicable: { reason: "Task management uses business rules.", evidence: ["REQ-001"] } },
   ],
   coverage: [{ requirement_id: "REQ-001", node_ids: ["api"], rationale: "Save tasks." }],
   build_profile_id: "react-fastapi",
@@ -50,7 +50,7 @@ test("Infrastructure connects the application and proposed Azure services on one
       let branchFixture = false;
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.route("**/*", (route) => {
+      await page.route("**/*", async (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
         if (!url.pathname.startsWith("/api/v1/")) {
@@ -61,8 +61,20 @@ test("Infrastructure connects the application and proposed Azure services on one
         const api = url.pathname.slice("/api/v1".length);
         const json = (value) => route.fulfill({ json: value });
         if (api === "/auth/me") return json({ principal: { id: "reviewer", user_id: "reviewer", name: "Owner", is_workspace_admin: true } });
-        if (api === base) return json({ id: project, display_name: "Task management", status: "active", current_stage: "solution_design", current_user_roles: ["technical_owner"], working_version_id: "working" });
+        if (api === base) {
+          // Hydrate lifecycle navigation before making the project route available.
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          return json({ id: project, display_name: "Task management", status: "active", current_stage: "solution_design", current_user_roles: ["technical_owner"], review_gate_roles: { architecture: ["technical_owner"] }, working_version_id: "working" });
+        }
         if (api === `${base}/lifecycle`) return json({ artifacts, runs: [], current_stage: "solution_design" });
+        if (api === `${base}/artifacts/arch-v2/change-requests`) return json(width === 1440 ? [] : [
+          { id: "request-1", comment: "Please improve the infrastructure diagram.", created_at: "2026-12-21T06:57:00Z" },
+        ]);
+        if (api === `${base}/artifacts/entity_relationship_design/content`) return json({
+          entities: [{ entity_id: "lead", name: "Lead", fields: [
+            { name: "id", data_type: "string", primary_key: true },
+          ] }], relationships: [],
+        });
         if (api.endsWith("/architectures/arch-v2")) {
           assert.equal(url.searchParams.get("include_configured_stack"), "true");
           if (width === 1440 && !branchFixture) return json(planned);
@@ -104,6 +116,72 @@ test("Infrastructure connects the application and proposed Azure services on one
       const diagram = page.getByLabel("Application diagram");
       const frontend = diagram.getByRole("button", { name: "React frontend, approved" });
       await frontend.waitFor();
+      const checkFullscreen = async (title) => {
+        const button = page.getByRole("button", { name: "Full screen", exact: true });
+        await button.click();
+        const fullscreen = page.getByRole("dialog", { name: `${title} full screen`, exact: true });
+        await fullscreen.waitFor();
+        const bounds = await fullscreen.boundingBox();
+        assert.equal(bounds.width, width);
+        assert.equal(bounds.height, 900);
+        assert.ok((await fullscreen.locator(".react-flow").boundingBox()).height > 700);
+        await fullscreen.getByRole("button", { name: /^zoom in$/i }).click();
+        await fullscreen.getByRole("button", { name: "Exit full screen", exact: true }).click();
+        await fullscreen.waitFor({ state: "hidden" });
+        await button.and(page.locator(":focus")).waitFor();
+        await button.click();
+        await fullscreen.waitFor();
+        await page.keyboard.press("Escape");
+        await fullscreen.waitFor({ state: "hidden" });
+        assert.equal(await page.evaluate(() => document.body.style.overflow), "");
+      };
+      await checkFullscreen("Infrastructure map");
+      const checkFullscreenDetails = async (title, trigger, detailTitle, detailText) => {
+        await page.getByRole("button", { name: "Full screen", exact: true }).click();
+        const fullscreen = page.getByRole("dialog", { name: `${title} full screen`, exact: true });
+        const node = fullscreen.getByRole("button", { name: trigger, exact: true });
+        await node.click();
+        const details = fullscreen.getByRole("dialog", { name: detailTitle, exact: true });
+        await details.getByText(detailText, { exact: true }).waitFor();
+        assert.ok(await details.getByRole("button", { name: "Close", exact: true }).evaluate((button) => {
+          const rect = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        }));
+        await page.keyboard.press("Tab");
+        if (width === 390) assert.ok(await details.evaluate((element) => element.contains(document.activeElement)));
+        await page.keyboard.press("Shift+Tab");
+        assert.ok(await fullscreen.evaluate((element) => element.contains(document.activeElement)));
+        await page.keyboard.press("Escape");
+        await details.waitFor({ state: "hidden" });
+        await fullscreen.waitFor();
+        await node.click();
+        await details.getByRole("button", { name: "Close", exact: true }).click();
+        await details.waitFor({ state: "hidden" });
+        await fullscreen.getByRole("button", { name: "Exit full screen", exact: true }).click();
+        await fullscreen.waitFor({ state: "hidden" });
+      };
+      await checkFullscreenDetails("Infrastructure map", "React frontend, approved", "React frontend", "Displays tasks.");
+      const requestButton = page.getByRole("button", { name: "Change requests", exact: true });
+      if (width === 1440) assert.equal(await requestButton.count(), 0);
+      else {
+        await requestButton.click();
+        const requests = page.getByRole("dialog", { name: "Change requests", exact: true });
+        await requests.getByText("Please improve the infrastructure diagram.").waitFor();
+        await requests.getByText("Feedback on Version 2", { exact: true }).waitFor();
+        await requests.getByRole("button", { name: "Close", exact: true }).click();
+        await requests.waitFor({ state: "hidden" });
+        await page.getByRole("button", { name: "Full screen", exact: true }).click();
+        await page.getByRole("dialog", { name: "Infrastructure map full screen" }).getByRole("button", { name: "Change requests", exact: true }).click();
+        await requests.getByText("Please improve the infrastructure diagram.").waitFor();
+        assert.equal(await page.getByRole("dialog", { name: "Infrastructure map full screen" }).count(), 0);
+        await page.keyboard.press("Escape");
+        await requests.waitFor({ state: "hidden" });
+      }
+      assert.ok(await diagram.locator(".react-flow__controls").evaluate((controls) => {
+        const frame = controls.closest('[aria-label="Application diagram"]').getBoundingClientRect();
+        const bounds = controls.getBoundingClientRect();
+        return bounds.top >= frame.top && bounds.bottom <= frame.bottom && bounds.left >= frame.left && bounds.right <= frame.right;
+      }));
       await diagram.locator(".react-flow__edge[aria-label^='Proposed mapping']").first().waitFor({ state: "attached" });
       assert.equal(await diagram.locator(".react-flow__edge:not([aria-label^='Proposed mapping'])").count(), 2);
       assert.equal(await page.getByText(/Application stack|Build and testing tools|SQLAlchemy|Proposed hosting on AKS|Show (main|all) connections/).count(), 0);
@@ -143,9 +221,33 @@ test("Infrastructure connects the application and proposed Azure services on one
       await apiManagement.and(page.locator(":focus")).waitFor();
       await page.getByRole("tab", { name: "AI architecture" }).click();
       if (width === 1440) {
-        await page.getByRole("heading", { name: "AI not required" }).waitFor();
+        const heading = page.getByRole("heading", { name: "AI not required" });
+        await heading.waitFor();
+        const card = heading.locator("..");
+        const panelBounds = await page.getByRole("tabpanel", { name: "AI architecture" }).boundingBox();
+        const cardBounds = await card.boundingBox();
+        assert.ok(cardBounds.width <= 576);
+        assert.ok(Math.abs(cardBounds.x + cardBounds.width / 2 - panelBounds.x - panelBounds.width / 2) < 2);
+        assert.ok(Math.abs(cardBounds.y + cardBounds.height / 2 - panelBounds.y - panelBounds.height / 2) < 2);
+        await card.getByText("Task management uses business rules.", { exact: true }).waitFor();
+        await card.getByText("Supporting evidence", { exact: true }).click();
+        await card.getByText("REQ-001", { exact: true }).waitFor();
+        assert.equal(await page.getByRole("button", { name: "Full screen", exact: true }).count(), 0);
         assert.equal(await page.getByLabel("Runtime AI stack").count(), 0);
       } else {
+        await checkFullscreen("AI architecture");
+        await checkFullscreenDetails("AI architecture", "METIQ adapter, approved", "METIQ adapter", "Draft a task summary.");
+        await requestButton.click();
+        const requests = page.getByRole("dialog", { name: "Change requests", exact: true });
+        await requests.getByText("Please improve the infrastructure diagram.").waitFor();
+        await requests.getByRole("button", { name: "Close", exact: true }).click();
+        await requests.waitFor({ state: "hidden" });
+        await page.getByRole("button", { name: "Full screen", exact: true }).click();
+        await page.getByRole("dialog", { name: "AI architecture full screen" }).getByRole("button", { name: "Change requests", exact: true }).click();
+        await requests.getByText("Please improve the infrastructure diagram.").waitFor();
+        assert.equal(await page.getByRole("dialog", { name: "AI architecture full screen" }).count(), 0);
+        await requests.getByRole("button", { name: "Close", exact: true }).click();
+        await requests.waitFor({ state: "hidden" });
         const stack = page.getByLabel("Runtime AI stack");
         await stack.getByText("AI adapter", { exact: true }).waitFor();
         await stack.getByText("METIQ", { exact: true }).waitFor();
@@ -181,6 +283,10 @@ test("Infrastructure connects the application and proposed Azure services on one
       await backend.getByText("Schedules reminders").waitFor();
       await backend.getByRole("button", { name: "To Azure Key Vault" }).click();
       await page.getByRole("dialog", { name: "Azure Key Vault" }).getByRole("button", { name: "FastAPI backend" }).waitFor();
+      await page.goto(`${origin}${base}/data/model`);
+      await page.getByRole("tab", { name: "ER diagram", exact: true }).waitFor();
+      await checkFullscreen("ER diagram");
+      await checkFullscreenDetails("ER diagram", "Lead, id, show field details", "id", "string");
       assert.deepEqual(errors, []);
       await page.close();
     }

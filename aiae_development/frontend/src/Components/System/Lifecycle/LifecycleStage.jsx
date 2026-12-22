@@ -2,7 +2,7 @@ import { isTechnicalBuildPause } from "../Build/buildPresentation";
 import { useSelector } from "react-redux";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import { ArrowRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon, ChatBubbleLeftRightIcon } from "@heroicons/react/24/outline";
 import axiosClient from "../../../app/api/axiosClient";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
 import { canEditSection, canApproveReview, canReview, namedReviewerIds } from "../../../features/context/reviewAuthority";
@@ -13,6 +13,7 @@ import PrototypeReview, { PrototypeFeedbackActions } from "./PrototypeReview";
 import StatusIndicator from "../../../util/StatusIndicator";
 import Dropdown from "../../../util/Dropdown";
 import EmptyState from "../../../util/EmptyState";
+import Drawer from "../../../util/Drawer";
 import LiveBuildTasks from "../Build/LiveBuildTasks";
 import BuildViewTabs from "../Build/BuildViewTabs";
 import { BuildValidationResults } from "../Build/BuildChecksReview";
@@ -46,6 +47,7 @@ const SavedEntityDiagram = lazy(() => import("../Data/ERDiagram").then((module) 
 
 const title = (value) => titleizeKey(value).replace(/\bId\b/g, "ID");
 const previewBase = (axiosClient.defaults.baseURL ?? "").replace(/\/$/, "");
+const ICON = { strokeWidth: 1.75 };
 
 function SavedContent({ value }) {
   if (value == null || value === "") return null;
@@ -101,6 +103,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const [document, setDocument] = useState(null);
   const [contentAttempt, setContentAttempt] = useState(0);
   const [error, setError] = useState("");
+  const [changeRequestsArtifactId, setChangeRequestsArtifactId] = useState(null);
   const [sending, setSending] = useState(false);
   const { pathname, search } = useLocation();
   const [showPreview, setShowPreview] = useState(new URLSearchParams(search).get("preview") === "expanded");
@@ -479,7 +482,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         <SavedEntityDiagram key={artifactId} value={data} />
       </Suspense>;
     } else if (view.kind === "architecture_design") {
-      output = <ArchitectureDiagram key={artifactId} value={data} />;
+      output = <ArchitectureDiagram key={artifactId} value={data}
+        changeRequestCount={acceptsFeedback ? changeRequests.length : 0}
+        onOpenChangeRequests={() => setChangeRequestsArtifactId(artifactId)} />;
     } else if (view.kind === "synthetic_dataset") {
       output = <DatasetReview value={data} entities={retained.entities} />;
     } else if (isPlan) {
@@ -537,6 +542,32 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           {versionQuery.isError && <button type="button" className="link text-sm" onClick={versionQuery.refetch}>Retry version history</button>}
         </div>}
         </>;
+
+  const requestDetails = acceptsFeedback && !showWorkingDraft && (changeRequests.length > 0 || requestsError) && (
+    <section className={view.kind === "architecture_design" ? "" : "card px-5 py-4"}>
+      {view.kind !== "architecture_design" && <h3 className="type-section-title">Change requests</h3>}
+      <p className="hint mt-1">Feedback on Version {artifact.revision}</p>
+      {requestsError && <p className="hint mt-2" role="alert">
+        Could not load saved requests. <button type="button" className="link" onClick={refreshRequests}>Retry</button>
+      </p>}
+      <ul className="mt-2 divide-y divide-line">
+        {changeRequests.map((item) => {
+          const itemId = item.comment.match(/^(REQ-\d+|TC-\d+|SCR-\d+) · /)?.[1];
+          const screen = saved?.data?.plan?.screens?.find((entry) => entry.screen_id === itemId);
+          return <li key={item.id} className="py-3">
+            <p className="whitespace-pre-wrap break-words text-sm leading-6 text-ink">{item.comment}</p>
+            <p className="hint mt-1">{new Date(item.created_at).toLocaleString(undefined, {
+              dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
+            })}</p>
+            {!historical && <button type="button" className="link mt-1 text-sm"
+              onClick={() => openFeedback(itemId ? { id: itemId, name: screen?.title } : undefined, false, "", item.id)}>
+              Open change request
+            </button>}
+          </li>;
+        })}
+      </ul>
+    </section>
+  );
 
   return (
     <LifecycleActionsContext.Provider value={hasPrototypePreview && showPreview ? pageActions : null}>
@@ -651,33 +682,18 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         </div>
       </> : output}
 
-      {acceptsFeedback && !showWorkingDraft && (changeRequests.length > 0 || requestsError) && (
-        <section className="card px-5 py-4">
-          <h3 className="type-section-title">Change requests</h3>
-          <p className="hint mt-1">Feedback on Version {artifact.revision}</p>
-          {requestsError && <p className="hint mt-2" role="alert">
-            Could not load saved requests. <button type="button" className="link" onClick={refreshRequests}>Retry</button>
-          </p>}
-          <ul className="mt-2 divide-y divide-line">
-            {changeRequests.map((item) => {
-              const itemId = item.comment.match(/^(REQ-\d+|TC-\d+|SCR-\d+) · /)?.[1];
-              const screen = saved?.data?.plan?.screens?.find((entry) => entry.screen_id === itemId);
-              return <li key={item.id} className="py-3">
-                <p className="whitespace-pre-wrap break-words text-sm leading-6 text-ink">{item.comment}</p>
-                <p className="hint mt-1">{new Date(item.created_at).toLocaleString(undefined, {
-                  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
-                })}</p>
-                {!historical && <button type="button" className="link mt-1 text-sm"
-                  onClick={() => openFeedback(itemId ? { id: itemId, name: screen?.title } : undefined, false, "", item.id)}>
-                  Open change request
-                </button>}
-              </li>;
-            })}
-          </ul>
-        </section>
-      )}
+      {view.kind !== "architecture_design" && requestDetails}
+      {view.kind === "architecture_design" && requestsError && <p className="hint" role="alert">
+        Could not load saved requests. <button type="button" className="link" onClick={refreshRequests}>Retry</button>
+      </p>}
 
       </div>
+
+      {view.kind === "architecture_design" && artifactId && changeRequestsArtifactId === artifactId && requestDetails && (
+        <Drawer title="Change requests" onClose={() => setChangeRequestsArtifactId(null)}>
+          {requestDetails}
+        </Drawer>
+      )}
 
       {showWorkingDraft && workingChanges.length > 0 && <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-4 py-3">
         <p className="hint">Submit these changes together as Version {artifact.revision + 1}.</p>
@@ -700,7 +716,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {canRequestChanges && (isPrototype ? (!showPreview &&
                 <PrototypeFeedbackActions screen={reviewScreen} onRequest={requestPrototypeChanges} />
               ) : (
-                <button type="button" className="btn btn--secondary" onClick={() => openFeedback()}>Request changes</button>
+                    <button type="button" className="btn btn--secondary" onClick={() => openFeedback()}>
+                      <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
+                      Request changes
+                    </button>
               ))}
               {prerequisite && <Link className="btn btn--primary" to={`${base}/${prerequisite.path}`}>{prerequisite.label}</Link>}
               {canApprove && !changes && <button type="button" disabled={busy} className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}

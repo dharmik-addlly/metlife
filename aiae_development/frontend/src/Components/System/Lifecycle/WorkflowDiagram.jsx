@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  ArrowPathIcon, ArrowsPointingOutIcon, BoltIcon, CircleStackIcon, CloudIcon, CubeIcon,
+  ArrowPathIcon, ArrowsPointingOutIcon, BoltIcon, ChatBubbleLeftRightIcon, CircleStackIcon, CloudIcon, CubeIcon,
   CodeBracketIcon, ComputerDesktopIcon, CpuChipIcon, EnvelopeIcon,
   GlobeAltIcon, KeyIcon, QueueListIcon, ServerStackIcon, ShieldCheckIcon, SignalIcon, UserGroupIcon,
 } from "@heroicons/react/24/outline";
@@ -12,7 +12,9 @@ import "@xyflow/react/dist/style.css";
 import { titleizeKey } from "../../../features/systems/systemMappers";
 import { azureDeploymentGroups, infrastructureLabel, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "./infrastructureStack";
 import Drawer from "../../../util/Drawer";
+import DiagramWorkspace from "../../../util/DiagramWorkspace";
 import Dropdown from "../../../util/Dropdown";
+import EmptyState from "../../../util/EmptyState";
 import InfoButton from "../../../util/InfoButton";
 import NumberedTable from "../../../util/NumberedTable";
 import BoundedTable from "./BoundedTable";
@@ -211,7 +213,7 @@ function DiagramControls({ bounds: { x, y, width: mapWidth, height: mapHeight },
 
 function Diagram({ items, links, label, onSelect, onReset, vertical = false, architecture = false, fill = false, compactCanvas = false }) {
   if (!items.length) return <p className="card p-5 text-sm text-ink-2">No connections are defined for this view.</p>;
-  const canvasSize = fill ? (compactCanvas ? "min-h-[340px] flex-1" : "min-h-[220px] flex-1")
+  const canvasSize = fill ? "min-h-0 flex-1"
     : compactCanvas && items.length <= 4 ? (vertical ? (items.length === 4 ? "h-[390px]" : "h-[320px]") : "h-[clamp(162px,19dvh,212px)]")
       : architecture ? "h-[clamp(280px,38dvh,440px)]"
         : onSelect ? "h-[min(540px,66dvh)] sm:h-[clamp(340px,calc(100dvh_-_475px),540px)]" : "h-[530px]";
@@ -344,7 +346,7 @@ function ArchitectureEvidenceList({ items = [] }) {
   </ul>;
 }
 
-export function ArchitectureDiagram({ value }) {
+export function ArchitectureDiagram({ value, changeRequestCount = 0, onOpenChangeRequests }) {
   const [kind, select] = useState("infrastructure");
   const [drawer, setDrawer] = useState(null);
   const tabsId = useId();
@@ -425,6 +427,13 @@ export function ArchitectureDiagram({ value }) {
   };
   const connections = selected ? view.edges.filter((edge) => edge.source === selected.node_id || edge.target === selected.node_id) : [];
   const requirements = selected ? value.coverage.filter((entry) => entry.node_ids.includes(selected.node_id)) : [];
+  const toolbarActions = ({ exitFullscreen }) => changeRequestCount > 0 && onOpenChangeRequests && (
+    <button type="button" className="btn btn--secondary btn--sm shrink-0" aria-haspopup="dialog"
+      aria-label="Change requests" onClick={() => { exitFullscreen(); onOpenChangeRequests(); }}>
+      <ChatBubbleLeftRightIcon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+      Change requests <span className="tabular-nums">({changeRequestCount})</span>
+    </button>
+  );
 
   return <section ref={canvasContainer} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label="Solution architecture">
     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">
@@ -455,17 +464,14 @@ export function ArchitectureDiagram({ value }) {
     {tabs.filter((item) => item.id !== activeKind).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
     <div ref={panelRef} id={`${tabsId}-panel-${activeKind}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${activeKind}`} tabIndex={-1}
       className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]">
-      {aiExplanation ? <section className="card flex items-start gap-4 p-5 sm:p-6">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700"><CpuChipIcon className="h-5 w-5" aria-hidden="true" /></span>
-        <div className="min-w-0">
-          <h3 className="type-section-title">AI not required</h3>
-          <p className="type-paragraph mt-1">{aiExplanation.reason}</p>
-          {aiExplanation.evidence?.length > 0 && <details className="mt-3 text-sm text-ink-2">
+      {aiExplanation ? <div className="flex grow items-center justify-center px-4 py-6">
+        <EmptyState icon={CpuChipIcon} tone="primary" size="sm" className="w-full max-w-xl"
+          title="AI not required" description={aiExplanation.reason}
+          action={aiExplanation.evidence?.length > 0 ? <details className="text-sm text-ink-2">
             <summary className="cursor-pointer font-medium">Supporting evidence</summary>
-            <ArchitectureEvidenceList items={aiExplanation.evidence} />
-          </details>}
-        </div>
-      </section> : infrastructure ? <figure className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-ctl border border-line bg-surface" aria-label="Infrastructure diagram">
+            <div className="mt-3 text-left"><ArchitectureEvidenceList items={aiExplanation.evidence} /></div>
+          </details> : undefined} />
+      </div> : infrastructure ? <figure className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-ctl border border-line bg-surface" aria-label="Infrastructure diagram">
         <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-5 gap-y-2 px-4 py-3 sm:px-5">
           <div>
             <h3 className="type-section-title">Infrastructure map</h3>
@@ -476,16 +482,20 @@ export function ArchitectureDiagram({ value }) {
             {groups.length > 0 && <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-warning-600" aria-hidden="true" />Proposed deployment</li>}
           </ul>
         </header>
-        <Diagram label={view.title} items={diagram.items} links={diagram.links}
-          onSelect={openDiagramNode} onReset={resetScroll} vertical={vertical} fill compactCanvas />
+        <DiagramWorkspace title="Infrastructure map" toolbarActions={toolbarActions} canvasClassName="flex flex-col overflow-hidden">
+          <Diagram label={view.title} items={diagram.items} links={diagram.links}
+            onSelect={openDiagramNode} onReset={resetScroll} vertical={vertical} fill compactCanvas />
+        </DiagramWorkspace>
       </figure> : <>
         {aiStack && <dl className="card mb-3 flex flex-wrap gap-x-8 gap-y-2 px-4 py-3 text-sm" aria-label="Runtime AI stack">
           {aiStack.platform && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">AI adapter</dt><dd className="font-semibold">{aiStack.platform}</dd></div>}
           <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">LLM</dt><dd className="font-semibold">{aiStack.model}</dd></div>
           {aiStack.observability && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">AI observability</dt><dd className="font-semibold">{aiStack.observability}</dd></div>}
         </dl>}
-        <Diagram key={`${view.kind}-${vertical}`} label={view.title} items={diagram.items} links={diagram.links}
-          onSelect={openComponent} vertical={vertical} architecture fill />
+        <DiagramWorkspace title="AI architecture" toolbarActions={toolbarActions} canvasClassName="flex flex-col overflow-hidden">
+          <Diagram key={`${view.kind}-${vertical}`} label={view.title} items={diagram.items} links={diagram.links}
+            onSelect={openComponent} vertical={vertical} architecture fill />
+        </DiagramWorkspace>
       </>}
     </div>
     {selectedAzure && <Drawer title={selectedAzure.service.name} description="Proposed deployment" onClose={closeDetails}>

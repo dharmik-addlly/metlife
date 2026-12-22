@@ -284,6 +284,7 @@ export default function WorkspacePeople() {
                     </button>
                     <button
                       type="button"
+                      disabled={person.status=="revoked"}
                       aria-label={`Revoke ${person.name}`}
                       title="Revoke access"
                       className="icon-btn"

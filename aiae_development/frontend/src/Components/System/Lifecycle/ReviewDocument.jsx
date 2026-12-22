@@ -221,7 +221,6 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
             const evidence = [...new Map(statements.flatMap((item) => item.references).map((item) => [item.id, item])).values()];
             const rows = statements.filter((item) => item.text);
             const sourceRegister = heading === "Source register";
-            const sharedEvidence = evidence.length === 1;
             return (
               <section key={id} id={id} aria-labelledby={`${id}-title`}
                 className="card scroll-mt-3 p-4 target:border-blue-300">
@@ -234,12 +233,6 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
                       <li key={index} className="py-3 first:pt-0 last:pb-0">
                         {row.badge && <span className="tag mb-1.5" data-tone={row.badge.tone}>{row.badge.label}</span>}
                         <p className="max-w-[80ch] break-words type-paragraph">{bold(row.text)}</p>
-                        {!sharedEvidence && row.references.length > 0 && !sourceRegister && (
-                          <details className="mt-1.5 text-[12px] text-ink-3">
-                            <summary className="cursor-pointer">Sources for this point</summary>
-                            <EvidenceList evidence={row.references} {...evidenceProps} />
-                          </details>
-                        )}
                       </li>
                     ))}
                   </ul>

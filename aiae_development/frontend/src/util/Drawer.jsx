@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import { useExit } from "./useExit";
@@ -68,6 +68,7 @@ export default function Drawer({
   besidePanel = false,
   children,
 }) {
+  const { fullscreenHost } = useSyncExternalStore(subscribeDock, getDockSnapshot, getDockSnapshot);
   const panelRef = useRef(null);
   const wrapperRef = useRef(null);
   const order = useRef(null);
@@ -101,7 +102,7 @@ export default function Drawer({
       syncDockedPanes();
       if (previousFocus?.isConnected && !previousFocus.closest("[hidden]")) previousFocus.focus();
     };
-  }, [width, side]);
+  }, [width, side, fullscreenHost]);
 
   useLayoutEffect(() => {
     const pane = panes.get(wrapperRef.current);
@@ -115,7 +116,8 @@ export default function Drawer({
   useEffect(() => {
     const onKey = (e) => {
       const menuOpen = [...document.querySelectorAll('[role="menu"]')].some((menu) => menu.getClientRects().length);
-      const modalOpen = [...document.querySelectorAll('[aria-modal="true"]')].some((dialog) => dialog.getClientRects().length);
+      const modalOpen = [...document.querySelectorAll('[aria-modal="true"]')]
+        .some((dialog) => dialog.getClientRects().length && !dialog.contains(wrapperRef.current));
       if (e.key === "Escape" && !menuOpen && !modalOpen && wrapperRef.current?.dataset.active === "true") {
         e.preventDefault();
         closeRef.current();
@@ -128,7 +130,7 @@ export default function Drawer({
       ?.focus();
 
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [fullscreenHost]);
 
   return createPortal(
     <div
@@ -169,7 +171,7 @@ export default function Drawer({
           </button>
         </div>
 
-        <PaneSwitcher />
+        {!fullscreenHost && <PaneSwitcher />}
 
         {header && (
           <div className="shrink-0 border-b border-line px-4 py-3">
@@ -191,6 +193,6 @@ export default function Drawer({
         )}
       </div>
     </div>,
-    document.body,
+    fullscreenHost ?? document.body,
   );
 }

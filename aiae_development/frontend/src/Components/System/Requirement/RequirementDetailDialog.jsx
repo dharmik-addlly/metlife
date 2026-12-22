@@ -495,7 +495,8 @@ export default function RequirementDetailDialog({
               type="button"
               onClick={onRequestChanges}
               className="btn btn--secondary"
-            >
+              >
+              <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
               Request changes
             </button>
             <button type="button" onClick={onClose} className="btn btn--ghost">

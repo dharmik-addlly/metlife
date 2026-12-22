@@ -1,6 +1,7 @@
 import {
   ArrowTopRightOnSquareIcon,
   ArrowsPointingOutIcon,
+  ChatBubbleLeftRightIcon,
   ComputerDesktopIcon,
 } from "@heroicons/react/24/outline";
 import PageHeader from "../../Layout/PageHeader";
@@ -77,6 +78,7 @@ export default function InteractivePrototype({ system }) {
           </p>
           <div className="flex flex-wrap items-center gap-2" aria-describedby={reviewNoteId}>
             <button type="button" disabled className="btn btn--secondary" aria-describedby={reviewNoteId}>
+              <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
               Request changes
             </button>
             <button type="button" disabled className="btn btn--approve" aria-describedby={reviewNoteId}>

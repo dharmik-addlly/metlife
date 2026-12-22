@@ -32,6 +32,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import DiagramControls from "../../../util/DiagramControls";
+import DiagramWorkspace from "../../../util/DiagramWorkspace";
 import Loader from "../../../util/Loader";
 import Drawer from "../../../util/Drawer";
 import { titleizeKey } from "../../../features/systems/systemMappers";
@@ -634,9 +635,11 @@ export function SavedEntityDiagram({ value }) {
       {tabs.filter((item) => item.id !== tab).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
       <div id={`${tabsId}-panel-${tab}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${tab}`} tabIndex={-1}
         className={tab === "diagram" ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]"}>
-        {tab === "diagram" ? entities.length ? <ERDCanvas key={compact ? "stacked" : "columns"} nodes={nodes} edges={edges} nodeTypes={nodeTypes} onLit={setLit}
+        {tab === "diagram" ? entities.length ? <DiagramWorkspace title="ER diagram" canvasClassName="flex flex-col overflow-hidden">
+          <ERDCanvas key={compact ? "stacked" : "columns"} nodes={nodes} edges={edges} nodeTypes={nodeTypes} onLit={setLit}
           minimumZoom={0.72} legend interactive={false} compact={compact}
-          className="card relative min-h-[220px] flex-1 overflow-hidden" /> : <p className="card p-5 text-sm leading-7 text-ink-2">{value.design_rationale || "—"}</p> : tab === "recovery" ? (
+          className="relative min-h-[220px] flex-1 overflow-hidden" />
+        </DiagramWorkspace> : <p className="card p-5 text-sm leading-7 text-ink-2">{value.design_rationale || "—"}</p> : tab === "recovery" ? (
           <div className="card overflow-x-auto">
             <table className="w-full text-left text-sm text-ink-2">
               <caption className="sr-only">Workflow state and restart behavior by entity</caption>

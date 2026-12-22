@@ -740,6 +740,14 @@
       color var(--duration-fast) var(--ease-standard);
   }
 
+  .icon-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    background-color: transparent;
+    color: #9ca3af;
+    pointer-events: none;
+  }
+
   .icon-btn:hover {
     background: var(--n-100);
     color: var(--text);
@@ -1458,6 +1466,23 @@ body[data-drawer-closing="true"] {
 
 .workspace-drawer[hidden] {
   display: none;
+}
+
+/* Fullscreen diagrams keep details inside their dialog and reserve canvas room
+   on wider screens. On phones the details cover the canvas until dismissed. */
+.diagram-fullscreen > .workspace-drawer {
+  top: 0;
+  width: min(420px, 100%);
+}
+
+@media (min-width: 768px) {
+  .diagram-fullscreen:has(> .workspace-drawer[data-side="right"]:not([hidden])) > .diagram-workspace-canvas {
+    margin-right: 420px;
+  }
+
+  .diagram-fullscreen:has(> .workspace-drawer[data-side="left"]:not([hidden])) > .diagram-workspace-canvas {
+    margin-left: 420px;
+  }
 }
 
 .workspace-drawer .drawer-body {

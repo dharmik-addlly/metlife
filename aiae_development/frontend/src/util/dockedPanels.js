@@ -1,7 +1,7 @@
 // Presentation state only: chat and details share one dock without remounting.
 const listeners = new Set();
 let conversation = null;
-let snapshot = { hasDetails: false, hasChat: false, front: "details", chatLabel: "Conversation" };
+let snapshot = { hasDetails: false, hasChat: false, front: "details", chatLabel: "Conversation", fullscreenHost: null };
 
 function publish(changes) {
   const next = { ...snapshot, ...changes };
@@ -19,6 +19,15 @@ export const getDockConversation = () => conversation;
 export const setDockDetails = (hasDetails) => publish({ hasDetails });
 export const setDockChatLabel = (request) => publish({ chatLabel: request ? "Request chat" : "Conversation" });
 export const showDockPane = (front) => publish({ front });
+
+// Detail drawers join the fullscreen dialog so its stacking and focus scope
+// include the selected node or field's information.
+export function registerFullscreenDiagram(host) {
+  publish({ fullscreenHost: host });
+  return () => {
+    if (snapshot.fullscreenHost === host) publish({ fullscreenHost: null });
+  };
+}
 
 export function registerDockConversation(node, close, request) {
   const entry = { node, close };
