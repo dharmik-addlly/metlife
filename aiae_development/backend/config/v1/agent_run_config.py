@@ -12,6 +12,7 @@ from config.v1 import BaseSettingsWrapper
 class AgentRunConfig(BaseSettingsWrapper):
     """Hold polling and renewable lease settings for agent workers."""
 
+    AIAE_AGENT_WORKFLOW_LANES: int = Field(default=2, ge=1, le=4)
     AIAE_AGENT_RUN_POLL_SECONDS: float = Field(default=1.0, gt=0)
     AIAE_AGENT_RUN_LEASE_SECONDS: int = Field(default=120, ge=30)
 
