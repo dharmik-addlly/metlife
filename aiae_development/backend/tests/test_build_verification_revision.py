@@ -41,6 +41,8 @@ class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
             "def test_home(client):\n"
             '    client.get(f"{CONTROL_URL}/storage?file=app.db")\n'
             '    client.post(CONTROL_URL + "/clock/advance?seconds=60")\n'
+            '    client.post(CONTROL_URL + "/session-clock/freeze")\n'
+            '    client.post(CONTROL_URL + "/session-clock/advance?seconds=60")\n'
             '    client.post("/api/v1/import/history")\n'
         )
         file = ProjectFile(path="part-016/test_fixture.py", content=source)

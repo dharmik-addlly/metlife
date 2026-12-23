@@ -15,6 +15,7 @@ from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
     RequirementChangeProposalOutput,
     ReviewAnswerOutput,
+    SavedAnswerAssessment,
     StageChangeOutput,
 )
 from core.v1.services.context.artifact_comparison import comparison_request
@@ -884,6 +885,41 @@ class ChatChangesTests(RequirementsLifecycleCase):
             "context_package_artifact_id"
         ]
         self.assertNotEqual(revised, original)
+
+    async def test_answer_effect_routes_one_verified_change_and_honors_no_change(self):
+        self.app.include_router(question_router, prefix="/systems")
+        artifact = await self.draft_context()
+        result = await self.client.get(f"/systems/{self.system.id}/review-questions")
+        group = next(
+            g for g in result.json()["groups"] if g["kind"] == "context_package"
+        )
+        note = group["notes"][0]
+        question = f"{note['label']} · Context review version 1\n{note['text']}"
+
+        async def save(effect, answer):
+            return await self.chat(
+                f"{question}\n\nDiscussion:\n{answer}",
+                stage="context",
+                intent="answer",
+                review_artifact=artifact,
+                review_kind="context_package",
+                output=SavedAnswerAssessment(
+                    effect=effect,
+                    evidence_basis="conversation",
+                    answer="Checked against the current scope.",
+                ),
+            )
+
+        first = await save("already_reflected", "Keep the existing consent rule.")
+        self.assertIsNone(first.change_run_id)
+        self.assertIn("already covers", first.body)
+        self.assertIs(self.provider.requests[0].response_schema, SavedAnswerAssessment)
+        second = await save("update", "Expire consent after 30 minutes.")
+        self.assertIsNotNone(second.change_run_id, second.body)
+        run = await self.session.get(AgentRun, second.change_run_id)
+        self.assertEqual(run.action, "decide_context_package")
+        self.assertIn("30 minutes", run.request_payload["comment"])
+        self.assertTrue(run.request_payload["revise_after_request"])
 
     async def test_project_questions_can_open_and_revise_a_pending_context_question(
         self,

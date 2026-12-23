@@ -21,11 +21,13 @@ from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
 )
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.lifecycle import load_lifecycle_summary
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
 from model.api.v1.context import (
     ClarificationAnswerItem,
+    ClarificationAnswersRequest,
     DecideContextPackageAction,
     StartContextAction,
     SubmitAnswersAction,
@@ -151,6 +153,75 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(thread.system_version_id, run.system_version_id)
         self.assertEqual(thread.view_key, "context")
         self.assertEqual(len(self.provider.requests), 1)
+
+    def test_only_a_settled_single_preference_skips_follow_up(self):
+        for fields, optional, expected in (
+            ({"custom_answer": "Low by default"}, True, False),
+            ({"selected_answers": ["Low"]}, True, False),
+            ({"custom_answer": "Low by default"}, False, True),
+            ({"not_sure": True}, True, True),
+            ({"custom_answer": "TBD"}, True, True),
+            ({"artifact_ids": [uuid4()]}, True, True),
+        ):
+            with self.subTest(fields=fields, optional=optional):
+                request = ClarificationAnswersRequest(
+                    question_batch_id=uuid4(),
+                    answers=[ClarificationAnswerItem(question_id=uuid4(), **fields)],
+                )
+                self.assertEqual(
+                    ClarificationService.needs_follow_up(
+                        request, single_optional_question=optional
+                    ),
+                    expected,
+                )
+
+    async def test_optional_preference_reaches_draft_without_second_batch(self):
+        first = await self.submit()
+        question = ClarificationQuestionOutput(
+            topic="Task priority",
+            question="Which priority should a new task use?",
+            reason="Otherwise priority is unset.",
+            required=False,
+            answer_mode=QuestionAnswerMode.FREE_TEXT,
+        )
+        self.provider.results = [
+            _agent_result(ClarificationBatchOutput(questions=[question]), "a"),
+            _package_result("priority"),
+        ]
+        await self.execute(first)
+        saved = await self.session.scalar(
+            select(Message).where(
+                Message.conversation_id == self.conversation.id,
+                Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
+            )
+        )
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            SubmitAnswersAction(
+                action="submit_answers",
+                conversation_id=self.conversation.id,
+                question_batch_id=saved.question_batch_id,
+                answers=[
+                    ClarificationAnswerItem(
+                        question_id=saved.id, custom_answer="Default to Low"
+                    )
+                ],
+            ),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, submitted.id)
+        await self.execute(run)
+        self.assertEqual(run.status, "waiting_human", run.error_code)
+        self.assertEqual(self.progress_events.count("waiting_for_answers"), 1)
+        self.assertEqual(self.progress_events.count("context_package_started"), 1)
+        self.assertEqual(self.progress_events.count("waiting_for_approval"), 1)
+        self.assertEqual(
+            [r.response_schema for r in self.provider.requests],
+            [ClarificationBatchOutput, ContextPackageOutput],
+        )
+        self.assertIn("Default to Low", str(self.provider.requests[-1].messages))
 
     async def test_clarification_rechecks_answers_until_required_gaps_close(self):
         first = await self.submit()

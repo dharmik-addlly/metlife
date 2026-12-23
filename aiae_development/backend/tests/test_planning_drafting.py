@@ -19,6 +19,8 @@ from core.v1.services.lifecycle.evidence_service import (
     PriorEvidence,
 )
 from core.v1.services.planning.drafting import (
+    _expand_outcomes,
+    _outcomes,
     _planning_sources,
     draft_implementation_plan,
 )
@@ -38,6 +40,25 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
+    def test_outcomes_restore_exact_evidence_once_and_reject_unknown_ids(self):
+        original = task_plan()
+        ledger = PlanningObligations(
+            criteria=[
+                source for task in original.tasks for source in task.source_criteria
+            ]
+        )
+        outcomes = _outcomes(ledger)
+        draft = original.model_copy(deep=True)
+        draft.tasks[0].source_criteria = []
+        draft.tasks[0].acceptance_criteria = ["OBL-001"]
+        draft.tasks[1].acceptance_criteria = ["OBL-002"]
+        _expand_outcomes(draft, outcomes)
+        _expand_outcomes(draft, outcomes)
+        self.assertEqual(draft, original)
+        draft.tasks[0].acceptance_criteria.append("OBL-999")
+        with self.assertRaises(ProviderUnavailableError):
+            _expand_outcomes(draft, outcomes)
+
     def test_planning_keeps_the_screen_contract_and_falls_back_for_legacy_previews(
         self,
     ):
@@ -360,7 +381,13 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             _agent_result(clear, "t"),
         ]
         storage = MemoryArtifactStorage()
-        result = await draft_implementation_plan(provider, evidence, storage=storage)
+        with patch(
+            "core.v1.services.planning.drafting.perf_counter", side_effect=[10, 11.25]
+        ):
+            result = await draft_implementation_plan(
+                provider, evidence, storage=storage
+            )
+        self.assertEqual(result.latency_ms, 1250)
         self.assertEqual(result.output.obligations, ledger.criteria)
         self.assertEqual(result.output.plan, repaired)
         requests = [call.args[0] for call in provider.generate.call_args_list]
@@ -369,7 +396,19 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(requests[4].response_schema, TaskPlanRevision)
         task_request = requests[2]
         self.assertEqual(task_request.sources[-1].category, "planning_obligations")
-        self.assertEqual(task_request.sources[-1].content, ledger.model_dump_json())
+        self.assertEqual(
+            json.loads(task_request.sources[-1].content),
+            [
+                {
+                    "requirement_id": "REQ-001",
+                    "source_quote": ledger.criteria[0].source_quote,
+                    "outcomes": {
+                        "OBL-001": ledger.criteria[0].acceptance_criteria[0],
+                        "OBL-002": ledger.criteria[1].acceptance_criteria[0],
+                    },
+                }
+            ],
+        )
         self.assertNotIn("SQLite", requests[0].system_instruction)
         self.assertIn(
             "Architecture pins Build profile react-fastapi",

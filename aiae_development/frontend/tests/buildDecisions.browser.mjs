@@ -134,6 +134,7 @@ test("Build chat records a pasted reply and keeps the unmatched part editable", 
     });
 
     await page.goto(`${origin}${base}/build/tasks`);
+    await page.getByRole("heading", { name: "Implementation tasks", exact: true }).waitFor();
     await page.getByRole("button", { name: "Conversation", exact: true }).click();
     const pane = page.getByRole("complementary", { name: "Conversation about Decision review" });
     await pane.getByText("Build decisions", { exact: true }).click();
@@ -165,6 +166,7 @@ test("a running Build does not present unreviewed plan notes as open questions",
     } }));
 
     await page.goto(`${origin}${base}/build/tasks`);
+    await page.getByRole("heading", { name: "Implementation tasks", exact: true }).waitFor();
     await page.getByRole("button", { name: "Conversation", exact: true }).click();
     const pane = page.getByRole("complementary", { name: "Conversation about Decision review" });
     await pane.getByText("Build decisions", { exact: true }).click();

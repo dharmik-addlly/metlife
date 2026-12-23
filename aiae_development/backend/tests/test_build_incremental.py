@@ -19,8 +19,11 @@ from core.v1.services.build.profile_harness import _check_groups, _run_group
 from core.v1.services.build.runtime_selection import same_runtime
 from core.v1.services.build.schemas import ProjectFile
 from core.v1.services.build.source_evidence import INLINE_SOURCE_BUDGET, SourceEvidence
-from core.v1.services.build.task_scope import missing_task_operations
+from core.v1.services.build.task_scope import coding_task, missing_task_operations
+from core.v1.services.build.validation import source_contract
 from core.v1.services.build.verification_strength import _challenge_suite
+from core.v1.services.planning.schemas import TaskCriterion
+from tests.build_fixture import build_evidence
 from tests.build_runtime_fixture import build_test_profile
 from tests.test_build import project, verification
 
@@ -109,6 +112,72 @@ class ConcurrentReviewTests(unittest.IsolatedAsyncioTestCase):
 
 
 class IncrementalBuildTests(unittest.TestCase):
+    def test_coding_prompt_retains_exact_outcome_links_without_repeating_text(self):
+        plan, _ = source_contract(build_evidence())
+        task = plan.plan.tasks[0]
+        outcomes = [
+            "Return the approved record with its version after saving.",
+            "Prevent stale changes and keep the user's local edits.",
+        ]
+        task.acceptance_criteria = outcomes
+        task.source_criteria = [
+            TaskCriterion(
+                requirement_id=task.requirement_ids[0],
+                source_quote="Édition",
+                acceptance_criteria=outcomes[::-1],
+            )
+        ]
+        original = task.model_dump_json()
+        compact = coding_task(task)
+        self.assertLess(len(compact), len(original))
+        self.assertEqual(task.model_dump_json(), original)
+        brief = json.loads(compact)
+        link = brief["source_criteria"][0]
+        self.assertEqual(link["source_quote"], "Édition")
+        self.assertEqual(link["requirement_id"], task.requirement_ids[0])
+        indexes = link["acceptance_criteria_indexes_zero_based"]
+        self.assertEqual([brief["acceptance_criteria"][i] for i in indexes], outcomes[::-1])
+        task.source_criteria[0].acceptance_criteria.append("Additional evidence")
+        self.assertEqual(coding_task(task), task.model_dump_json())
+
+    def test_nested_routes_resolve_aliased_mounts_without_running_source(self):
+        suite = verification(
+            "def test_home():\n"
+            '    client.get("/api/v1/tasks")\n'
+            '    client.post("/api/v1/tasks")\n'
+        )
+        suite.contract = "GET and POST /api/v1/tasks"
+        source = project()
+        root = ProjectFile(
+            path="backend/api/router.py",
+            content=(
+                "from .tasks import router as tasks_router\n"
+                'api = APIRouter(prefix="/api")\n'
+                'api.include_router(tasks_router, prefix="/v1")\n'
+            ),
+        )
+        source.files.extend(
+            [
+                root,
+                ProjectFile(
+                    path="backend/api/tasks.py",
+                    content=(
+                        'router = APIRouter(prefix="/tasks")\n'
+                        '@router.get("")\n'
+                        "async def show(): pass\n"
+                    ),
+                ),
+            ]
+        )
+        previous = SimpleNamespace(
+            project=source, runtime=SimpleNamespace(id="react-fastapi")
+        )
+        self.assertEqual(
+            missing_task_operations(previous, suite, {"TC-001"}), ["POST /api/v1/tasks"]
+        )
+        root.content += "api.include_router(api)\n"
+        self.assertEqual(missing_task_operations(previous, suite, {"TC-001"}), [])
+
     def test_numbered_snapshot_respects_cap_and_omits_assets(self):
         source = project()
         source.files.append(

@@ -93,6 +93,7 @@ class AcceptanceControlTests(unittest.TestCase):
                 "from pathlib import Path\n"
                 "Path('pid').write_text(str(os.getpid()))\n"
                 "Path('clock').write_text(os.environ['AIAE_ACCEPTANCE_CLOCK_FILE'])\n"
+                "Path('session').write_text(os.environ['AIAE_ACCEPTANCE_SESSION_CLOCK_FILE'])\n"
                 f"server = HTTPServer(('127.0.0.1', {app_port}), "
                 "BaseHTTPRequestHandler)\n"
                 "server.serve_forever()\n"
@@ -131,6 +132,18 @@ class AcceptanceControlTests(unittest.TestCase):
                     {"offset_seconds": 5400},
                 )
                 self.assertEqual(clock.read_text(), "5400")
+                session_clock = Path((root / "session").read_text())
+                self.assertFalse(session_clock.exists())
+                advance = "/session-clock/advance?seconds="
+                with self.assertRaises(HTTPError) as not_frozen:
+                    request(advance + "1", "POST")
+                not_frozen.exception.close()
+                start = request("/session-clock/freeze", "POST")["unix_seconds"]
+                self.assertEqual(int(session_clock.read_text()), start)
+                request(advance + "1799", "POST")
+                request(advance + "1", "POST")
+                self.assertEqual(int(session_clock.read_text()), start + 1800)
+                self.assertEqual(clock.read_text(), "5400")
                 for invalid in ("-1", "0", "99999999", "1&seconds=2", "week"):
                     with (
                         self.subTest(invalid=invalid),
@@ -157,6 +170,7 @@ class AcceptanceControlTests(unittest.TestCase):
                     request("/restart", "POST"), {"generation": 2, "ready": True}
                 )
                 self.assertNotEqual(original_pid, (root / "pid").read_text())
+                self.assertEqual(int(session_clock.read_text()), start + 1800)
                 self.assertEqual(request(inspection), snapshot)
                 self.assertEqual(clock.read_text(), "5400")
                 request("/storage/lock?file=leads.db", "POST")
@@ -179,6 +193,7 @@ class AcceptanceControlTests(unittest.TestCase):
                 self.assertTrue(reset["ready"])
                 self.assertEqual(reset["generation"], 3)
                 self.assertFalse(database.exists())
+                self.assertFalse(session_clock.exists())
                 self.assertEqual(clock.read_text(), "0")
             finally:
                 # The fixture owns its child, including on test failure.

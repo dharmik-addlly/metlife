@@ -72,6 +72,8 @@ class RequirementsRenderingTests(unittest.TestCase):
         self.assertEqual(set(rejected.exception.item_reviews), {"TC-001"})
         for step in (
             "Refresh the access token.",
+            "Refresh the session token on the task list page.",
+            "Refresh the task list and inspect data on the page.",
             "Reload data.",
             "Refresh /api/session.",
             "Reopen /settings.",
@@ -82,6 +84,8 @@ class RequirementsRenderingTests(unittest.TestCase):
         for step in (
             "Refresh and reopen /settings.",
             "Reload the current page and verify the same record.",
+            "Observe the screen and reload the personal task list page "
+            "to verify the session remains usable.",
             "The tester reloads this page and checks the same record.",
             "Reload the page and verify that the same record is listed.",
             "When done, refresh the /campaigns page and inspect the batch.",

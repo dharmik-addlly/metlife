@@ -52,6 +52,7 @@ from core.v1.services.build.schemas import (
     BuildBundle,
     BuildDiagnosis,
     BuildReview,
+    ProjectFile,
     ReadinessAssessment,
     ReadinessDecision,
     VerificationRevision,
@@ -92,6 +93,53 @@ def gate_failure():
 
 
 class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_local_developer_assertion_requires_exact_checked_source(self):
+        source = project()
+        path = "backend/tests/test_users.py"
+        source.files.append(
+            ProjectFile(
+                path=path, content="def test_session():\n    assert status == 401\n"
+            )
+        )
+        report = (
+            '<testsuite><testcase name="test_session"><failure>'
+            f"&gt; assert status == 401\nE assert 200 == 401\n{path}:2: AssertionError"
+            "</failure></testcase></testsuite>"
+        )
+        failed = check(passed=False).model_copy(
+            update={
+                "project_sha256": files_hash(source.files),
+                "exit_code": 1,
+                "failed_test_names": [],
+                "failures": 1,
+                "timed_out": False,
+                "test_reports": {"developer/backend.xml": report},
+            }
+        )
+        provider = AsyncMock()
+        request = initial_request(build_evidence())
+        local = await diagnose_failure(
+            provider, request, source, failed, verification()
+        )
+        provider.generate.assert_not_awaited()
+        self.assertEqual(local.affected_paths, [path])
+        self.assertIn("200 == 401", local.evidence)
+        provider.generate.return_value = _agent_result(local, "fallback")
+        for change in (
+            {"project_sha256": "a" * 64},
+            {"test_reports": {"acceptance/report.xml": report}},
+            {"test_reports": {"developer/backend.xml": report.replace(":2:", ":1:")}},
+        ):
+            provider.generate.reset_mock()
+            await diagnose_failure(
+                provider,
+                request,
+                source,
+                failed.model_copy(update=change),
+                verification(),
+            )
+            provider.generate.assert_awaited_once()
+
     async def test_retry_applies_saved_diagnosis_before_any_new_check(self):
         evidence = build_evidence()
         profile = build_test_profile()

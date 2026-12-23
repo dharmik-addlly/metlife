@@ -217,3 +217,31 @@ test("saved scenario diagrams stay out of the workflow menu on older versions", 
   assert.deepEqual(entries.map(({ to_step_id }) => to_step_id), ["login", "logout"]);
   assert.equal(workflowCatalog(null, new Map(), [views[0]]).entries.length, 0);
 });
+
+test("continues a saved journey through its verified handoff to both landing states", () => {
+  const start = step("signin", "Sign in", [edge("session")]);
+  const graph = index(start,
+    step("session", "Check session", [edge("list", "Active"), edge("expired", "Expired")]),
+    step("list", "Load list", [edge("empty", "No tasks"), edge("tasks", "Has tasks")]),
+    step("empty", "Empty list"), step("tasks", "Show list"), step("expired", "Expired"));
+  const view = {
+    label: "Sign in", entry_step_id: "signin", handoff_step_ids: ["session"],
+    branches: [{ from_step_id: "signin", condition: "Always" }],
+  };
+  const aggregate = { ...view, label: "Authentication" };
+  const targets = [
+    { label: view.label, kind: "journey", required_step_ids: ["signin", "session"] },
+    { label: aggregate.label, kind: "authentication", required_step_ids: ["signin"] },
+  ];
+  const path = { trigger_step_id: "signin", required_step_ids: ["session", "list"], result_step_ids: ["tasks", "empty"] };
+  const catalog = () => workflowCatalog(start, graph, [view, aggregate], [path], targets).entries;
+  const entries = catalog();
+  assert.deepEqual(entries.map((entry) => entry.label), ["Sign in"]);
+  const selected = workflowSteps(graph, entries[0].branches);
+  assert.deepEqual(ids(layoutFlow(selected, "signin")), ["signin", "session", "list", "empty", "tasks"]);
+  assert.equal(view.branches.length, 1);
+  aggregate.branches = [...view.branches, { from_step_id: "session", condition: "Expired" }];
+  assert.equal(catalog().length, 2);
+  graph.get("session").transitions.push(edge("list", "Restored"));
+  assert.deepEqual(catalog()[0].branches, view.branches);
+});

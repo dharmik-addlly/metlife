@@ -86,6 +86,26 @@ class NewApplicationContractTests(unittest.TestCase):
         with self.assertRaises(ProviderUnavailableError):
             DataDesignRenderer.reference_ids(self.catalog, (wrapped,))
 
+    def test_unrelated_unknown_field_does_not_block_a_known_binding(self):
+        source = self.catalog.sources[0]
+        source.fields.append(
+            source.fields[0].model_copy(
+                update={"name": "other", "availability": "unknown"}
+            )
+        )
+        self.mapping.mappings.append(
+            self.mapping.mappings[0].model_copy(
+                update={
+                    "source_field": "other",
+                    "mapping_id": "MAP-002",
+                    "status": "suggested",
+                    "requirement_ids": [],
+                    "transformation": "Needs confirmation.",
+                }
+            )
+        )
+        self.assertIn("Fully Feasible", self.render().markdown)
+
     def test_existing_missing_source_and_unknown_new_fields_still_block_feasibility(
         self,
     ):

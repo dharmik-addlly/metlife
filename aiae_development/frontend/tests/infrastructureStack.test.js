@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aiNodeStatus, runtimeBindings, azureDeploymentGroups, infrastructureLabel, infrastructureLabels, infrastructureStack, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "../src/Components/System/Lifecycle/infrastructureStack.js";
+import { aiNodeStatus, applicationRoute, runtimeBindings, azureDeploymentGroups, infrastructureLabel, infrastructureLabels, infrastructureStack, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "../src/Components/System/Lifecycle/infrastructureStack.js";
 
 const nodes = [
   { node_id: "front", label: "Web Frontend Client", technology: "React.js SPA" },
@@ -157,4 +157,23 @@ test("shared AI components need one infrastructure card even when referenced fro
   assert.deepEqual(runtimeAiStack({ kind: "ai", nodes: [
     { label: "Workflow", technology: "LangGraph" }, { label: "LangSmith" }, { label: "METIQ" },
   ] }), { orchestration: "LangGraph", observability: "LangSmith", model: "Pending selection", platform: "METIQ" });
+});
+
+test("an ingress inventory alias reuses a connected card and retains missing bindings", () => {
+  const ingress = { node_id: "gateway", label: "HTTPS Ingress" };
+  const service = { layer: "deployment", name: "Kubernetes HTTPS Ingress", component_ids: ["gateway", "api"] };
+  const value = { technology_stack: [service] };
+  const view = { nodes: [ingress, nodes[2]], edges: [{ source: "gateway", target: "api" }] };
+  assert.deepEqual(infrastructureTopology(value, view).azureServices, []);
+  assert.equal(infrastructureTopology(value, { ...view, edges: [] }).azureServices.length, 1);
+});
+
+test("the primary route follows recorded request edges even with a longer hosting path", () => {
+  const components = [...nodes, { node_id: "browser", label: "Web Browser" },
+    { node_id: "aks", label: "Azure Kubernetes Service" }, { node_id: "monitor", label: "Azure Monitor" }];
+  const edges = [["browser", "gateway"], ["gateway", "front"], ["gateway", "api"], ["api", "db"],
+    ["gateway", "aks"], ["aks", "audit"], ["audit", "monitor"]].map(([source, target]) => ({ source, target }));
+  assert.deepEqual(applicationRoute(components, edges), ["browser", "gateway", "api", "db"]);
+  assert.deepEqual(applicationRoute(components, edges.filter((edge) => edge.source !== "gateway")), []);
+  assert.deepEqual(applicationRoute(components, edges.filter((edge) => edge.target !== "db")), []);
 });

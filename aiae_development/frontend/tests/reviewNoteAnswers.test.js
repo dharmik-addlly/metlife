@@ -101,3 +101,13 @@ test("review-linked chat shows only the user's text with a separate question ref
   assert.equal(reviewChatTurn("Discussion:\nWhat is mapped?"), null);
   assert.equal(reviewChatTurn(record.body.replace("Who approves it?", "Who approves it?\n\nQuestion 4 · Field mapping version 2\nWho runs review?")), null);
 });
+
+test("copies the proposed decision without owner reminders or reasoning", () => {
+  const question = "When should a session end?";
+  const decision = "Expire it after 30 minutes of inactivity.";
+  const reply = "Question: " + question + "\nSuggested answer: " + decision;
+  assert.equal(suggestedReviewAnswer(reply + "\nReason: Protect privacy.", question), decision);
+  assert.equal(suggestedReviewAnswer(reply + " This is a suggestion for the owner to confirm, as it protects privacy.", question), decision);
+  const condition = " Only apply this when the account is active.";
+  assert.equal(suggestedReviewAnswer(reply + condition, question), decision + condition);
+});

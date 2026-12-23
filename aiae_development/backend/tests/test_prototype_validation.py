@@ -8,7 +8,12 @@ from core.v1.services.prototype.preview import (
     render_screen_tour,
     runnable_application_html,
 )
-from core.v1.services.prototype.schemas import PrototypeBundle, PrototypePlan
+from core.v1.services.prototype.schemas import (
+    PrototypeBrowserCheck,
+    PrototypeBrowserStep,
+    PrototypeBundle,
+    PrototypePlan,
+)
 from core.v1.services.prototype.validation import (
     validate_application,
     validate_plan,
@@ -19,6 +24,22 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeValidationTests(unittest.TestCase):
+    def test_clock_is_bounded_and_field_assertion_accepts_empty_drafts(self):
+        for value in ["", "0", "-1", "86401", "1.2", "1e3", "later"]:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                PrototypeBrowserStep(
+                    action="idle_seconds", selector="#list", value=value
+                )
+        advance = PrototypeBrowserStep(
+            action="idle_seconds", selector="#list", value="1800"
+        )
+        blank = PrototypeBrowserStep(action="value", selector="#draft", value="")
+        PrototypeBrowserCheck(title="Expiry", steps=[advance, blank])
+        with self.assertRaises(ValueError):
+            PrototypeBrowserCheck(title="Missing proof", steps=[blank, advance])
+        with self.assertRaises(ValueError):
+            PrototypeBrowserCheck(title="No action", steps=[blank, blank])
+
     def test_local_routes_accept_double_escaped_slashes_in_plans_and_patches(self):
         data = prototype_plan().model_dump()
         data["screens"][0]["route"] = r"\/leads\/detail"

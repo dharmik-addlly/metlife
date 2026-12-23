@@ -16,14 +16,18 @@ from core.v1.services.planning.test_dependencies import (
     affected_test_dependencies,
     audit_test_dependencies,
     connect_test_prerequisites,
+    include_destination_screens,
     repair_test_placement,
+    review_prerequisite,
     validate_prerequisites,
     validate_test_placement,
 )
 from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.requirements.case_baseline import case_sections
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.planning_results import task_plan
+from tests.prototype_fixture import prototype_plan
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -48,6 +52,84 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
                 reason="Needs the server guard",
             ),
         ]
+
+    async def test_patch_keeps_valid_rows_and_expands_each_approved_result(self):
+        body = "\n".join(
+            f"## {case.test_id}\n- **Expected result:** {case.test_quote}\n"
+            for case in self.cases
+        )
+        source = AISource(
+            uuid4(), "cases.md", "test_case_baseline", "text/markdown", body
+        )
+        request = AIRequest(
+            "Plan", (), (source,), type(self.plan), "fixture", "v1", "medium"
+        )
+        rows = [
+            case.model_copy(update={"test_quote": "@expected"}) for case in self.cases
+        ]
+        wrong = rows[1].model_copy(update={"required_task_ids": ["TASK-999"]})
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(TestPrerequisites(cases=[rows[0], wrong]), "draft"),
+            _agent_result(TestPrerequisites(cases=[rows[1]]), "repair"),
+        ]
+        storage = MemoryArtifactStorage()
+        result = await audit_test_dependencies(
+            provider, request, self.plan, [], storage, review_with_plan=True
+        )
+        cached = await audit_test_dependencies(
+            provider, request, self.plan, [], storage, review_with_plan=True
+        )
+        self.assertEqual(cached.cases, self.cases)
+        self.assertEqual(
+            review_prerequisite(result.cases[0], case_sections(body)["TC-001"])[
+                "test_quote"
+            ],
+            "@expected",
+        )
+        self.assertEqual(result.cases, self.cases)
+        self.assertEqual(provider.generate.await_count, 2)
+        repair = provider.generate.call_args_list[-1].args[0]
+        self.assertIn("TC-002", repair.sources[0].content)
+        self.assertNotIn("TC-001", repair.sources[0].content)
+        self.assertNotIn(
+            "TC-001", " ".join(message.text for message in repair.messages)
+        )
+
+    def test_destination_requires_positive_outcome_and_unique_downstream_owner(self):
+        screen = (
+            prototype_plan()
+            .screens[0]
+            .model_copy(update={"screen_id": "SCR-001", "title": "Personal Task List"})
+        )
+        ui, guard = self.plan.tasks
+        ui.description = "Implement SCR-001."
+        for outcome, move in (
+            ("The app opens the Personal Task List.", True),
+            ("The Personal Task List request succeeds.", True),
+            ("The app never opens the Personal Task List.", False),
+            ("The app displays the Personal Task List error.", False),
+            ("Access to the Personal Task List is denied.", False),
+        ):
+            with self.subTest(outcome=outcome):
+                case = self.cases[1].model_copy(deep=True)
+                sections = {case.test_id: f"- **Expected result:** {outcome}"}
+                include_destination_screens(
+                    self.plan, [case], sections, [screen], set()
+                )
+                self.assertEqual(
+                    case.required_task_ids,
+                    [guard.task_id, ui.task_id] if move else [guard.task_id],
+                )
+        ui.depends_on = []
+        sections = {
+            "TC-002": "- **Expected result:** The app opens the Personal Task List."
+        }
+        include_destination_screens(
+            self.plan, [self.cases[1]], sections, [screen], set()
+        )
+        self.assertEqual(self.cases[1].required_task_ids, [guard.task_id])
+        self.assertEqual(ui.depends_on, [])
 
     def test_control_append_requires_exact_unchanged_outcomes_and_dependencies(self):
         updated = self.plan.model_copy(deep=True)

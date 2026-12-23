@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   dataDesignRunStep,
+  describeRun,
   dataDesignStepActivity,
   isActiveRun,
   nextConversationStep,
+  latestStageRun,
+  retryStageCommand,
 } from "../src/Components/System/Lifecycle/stages.js";
 
 test("a Field Mapping approval tracks Data Flow when generation starts", () => {
@@ -43,4 +46,26 @@ test("a requeued data flow generation stays active on Data flow until it termina
   assert.equal(dataDesignRunStep(run), "flow");
   assert.equal(nextConversationStep({ current_stage: "data_design", artifacts: {}, runs: [run] }, "data").path, "data/flow");
   assert.equal(isActiveRun({ ...run, status: "failed" }), false);
+});
+
+test("missing run information has no progress message", () => {
+  assert.equal(describeRun(null), "");
+  assert.equal(describeRun(undefined), "");
+});
+
+test("ER displays its mapping repair and can retry the saved conversation", () => {
+  const model = { step: "model" };
+  const failed = { action: "decide_data_design", data_design_step: "flow", current_stage: "data_mapping",
+    status: "failed", conversation_id: "saved" };
+  const run = latestStageRun([failed], model);
+  assert.equal(run, failed);
+  assert.deepEqual(retryStageCommand(run, model), { action: "retry_current_step", conversation_id: "saved" });
+  const retry = { action: "retry_current_step", current_stage: "data_mapping", status: "running" };
+  const flow = { approvals: [{ status: "approved" }] };
+  assert.equal(latestStageRun([retry, failed], model, { data_flow_design: flow }), retry);
+  assert.equal(latestStageRun([retry], model), undefined);
+  assert.equal(latestStageRun([failed], model, { entity_relationship_design: {} }), undefined);
+  assert.equal(latestStageRun([{ ...failed, data_design_step: "mapping" }], model), undefined);
+  const resumed = { ...retry, current_stage: "data_model" };
+  assert.equal(latestStageRun([resumed, failed], model), resumed);
 });

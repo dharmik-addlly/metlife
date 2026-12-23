@@ -13,8 +13,14 @@ from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
 )
 from core.v1.services.prototype.application_revision import apply_revision
-from core.v1.services.prototype.draft_cache import reviewed_draft
-from core.v1.services.prototype.patch_review import ApplicationRejection
+from core.v1.services.prototype.draft_cache import (
+    _implementation_request,
+    reviewed_draft,
+)
+from core.v1.services.prototype.patch_review import (
+    ApplicationRejection,
+    application_fixes,
+)
 from core.v1.services.prototype.schemas import (
     PrototypeApplication,
     PrototypeBrowserCheck,
@@ -138,12 +144,13 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.checked = []
         self.storage = MemoryArtifactStorage()
+        self.usage = []
         result = await reviewed_draft(
             provider,
             self.request,
             self.checked.append,
             "Review all screens",
-            [],
+            self.usage,
             None,
             self.storage,
             initial_candidate=self.app,
@@ -157,6 +164,41 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, self.updated)
         self.assertEqual(self.checked, [self.app, self.updated])
         return [call.args[0] for call in provider.generate.await_args_list]
+
+    async def test_browser_patch_preserves_first_review_budget(
+        self,
+    ):
+        from core.v1.services.prototype.validation import invalid
+
+        provider = AsyncMock()
+        passed = self.passed.model_copy(deep=True)
+        passed.coverage.append(self.failure.coverage[1])
+        provider.generate.side_effect = [
+            _agent_result(self.app, "draft"),
+            self.patch,
+            _agent_result(passed, "review"),
+        ]
+
+        def check(candidate):
+            if candidate == self.app:
+                invalid("The draft label is missing", browser_check=True)
+
+        output = await reviewed_draft(
+            provider,
+            self.request,
+            check,
+            "Check",
+            [],
+            None,
+            prototype_scope="project",
+            light_first_review=True,
+            required_coverage_ids=self.ids,
+            review_sources=lambda: (self.report(self.updated),),
+        )
+        self.assertEqual(output, self.updated)
+        review = provider.generate.await_args_list[-1].args[0]
+        self.assertEqual(review.thinking_level, "medium")
+        self.assertIn("architecture_design", {s.category for s in review.sources})
 
     async def test_local_repair_preserves_full_hash_and_unrelated_markup(self):
         marker = "unchanged " * 300
@@ -174,7 +216,9 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(marker, self.updated.html)
 
     async def test_only_changed_screen_is_reviewed_but_full_app_is_cached(self):
-        full, patch, followup = await self.run_review([self.passed])
+        full, _, followup = await self.run_review([self.passed])
+        # The initial rejected review, edit, and follow-up each cost tokens.
+        self.assertEqual(sum(item.input_token_count for item in self.usage), 36)
         self.assertIn("architecture_design", {s.category for s in full.sources})
         sources = {s.category: s.content for s in followup.sources}
         self.assertNotIn("architecture_design", sources)
@@ -237,6 +281,100 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
             ).output.edits
         )
         self.assertIsNone(self.scope(patch))
+
+    def test_shared_fix_rechecks_all_owners_and_preserves_decisions(self):
+        from core.v1.services.agents.runtime.quality_review_models import DecisionCheck
+
+        self.request = replace(
+            self.request,
+            sources=(
+                *self.request.sources,
+                source("context_package", "Owner reply"),
+                source("test_case_baseline", "Approved tests"),
+            ),
+        )
+        self.failure.decision_checks = [
+            DecisionCheck(
+                pending_decision="How long?",
+                candidate_assertion="30 minutes",
+                candidate_location="/html",
+                status="consistent",
+                explanation="Approved limit",
+            )
+        ]
+        self.failure.findings.append(
+            self.failure.findings[0].model_copy(update={"item_key": None})
+        )
+        patch = html_patch(self.app, "textContent=state;", "textContent=String(state);")
+        request, excerpt, ids, _ = self.scope(patch)
+        self.assertEqual(ids, self.ids)
+        self.assertIn("<h1>Confirmation</h1>", excerpt.html)
+        self.assertIn("How long?", str(request.messages))
+        self.assertEqual(
+            {s.category for s in request.sources},
+            {
+                "context_package",
+                "test_case_baseline",
+                "requirement_baseline",
+                "prototype_screen_plan",
+                "prototype_browser_evidence",
+            },
+        )
+        self.assertIsNone(self.scope(self.patch))
+        self.failure.decision_checks[0].status = "conflict"
+        self.assertIsNone(self.scope(patch))
+        self.failure.decision_checks[0].status = "consistent"
+        self.failure.findings[1].repair_source_ids = None
+        self.assertIsNone(self.scope(patch))
+
+    def test_group_automatically_inferred_gap_only_for_same_owner_and_control(self):
+        finding = self.failure.findings[0]
+        finding.location = "/html (#form)"
+        row = self.failure.coverage[0]
+        row.status = "missing"
+        row.explanation = "Missing #form input label"
+        inferred = finding.model_copy(
+            update={
+                "location": "/html",
+                "item_key": None,
+                "repair_source_ids": None,
+                "issue": row.explanation,
+                "evidence": row.evidence,
+                "correction": row.coverage_correction,
+            }
+        )
+        self.failure.findings.append(inferred)
+        fixes = application_fixes(self.failure)
+        self.assertEqual(len(fixes), 1)
+        self.assertIn(row.explanation, fixes[0])
+        finding.item_key = "REQ-002"
+        self.assertEqual(len(application_fixes(self.failure)), 2)
+        finding.item_key = "REQ-001"
+        finding.location = "/html (#other)"
+        self.assertEqual(len(application_fixes(self.failure)), 2)
+
+    def test_light_html_draft_preserves_approved_rules_and_independent_review(self):
+        request = replace(
+            self.request,
+            sources=(
+                *self.request.sources,
+                source("data_mapping_feasibility", "Mappings"),
+                source("entity_relationship_design", "ER"),
+                source("test_case_baseline", "Tests"),
+            ),
+        )
+        self.assertEqual(_implementation_request(request).sources, request.sources)
+        draft = _implementation_request(request, simple=True)
+        self.assertEqual(
+            [s.category for s in draft.sources],
+            [
+                "requirement_baseline",
+                "prototype_screen_plan",
+                "data_mapping_feasibility",
+                "test_case_baseline",
+            ],
+        )
+        self.assertEqual(len(request.sources), 6)
 
     def test_shared_handler_keeps_all_ui_requirements(self):
         patch = html_patch(self.app, "textContent=state;", "textContent=String(state);")

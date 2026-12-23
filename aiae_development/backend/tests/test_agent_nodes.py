@@ -1,3 +1,4 @@
+import hashlib
 import unittest
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -5,13 +6,16 @@ from typing import cast
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from langgraph.graph import StateGraph
 from langgraph.runtime import Runtime
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.graph.data_design import attach_data_design_workflow
 from core.v1.services.agents.nodes import (
     clarification_agent,
     context_chat_agent,
     context_package_agent,
+    data_mapping_agent,
     data_model_agent,
 )
 from core.v1.services.agents.runtime.contracts import AIProvider
@@ -87,6 +91,54 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("data_design_artifact_id", update)
             with self.assertRaises(MappingRevisionRequired):
                 await data_model_agent({**state, **update}, runtime)
+
+    async def test_legacy_mapping_repair_rechecks_model_once_before_revising(self):
+        blocker = "STEP-001 needs an activity timestamp."
+        state = {
+            **self._state("data_sources"),
+            "phase": "data_mapping_repair",
+            "data_mapping_blocker": blocker,
+            "data_mapping_repair_sha256": hashlib.sha256(blocker.encode()).hexdigest(),
+        }
+        with patch(
+            "core.v1.services.agents.nodes.data_design._generate",
+            new_callable=AsyncMock,
+        ) as generate:
+            update = await data_mapping_agent(state, self.runtime)
+            generate.assert_not_awaited()
+            self.assertEqual(update["phase"], "data_model_started")
+            self.assertIsNone(update["data_mapping_blocker"])
+            state["data_mapping_repair_sha256"] = hashlib.sha256(
+                b"er-v2:STEP-001"
+            ).hexdigest()
+            await data_mapping_agent(state, self.runtime)
+            generate.assert_awaited_once()
+
+    async def test_legacy_checkpoint_routes_directly_to_model_approval(self):
+        builder = StateGraph(ContextAgentState, context_schema=AgentRuntimeContext)
+        attach_data_design_workflow(builder)
+        builder.add_node("architecture_agent", lambda state: {})
+        builder.set_entry_point("data_mapping_agent")
+        graph = builder.compile(
+            interrupt_before=["data_model_gate", "data_mapping_gate"]
+        )
+        blocker = "STEP-013: initialize the activity timestamp."
+        state = {
+            **self._state("data_sources"),
+            "phase": "data_mapping_repair",
+            "data_mapping_blocker": blocker,
+            "data_mapping_repair_sha256": hashlib.sha256(blocker.encode()).hexdigest(),
+        }
+        with patch(
+            "core.v1.services.agents.nodes.data_design._generate",
+            new_callable=AsyncMock,
+            return_value={"phase": "waiting_for_data_model_approval"},
+        ) as generate:
+            result = await graph.ainvoke(state, context=self.runtime.context)
+        self.assertEqual(result["phase"], "waiting_for_data_model_approval")
+        generate.assert_awaited_once()
+        self.assertEqual(generate.await_args.args[2].value, "model")
+        self.assertIsNone(generate.await_args.args[0]["data_mapping_blocker"])
 
     async def test_clarification_agent_routes_empty_batch_to_context_draft(
         self,

@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from openpyxl import Workbook
+from pwdlib import PasswordHash
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
@@ -17,11 +18,13 @@ from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
 )
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.delivery_stages.fixture_auth import prepare_fixture_auth
 from core.v1.services.delivery_stages.fixture_links import fixture_link_warnings
 from core.v1.services.delivery_stages.fixture_repair import (
     SyntheticDatasetRevision,
     apply_fixture_revision,
     fixture_errors,
+    fixture_generation_request,
     fixture_revision_request,
     include_isolated_fixture_parents,
     normalize_fixture_blanks,
@@ -63,6 +66,68 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class DeliveryStageTests(unittest.TestCase):
+    def test_seed_uses_existing_password_and_keeps_case_clocks(self):
+        data = dataset()
+        data.tables[0].columns = ["email_address", "password_verifier"]
+        data.tables[0].rows = [
+            ["first@example.test", "@seed-password"],
+            ["next@example.test", "$argon2id$invalid"],
+        ]
+        data.tables[1].columns = ["session_id", "session_status", "last_activity_at"]
+        data.tables[1].rows = [["old", "active", "2026-04-01T00:00:00Z"]]
+        data.scenario_coverage = [
+            CaseFixture(
+                test_id=f"TC-00{i}",
+                seed_mode="isolated",
+                rows=[
+                    FixtureRow(entity_id="ENT-001", row=i),
+                    FixtureRow(entity_id="ENT-002", row=1),
+                ],
+                execution_input="Use the second task." if i == 1 else "Advance clock.",
+            )
+            for i in (1, 2)
+        ]
+        cases = {
+            "TC-001": "## TC-001\n- **Preconditions:**\n"
+            "- An account exists (email: first@example.test, password: Sample123!) "
+            "and is signed in with an active session.\n"
+            "- **Steps:**\n1. Try password 'Wrong123!'.",
+            "TC-002": "## TC-002\n- **Preconditions:**\n"
+            "- An account exists for next@example.test with password 'Next123!'.\n"
+            "- The user has an active session.\n- **Steps:**\n1. Wait.",
+        }
+        uploaded = data.model_copy(deep=True, update={"origin": "uploaded"})
+        prepare_fixture_auth(uploaded, cases)
+        self.assertEqual(uploaded.tables, data.tables)
+        prepare_fixture_auth(data, cases)
+        for row, password in zip(
+            data.tables[0].rows, ["Sample123!", "Next123!"], strict=True
+        ):
+            self.assertTrue(PasswordHash.recommended().verify(password, row[1]))
+        first, second = data.scenario_coverage
+        self.assertIn("fresh authenticated session", first.execution_input)
+        self.assertEqual(second.execution_input, "Advance clock.")
+        saved = data.model_dump_json()
+        prepare_fixture_auth(data, cases)
+        self.assertEqual(saved, data.model_dump_json())
+        first.rows.pop()
+        prepare_fixture_auth(data, cases)
+        self.assertEqual(first.execution_input, "Use the second task.")
+
+    def test_seed_marker_cannot_use_another_rows_or_action_password(self):
+        data = dataset()
+        data.tables[0].columns = ["email", "password_hash"]
+        data.tables[0].rows = [["other@example.test", "@seed-password"]]
+        cases = {
+            "TC-001": "## TC-001\n- **Preconditions:**\n"
+            "- An account exists for first@example.test with password 'Seed123!'.\n"
+            "- **Steps:**\n1. Sign in as other@example.test with password 'Wrong123!'."
+        }
+        with self.assertRaises(ProviderUnavailableError) as error:
+            prepare_fixture_auth(data, cases)
+        self.assertNotIn("Seed123!", error.exception.detail)
+        self.assertNotIn("Wrong123!", error.exception.detail)
+
     def test_only_generated_optional_placeholders_become_null(self):
         model = er_model()
         fields = model.entities[1].fields
@@ -838,12 +903,13 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.provider.generate.side_effect = generate
+        usage = []
         result = await reviewed_draft(
             self.provider,
             request,
             validate,
             "",
-            [],
+            usage,
             None,
             self.storage,
             stage="synthetic_data",
@@ -852,6 +918,9 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
             required_coverage_ids=set(self.ids),
         )
         self.assertEqual(validated, [27, 27])
+        # Both original batches (including the rejection), repair and recheck.
+        self.assertEqual(len(usage), 4)
+        self.assertEqual(sum(item.input_token_count for item in usage), 48)
         self.assertEqual(len(result.scenario_coverage), 27)
         self.assertEqual(
             sorted(len(b["scenario_coverage"]) for b in self.batches[:2]), [13, 14]
@@ -861,6 +930,100 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.batches[-1]["complete_catalog"])
         self.assertEqual(list(self.batches[-1]["tables"]["ENT-002"]["rows"]), ["15"])
         self.assertIn("ENT-001", self.batches[-1]["tables"])
+
+    async def test_isolated_repairs_trim_context_and_keep_the_full_base_digest(self):
+        self.missing = {"TC-003"}
+        with self.assertRaises(QualityReviewError) as exc:
+            await self.run_review()
+        original = replace(self.source, artifact_id=uuid4(), category="business_rules")
+        request = replace(self.request, sources=(original, self.source))
+        review = exc.exception.review
+        for finding in review.findings:
+            finding.repair_source_ids = []
+        repair = fixture_revision_request(
+            request, self.data, [review.model_dump_json()]
+        )
+        prompt = repair.messages[-1].text
+        self.assertNotIn(original, repair.sources)
+        self.assertIn("TC-003", prompt)
+        self.assertNotIn("TC-049", prompt)
+        self.assertIn(
+            hashlib.sha256(self.data.model_dump_json().encode()).hexdigest(), prompt
+        )
+        review.findings[0].repair_source_ids = None
+        repair = fixture_revision_request(
+            request, self.data, [review.model_dump_json()]
+        )
+        self.assertIn(original, repair.sources)
+
+    async def test_single_review_rejection_is_counted_once(self):
+        usage = []
+        source = replace(self.source, content="## TC-001\nCheck the product.\n")
+        request = replace(self.request, sources=(source,))
+        self.data.scenario_coverage = self.data.scenario_coverage[:1]
+        rejected = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="TC-001: product setup",
+                        candidate_location="/scenario_coverage/0/execution_input",
+                        status="missing",
+                        explanation="Need a product.",
+                    )
+                ],
+                findings=[],
+                decision_checks=[],
+            )
+        )
+        rejected.usage = (_agent_result(rejected.review, "rejection"),)
+        with (
+            patch(
+                "core.v1.services.prototype.draft_cache.review_artifact",
+                side_effect=rejected,
+            ),
+            self.assertRaises(QualityReviewError),
+        ):
+            await reviewed_draft(
+                self.provider,
+                request,
+                lambda _: None,
+                "",
+                usage,
+                None,
+                self.storage,
+                stage="synthetic_data",
+                initial_candidate=self.data,
+                review_request=request,
+                required_coverage_ids={"TC-001"},
+                max_attempts=1,
+            )
+        self.assertEqual(usage, list(rejected.usage))
+
+    async def test_walkthrough_omitted_only_from_structured_drafting(self):
+        walkthrough = '- **Business UAT:** {"scenario":"Business view"}\n'
+        text = (
+            f"## TC-001\n{walkthrough}- **Preconditions:**\n- Account.\n"
+            f"- **Steps:**\n1. Open.\n## TC-002\n{walkthrough}"
+        )
+        source = replace(self.source, content=text)
+        request = replace(self.request, sources=(source,))
+        draft = fixture_generation_request(request)
+        self.assertEqual(draft.sources[0].content, text.replace(walkthrough, "", 1))
+        self.assertEqual(request.sources[0].content, text)
+
+    async def test_isolated_batches_use_normal_budget_and_shared_stays_high(self):
+        self.data.scenario_coverage[0].seed_mode = "shared"
+        with patch(
+            "core.v1.services.delivery_stages.fixture_review.gemini_config"
+        ) as cfg:
+            cfg.GEMINI_THINKING_LEVEL = "medium"
+            cfg.GEMINI_REVIEW_THINKING_LEVEL = "high"
+            await self.run_review()
+        levels = [
+            call.args[0].thinking_level
+            for call in self.provider.generate.await_args_list
+        ]
+        self.assertCountEqual(levels, ["high", "medium", "medium"])
 
     async def test_changed_seed_rechecks_its_consumers_and_unfixed_findings(self):
         self.data.scenario_coverage[10].rows = [FixtureRow(entity_id="ENT-002", row=2)]

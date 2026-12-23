@@ -26,6 +26,101 @@ from tests.test_build_resilience import check
 
 
 class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_broad_review_inlines_source_when_rereading_inputs_costs_more(self):
+        source = project()
+        source.files[0].content += "# context\n" * 10000 + "# final marker\n"
+        request = initial_request(build_evidence())
+        scope = TaskBuildExecution(
+            task_id="TASK-001",
+            title="Endpoint",
+            requirement_ids=["REQ-001"],
+            active_test_ids=["TC-001"],
+            completed_task_ids=[],
+            pending_test_ids=[],
+        )
+        sources = []
+        for item in request.sources:
+            if item.category == "implementation_plan":
+                plan = json.loads(item.content)
+                plan["plan"]["tasks"][0]["acceptance_criteria"] = [
+                    f"Outcome {n}" for n in range(5)
+                ]
+                item = replace(item, content=json.dumps(plan))
+            if item.category == "context_package":
+                item = replace(item, content="Approved rules. " * 12000)
+            sources.append(item)
+        sources.append(
+            AISource(
+                uuid4(),
+                "task.json",
+                "build_task_scope",
+                "application/json",
+                scope.model_dump_json(),
+            )
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            CodeReviewAssessment(
+                summary="Reviewed",
+                verdict="ready",
+                outcome_checks=[
+                    reviewed_outcome().model_copy(
+                        update={"outcome_id": f"TASK-001-OUT-{n:03}"}
+                    )
+                    for n in range(1, 6)
+                ],
+            ),
+            "review",
+        )
+        _, ready = await review_candidate(
+            provider,
+            replace(request, sources=tuple(sources)),
+            source,
+            check(),
+            verification(),
+        )
+        self.assertTrue(ready)
+        provider.generate.assert_awaited_once()
+        self.assertIn(
+            "# final marker", provider.generate.await_args.args[0].messages[0].text
+        )
+
+    async def test_multiple_invalid_ranges_share_one_focused_repair(self):
+        source = project()
+        request = replace(
+            initial_request(build_evidence()), response_schema=CodeReviewAssessment
+        )
+        first = reviewed_outcome()
+        second = first.model_copy(update={"outcome_id": "TASK-001-OUT-002"})
+        rows = [first, second]
+        bad = [
+            row.model_copy(update={"line_start": 500, "quote": None}) for row in rows
+        ]
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(
+                CodeReviewAssessment(
+                    summary="Checked", verdict="ready", outcome_checks=checks
+                ),
+                "assessment",
+            )
+            for checks in (bad, rows)
+        ]
+        outcomes = {
+            row.outcome_id: {"criterion": "Send success", "paths": ["app.py"]}
+            for row in rows
+        }
+        result = await review_build_outcomes(
+            provider, request, outcomes, SourceEvidence(source), lambda _: None
+        )
+        self.assertEqual(result.outcome_checks, rows)
+        self.assertEqual(provider.generate.await_count, 2)
+        retry = provider.generate.await_args.args[0]
+        self.assertFalse(retry.sources)
+        self.assertEqual(retry.thinking_level, "low")
+        self.assertIn("4| start(", retry.messages[0].text)
+        self.assertNotIn("test_smoke", retry.messages[0].text)
+
     async def test_invalid_range_can_move_to_another_allowed_file_and_keeps_peers(
         self,
     ):

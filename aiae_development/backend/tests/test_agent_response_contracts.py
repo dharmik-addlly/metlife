@@ -169,6 +169,7 @@ class AgentResponseContractTests(unittest.TestCase):
             AgentPromptName.BUILD_CODING_TOOLS: {
                 "assert_developer_result",
                 "next_offset",
+                "project_memory",
                 "required_finish_commands",
                 "same_read_as_sequence",
                 "source_sha256",

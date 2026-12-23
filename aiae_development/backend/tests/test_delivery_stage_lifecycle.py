@@ -21,6 +21,7 @@ from core.v1.services.delivery_stages.fixture_repair import SyntheticDatasetRevi
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
+    ArchitectureEvidenceRevision,
     ArchitectureOmission,
     ArchitectureRevision,
     ArchitectureStackItem,
@@ -318,12 +319,13 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         candidate.views[0].edges[0].evidence = [
             ArchitectureEvidence(reference_id=str(context.id), quote=approved_quote)
         ]
-        correction = ArchitectureRevision(
-            patches=[
+        edge = candidate.views[0].edges[0]
+        correction = ArchitectureEvidenceRevision(
+            edits=[
                 dict(
-                    kind="infrastructure",
-                    remove_edge_indices=[0],
-                    add_edges=[candidate.views[0].edges[0]],
+                    location="infrastructure.edges[0]",
+                    status=edge.status,
+                    evidence=edge.evidence,
                 )
             ]
         )

@@ -180,6 +180,50 @@ class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
     "Set AIAE_RUN_CONTAINER_TESTS=1 to run offline Chromium.",
 )
 class PrototypeNavigationTests(IsolatedAsyncioTestCase):
+    async def test_account_switch_and_expiry_use_real_values_and_an_isolated_clock(
+        self,
+    ):
+        html = """<html><body><input id="draft"><button id="switch">Switch</button>
+        <div id="private">Private</div><div id="signed-out" hidden>Sign in</div>
+        <script>
+        window.prototypePreview = {navigate(){}};
+        document.querySelector('#switch').onclick = () => {
+          document.querySelector('#draft').value = '';
+        };
+        setTimeout(() => {
+          document.querySelector('#private').hidden = true;
+          document.querySelector('#signed-out').hidden = false;
+        }, 1800000);
+        </script></body></html>"""
+        checks = [
+            dict(
+                title="Account switch",
+                steps=[
+                    dict(action="fill", selector="#draft", value="Private"),
+                    dict(action="click", selector="#switch"),
+                    dict(action="value", selector="#draft", value=""),
+                ],
+            ),
+            dict(
+                title="Idle expiry",
+                steps=[
+                    dict(action="idle_seconds", selector="#private", value="1740"),
+                    dict(action="visible", selector="#private"),
+                    dict(action="idle_seconds", selector="#private", value="61"),
+                    dict(action="count", selector="#private", value="0"),
+                    dict(action="visible", selector="#signed-out"),
+                ],
+            ),
+        ]
+        await verify_rendered_navigation(html, [], checks=checks)
+        broken = html.replace(".value = ''", ".value = 'Private'").replace(
+            "1800000", "3600000"
+        )
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(broken, [], checks=checks)
+        self.assertIn("Account switch", caught.exception.detail)
+        self.assertIn("Idle expiry", caught.exception.detail)
+
     async def test_phone_menu_must_close_after_selecting_another_section(self):
         html = _HTML.replace(
             "</body>",
@@ -210,10 +254,10 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
         )
         await verify_rendered_navigation(fixed, [], entry_transitions=entry)
 
-    async def test_shared_sidebar_requires_working_destination(self):
+    async def test_horizontal_navigation_requires_working_destination(self):
         link = '<button id="shared" data-screen-target="SCR-004">Archive</button>'
         html = _HTML.replace(
-            "<body>", f"<body><nav data-primary-nav>{link}</nav>"
+            "<body>", f'<body><nav data-primary-nav style="display:flex">{link}</nav>'
         ).replace('<div id="rows"></div>', '<div id="rows">Invoices</div>')
         nav = [("SCR-002", "SCR-004")]
         with self.assertRaises(ProviderUnavailableError) as error:
@@ -353,6 +397,16 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
         )
         with self.assertRaises(ProviderUnavailableError):
             await verify_rendered_navigation(duplicate, [], checks=checks[1:])
+
+    async def test_tablet_only_overflow_is_reported_with_the_screen(self):
+        html = _HTML.replace(
+            "</head>",
+            "<style>@media(min-width:700px) and (max-width:900px)"
+            "{body{min-width:960px}}</style></head>",
+        )
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(html, [])
+        self.assertIn("768px on SCR-001", caught.exception.detail)
 
     async def test_phone_overflow_is_reported_with_the_screen(self):
         html = _HTML.replace(

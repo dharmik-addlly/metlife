@@ -7,6 +7,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
@@ -22,7 +23,10 @@ from core.v1.services.agents.runtime.structured_response import (
     parse_response,
 )
 from core.v1.services.build.runtime_selection import initial_request
-from core.v1.services.context.context_package_service import ContextPackageService
+from core.v1.services.context.context_package_service import (
+    ContextPackageService,
+    _review_level,
+)
 from core.v1.services.context.package_revision import (
     PackageRevision,
     StatementEdit,
@@ -55,6 +59,37 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
                     ],
                 )
             ]
+        )
+
+    def test_context_review_level_escalates_uncertain_or_complex_drafts(self):
+        source = AISource(uuid4(), "Brief", "source_document", "text/plain", "Rules")
+        answer = AIMessage("user", "Default to Low", ("Which priority?",))
+        request = replace(
+            initial_request(build_evidence()), messages=(answer,), sources=(source,)
+        )
+        self.assertEqual(
+            _review_level(request, self.package, has_cases=False),
+            gemini_config.GEMINI_THINKING_LEVEL,
+        )
+        for changed in (
+            replace(request, recovery=True),
+            replace(request, sources=(source, replace(source, artifact_id=uuid4()))),
+            replace(request, sources=(replace(source, content="a" * 12_001),)),
+            replace(request, sources=(replace(source, content=b"binary"),)),
+            replace(request, messages=(AIMessage("user", "Not sure"),)),
+        ):
+            self.assertEqual(
+                _review_level(changed, self.package, has_cases=False),
+                gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+            )
+        self.assertEqual(
+            _review_level(request, self.package, has_cases=True),
+            gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        )
+        self.package.sections[0].statements[0].classification = "open_item"
+        self.assertEqual(
+            _review_level(request, self.package, has_cases=False),
+            gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         )
 
     async def test_later_reviews_keep_all_prior_findings_and_current_candidate(self):
@@ -156,6 +191,12 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             [len(s.statements) for s in scoped.args[2].sections], [4, 1, 0]
         )
         self.assertEqual([len(s.statements) for s in final.args[2].sections], [4, 1, 1])
+        self.assertFalse(final.kwargs["include_generation_contract"])
+        self.assertTrue(final.kwargs["require_candidate_quotes"])
+        self.assertIn("coverage", final.kwargs["review_instruction"].lower())
+        self.assertEqual(
+            final.kwargs["thinking_level"], gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+        )
         final_request = final.args[1]
         final_review_text = "\n".join(
             message.text for message in final_request.messages

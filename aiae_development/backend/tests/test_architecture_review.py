@@ -8,13 +8,14 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
 )
 from core.v1.services.delivery_stages.architecture_review import (
     apply_architecture_revision,
+    apply_evidence_revision,
     architecture_draft_request,
     architecture_repair_request,
     architecture_sources_for_prompt,
@@ -22,6 +23,7 @@ from core.v1.services.delivery_stages.architecture_review import (
 )
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
+    ArchitectureEvidenceRevision,
     ArchitectureRevision,
 )
 from core.v1.services.delivery_stages.service import architecture_review_subjects
@@ -144,6 +146,28 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
             mapping.mappings[0].status = "suggested"
             self.assertEqual(level(draft()), "high")
 
+            mapping.unresolved_questions = ["Confirm contact permission?"]
+            graph.unresolved_questions = ["Which source records the reply?"]
+            feature.status = "partially_feasible"
+            partial = AIMessage(
+                "user", "Yes", questions_with_replies=("Confirm contact permission",)
+            )
+            answered = AIMessage(
+                "user",
+                "Yes. Use the account.",
+                questions_with_replies=(
+                    "Confirm contact permission",
+                    "Which source records the reply",
+                ),
+            )
+            self.assertEqual(level(replace(draft(), messages=(partial,))), "high")
+            self.assertEqual(level(replace(draft(), messages=(answered,))), "medium")
+            mapping.mappings[0].status = "conflict"
+            self.assertEqual(level(replace(draft(), messages=(answered,))), "high")
+            mapping.mappings[0].status = "suggested"
+            er.entities[0].fields[0].mapping_ids = []
+            self.assertEqual(level(replace(draft(), messages=(answered,))), "high")
+
     def test_compact_evidence_keeps_original_source_ids_and_exact_locators(self):
         graph = flow_result().output
         original = graph.steps[0].evidence[0]
@@ -223,6 +247,99 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
                         patches=[dict(kind="infrastructure", **update)]
                     ),
                 )
+
+    async def test_two_citation_errors_get_one_local_patch_and_full_review(self):
+        baseline = source("requirement_baseline")
+        decision = AIMessage("user", "Approved session policy")
+        original = replace(request(baseline, source("other")), messages=(decision,))
+        expected = azure_architecture()
+        draft = expected.model_copy(deep=True)
+        view = draft.views[0]
+        view.nodes[0].status = None
+        view.edges[0].evidence[0].quote = "Do not quote requirement IDs"
+        revision = ArchitectureEvidenceRevision(
+            edits=[
+                dict(
+                    location=f"infrastructure.{section}[0]",
+                    status=row.status,
+                    evidence=row.evidence,
+                )
+                for section, row in (
+                    ("nodes", expected.views[0].nodes[0]),
+                    ("edges", expected.views[0].edges[0]),
+                )
+            ]
+        )
+        provider = LifecycleProvider(
+            [_agent_result(draft, "initial"), _agent_result(revision, "edit")]
+        )
+        with (
+            patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "medium"),
+            patch.object(provider, "generate", wraps=provider.generate) as calls,
+        ):
+            output = await reviewed_draft(
+                provider,
+                original,
+                lambda value: validate_architecture(
+                    value, {"REQ-001"}, require_deployment=True
+                ),
+                "Check design",
+                [],
+                None,
+                MemoryArtifactStorage(),
+                stage="architecture",
+                review_messages=(),
+                coverage_subjects=architecture_review_subjects,
+                required_coverage_ids={"REQ-001"},
+            )
+        self.assertEqual(output, expected)
+        self.assertIsNone(view.nodes[0].status)
+        initial, repair, review = [call.args[0] for call in calls.await_args_list]
+        self.assertIs(initial.response_schema, ArchitectureDesign)
+        self.assertIs(repair.response_schema, ArchitectureEvidenceRevision)
+        self.assertEqual(repair.thinking_level, "medium")
+        self.assertEqual(repair.sources, (baseline,))
+        self.assertEqual(repair.messages[0], decision)
+        self.assertNotIn("technology_stack", repair.messages[-1].text)
+        self.assertIs(review.response_schema, ArtifactQualityReview)
+        self.assertIn("technology_stack", review.sources[-1].content)
+
+    def test_local_patch_rejects_scope_changes_and_falls_back_for_mixed_errors(self):
+        draft = azure_architecture()
+        view = draft.views[0]
+        view.edges[0].evidence = []
+        original = request(source("requirement_baseline"), source("other"))
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            validate_architecture(draft, {"REQ-001"})
+        history = [failure.exception.detail]
+        repair = architecture_repair_request(original, draft, history)
+        self.assertEqual(repair.sources, original.sources)
+        edit = dict(
+            location="infrastructure.edges[0]",
+            status=view.edges[0].status,
+            evidence=[dict(reference_id="REQ-001")],
+        )
+        for edits in (
+            [edit, edit],
+            [dict(edit, location="infrastructure.nodes[0]")],
+            [dict(edit, status="unresolved")],
+        ):
+            with self.assertRaises(ProviderUnavailableError):
+                apply_evidence_revision(
+                    draft, ArchitectureEvidenceRevision(edits=edits), history
+                )
+        self.assertEqual(view.edges[0].evidence, [])
+        view.edges[0].target = "missing"
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            validate_architecture(draft, {"REQ-001"})
+        report = json.loads(failure.exception.detail)["architecture_errors"]
+        self.assertIn("infrastructure", report)
+        self.assertIn("infrastructure.edges[0]", report)
+        for feedback in ([failure.exception.detail], [*history, "edit failed"]):
+            self.assertIs(
+                architecture_repair_request(original, draft, feedback).response_schema,
+                ArchitectureRevision,
+            )
 
     def test_repair_narrows_known_sources_only(self):
         baseline, flow, doc, other = map(

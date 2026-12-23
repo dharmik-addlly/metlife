@@ -118,6 +118,32 @@ class AgentPromptTests(unittest.TestCase):
         self.assertIn("review TEST CODE ONLY", verification)
         self.assertNotIn("business UAT projection", verification)
 
+    def test_product_design_survives_generation_review_and_repair(self) -> None:
+        design = load_agent_prompt(AgentPromptName.PRODUCT_DESIGN)
+        for role in (
+            AgentPromptName.PROTOTYPE,
+            AgentPromptName.PROTOTYPE_APPLICATION,
+            AgentPromptName.BUILD,
+            AgentPromptName.CODE_CODING,
+            AgentPromptName.CODE_REPAIR,
+        ):
+            with self.subTest(role=role):
+                prompt = load_agent_prompt(role)
+                self.assertEqual(prompt.count(design), 1)
+                self.assertNotIn("vertical left sidebar", prompt)
+                self.assertNotIn("#f7f9fc", prompt)
+        for document, section in (
+            ("drafting_messages", "inventory_review"),
+            ("drafting_messages", "application_review"),
+            ("application_revision_messages", "repair_plan"),
+            ("draft_cache_messages", "navigation_controls"),
+        ):
+            with self.subTest(section=section):
+                text = render_prompt(f"interactive_prototype/{document}", section)
+                self.assertNotRegex(text, r"sidebar|vertical navigation")
+        self.assertNotIn(design, load_agent_prompt(AgentPromptName.BUILD_VERIFICATION))
+        self.assertNotIn(design, load_agent_prompt(AgentPromptName.DATA_FLOW))
+
     def test_connected_prototype_explains_literal_initial_visibility(self) -> None:
         """Expose the same initial-visibility rule enforced by the HTML validator."""
         prompt = load_agent_prompt(AgentPromptName.PROTOTYPE_APPLICATION)

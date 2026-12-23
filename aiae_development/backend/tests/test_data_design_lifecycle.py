@@ -22,6 +22,7 @@ from core.v1.services.agents.runtime.quality_review_models import ReviewCoverage
 from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
     RequirementChangeProposalOutput,
+    SavedAnswerAssessment,
     StageChangeOutput,
     TestCaseBaselineOutput,
 )
@@ -67,6 +68,7 @@ from model.database.v1 import (
     Approval,
     ApprovalInput,
     Artifact,
+    ArtifactChangeRequest,
     ArtifactObject,
     Conversation,
     Message,
@@ -1898,6 +1900,72 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         self.assertTrue(approval.review_optional)
         self.assertEqual(approval.status, "approved")
         self.assertIsNone(approval.approver_id)
+
+    async def test_flow_answer_queues_revision_and_flags_linked_approved_mapping(self):
+        thread = await self._complete_requirements()
+        endpoint = f"/systems/{self.system.id}/agent-stream"
+        flow = flow_result(self.requirement_baseline_id)
+        question = "When should the contact permission expire?"
+        flow.output.unresolved_questions = [question]
+        self.provider = LifecycleProvider(
+            [data_sources_result(), mapping_result(), flow]
+        )
+        started = await self.client.post(
+            endpoint,
+            json={"action": "start_data_design", "conversation_id": str(thread)},
+        )
+        mapping = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        reached = await self._decide_data(thread, "mapping", mapping)
+        artifact = self._event_data(reached, "data_flow_completed")[
+            "data_design_artifact_id"
+        ]
+        change = StageChangeOutput(
+            kind="data_mapping_feasibility",
+            change="Check the permission expiry when reading the consent field.",
+        )
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(
+                    SavedAnswerAssessment(
+                        answer="The decision changes the expiry check.",
+                        evidence_basis="conversation",
+                        effect="update",
+                        related_changes=[change, change],
+                    ),
+                    "c",
+                )
+            ]
+        )
+        reply = await self.client.post(
+            endpoint,
+            json={
+                "action": "chat",
+                "view_key": "project-conversation:data_flow_design",
+                "section_kind": "data_flow_design",
+                "stage_key": "data_design",
+                "review_intent": "answer",
+                "review_artifact_id": artifact,
+                "message": (
+                    f"Question 1 · Data flow version 1\n{question}"
+                    "\n\nDiscussion:\nAfter 30 minutes."
+                ),
+            },
+        )
+        event = self._event_data(reply, "chat_completed")
+        message = await self.session.get(Message, UUID(event["chat_message_id"]))
+        self.assertIsNotNone(message.change_run_id, message.body)
+        run = await self.session.get(AgentRun, message.change_run_id)
+        self.assertEqual(run.request_payload["artifact_id"], artifact)
+        self.assertIn("30 minutes", run.request_payload["comment"])
+        self.assertIn("Change requested for Field mapping", message.body)
+        requests = await self.session.scalars(
+            select(ArtifactChangeRequest.comment).where(
+                ArtifactChangeRequest.artifact_id == UUID(mapping)
+            )
+        )
+        self.assertEqual(list(requests), [change.change])
 
     async def test_chat_revises_pending_data_flow_with_one_send(self):
         thread = await self._complete_requirements()

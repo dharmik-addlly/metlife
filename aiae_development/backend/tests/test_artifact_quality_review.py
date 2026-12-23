@@ -301,6 +301,54 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             )
         provider.generate.assert_awaited_once()
 
+    async def test_compact_context_preserves_sources_and_exact_statement_links(self):
+        doc, answer = str(uuid4()), str(uuid4())
+        statements = [
+            ContextPackageStatementOutput(
+                text=f"Rule {i} applies to new tasks.",
+                classification="supported",
+                source_references=[doc, answer] if i == 1 else [doc],
+            )
+            for i in range(8)
+        ]
+        candidate = ContextPackageOutput(
+            sections=[
+                ContextPackageSectionOutput(heading="Rules", statements=statements)
+            ]
+        )
+        original = candidate.model_dump_json()
+        provider = AsyncMock()
+
+        async def respond(sent):
+            compact = sent.sources[-1].content
+            self.assertLess(len(compact), len(original))
+            decoded = json.loads(compact)
+            ids = decoded.pop("source_ids")
+            for row in decoded["sections"][0]["statements"]:
+                row["source_references"] = [
+                    ids[ref] for ref in row["source_references"]
+                ]
+            self.assertEqual(decoded, json.loads(original))
+            refs = self._field_refs(sent)
+            return self._review_result(
+                [
+                    dict(
+                        self._coverage("Rule", "ref", None),
+                        candidate_reference=refs["/sections/0/statements/1/text"],
+                    )
+                ]
+            )
+
+        provider.generate.side_effect = respond
+        result = await review_artifact(
+            provider,
+            self._review_request(candidate),
+            candidate,
+            require_candidate_quotes=True,
+        )
+        self.assertEqual(result.output.coverage[0].candidate_quote, statements[1].text)
+        self.assertEqual(candidate.model_dump_json(), original)
+
     async def test_context_accepts_supporting_detail_but_rejects_another_rule(self):
         candidate = ContextPackageOutput(
             sections=[

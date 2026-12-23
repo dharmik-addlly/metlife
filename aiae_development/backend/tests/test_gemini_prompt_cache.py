@@ -249,6 +249,34 @@ class GeminiPromptCacheTests(unittest.IsolatedAsyncioTestCase):
                     await cache.get(client, other, render), ("cache/owned", 2)
                 )
 
+    async def test_model_rejection_expires_and_stays_in_worker_scope(self):
+        handles = OrderedDict()
+        client = SimpleNamespace(aio=SimpleNamespace(caches=caches()))
+        create = client.aio.caches.create
+        create.side_effect = errors.ClientError(
+            400,
+            {"error": {"message": "Model does not support explicit context caching."}},
+        )
+        request = fixtures.GeminiProviderTests.request()
+
+        async def run(scope):
+            cache = GeminiPromptCache()
+            cache.bind(handles, scope)
+            for _ in range(2):
+                await cache.get(client, request, GeminiAIProvider._source_content)
+            await cache.close(client)
+
+        await run("first")
+        await run("first")
+        self.assertEqual(create.await_count, 1)
+        await run("other")
+        self.assertEqual(create.await_count, 2)
+        for key in handles:
+            handles[key] = ("", datetime.now(UTC) - timedelta(seconds=1))
+        create.side_effect = None
+        await run("first")
+        self.assertEqual(create.await_count, 3)
+
     async def test_unavailable_cache_does_not_repeat_failed_creation(self):
         cache_api = caches()
         cache_api.create.side_effect = RuntimeError("Cache unavailable")

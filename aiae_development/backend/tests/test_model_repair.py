@@ -1,0 +1,332 @@
+"""Check field-only ER fixes, catalog boundaries and repeat review scope."""
+
+import json
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.agents.runtime.quality_review import (
+    QualityReviewError,
+    _candidate_locations,
+    _field_owners,
+    _resolve_field_reference,
+)
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.data_design.evidence import design_prompt_sources
+from core.v1.services.data_design.generation import (
+    DataDesignGenerationService,
+    _apply_design_revision,
+)
+from core.v1.services.data_design.model_repair import (
+    ModelRepair,
+    model_patch_view,
+    require_local_edit,
+    restore_bindings,
+    structural_sources,
+)
+from core.v1.services.data_design.rendering import (
+    DataDesignRenderer,
+    DataDesignValidationError,
+    MappingValidationError,
+    ModelValidationError,
+)
+from core.v1.services.data_design.schemas import (
+    DataModelRevision,
+    EntityRelationshipDesign,
+)
+from core.v1.services.data_design.specs import MODEL_SPEC
+from tests.agent_stream_results import _agent_result
+from tests.test_data_design_lifecycle import (
+    data_sources_result,
+    flow_result,
+    mapping_result,
+    model_result,
+)
+
+
+class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.model = model_result().output
+        self.mapping = mapping_result().output
+        self.mapping.mappings[0].status = "confirmed"
+        self.flow = flow_result().output
+        self.catalog = data_sources_result().output.model_dump()
+        self.catalog["sources"][0].update(
+            origin="application_created", creation_authority=["REQ-001"]
+        )
+        field = self.model.entities[0].fields[0].model_dump()
+        field.update(
+            name="last_activity_at",
+            data_type="datetime",
+            mapping_ids=[],
+            evidence_status="proposed",
+            rationale="When the user last performed an action.",
+            generated_by={"source_id": "SRC-001", "step_ids": ["STEP-001"]},
+        )
+        self.patch = DataModelRevision(
+            entities=[],
+            relationships=[],
+            remove_ids=[],
+            field_edits=[{"entity_id": "ENT-001", "field": field}],
+        )
+        self.changed = _apply_design_revision(self.model, self.patch)
+
+    def test_mapping_reference_must_resolve_to_an_offered_field_of_the_owner(self):
+        from core.v1.services.agents.runtime.quality_review_models import CoverageCheck
+
+        locations = _candidate_locations(self.mapping.model_dump())
+        path = "/mappings/0/transformation"
+        owners = _field_owners(locations)
+        refs = {"R123-1": path}
+
+        def resolves(ref):
+            check = CoverageCheck(
+                evidence="REQ-001",
+                candidate_location="ref",
+                candidate_reference=ref,
+                status="covered",
+                explanation="Conversion verified",
+            )
+            return _resolve_field_reference(check, refs, locations, owners)
+
+        self.assertTrue(resolves("json_pointer:" + path))
+        self.assertFalse(resolves("/mappings/0/null_handling"))
+        self.assertFalse(resolves("Rstale-1"))
+        owners["REQ-001"] = {"/mappings/1"}
+        self.assertFalse(resolves(path))
+
+    def test_feasibility_failure_reports_only_bounded_ids(self):
+        failure = MappingValidationError(
+            "private source text",
+            section="feasibility",
+            requirements={"REQ-002", "private field name"},
+        )
+        self.assertIn("REQ-002", failure.message)
+        self.assertNotIn("private", failure.message)
+
+    def check_writes(self):
+        DataDesignRenderer.check_application_writes(
+            self.changed,
+            self.catalog,
+            self.mapping.model_dump(),
+            self.flow.model_dump(),
+        )
+
+    def test_field_patch_preserves_original_and_approved_mapping(self):
+        self.check_writes()
+        self.assertEqual(len(self.model.entities[0].fields), 1)
+        self.assertEqual(
+            self.changed.entities[0].fields[:-1], self.model.entities[0].fields
+        )
+        self.assertEqual(self.changed.entities[0].fields[-1].mapping_ids, [])
+        self.assertNotIn("generated_by", self.model.entities[0].fields[0].model_dump())
+        self.patch.field_edits *= 2
+        with self.assertRaises(DataDesignValidationError):
+            _apply_design_revision(self.model, self.patch)
+
+    def test_write_requires_authorized_store_and_existing_flow(self):
+        field = self.changed.entities[0].fields[-1]
+        field.generated_by.step_ids = ["STEP-999"]
+        with self.assertRaises(DataDesignValidationError):
+            self.check_writes()
+        field.generated_by.step_ids = ["STEP-001"]
+        self.catalog["sources"][0]["origin"] = "external"
+        with self.assertRaises(DataDesignValidationError):
+            self.check_writes()
+        self.catalog["sources"][0]["origin"] = "application_created"
+        field.mapping_ids = ["MAP-001"]
+        with self.assertRaises(DataDesignValidationError):
+            self.check_writes()
+
+    def test_review_rechecks_consumers_and_escalates_shared_changes(self):
+        required = {"REQ-001", "REQ-002", "REQ-003"}
+        issue = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence=key,
+                        status="covered",
+                        candidate_location="/design_rationale",
+                        explanation="Checked",
+                    )
+                    for key in sorted(required)
+                ],
+                decision_checks=[],
+                findings=[
+                    dict(
+                        item_key="REQ-001",
+                        location="/entities/0",
+                        issue="Missing time.",
+                        evidence="Approved timeout.",
+                        correction="Track activity.",
+                        severity="material",
+                        confidence="high",
+                    )
+                ],
+            )
+        )
+        repair = ModelRepair.from_failure(self.model, issue, required)
+        sources = tuple(
+            AISource(uuid4(), category, category, "text/plain", body)
+            for category, body in [
+                ("data_mapping_feasibility", self.mapping.model_dump_json()),
+                ("data_flow_design", self.flow.model_dump_json()),
+                (
+                    "requirement_baseline",
+                    "## REQ-001 Activity\n## REQ-002 REQ-001\n## REQ-003 Unrelated",
+                ),
+            ]
+        )
+        request = AIRequest(
+            "review", (), sources, EntityRelationshipDesign, "model", "v1", "high"
+        )
+        options = dict(required_coverage_ids=required, focus="Check the diagram.")
+        review, scoped = repair.review(request, options, self.changed, sources)
+        self.assertEqual(scoped["required_coverage_ids"], {"REQ-001", "REQ-002"})
+        self.assertNotIn("Unrelated", review.sources[-1].content)
+        self.changed.entities[0].fields[-1].unique = True
+        self.assertEqual(
+            repair.review(request, options, self.changed, sources), (request, options)
+        )
+
+    def test_restore_only_unambiguous_approved_contracts(self):
+        field = self.changed.entities[0].fields[0]
+        field.mapping_ids = []
+        field.required = False
+        field.data_type = "integer"
+        bound = restore_bindings(self.changed, self.mapping)
+        self.assertEqual(bound.entities[0].fields[0], self.model.entities[0].fields[0])
+        self.assertEqual(
+            bound.entities[0].fields[-1], self.changed.entities[0].fields[-1]
+        )
+        self.assertFalse(field.required)
+        self.assertIs(restore_bindings(bound, self.mapping), bound)
+        field.mapping_ids = ["MAP-999"]
+        self.assertIs(restore_bindings(self.changed, self.mapping), self.changed)
+        field.mapping_ids = []
+        field.evidence_status = "unresolved"
+        self.assertIs(restore_bindings(self.changed, self.mapping), self.changed)
+
+    def test_answered_questions_are_filtered_only_in_prompt_copies(self):
+        self.mapping.unresolved_questions = ["Who approves?", "Who approves refunds?"]
+        original = AISource(
+            uuid4(),
+            "mapping",
+            "data_mapping_feasibility",
+            "application/json",
+            self.mapping.model_dump_json(),
+        )
+        answer = AIMessage("user", "The owner.", (" Who approves! ",))
+        (projected,) = design_prompt_sources((original,), (answer,))
+        self.assertNotIn("Who approves?", projected.content)
+        self.assertIn("Who approves refunds?", projected.content)
+        self.assertIn("Who approves?", original.content)
+        self.assertIn("Who approves?", design_prompt_sources((original,))[0].content)
+
+    def test_patch_view_omits_unrelated_tables_and_merges_into_full_draft(self):
+        other = self.model.entities[0].model_copy(update={"entity_id": "ENT-002"})
+        self.model.entities.append(other)
+        view = model_patch_view(self.model, {"ENT-001"})
+        self.assertEqual([e.entity_id for e in view.entities], ["ENT-001"])
+        self.assertEqual(view.data_controls, self.model.data_controls)
+        merged = _apply_design_revision(self.model, self.patch)
+        self.assertEqual(merged.entities[1], other)
+        self.assertEqual(len(merged.entities[0].fields), 2)
+
+    def test_local_edit_rejects_changes_to_unrelated_contracts(self):
+        require_local_edit(self.patch, self.model, {"ENT-001"})
+        with self.assertRaises(DataDesignValidationError):
+            require_local_edit(self.patch, self.model, {"ENT-002"})
+        self.patch.data_controls = []
+        with self.assertRaises(DataDesignValidationError):
+            require_local_edit(self.patch, self.model, {"ENT-001"})
+        self.assertIsNone(
+            structural_sources(
+                ModelValidationError("Missing evidence", {"ENT-001"}),
+                self.changed,
+                (),
+                {"REQ-001"},
+                self.mapping,
+            )
+        )
+
+    async def test_structural_patch_keeps_decisions_and_full_independent_review(self):
+        self.catalog["sources"][0]["creation_authority"] = (
+            "Users may create their own accounts."
+        )
+        invalid = self.changed.model_copy(deep=True)
+        invalid.entities[0].fields[-1].generated_by.step_ids = ["STEP-999"]
+        sources = tuple(
+            AISource(uuid4(), kind, kind, "application/json", json.dumps(data))
+            for kind, data in (
+                ("data_source_catalog", self.catalog),
+                ("data_mapping_feasibility", self.mapping.model_dump(mode="json")),
+                ("data_flow_design", self.flow.model_dump(mode="json")),
+            )
+        ) + (
+            AISource(
+                uuid4(),
+                "baseline",
+                "requirement_baseline",
+                "text/plain",
+                "## REQ-001 Sign-in",
+            ),
+            AISource(
+                uuid4(), "doc", "business_rules", "text/plain", "Original document"
+            ),
+        )
+        decisions = (AIMessage("user", "Expire at 30 minutes.", ("Timeout?",)),)
+        evidence = SimpleNamespace(
+            inputs=[SimpleNamespace(source=s) for s in sources],
+            prior=None,
+            raw_context=None,
+            generation_messages=decisions,
+            decision_messages=decisions,
+            review_messages=(),
+        )
+        request = AIRequest(
+            "generate",
+            decisions,
+            sources,
+            EntityRelationshipDesign,
+            "model",
+            "v1",
+            "high",
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(
+                side_effect=[
+                    _agent_result(invalid, "a"),
+                    _agent_result(self.patch, "b"),
+                ]
+            )
+        )
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            return_value=_agent_result(self.changed, "c"),
+        ) as review:
+            result, _ = await DataDesignGenerationService._draft(
+                provider,
+                request,
+                evidence,
+                MODEL_SPEC,
+                {"REQ-001"},
+                (),
+                None,
+                None,
+            )
+        self.assertEqual(result.output, self.changed)
+        first, repair = (call.args[0] for call in provider.generate.await_args_list)
+        self.assertIs(repair.response_schema, DataModelRevision)
+        self.assertIn(decisions[0], repair.messages)
+        self.assertIn("STEP-999", repair.messages[-1].text)
+        self.assertNotIn(sources[-1], repair.sources)
+        self.assertLess(
+            sum(len(s.content) for s in repair.sources),
+            sum(len(s.content) for s in first.sources),
+        )
+        review.assert_awaited_once()
+        self.assertIn(sources[-1], review.await_args.args[1].sources)
+        self.assertEqual(review.await_args.args[2], self.changed)

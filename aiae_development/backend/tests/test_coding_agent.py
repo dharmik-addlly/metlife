@@ -489,6 +489,62 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.commits[-1][0], self.source)
         self.assertEqual(self.commits[-1][1]["sequence"], 3)
 
+    def test_coding_indexes_completed_tests_only_for_new_implementation(self):
+        request = initial_request(
+            build_evidence(
+                requirements={"REQ-001": "Register", "REQ-002": "Sign in"},
+                cases={"TC-001": "Register", "TC-002": "Sign in"},
+            )
+        )
+        baseline = (
+            "## TC-001\n" + "Prior setup. " * 100 + "\n## TC-002\nActive sign-in."
+        )
+        sources = []
+        for source in request.sources:
+            if source.category == "implementation_plan":
+                plan = json.loads(source.content)
+                for number, task in enumerate(plan["plan"]["tasks"], 1):
+                    task["test_ids"] = [f"TC-{number:03}"]
+                source = replace(source, content=json.dumps(plan))
+            if source.category == "test_case_baseline":
+                source = replace(source, content=baseline)
+            sources.append(source)
+        for mode in ("implementation", "revision"):
+            scope = replace(
+                sources[0],
+                artifact_id=uuid4(),
+                category="build_task_scope",
+                content=json.dumps(
+                    dict(
+                        task_id="TASK-002",
+                        title="Sign in",
+                        requirement_ids=["REQ-002"],
+                        completed_task_ids=["TASK-001"],
+                        active_test_ids=["TC-001", "TC-002"],
+                        pending_test_ids=[],
+                        mode=mode,
+                    )
+                ),
+            )
+            evidence = {}
+            scoped = _coding_request(
+                replace(request, sources=(*sources, scope)), evidence
+            )
+            tests = next(
+                s for s in scoped.sources if s.category == "test_case_baseline"
+            )
+            self.assertIn("Active sign-in.", tests.content)
+            if mode == "revision":
+                self.assertIn("Prior setup.", tests.content)
+                continue
+            self.assertNotIn("Prior setup.", tests.content)
+            page = read_evidence(
+                evidence,
+                EvidenceRead(artifact_id=str(tests.artifact_id), section="TC-001"),
+            )
+            self.assertIn("Prior setup.", page["text"])
+            self.assertNotIn("TC-002", page["text"])
+
     def test_scoped_coding_keeps_stack_and_can_fetch_full_views(self):
         architecture = {
             "technology_stack": ["React"],
