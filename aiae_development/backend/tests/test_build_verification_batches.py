@@ -685,6 +685,80 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(json.loads(request.sources[0].content), dataset)
 
+    def test_scoped_cases_keep_transitive_prerequisites_and_shared_policies(self):
+        request = initial_request(build_evidence(cases={"TC-001": "REQ-001: First"}))
+
+        def story(i, dep, kind="functional"):
+            return (
+                f"## REQ-{i:03d} · Story {i}\n\n- **Type:** {kind}\n"
+                f"- **Description:** Behavior {i}\n- **Dependencies:**\n- {dep}\n"
+                "### Acceptance scenarios\n\n"
+                f"### REQ-{i:03d}-SC-01 · Positive · Action\n"
+                f"- **Then:** Evidence {i}\n\n"
+            )
+
+        text = (
+            "# Requirement Story Baseline\n\n"
+            + story(1, "REQ-002")
+            + story(2, "REQ-003")
+            + story(3, "None recorded")
+            + story(4, "None recorded")
+            + story(5, "None recorded", "control")
+            + story(6, "None recorded").replace("Positive", "Permission")
+            + story(7, "None recorded").replace("Positive", "Recovery")
+            + story(8, "None recorded").replace("Positive", "Consent")
+            + story(9, "None recorded").replace("Action", "decision_required")
+            + "## Open questions\n\n- Owner decision"
+        )
+        source = next(
+            s for s in request.sources if s.category == "requirement_baseline"
+        )
+        request = replace(
+            request,
+            sources=tuple(
+                replace(s, content=text) if s is source else s for s in request.sources
+            ),
+        )
+        scoped = verification_context(request, {"TC-001"})
+        content = next(
+            s.content for s in scoped.sources if s.category == "requirement_baseline"
+        )
+        self.assertNotIn("Evidence 4", content)
+        self.assertIn("Behavior 4", content)
+        for i in (1, 2, 3, 5, 6, 7, 8, 9):
+            self.assertIn(f"Evidence {i}", content)
+        self.assertIn("Owner decision", content)
+        for invalid in (
+            text.replace("REQ-002", "REQ-999", 1),
+            text + "\n\n" + story(1, "REQ-004"),
+        ):
+            ambiguous = replace(
+                request,
+                sources=tuple(
+                    replace(s, content=invalid)
+                    if s.artifact_id == source.artifact_id
+                    else s
+                    for s in request.sources
+                ),
+            )
+            checked = verification_context(ambiguous, {"TC-001"})
+            self.assertEqual(
+                next(
+                    s.content
+                    for s in checked.sources
+                    if s.category == "requirement_baseline"
+                ),
+                invalid,
+            )
+        self.assertIn(
+            "Evidence 4",
+            next(
+                s.content
+                for s in request.sources
+                if s.category == "requirement_baseline"
+            ),
+        )
+
     async def test_completed_partition_survives_another_partition_failure(self):
         request = initial_request(
             build_evidence(

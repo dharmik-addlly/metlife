@@ -8,6 +8,17 @@ const groups = [{ title: "Open questions", notes: [{ label: "Question 1", text: 
 const record = { id: "answer", conversation_id: "thread", stage_key: "requirements", created_at: "2026-12-09T08:00:00Z",
   body: "Question 3 · Field mapping version 2\nWho approves it?\n\nResponse:\nThe Data Owner." };
 
+test("stage questions keep the latest shared answer and leave unrelated questions open", () => {
+  const rows = applyReviewAnswers([
+    ...groups, { title: "Open questions", notes: [
+      ...groups[0].notes, { label: "Question 2", text: "Who approves this exception?" },
+    ] },
+  ], [record, { ...record, body: record.body.replace("The Data Owner.", "An older answer.") }]);
+  assert.equal(rows[0].notes[0].answer.text, "The Data Owner.");
+  assert.equal(rows[1].notes[0].answer.text, "The Data Owner.");
+  assert.equal(rows[1].notes[1].answer, undefined);
+});
+
 test("links a saved matching answer to the exact message across stages", () => {
   const [{ notes: [{ answer }] }] = applyReviewAnswers(groups, [record]);
   assert.deepEqual(answer, { text: "The Data Owner.", savedAt: record.created_at, id: "answer", conversationId: "thread", stage: "requirements" });
@@ -51,6 +62,21 @@ test("a suggestion is usable only for its exact attached question", () => {
   assert.equal(suggestedReviewAnswer(reply, "When are tasks due soon?"), "Use three calendar days.");
   assert.equal(suggestedReviewAnswer(reply, "Who can archive a task?"), "");
   assert.equal(suggestedReviewAnswer("Use three calendar days.", "When are tasks due soon?"), "");
+});
+
+test("inline suggestions copy only the answer for the selected question", () => {
+  const question = "Formal sign-off on the BRD (Version 1.0) is pending.";
+  const answer = "Keep sign-off pending until the owner confirms.";
+  const reply = "Question: " + question + " Suggested answer: " + answer +
+    " Reason: The approval fields are blank.\n\nSources: [BRD.docx | source-id]";
+  assert.equal(suggestedReviewAnswer(reply, question), answer);
+  assert.equal(suggestedReviewAnswer(reply, "Who can approve?"), "");
+  assert.equal(suggestedReviewAnswer(reply + "\n\n" + reply, question), "");
+  const sourceAnswer = "Use this data source: the approved workbook.";
+  assert.equal(suggestedReviewAnswer("Question: Which file? Suggested answer: " + sourceAnswer +
+    " Sources: [BRD.docx | source-id]", "Which file?"), sourceAnswer);
+  assert.equal(suggestedReviewAnswer("**Question:** " + question + "\r\n\r\n**Suggested answer:** " + answer +
+    "\r\nReason: Pending confirmation.", question), answer);
 });
 
 test("review-linked chat shows only the user's text with a separate question reference", () => {

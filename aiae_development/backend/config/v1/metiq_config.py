@@ -27,7 +27,7 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_THINKING_LEVEL: Literal["low", "medium", "high"] = "medium"
     GEMINI_REVIEW_THINKING_LEVEL: Literal["low", "medium", "high"] = "high"
     GEMINI_ROUTING_THINKING_LEVEL: Literal["low", "medium", "high"] = "low"
-    GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v8"
+    GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v9"
     GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v15"
     GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v15"
     GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v17"

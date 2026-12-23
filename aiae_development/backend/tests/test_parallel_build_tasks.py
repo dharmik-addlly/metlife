@@ -60,6 +60,29 @@ class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
             # Dependent tasks are never sent to this eligible wave by the scheduler.
         self.assertEqual(cancelled, started)
 
+    async def test_shared_writes_stay_serial_across_waves(self):
+        plan = PlanningBundle.model_validate_json(
+            build_evidence().additional[-1].source.content
+        )
+        base = project()
+        base.tasks = []
+        scope = TaskBuildScope(plan.plan.tasks[0], (), SimpleNamespace(project=base))
+        tasks = [
+            scope.task.model_copy(
+                update={"task_id": f"TASK-{i:03d}", "shared_writes": [key]}
+            )
+            for i, key in enumerate(["migration", "migration", "screen"], 1)
+        ]
+
+        async def wait(*args, **kwargs):
+            await asyncio.Event().wait()
+
+        async with IndependentTasks(3, builder=wait) as pool:
+            pool.launch(tasks[:1], scope, None, None, None, None)
+            pool.launch(tasks[1:], scope, None, None, None, None)
+            self.assertEqual(set(pool.pending), {"TASK-001", "TASK-003"})
+            self.assertIs(pool.next_ready([tasks[1], tasks[0]]), tasks[0])
+
     async def test_failed_speculation_retries_after_the_baseline_advances(self):
         plan = PlanningBundle.model_validate_json(
             build_evidence().additional[-1].source.content

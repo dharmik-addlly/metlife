@@ -19,11 +19,12 @@ class NativeFinalWorkerTests(unittest.IsolatedAsyncioTestCase):
                 created_by_id=uuid4(),
                 system_id=uuid4(),
                 status="running",
+                attempt_count=1,
                 lease_owner="native-worker",
                 lease_expires_at=datetime.now(UTC) + timedelta(minutes=2),
                 cancel_requested_at=None,
             )
-            db_session = SimpleNamespace(scalar=AsyncMock(return_value=run))
+            db_session = SimpleNamespace(scalar=AsyncMock(return_value=run), info={})
 
             @asynccontextmanager
             async def session(current=db_session):
@@ -53,3 +54,4 @@ class NativeFinalWorkerTests(unittest.IsolatedAsyncioTestCase):
             worker.execute_claimed.assert_awaited_once_with(
                 db_session, run, principal, None
             )
+            self.assertNotIn("agent_run_claim", db_session.info)

@@ -234,7 +234,7 @@ class ContextChatServiceTests(
             request.system_instruction,
             load_agent_prompt(AgentPromptName.CONTEXT_CHAT),
         )
-        self.assertEqual(request.prompt_version, "context-chat-v15")
+        self.assertEqual(request.prompt_version, "context-chat-v16")
         self.assertEqual(
             [item.display_name for item in request.sources],
             ["india-channels.txt"],
@@ -259,7 +259,7 @@ class ContextChatServiceTests(
         self.assertEqual(execution.run_type, "context_chat")
         self.assertEqual(execution.agent_key, "clarification_agent")
         self.assertEqual(execution.step_key, "context.chat")
-        self.assertEqual(execution.prompt_version, "context-chat-v15")
+        self.assertEqual(execution.prompt_version, "context-chat-v16")
         self.assertEqual(execution.thread_id, str(self.conversation_id))
         self.assertEqual(execution.correlation_id, correlation_id)
         self.assertEqual(execution.provider_key, "fake-provider")
@@ -274,6 +274,15 @@ class ContextChatServiceTests(
         self.assertNotIn("approved channels", execution.result_summary or "")
         count = await self._agent_response_count()
         self.assertEqual(count, 1)
+
+    async def test_chat_response_requires_the_worker_to_still_own_its_run(self):
+        self.session.info["agent_run_claim"] = (uuid4(), "lost-worker", 1)
+        provider = InspectingProvider(
+            self.session, self._result("No source was found.")
+        )
+        with self.assertRaises(ConflictError):
+            await self._respond(provider)
+        self.assertEqual(await self._agent_response_count(), 0)
 
     async def test_side_chat_states_when_evidence_is_missing(self) -> None:
         provider = InspectingProvider(
@@ -851,6 +860,64 @@ class ContextChatServiceTests(
         self.assertNotIn(str(ids[2]), reply.body)
         self.assertIn(f"Data flow · Version 3 | {ids[3]}", reply.body)
         self.assertEqual(provider.requests, [])
+
+    async def test_context_scope_conflict_cannot_queue_requirement_change(self) -> None:
+        self.conversation.view_key = "project-conversation:context_package"
+        for kind, content in (
+            ("context_package", b"# Context\nIn-app notifications are out of scope."),
+            ("requirement_baseline", b"# Requirements"),
+        ):
+            artifact, _ = await self._add_source(content, filename=f"{kind}.md")
+            artifact.kind = kind
+        await self.session.commit()
+        await self._add_message(
+            sequence_no=2,
+            body="Add in-app notifications.",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.COMMENT,
+        )
+        output = self._result(
+            "In-app notifications are excluded. Confirm whether to change the scope.",
+            evidence_basis="conversation",
+        )
+        output.output.requirement_change = RequirementChangeProposalOutput(
+            requirement_id="NEW", change="Add in-app notifications."
+        )
+        output.output.change_intent = "apply"
+        output.output.change_blocked = True
+        reply = await self._respond(InspectingProvider(self.session, output))
+        self.assertIn("Confirm whether to change the scope.", reply.body)
+        self.assertIsNone(reply.requirement_change)
+        self.assertIsNone(reply.stage_change)
+        self.assertIsNone(reply.change_run_id)
+
+    async def test_context_change_proposes_context_revision_before_requirements(
+        self,
+    ) -> None:
+        self.conversation.view_key = "project-conversation:context_package"
+        artifact, _ = await self._add_source(b"# Context", filename="context.md")
+        artifact.kind = "context_package"
+        baseline, _ = await self._add_source(b"# Requirements", filename="req.md")
+        baseline.kind = "requirement_baseline"
+        await self.session.commit()
+        await self._add_message(
+            sequence_no=2,
+            body="Add in-app notifications.",
+            sender_type=MessageSenderType.USER,
+            kind=MessageKind.COMMENT,
+        )
+        output = self._result(
+            "I can propose a scope change.", evidence_basis="conversation"
+        )
+        output.output.requirement_change = RequirementChangeProposalOutput(
+            requirement_id="NEW", change="Add in-app notifications."
+        )
+        output.output.change_intent = "apply"
+        reply = await self._respond(InspectingProvider(self.session, output))
+        self.assertIsNone(reply.requirement_change)
+        self.assertIsNone(reply.change_run_id)
+        self.assertEqual(reply.stage_change.kind, "context_package")
+        self.assertEqual(reply.stage_change.artifact_id, artifact.id)
 
     async def test_chat_suggests_a_change_without_editing_requirements(self) -> None:
         self.conversation.view_key = PROJECT_CONVERSATION_VIEW_KEY

@@ -1,5 +1,6 @@
 """Reject integration tests scheduled before their actual feature prerequisites."""
 
+import asyncio
 import json
 import unittest
 from dataclasses import replace
@@ -11,6 +12,7 @@ from core.v1.services.agents.runtime.quality_review_models import ArtifactQualit
 from core.v1.services.planning.schemas import TestPrerequisite, TestPrerequisites
 from core.v1.services.planning.test_dependencies import (
     TEST_PLACEMENT_FEEDBACK,
+    affected_test_dependencies,
     audit_test_dependencies,
     connect_test_prerequisites,
     repair_test_placement,
@@ -45,6 +47,15 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
                 reason="Needs the server guard",
             ),
         ]
+
+    def test_ordering_change_reaudits_only_cases_on_that_dependency_path(self):
+        updated = self.plan.model_copy(deep=True)
+        updated.tasks[0].depends_on = []
+        self.assertEqual(
+            affected_test_dependencies(self.plan, updated, self.cases), {"TC-001"}
+        )
+        updated.tasks[1].description = "Implement different business behavior."
+        self.assertIsNone(affected_test_dependencies(self.plan, updated, self.cases))
 
     def test_future_feature_is_rejected_but_correct_placement_passes(self):
         audit = TestPrerequisites(cases=self.cases)
@@ -292,6 +303,101 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         )
         provider.generate.assert_awaited_once()
         self.assertEqual(result.cases, cases)
+
+    async def test_large_audit_reviews_independent_cases_and_reuses_finished_batches(
+        self,
+    ):
+        cases = [
+            self.cases[0].model_copy(update={"test_id": f"TC-{i:03d}"})
+            for i in range(32)
+        ]
+        text = "# Acceptance Test Case Baseline\n\n" + "".join(
+            f"## {case.test_id} · Review\n{case.test_quote}\n"
+            + "Review the saved reply. " * 20
+            + "\n"
+            for case in cases
+        )
+        source = AISource(
+            uuid4(), "cases.md", "test_case_baseline", "text/markdown", text
+        )
+        request = AIRequest(
+            "Plan", (), (source,), type(self.plan), "test", "v1", "high"
+        )
+        storage = MemoryArtifactStorage()
+        reviews = []
+        generated = []
+        started = asyncio.Event()
+
+        async def generate(current):
+            body = next(
+                s.content for s in current.sources if s.category == "test_case_baseline"
+            )
+            selected = [case for case in cases if case.test_id in body]
+            self.assertIn("# Acceptance Test Case Baseline", body)
+            self.assertEqual(len(selected), 16)
+            if current.response_schema is TestPrerequisites:
+                generated.append(selected[0].test_id)
+                return _agent_result(TestPrerequisites(cases=selected), "draft")
+            self.assertIs(current.response_schema, ArtifactQualityReview)
+            reviews.append(selected[0].test_id)
+            if len(reviews) == 2:
+                started.set()
+            await asyncio.wait_for(started.wait(), timeout=2)
+            if len(reviews) == 2 and selected[0] == cases[16]:
+                raise ProviderUnavailableError("provider_timeout")
+            return _agent_result(
+                ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="Verified each case",
+                            candidate_location="cases",
+                            status="covered",
+                            explanation="Setup and outcomes assigned.",
+                        )
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                ),
+                "review",
+            )
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        with self.assertRaises(ProviderUnavailableError):
+            await audit_test_dependencies(provider, request, self.plan, [], storage)
+        result = await audit_test_dependencies(
+            provider, request, self.plan, [], storage
+        )
+        self.assertEqual(result.cases, cases)
+        self.assertCountEqual(generated, ["TC-000", "TC-016"])
+        self.assertCountEqual(reviews, ["TC-000", "TC-016", "TC-016"])
+
+    async def test_linked_cases_stay_in_one_audit(self):
+        cases = [
+            self.cases[0].model_copy(update={"test_id": f"TC-{i:03d}"})
+            for i in range(32)
+        ]
+        text = "".join(
+            f"## {case.test_id} · Review\n{case.test_quote}\n"
+            "Use the saved result of TC-001.\n"
+            for case in cases
+        )
+        source = AISource(
+            uuid4(), "cases.md", "test_case_baseline", "text/markdown", text
+        )
+        request = AIRequest(
+            "Plan", (), (source,), type(self.plan), "test", "v1", "high"
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            TestPrerequisites(cases=cases), "draft"
+        )
+        result = await audit_test_dependencies(
+            provider, request, self.plan, [], review_with_plan=True
+        )
+        self.assertEqual(result.cases, cases)
+        provider.generate.assert_awaited_once()
+        self.assertEqual(provider.generate.await_args.args[0].sources[0].content, text)
 
     async def test_audit_excludes_assignments_and_reuses_only_matching_outcomes(self):
         source = AISource(

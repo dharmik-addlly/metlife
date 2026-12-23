@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FLOW_NODE_HEIGHT, FLOW_NODE_WIDTH, conditionDetailForDisplay, flowBranchConditions, flowCardLabel, flowCondition, isFlowDecision, layoutFlow, positionFlow, workflowCatalog, workflowOptions } from "../src/Components/System/Lifecycle/flowPresentation.js";
+import { FLOW_NODE_HEIGHT, FLOW_NODE_WIDTH, conditionDetailForDisplay, flowBranchConditions, flowCardLabel, flowCondition, isFlowDecision, layoutFlow, positionFlow, workflowCatalog, workflowOptions, workflowSteps } from "../src/Components/System/Lifecycle/flowPresentation.js";
 
 const edge = (to_step_id, condition = "Always") => ({ to_step_id, condition });
 const step = (step_id, name, transitions = [], fields = {}) => ({ step_id, name, transitions, ...fields });
@@ -68,6 +68,42 @@ test("left to right changes positions without changing steps, branches, or retry
     assert.ok(layout.nodes.every(({ position, height }) => route.bypass > (route.horizontal ? position.y + height : position.x + FLOW_NODE_WIDTH)));
   }
   assert.equal(horizontal.nodes[0].height, FLOW_NODE_HEIGHT);
+});
+
+test("right to left mirrors card edges and bends without reversing retry semantics", () => {
+  const flow = layoutFlow(index(
+    step("start", "Start", [edge("review")]),
+    step("review", "Check", [edge("start", "Retry"), edge("done", "Finish")]),
+    step("done", "Done"),
+  ), "start", { complete: true });
+  const forward = positionFlow(flow, new Map(), true);
+  const reverse = positionFlow(flow, new Map(), true, true);
+  assert.deepEqual(reverse.bounds, forward.bounds);
+  const mirror = forward.bounds.width + 2 * forward.bounds.x;
+  for (const [index, node] of forward.nodes.entries()) {
+    const opposite = reverse.nodes[index];
+    assert.equal(opposite.position.x, mirror - node.position.x - FLOW_NODE_WIDTH);
+    assert.equal(opposite.position.y, node.position.y);
+    assert.equal(opposite.step.step_id, node.step.step_id);
+  }
+  for (const [index, link] of forward.links.entries()) {
+    const { exit, entry } = link.route;
+    assert.deepEqual(reverse.links[index], { ...link, route: { ...link.route, exit: mirror - exit, entry: mirror - entry } });
+  }
+});
+
+test("wide horizontal branches stay together and respect measured card heights", () => {
+  const branches = Array.from({ length: 10 }, (_, i) => step("b" + i, "Check " + i, [edge("done")]));
+  const start = step("start", "Route", branches.map((item) => edge(item.step_id)));
+  const graph = layoutFlow(index(start, ...branches, step("done", "Save")), "start", { complete: true });
+  const layout = positionFlow(graph, new Map([["b2", 310]]), true);
+  const column = layout.nodes.filter((node) => node.depth === 1);
+  for (const [index, node] of column.slice(1).entries()) {
+    assert.ok(node.position.y > column[index].position.y + column[index].height);
+  }
+  assert.equal(layout.nodes.at(-1).position.y, layout.nodes[0].position.y);
+  const paths = layout.links.filter((link) => link.target === "done");
+  assert.notEqual(paths[0].route.exit, paths[1].route.exit);
 });
 
 test("lists only neutral entry routes as workflows and preserves separate inputs", () => {
@@ -149,4 +185,35 @@ test("preserves distinct saved conditions when two branches share a destination"
   const layout = layoutFlow(graph, "check");
   assert.deepEqual(ids(layout), ["check", "done"]);
   assert.deepEqual(layout.links.map(({ id, label }) => [id, label]), [["check-0", "Case A"], ["check-1", "Case B"]]);
+});
+
+test("saved workflow views share a start and only show their selected branches", () => {
+  const start = step("route", "Route request", [
+    edge("shared", "Consultation"), edge("shared", "Callback"), edge("closed", "Unavailable"),
+  ], { kind: "decision" });
+  const graph = index(start, step("shared", "Prepare handoff", [edge("closed")]), step("closed", "Close"));
+  const { entries, boundaries } = workflowCatalog(start, graph, [
+    { label: "Consultation", entry_step_id: "route", branches: [{ from_step_id: "route", condition: "Consultation" }] },
+    { label: "Callback", entry_step_id: "route", branches: [{ from_step_id: "route", condition: "Callback" }] },
+  ]);
+  assert.deepEqual(entries.map(({ label }) => label), ["Consultation", "Callback"]);
+  for (const view of entries) {
+    const scoped = layoutFlow(workflowSteps(graph, view.branches), view.to_step_id, { boundaries });
+    assert.deepEqual(ids(scoped), ["route", "shared"]);
+    assert.deepEqual(scoped.links.map(({ label }) => label), [view.label]);
+    assert.equal(scoped.nodes[1].step.continues, true);
+  }
+  assert.equal(layoutFlow(graph, "route", { complete: true }).links.length, 4);
+});
+
+test("saved scenario diagrams stay out of the workflow menu on older versions", () => {
+  const views = [
+    { label: "Access denied · REQ-001-SC-01", scenario_ids: ["REQ-001-SC-01"] },
+    { label: "Sign in", entry_step_id: "login", scenario_ids: [] },
+    { label: "Access denied · REQ-001-SC-02", scenario_ids: ["REQ-001-SC-02"] },
+    { label: "Sign out", entry_step_id: "logout" },
+  ];
+  const { entries } = workflowCatalog(null, new Map(), views);
+  assert.deepEqual(entries.map(({ to_step_id }) => to_step_id), ["login", "logout"]);
+  assert.equal(workflowCatalog(null, new Map(), [views[0]]).entries.length, 0);
 });

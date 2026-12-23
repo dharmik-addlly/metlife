@@ -62,6 +62,7 @@ test("review questions can be answered in place without duplicate attachments", 
       });
       if (api.endsWith("/artifacts/data_source_catalog/content")) return json({ sources: [] });
       if (api.endsWith("/review-answers")) return json(answers);
+      if (api === `${base}/review-questions`) errors.push("Unexpected project questions request");
       if (api === `${base}/conversations/${thread}`) return json({
         id: thread, view_key: "project-conversation:data_mapping_feasibility", status: "open",
         stage_key: "data_design", system_version_id: "working", messages: { items: messages, total: messages.length },
@@ -78,7 +79,7 @@ test("review questions can be answered in place without duplicate attachments", 
           : command.review_intent === "answer" ? message.body.replace("Discussion:", "Response:") : null;
         messages.push(message, { id: `reply-${commands.length}`, sender_type: "agent", reply_to_message_id: message.id,
           body: command.review_intent === "suggest"
-            ? `Question: ${questions[0]}\nSuggested answer: ${plainAnswer}`
+            ? `Question: ${questions[0]} Suggested answer: ${plainAnswer} Reason: This gives staff time to act.\n\nSources: [BRD.docx | source-id]`
             : recorded ? "Answer saved." : `Question: ${questions[1]} Suggested answer: ${directAnswer}\n\nManagers own the archive review.` });
         if (recorded) answers.unshift({ id: message.id, conversation_id: thread, stage_key: "data_design", body: recorded });
         return json(run);
@@ -88,12 +89,7 @@ test("review questions can be answered in place without duplicate attachments", 
       return json({ items: [], total: 0 });
     });
 
-    await page.goto(`${origin}${base}/context/inputs`);
-    const lifecycle = page.getByRole("navigation", { name: "Lifecycle" });
-    const design = lifecycle.getByRole("button", { name: /^Design/ });
-    await design.waitFor();
-    if (await design.getAttribute("aria-expanded") === "false") await design.click();
-    await lifecycle.getByRole("link", { name: "Field mapping" }).click();
+    await page.goto(origin + base + "/data/mapping");
     await page.getByRole("button", { name: /open questions/i }).click();
     const pane = page.getByRole("complementary", { name: "Conversation about Question review" });
     await pane.getByRole("heading", { name: "Open questions" }).waitFor();
@@ -167,6 +163,10 @@ test("review questions can be answered in place without duplicate attachments", 
     if (process.env.AIAE_QUESTIONS_SCREENSHOT_DIR) {
       await page.screenshot({ animations: "disabled", path: resolve(process.env.AIAE_QUESTIONS_SCREENSHOT_DIR, "aiae-questions-mobile.png") });
     }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${origin}${base}/context/clarification`);
+    await page.getByRole("button", { name: "Conversation", exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Project questions" }).count(), 0);
     assert.deepEqual(errors, []);
   } catch (error) {
     console.info(errors, page.url(), (await page.locator("body").innerText()).slice(0, 1600));

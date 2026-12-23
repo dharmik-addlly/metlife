@@ -13,13 +13,15 @@ from core.v1.services.data_design.rendering import DataDesignRenderer
 from core.v1.services.data_design.schemas import (
     DataFlowStep,
     DataFlowTransition,
+    DataModelRevision,
     Entity,
     EntityField,
+    EntityRelationshipDesign,
     NonDataRequirement,
     RecoveryRecord,
     Relationship,
 )
-from core.v1.services.data_design.specs import FLOW_SPEC
+from core.v1.services.data_design.specs import FLOW_SPEC, MODEL_SPEC
 from tests.test_data_design_lifecycle import (
     data_sources_result,
     flow_result,
@@ -35,6 +37,54 @@ _LEAD_ID_MAPPING = {"MAP-001": ("ENT-001", "lead_id")}
 
 class DataDesignRenderingTests(unittest.TestCase):
     """Reject structurally valid provider results that break approved references."""
+
+    def test_model_prompts_use_endpoint_minimums_but_legacy_links_still_load(self):
+        for model in (EntityRelationshipDesign, DataModelRevision):
+            definitions = model.model_json_schema()["$defs"]
+            link = definitions["Relationship"]["properties"]
+            self.assertNotIn("required", link)
+            self.assertTrue({"from_minimum", "to_minimum"} <= link.keys())
+            self.assertIn("required", definitions["EntityField"]["properties"])
+        legacy = Relationship.model_validate(
+            {
+                "relationship_id": "REL-001",
+                "from_entity_id": "ENT-001",
+                "from_field": "lead_id",
+                "to_entity_id": "ENT-002",
+                "to_field": "lead_id",
+                "cardinality": "one_to_many",
+                "required": True,
+            }
+        )
+        self.assertTrue(legacy.required)
+
+    def test_model_cannot_silently_change_the_approved_field_contract(self):
+        mapping = mapping_result().output
+        evidence = Mock(
+            inputs=[
+                Mock(
+                    source=AISource(
+                        uuid4(),
+                        "mapping",
+                        "data_mapping_feasibility",
+                        "application/json",
+                        mapping.model_dump_json(),
+                    )
+                )
+            ]
+        )
+        model = model_result().output
+        DataDesignGenerationService._render(MODEL_SPEC, model, evidence, {"REQ-001"})
+        field = model.entities[0].fields[0]
+        field.required = False
+        field.data_type = "boolean"
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            DataDesignGenerationService._render(
+                MODEL_SPEC, model, evidence, {"REQ-001"}
+            )
+        self.assertIn("ENT-001.consent_status", caught.exception.detail)
+        self.assertIn("string", caught.exception.detail)
+        self.assertIn("required", caught.exception.detail)
 
     def test_fully_feasible_cannot_still_need_required_data(self):
         output = mapping_result().output
@@ -351,6 +401,71 @@ class DataDesignRenderingTests(unittest.TestCase):
         self.assertIn("REQ-001", failure.exception.detail)
         self.assertIn("REQ-002", failure.exception.detail)
 
+    def test_workflow_views_require_approved_scenarios_and_connected_branches(self):
+        output = flow_result().output
+        view = output.workflows[0]
+        approved = {
+            case for workflow in output.workflows for case in workflow.scenario_ids
+        }
+        rendered = DataDesignRenderer.flow(
+            output, {"REQ-001"}, _FLOW_DATA_IDS, scenario_ids=approved
+        )
+        self.assertNotIn("Contact decision 1 (STEP-001)", rendered.markdown)
+        self.assertIn("Permission overview (STEP-001)", rendered.markdown)
+        view.scenario_ids.append("REQ-001-SC-02")
+        with self.assertRaises(ProviderUnavailableError) as error:
+            DataDesignRenderer._validate_workflows(output, approved)
+        self.assertIn("distinct selectable path", error.exception.detail)
+        view.scenario_ids.pop()
+        with self.assertRaises(ProviderUnavailableError) as error:
+            DataDesignRenderer.flow(
+                output,
+                {"REQ-001"},
+                _FLOW_DATA_IDS,
+                scenario_ids=approved | {"REQ-001-SC-05"},
+            )
+        self.assertIn("REQ-001-SC-05", error.exception.detail)
+        view.entry_step_id = "STEP-002"
+        with self.assertRaises(ProviderUnavailableError) as error:
+            DataDesignRenderer.flow(
+                output, {"REQ-001"}, _FLOW_DATA_IDS, scenario_ids=approved
+            )
+        self.assertIn("must be reachable", error.exception.detail)
+        view.entry_step_id = "STEP-001"
+        output.steps[0].transitions[0].condition = "Latest permission is available"
+        with self.assertRaises(ProviderUnavailableError) as error:
+            DataDesignRenderer.flow(
+                output, {"REQ-001"}, _FLOW_DATA_IDS, scenario_ids=approved
+            )
+        self.assertIn("missing branch", error.exception.detail)
+
+    def test_partial_path_requires_explicit_handoff(self):
+        flow = flow_result().output
+        entry, outcome = flow.steps
+        middle = entry.model_copy(deep=True, update={"step_id": "STEP-003"})
+        entry.transitions[0].to_step_id = middle.step_id
+        flow.steps.insert(1, middle)
+        view = flow.workflows[0]
+        flow.workflows = [view]
+        flow.required_views = []
+        flow.scenario_paths = []
+        cases = set(view.scenario_ids)
+        with self.assertRaises(ProviderUnavailableError) as error:
+            DataDesignRenderer._validate_workflows(flow, cases)
+        self.assertIn("handoff_step_ids", error.exception.detail)
+        view.handoff_step_ids = [middle.step_id]
+        DataDesignRenderer._validate_workflows(flow, cases)
+        view.handoff_step_ids.append(outcome.step_id)
+        with self.assertRaises(ProviderUnavailableError):
+            DataDesignRenderer._validate_workflows(flow, cases)
+
+    def test_scenario_cannot_be_attached_to_an_unrelated_path(self):
+        flow = flow_result().output
+        flow.workflows[0].scenario_ids = ["REQ-002-SC-01"]
+        with self.assertRaises(ProviderUnavailableError) as error:
+            DataDesignRenderer._validate_workflows(flow, {"REQ-002-SC-01"})
+        self.assertIn("owning requirement", error.exception.detail)
+
     def test_flow_rejects_unreachable_steps(self) -> None:
         """Do not publish a flow containing a disconnected operation."""
         output = flow_result().output.model_copy(deep=True)
@@ -373,6 +488,38 @@ class DataDesignRenderingTests(unittest.TestCase):
 
         with self.assertRaises(ProviderUnavailableError):
             DataDesignRenderer.flow(output, {"REQ-001"}, _FLOW_DATA_IDS)
+
+    def test_flow_reports_all_graph_and_view_defects_in_one_response(self):
+        flow = flow_result().output
+        flow.steps[0].input_ids.append("MAP-991")
+        flow.steps[1].output_ids.append("ENT-993")
+        flow.steps[1].requirement_ids.append("REQ-994")
+        flow.workflows[0].branches[0].condition = "Unknown condition"
+        flow.workflows.append(
+            flow.workflows[0].model_copy(
+                update={"label": "Other", "entry_step_id": "STEP-990"}
+            )
+        )
+        with self.assertRaises(ProviderUnavailableError) as error:
+            DataDesignRenderer.flow(
+                flow,
+                {"REQ-001"},
+                _FLOW_DATA_IDS,
+                scenario_ids={"REQ-001-SC-99"},
+                sources=(),
+                missing_roles=["ENT-005 (timer)"],
+            )
+        for text in (
+            "unavailable evidence",
+            "ENT-005 (timer)",
+            "MAP-991",
+            "ENT-993",
+            "REQ-994",
+            "Unknown condition",
+            "STEP-990",
+            "REQ-001-SC-99",
+        ):
+            self.assertIn(text, error.exception.detail)
 
     def test_flow_renders_labeled_transition(self) -> None:
         output = flow_result().output

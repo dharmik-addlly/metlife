@@ -141,7 +141,7 @@ class ConversationServiceTests(
         version_lock_index = next(
             index
             for index, statement in enumerate(self.executed_sql)
-            if "FROM SYSTEM_VERSIONS" in statement and "FOR UPDATE" in statement
+            if "FROM SYSTEM_VERSIONS" in statement and "FOR NO KEY UPDATE" in statement
         )
         system_lock_index = next(
             index
@@ -461,7 +461,7 @@ class ConversationServiceTests(
         version_lock_index = next(
             index
             for index, statement in enumerate(self.executed_sql)
-            if "FROM SYSTEM_VERSIONS" in statement and "FOR UPDATE" in statement
+            if "FROM SYSTEM_VERSIONS" in statement and "FOR NO KEY UPDATE" in statement
         )
         conversation_lock_index = next(
             index
@@ -494,6 +494,32 @@ class ConversationServiceTests(
         self.assertEqual(second.sequence_no, 2)
         self.assertEqual([item.id for item in page.items], [first.id, second.id])
         self.assertEqual(page.total, 2)
+
+    async def test_message_rechecks_cached_conversation_status_after_lock(self):
+        from core.v1.services.conversation.message_service import MessageService
+
+        thread = await self._create_conversation()
+        cached = await self.session.get(Conversation, thread.id)
+        await self.session.execute(
+            update(Conversation)
+            .where(Conversation.id == thread.id)
+            .values(
+                status=ConversationStatus.RESOLVED,
+                resolved_at=datetime.now(UTC),
+                resolution_summary="Closed during the request.",
+            )
+            .execution_options(synchronize_session=False)
+        )
+        self.assertEqual(cached.status, ConversationStatus.OPEN)
+        with self.assertRaises(ConflictError):
+            await MessageService.create(
+                self.session,
+                self.principal,
+                self.system.id,
+                thread.id,
+                MessageCreateRequest(body="Late message"),
+                uuid4(),
+            )
 
     async def test_message_rejects_closed_or_cross_system_artifacts(self) -> None:
         from core.v1.services.conversation.conversation_service import (

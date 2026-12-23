@@ -3,6 +3,7 @@
 import json
 import unittest
 from collections import Counter
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -10,6 +11,8 @@ from uuid import uuid4
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
 from core.v1.services.data_design.generation import DataDesignGenerationService
+from core.v1.services.data_design.mapping_batches import generate_mapping
+from core.v1.services.data_design.mapping_repair import MappingRepair, TargetFieldsPatch
 from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
     DataDesignValidationError,
@@ -19,12 +22,204 @@ from core.v1.services.data_design.schemas import (
     UnmappedSourceField,
 )
 from core.v1.services.data_design.specs import MAPPING_SPEC
+from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.test_data_design_lifecycle import data_sources_result, mapping_result
 from utils.v1.enum import ArtifactClassification
+from utils.v1.errors import ProviderUnavailableError
 
 
 class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_truncated_group_resumes_only_its_unfinished_part(self):
+        catalog = data_sources_result().output
+        source = catalog.sources[0]
+        source.fields = [
+            source.fields[0].model_copy(update={"name": f"field_{i}"})
+            for i in range(139)
+        ]
+        sample = mapping_result().output
+        entity = sample.target_entities[0]
+        entity.fields = [
+            entity.fields[0].model_copy(update={"name": field.name})
+            for field in source.fields
+        ]
+        supplied = AISource(
+            uuid4(),
+            "catalog.json",
+            "data_source_catalog",
+            "application/json",
+            catalog.model_dump_json(),
+        )
+        request = AIRequest(
+            "Map data", (), (supplied,), MappingFeasibilityDesign, "fake", "test", "low"
+        )
+        storage = MemoryArtifactStorage()
+        counts = Counter()
+        scopes = []
+
+        async def generate(req):
+            schema = req.response_schema
+            counts[schema.__name__] += 1
+            if schema.__name__ == "MappingPlan":
+                output = schema(
+                    target_entities=[entity], design_rationale="Retain each input."
+                )
+            elif schema.__name__ == "MappingBatch":
+                shared_plan, current_slice = req.sources[-2:]
+                self.assertTrue(shared_plan.cacheable)
+                self.assertFalse(current_slice.cacheable)
+                self.assertEqual(shared_plan.category, "mapping_target_plan")
+                self.assertEqual(
+                    json.loads(shared_plan.content)["target_entities"],
+                    [entity.model_dump()],
+                )
+                self.assertNotIn(shared_plan.content, req.messages[-1].text)
+                fields = json.loads(req.sources[-1].content)["sources"][0]["fields"]
+                first = fields[0]["name"]
+                scope = (first, len(fields))
+                scopes.append(scope)
+                if scope == ("field_128", 11):
+                    raise ProviderUnavailableError("provider_output_truncated")
+                if scope == ("field_134", 5) and scopes.count(scope) == 1:
+                    raise ProviderUnavailableError("provider_unavailable")
+                output = schema(
+                    mappings=[
+                        sample.mappings[0].model_copy(
+                            update={
+                                "source_field": field["name"],
+                                "target_field": field["name"],
+                                "mapping_id": f"MAP-{i:03}",
+                            }
+                        )
+                        for i, field in enumerate(fields, 1)
+                    ],
+                    unmapped_fields=[],
+                )
+            else:
+                self.assertEqual(schema.__name__, "MappingAssessment")
+                output = schema(
+                    feature_feasibility=sample.feature_feasibility,
+                    unresolved_questions=[],
+                )
+            return _agent_result(output, "x")
+
+        async def run(current=request):
+            return await generate_mapping(
+                SimpleNamespace(generate=generate),
+                current,
+                {"REQ-001"},
+                None,
+                lambda output: DataDesignRenderer.mapping(
+                    output,
+                    {source.source_id: {f.name for f in source.fields}},
+                    {"REQ-001"},
+                ),
+                (supplied,),
+                storage=storage,
+                checkpoint_scope="same-run",
+            )
+
+        with self.assertRaises(ProviderUnavailableError) as interrupted:
+            await run()
+        self.assertEqual(interrupted.exception.error_code, "provider_unavailable")
+        result = await run()
+        resumed = await run()
+        self.assertEqual(resumed.output, result.output)
+        self.assertEqual(resumed.input_token_count, 0)
+
+        self.assertEqual(counts["MappingPlan"], 1)
+        self.assertEqual(counts["MappingAssessment"], 1)
+        self.assertEqual(
+            Counter(scopes),
+            {
+                ("field_0", 64): 1,
+                ("field_64", 64): 1,
+                ("field_128", 11): 1,
+                ("field_128", 6): 1,
+                ("field_134", 5): 2,
+            },
+        )
+        self.assertEqual(
+            [row.mapping_id for row in result.output.mappings],
+            [f"MAP-{i:03}" for i in range(1, 140)],
+        )
+        await run(replace(request, prompt_version="updated"))
+        self.assertEqual(counts["MappingPlan"], 2)
+        self.assertEqual(scopes.count(("field_0", 64)), 2)
+
+    async def test_resume_after_target_patch_reuses_validated_edit(self):
+        draft = mapping_result().output
+        entity = draft.target_entities[0]
+        field = entity.fields[0]
+        catalog = data_sources_result().output
+        source = AISource(
+            uuid4(),
+            "catalog.json",
+            "data_source_catalog",
+            "application/json",
+            catalog.model_dump_json(),
+        )
+        request = AIRequest(
+            "Map", (), (source,), MappingFeasibilityDesign, "fake", "test", "low"
+        )
+        storage = MemoryArtifactStorage()
+        repair = MappingRepair(
+            draft, frozenset(), frozenset({(entity.entity_id, field.name)})
+        )
+        calls = Counter()
+
+        async def generate(req):
+            schema = req.response_schema
+            calls[schema.__name__] += 1
+            if schema is TargetFieldsPatch:
+                output = schema(
+                    edits=[
+                        dict(
+                            entity_id=entity.entity_id,
+                            field=field.model_copy(
+                                update={"business_meaning": "Corrected definition"}
+                            ),
+                        )
+                    ],
+                    source_fields=[],
+                )
+            elif schema.__name__ == "MappingBatch":
+                if calls["MappingBatch"] == 1:
+                    raise ProviderUnavailableError("provider_unavailable")
+                output = schema(mappings=draft.mappings, unmapped_fields=[])
+            else:
+                output = schema(
+                    feature_feasibility=draft.feature_feasibility,
+                    unresolved_questions=[],
+                )
+            return _agent_result(output, "x")
+
+        async def run():
+            return await generate_mapping(
+                SimpleNamespace(generate=generate),
+                request,
+                {"REQ-001"},
+                None,
+                lambda output: DataDesignRenderer.mapping(
+                    output, {"SRC-001": {"consent_status"}}, {"REQ-001"}
+                ),
+                (source,),
+                repair=repair,
+                storage=storage,
+                checkpoint_scope="same-run",
+            )
+
+        with self.assertRaises(ProviderUnavailableError):
+            await run()
+        result = await run()
+        self.assertEqual(
+            result.output.target_entities[0].fields[0].business_meaning,
+            "Corrected definition",
+        )
+        self.assertEqual(
+            calls, {"TargetFieldsPatch": 1, "MappingBatch": 2, "MappingAssessment": 1}
+        )
+
     def test_exclusion_cannot_describe_an_active_mapping(self):
         output = mapping_result().output
         output.unmapped_fields = [
@@ -121,6 +316,7 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
                     s for s in req.sources if s.category == "data_source_catalog"
                 )
                 fields = json.loads(scope.content)["sources"][0]["fields"]
+                self.assertFalse(scope.cacheable)
                 self.assertLessEqual(len(fields), 64)
                 start = fields[0]["name"]
                 counts[start] += 1

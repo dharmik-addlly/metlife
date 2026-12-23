@@ -199,6 +199,33 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         )
         self.storage = MemoryArtifactStorage()
 
+    async def test_original_need_and_case_rows_survive_lossy_digest(self):
+        from core.v1.services.agents.runtime.quality_review import source_need_inventory
+        from core.v1.services.context.package_revision import acceptance_cases
+
+        rows = (
+            "Requirement ID\tBusiness requirement\nBR-901\tBlock unknown permission.\n"
+            "Test ID\tOutcome\nT01\tNo message sent.\n\n"
+            "Case and rule\tResult\nT02\nBR-901\tBlocked."
+        )
+        context = replace(
+            self.context,
+            sources=(
+                replace(self.context.sources[0], content=self.content + "\n" + rows),
+            ),
+        )
+        result = await LargeSourceEvidence.prepare(
+            context, EvidenceProvider(), self.storage, self.config
+        )
+        self.assertIn(
+            "Block unknown permission",
+            source_need_inventory(result.sources, include_context_tables=True)[
+                "BR-901"
+            ],
+        )
+        self.assertIn("No message sent", acceptance_cases(result.sources)["T01"])
+        self.assertIn("Blocked.", acceptance_cases(result.sources)["T02"])
+
     async def test_flow_keeps_definitions_when_reusing_a_general_digest(self):
         rows = "A6 · Intake\tRead an enquiry\nG3 Review\tApprove or reject"
         content = self.content + rows

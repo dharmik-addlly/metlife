@@ -10,6 +10,10 @@ from uuid import uuid4
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult, AISource
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.agents.runtime.structured_response import (
+    StructuredResponseError,
+    parse_response,
+)
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceObjectIdentity,
@@ -17,12 +21,15 @@ from core.v1.services.context.source_context_builder import (
 )
 from core.v1.services.data_design.evidence import DataDesignEvidence
 from core.v1.services.data_design.generation import DataDesignGenerationService
+from core.v1.services.data_design.rendering import DataDesignValidationError
 from core.v1.services.data_design.schemas import (
     DataSourceCatalog,
     DataSourceInventoryDraft,
+    SourceNameRevision,
 )
 from core.v1.services.data_design.source_inventory import DataDesignSourceInventory
 from core.v1.services.data_design.source_reconciliation import (
+    SourceNameRepair,
     reconcile_database_references,
 )
 from core.v1.services.data_design.specs import SOURCES_SPEC
@@ -121,6 +128,128 @@ class ChunkInventoryProvider(InventoryProvider):
 
 
 class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
+    def test_source_name_patch_cannot_change_other_sources_or_mask_bad_fields(self):
+        data = draft("events.xlsx", "event_id").model_dump()
+        data["sources"][0]["system_name"] = "a" * 161
+        with self.assertRaises(StructuredResponseError) as error:
+            parse_response(json.dumps(data), DataSourceCatalog)
+        repair = SourceNameRepair.from_failure(error.exception, None)
+        self.assertIsNotNone(repair)
+        for ids in (["SRC-002"], ["SRC-001", "SRC-001"]):
+            revision = SourceNameRevision.model_validate(
+                {
+                    "updates": [
+                        dict(source_id=key, system_name="Unknown", gaps=[])
+                        for key in ids
+                    ]
+                }
+            )
+            with self.assertRaises(DataDesignValidationError):
+                repair.apply(revision)
+        data["sources"][0]["fields"][0]["availability"] = "invalid"
+        with self.assertRaises(StructuredResponseError) as mixed:
+            parse_response(json.dumps(data), DataSourceCatalog)
+        self.assertIsNone(SourceNameRepair.from_failure(mixed.exception, None))
+
+    async def test_source_names_repair_without_replacing_catalog(self):
+        source = draft("events.xlsx", "event_id").sources[0]
+        other = draft("sales.xlsx", "order_id").sources[0]
+        other.source_id = "SRC-002"
+        catalog = DataSourceCatalog(
+            sources=[source, other], unresolved_questions=["Confirm origin"]
+        )
+        raw = catalog.model_dump()
+        raw["sources"][0]["system_name"] = "description " * 20
+        with self.assertRaises(StructuredResponseError) as malformed:
+            parse_response(json.dumps(raw), DataSourceCatalog)
+        blocked = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="events",
+                        candidate_location="sources[0].system_name",
+                        status="unsupported",
+                        explanation="No origin evidence.",
+                    )
+                ],
+                decision_checks=[],
+                findings=[
+                    dict(
+                        location="sources[0].system_name (SRC-001)",
+                        issue="System derived from a filename.",
+                        evidence="events.xlsx",
+                        correction="Record the unknown origin.",
+                        severity="material",
+                        confidence="high",
+                    )
+                ],
+            )
+        )
+        evidence = DataDesignEvidence(
+            uuid4(), ArtifactClassification.INTERNAL, "test", (), None, (), None
+        )
+        request = AIRequest(
+            "Prepare catalog", (), (), DataSourceCatalog, "test", "v1", "low"
+        )
+        for schema_failure in (True, False):
+            with self.subTest(schema_failure=schema_failure):
+                calls = []
+
+                async def generate(sent, calls=calls, schema_failure=schema_failure):
+                    calls.append(sent.response_schema.__name__)
+                    if len(calls) == 1:
+                        if schema_failure:
+                            raise malformed.exception
+                        return _agent_result(catalog, "draft")
+                    self.assertEqual(calls[-1], "SourceNameRevision")
+                    self.assertNotIn("order_id", str(sent.messages))
+                    return _agent_result(
+                        sent.response_schema.model_validate(
+                            {
+                                "updates": [
+                                    {
+                                        "source_id": "SRC-001",
+                                        "system_name": "Unknown",
+                                        "gaps": ["Origin unknown"],
+                                    }
+                                ]
+                            }
+                        ),
+                        "patch",
+                    )
+
+                passed = _agent_result(catalog, "pass")
+                with (
+                    patch(
+                        "core.v1.services.data_design.generation.review_artifact",
+                        side_effect=[passed] if schema_failure else [blocked, passed],
+                    ) as review,
+                    patch("core.v1.services.data_design.generation._MAX_ATTEMPTS", 1),
+                ):
+                    result, _ = await DataDesignGenerationService._draft(
+                        SimpleNamespace(generate=generate),
+                        request,
+                        evidence,
+                        SOURCES_SPEC,
+                        set(),
+                        (),
+                        None,
+                        None,
+                    )
+                final = result.output
+                self.assertEqual(calls, ["DataSourceCatalog", "SourceNameRevision"])
+                self.assertEqual(final.sources[0].system_name, "Unknown")
+                self.assertEqual(final.sources[0].fields, source.fields)
+                self.assertEqual(final.sources[0].gaps, ["Origin unknown"])
+                self.assertEqual(final.sources[1], other)
+                self.assertEqual(
+                    final.unresolved_questions, catalog.unresolved_questions
+                )
+                self.assertEqual(review.await_args.args[2], final)
+                self.assertIs(
+                    review.await_args.args[1].response_schema, DataSourceCatalog
+                )
+
     async def test_later_catalog_repair_retains_previous_decision_conflict(self):
         source = draft("current.xlsx", "event_id").sources[0]
         legacy = draft("old.xlsx", "event_id").sources[0]
@@ -169,12 +298,12 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
         )
         with patch(
             "core.v1.services.data_design.generation.review_artifact",
-            side_effect=[error, results[1], results[2]],
+            side_effect=[error, results[2]],
         ) as review:
             result, _ = await DataDesignGenerationService._draft(
                 provider, request, evidence, SOURCES_SPEC, set(), (), None, None
             )
-        self.assertEqual(review.await_count, 3)
+        self.assertEqual(review.await_count, 2)
         self.assertEqual(result.output, corrected)
         last = provider.generate.await_args.args[0].messages
         self.assertIn(decision, last[-1].text)

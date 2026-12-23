@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import delete, select
 
+from core.v1.api.agents.change_request_api import router as question_router
 from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
 from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
@@ -98,6 +99,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         stage="requirements",
         intent=None,
         review_artifact=None,
+        review_kind="requirement_baseline",
     ):
         self.provider = LifecycleProvider(
             [
@@ -128,7 +130,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
                     if thread
                     else {
                         "view_key": (
-                            f"{PROJECT_CONVERSATION_VIEW_KEY}:requirement_baseline"
+                            f"{PROJECT_CONVERSATION_VIEW_KEY}:{review_kind}"
                             if review_artifact
                             else PROJECT_CONVERSATION_VIEW_KEY
                         )
@@ -751,7 +753,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         self.assertEqual(reply.status_code, 403, reply.text)
         self.assertIn("read-only", reply.text)
 
-    async def test_pending_context_is_revised_by_the_same_send(self):
+    async def test_pending_context_revision_runs_after_confirmation(self):
         started = await self._stream({"action": "start_context"})
         question = await self.session.scalar(
             select(Message).where(
@@ -773,7 +775,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         original = self._event_data(answered, "context_package_completed")[
             "context_package_artifact_id"
         ]
-        reply = await self.chat(
+        proposal = await self.chat(
             "Update the Context package to make the scope explicit.",
             stage="context",
             output=GroundedChatOutput(
@@ -785,6 +787,11 @@ class ChatChangesTests(RequirementsLifecycleCase):
                 ),
             ),
         )
+        self.assertIsNone(proposal.change_run_id)
+        self.assertIn("Confirm to draft this version for review.", proposal.body)
+        reply = await self.chat(
+            "do it", stage="context", thread=proposal.conversation_id
+        )
         self.assertIsNotNone(reply.change_run_id, reply.body)
         run = await self.session.get(AgentRun, reply.change_run_id)
         self.assertEqual(run.action, "decide_context_package")
@@ -795,6 +802,56 @@ class ChatChangesTests(RequirementsLifecycleCase):
             "context_package_artifact_id"
         ]
         self.assertNotEqual(revised, original)
+
+    async def test_project_questions_can_open_and_revise_a_pending_context_question(
+        self,
+    ):
+        self.app.include_router(question_router, prefix="/systems")
+        artifact_id = await self.draft_context()
+        url = f"/systems/{self.system.id}/review-questions"
+        before = await self.client.get(url)
+        self.assertEqual(before.status_code, 200, before.text)
+        item = next(
+            group
+            for group in before.json()["groups"]
+            if group["kind"] == "context_package"
+        )
+        note = item["notes"][0]
+        self.assertEqual(item["artifact_id"], str(artifact_id))
+        linked_question = f"{note['label']} · Context review version 1\n{note['text']}"
+        reply = await self.chat(
+            f"{linked_question}\n\nDiscussion:\nApply the saved data rules to consent.",
+            stage="context",
+            intent="answer",
+            review_artifact=artifact_id,
+            review_kind="context_package",
+            output=GroundedChatOutput(
+                answer="The answer changes the current scope.",
+                evidence_basis="conversation",
+                change_intent="apply",
+                stage_change=StageChangeOutput(
+                    kind="context_package",
+                    change="Apply the saved data rules to consent.",
+                ),
+            ),
+        )
+        self.assertTrue(reply.body.startswith("Answer saved."), reply.body)
+        run = await self.session.get(AgentRun, reply.change_run_id)
+        self.assertIsNotNone(run)
+        self.assertEqual(run.action, "decide_context_package")
+        self.assertEqual(run.request_payload["decision"], "request_changes")
+        after = await self.client.get(url)
+        self.assertEqual(after.status_code, 200, after.text)
+        self.assertEqual(
+            after.json()["answers"][0]["body"],
+            f"{linked_question}\n\nResponse:\nApply the saved data rules to consent.",
+        )
+        self.assertIn("revised Context package", after.json()["answers"][0]["outcome"])
+        self.provider = LifecycleProvider([_package_result("revised consent scope")])
+        revised = await self._stream(run.request_payload)
+        current = self._event_data(revised, "context_package_completed")
+        self.assertNotEqual(current["context_package_artifact_id"], str(artifact_id))
+        self.assertIn("waiting_for_approval", revised.text)
 
     async def test_do_it_without_a_proposal_asks_for_target(self):
         reply = await self.chat("Do it.")

@@ -178,7 +178,7 @@ class ArtifactUploadServiceTests(
         version_lock_index = next(
             index
             for index, statement in enumerate(self.executed_sql)
-            if "FROM SYSTEM_VERSIONS" in statement and "FOR UPDATE" in statement
+            if "FROM SYSTEM_VERSIONS" in statement and "FOR NO KEY UPDATE" in statement
         )
         conversation_lock_index = next(
             index

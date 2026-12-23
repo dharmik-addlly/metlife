@@ -109,7 +109,7 @@ class ReviewAnswerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DecisionContextTests(unittest.IsolatedAsyncioTestCase):
-    async def test_preserves_conflicting_answers_and_ignores_non_answers(self):
+    async def test_uses_latest_substantive_answer_and_ignores_non_answers(self):
         session = AsyncMock()
         system_id, version_id = uuid4(), uuid4()
         now = datetime.now(UTC)
@@ -162,13 +162,14 @@ class DecisionContextTests(unittest.IsolatedAsyncioTestCase):
             [(record["question"], record["answer"]) for record in records],
             [
                 (question.upper(), partial_answer),
-                (question, "Twenty-four hours."),
                 ("Which market is in scope?", "Japan"),
             ],
         )
         self.assertIn("ask only for the missing or conflicting detail", message.text)
-        self.assertIn("Which market is in scope?", message.questions_with_replies)
-        self.assertNotIn("Who approves exceptions?", message.questions_with_replies)
+        self.assertCountEqual(
+            message.questions_with_replies,
+            [question.upper(), "Which market is in scope?"],
+        )
 
     async def test_no_extra_message_without_usable_answers(self):
         session = AsyncMock()

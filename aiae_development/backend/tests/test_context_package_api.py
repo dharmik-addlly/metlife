@@ -228,6 +228,29 @@ class ContextPackageTests(
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
 
+    async def test_same_inputs_reuse_draft_in_a_new_run(self):
+        provider = PackageProvider(self.session, self._package_output())
+        generate = provider.generate
+        review_calls = 0
+
+        async def fail_first_review(request):
+            nonlocal review_calls
+            if request.response_schema.__name__ == "ArtifactQualityReview":
+                review_calls += 1
+                if review_calls == 1:
+                    raise ProviderUnavailableError("provider_timeout")
+            return await generate(request)
+
+        with patch.object(provider, "generate", side_effect=fail_first_review):
+            with self.assertRaises(ProviderUnavailableError):
+                await self._generate_package(provider)
+            package = await self._generate_package(provider)
+        self.assertEqual(len(provider.requests), 1)
+        self.assertEqual(review_calls, 2)
+        self.assertEqual(
+            (await self.session.get(Approval, package.approval_id)).status, "pending"
+        )
+
     async def test_package_creates_pending_data_owner_approval(self) -> None:
         provider = PackageProvider(self.session, self._package_output())
         response = await self._generate_package(provider)

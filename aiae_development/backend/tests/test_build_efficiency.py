@@ -896,6 +896,41 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(diagnosis.affected_paths, [protected_path])
         self.assertNotIn("source_requests", diagnosis.model_dump())
 
+    async def test_unknown_failure_gets_one_evidence_checked_reassessment(self):
+        log = "app.py:3: missing required argument"
+        failed = check(passed=False).model_copy(update={"log": log, "test_reports": {}})
+        for quote, expected in ((log, "application"), ("invented error", "unknown")):
+            provider = AsyncMock()
+            provider.generate.side_effect = [
+                _agent_result(
+                    BuildDiagnosis(
+                        category="unknown",
+                        explanation="Unclear cause.",
+                        evidence="Runner failed.",
+                    ),
+                    "first",
+                ),
+                _agent_result(
+                    BuildDiagnosis(
+                        category="application",
+                        explanation="The required argument was omitted.",
+                        evidence=quote,
+                        affected_paths=["app.py"],
+                    ),
+                    "second",
+                ),
+            ]
+            result = await diagnose_failure(
+                provider,
+                initial_request(build_evidence()),
+                project(),
+                failed,
+                verification(),
+            )
+            self.assertEqual(result.category, expected)
+            self.assertEqual(provider.generate.await_count, 2)
+            self.assertTrue(provider.generate.call_args.args[0].recovery)
+
     async def test_reuses_diagnosis_only_for_identical_failure(
         self,
     ):

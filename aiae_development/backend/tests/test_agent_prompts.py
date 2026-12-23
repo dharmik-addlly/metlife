@@ -282,6 +282,17 @@ class AgentPromptTests(unittest.TestCase):
                 ):
                     continue
                 with self.subTest(file=path.relative_to(root), line=node.lineno):
-                    document, name = (ast.literal_eval(arg) for arg in node.args)
+                    document = ast.literal_eval(node.args[0])
+                    name = node.args[1]
+                    names = (
+                        (name.body, name.orelse)
+                        if isinstance(name, ast.IfExp)
+                        else (name,)
+                    )
                     values = {item.arg: item.arg for item in node.keywords}
-                    self.assertTrue(render_prompt(document, name, **values).strip())
+                    for choice in names:
+                        self.assertTrue(
+                            render_prompt(
+                                document, ast.literal_eval(choice), **values
+                            ).strip()
+                        )

@@ -1,5 +1,6 @@
 """Record actual failed and successful requests without claiming business accuracy."""
 
+import asyncio
 import unittest
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -17,9 +18,118 @@ from core.v1.services.telemetry.observations import (
 )
 from tests.agent_stream_results import _agent_result
 from tests.delivery_stage_results import architecture
+from utils.v1.errors import ProviderUnavailableError
 
 
 class ObservationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_shared_limit_shrinks_on_throttle_and_recovers_without_replay(self):
+        from unittest.mock import patch
+
+        from config.v1.metiq_config import gemini_config
+
+        source = AsyncMock()
+        request = AIRequest("call", (), (), ArchitectureDesign, "test", "v1", "low")
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 2):
+            provider = ObservedProvider(source, WorkflowObservations())
+        started = asyncio.Event()
+        release = asyncio.Event()
+        active = peak = 0
+
+        async def call(request):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            if active == 2:
+                started.set()
+            try:
+                await release.wait()
+                if request.system_instruction == "throttle":
+                    raise ProviderUnavailableError("provider_rate_limit")
+                return _agent_result(architecture(), "ok")
+            finally:
+                active -= 1
+
+        source.generate.side_effect = call
+        tasks = [
+            asyncio.create_task(
+                provider.generate(replace(request, system_instruction=text))
+            )
+            for text in ("throttle", "b", "c", "d")
+        ]
+        await asyncio.wait_for(started.wait(), 2)
+        tasks[-1].cancel()
+        release.set()
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        self.assertIsInstance(results[0], ProviderUnavailableError)
+        self.assertIsInstance(results[-1], asyncio.CancelledError)
+        self.assertEqual(peak, 2)
+        self.assertEqual(len(provider.journal.rows), 3)
+        self.assertEqual(provider.journal.rows[-1]["concurrency_limit"], 1)
+        for i in range(5):
+            await provider.generate(replace(request, system_instruction=str(i)))
+        self.assertEqual(provider.journal.rows[-1]["concurrency_limit"], 2)
+        self.assertEqual(source.generate.await_count, 8)
+
+    def test_token_charge_does_not_double_count_cached_input(self):
+        from unittest.mock import patch
+
+        from config.v1.metiq_config import TokenRates, gemini_config
+        from core.v1.services.telemetry.metrics import _token_cost
+
+        usage = dict(
+            input_tokens=100,
+            cached_input_tokens=50,
+            output_tokens=10,
+            requests=1,
+            input_tokens_reports=1,
+            cached_input_tokens_reports=1,
+            output_tokens_reports=1,
+        )
+        with patch.dict(
+            gemini_config.AIAE_TOKEN_RATES_USD_PER_MILLION,
+            {"sample": TokenRates(input=2, cached_input=1, output=5)},
+        ):
+            self.assertAlmostEqual(_token_cost("sample", usage), 0.0002)
+            self.assertIsNone(
+                _token_cost("sample", dict(usage, cached_input_tokens_reports=0))
+            )
+            self.assertIsNone(_token_cost("unpriced", usage))
+
+    def test_repeated_build_inputs_stop_only_the_stalled_task_after_resume(self):
+        history = [{"recovery_scope": "build_agent/TASK-001", "input_hash": "same"}] * 4
+        journal = WorkflowObservations(history)
+        with self.assertRaises(ProviderUnavailableError):
+            journal.admit_request("build_agent/TASK-001", "same", False)
+        journal.admit_request("build_agent/TASK-002", "same", False)
+        journal.admit_request("build_agent/TASK-001", "changed", True)
+
+    async def test_generation_and_review_share_recovery_budget_after_worker_resume(
+        self,
+    ):
+        from unittest.mock import patch
+
+        source = AsyncMock()
+        source.generate.return_value = _agent_result(architecture(), "a")
+        initial = WorkflowObservations()
+        provider = ObservedProvider(source, initial)
+        draft = AIRequest("draft", (), (), ArchitectureDesign, "model", "v1", "low")
+        review = replace(draft, system_instruction="review")
+
+        with patch("core.v1.services.telemetry.observations._STAGE_RECOVERY_LIMIT", 2):
+            await provider.generate(draft)
+            await provider.generate(draft)  # Replayed exact request.
+            resumed = ObservedProvider(source, WorkflowObservations(initial.rows))
+            await resumed.generate(replace(review, recovery=True))
+            with self.assertRaises(ProviderUnavailableError) as stopped:
+                await resumed.generate(replace(draft, recovery=True))
+            self.assertEqual(
+                stopped.exception.error_code, "stage_recovery_budget_exhausted"
+            )
+            self.assertFalse(stopped.exception.retryable_generation)
+            # A separately scoped, unseen first attempt can still proceed.
+            await resumed.generate(replace(draft, system_instruction="different task"))
+        self.assertEqual(source.generate.await_count, 4)
+
     async def test_rejected_text_is_saved_under_the_scoped_evidence_prefix_only(self):
         source = AsyncMock()
         failure = StructuredResponseError(
@@ -82,7 +192,11 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         source = AsyncMock()
         source.generate.side_effect = [
             RuntimeError("not persisted"),
-            replace(_agent_result(architecture(), "a"), cached_input_token_count=7),
+            replace(
+                _agent_result(architecture(), "a"),
+                cached_input_token_count=7,
+                explicit_cache_used=True,
+            ),
         ]
         journal = WorkflowObservations()
         provider = ObservedProvider(source, journal)
@@ -104,6 +218,7 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
             all(r["latency_ms"] >= 0 and r["accuracy"] is None for r in journal.rows)
         )
         self.assertEqual(journal.rows[1]["cached_input_tokens"], 7)
+        self.assertTrue(journal.rows[1]["explicit_cache_used"])
         self.assertNotIn("private prompt", str(journal.rows))
         self.assertNotIn("not persisted", str(journal.rows))
         self.assertEqual(canonical_stage("architecture_agent"), "solution_design")

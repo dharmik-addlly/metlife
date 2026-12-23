@@ -20,7 +20,7 @@ test("saved revision citations open the exact output and revision", () => {
 
 test("the five displayed sections present every requested step in order", () => {
   assert.deepEqual(lifecycleSections.map(({ label, steps }) => [label, ...steps.map((step) => step.label)]), [
-    ["Requirements", "Inputs", "Clarification questions", "Context review", "Business requirements"],
+    ["Requirements", "Clarification questions", "Context review", "Business requirements"],
     ["Design", "Data sources", "Field mapping", "Data flow", "ER diagram", "Architecture"],
     ["Validation", "Test cases", "Interactive prototype", "Synthetic test data"],
     ["Build", "Implementation plan", "Code build"],
@@ -28,15 +28,14 @@ test("the five displayed sections present every requested step in order", () => 
   ]);
 });
 
-test("new projects open Inputs, and usable documents unlock clarification only", () => {
-  assert.equal(nextConversationStep({ current_stage: "intake", artifacts: {}, runs: [] }, "context").path, "context/inputs");
-  assert.deepEqual(project()[0].steps.map((step) => step.open), [true, false, false, false]);
-  assert.deepEqual(project({ intakeReady: true })[0].steps.map((step) => step.open), [true, true, false, false]);
-  assert.equal(project({ intakeReady: true })[0].percent, 25);
+test("new projects open Clarification without an Inputs screen", () => {
+  assert.equal(nextConversationStep({ current_stage: "intake", artifacts: {}, runs: [] }, "context").path, "context/clarification");
+  assert.deepEqual(project()[0].steps.map((step) => step.open), [true, false, false]);
+  assert.deepEqual(project({ intakeReady: true })[0].steps.map((step) => step.open), [true, false, false]);
   const saved = project({ route: "context/understanding", analysisStarted: true,
     state: { current_stage: "context", artifacts: { context_package: { approvals: [] } }, runs: [] } });
-  assert.equal(saved[0].steps[2].current, true);
-  assert.equal(saved[0].steps[2].href, "context/package");
+  assert.equal(saved[0].steps[1].current, true);
+  assert.equal(saved[0].steps[1].href, "context/package");
 });
 
 test("clarification stays open until the worker starts drafting Context", () => {
@@ -44,8 +43,8 @@ test("clarification stays open until the worker starts drafting Context", () => 
     { action: "submit_answers", status: "running", current_stage: "clarification" },
   ] };
   const steps = project({ state: followUp, analysisStarted: true, route: "context/clarification" })[0].steps;
-  assert.equal(steps[1].open, true);
-  assert.equal(steps[2].open, false);
+  assert.equal(steps[0].open, true);
+  assert.equal(steps[1].open, false);
   assert.equal(nextConversationStep(followUp, "context").path, "context/clarification");
 
   for (const run of [
@@ -54,9 +53,9 @@ test("clarification stays open until the worker starts drafting Context", () => 
   ]) {
     const state = { current_stage: "context", artifacts: {}, runs: [run] };
     const steps = project({ state, analysisStarted: true, route: "context/clarification" })[0].steps;
-    assert.equal(steps[2].open, true);
-    assert.equal(steps[2].done, false);
-    assert.equal(steps[3].open, false);
+    assert.equal(steps[1].open, true);
+    assert.equal(steps[1].done, false);
+    assert.equal(steps[2].open, false);
     assert.equal(nextConversationStep(state, "context").path, "context/package");
   }
 });
@@ -64,7 +63,7 @@ test("clarification stays open until the worker starts drafting Context", () => 
 test("generating questions or waiting for answers keeps the user in Clarification", () => {
   for (const status of ["running", "waiting_human"]) {
     const state = { current_stage: "context", artifacts: {}, runs: [{ action: "start_context", status, current_stage: "clarification" }] };
-    assert.equal(project({ state, analysisStarted: true })[0].steps[2].open, false);
+    assert.equal(project({ state, analysisStarted: true })[0].steps[1].open, false);
     assert.equal(nextConversationStep(state, "context").path, "context/clarification");
   }
 });

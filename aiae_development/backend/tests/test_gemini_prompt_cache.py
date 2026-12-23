@@ -2,6 +2,7 @@
 
 import asyncio
 import unittest
+from collections import OrderedDict
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -77,6 +78,94 @@ class GeminiPromptCacheTests(unittest.IsolatedAsyncioTestCase):
         await cache.close(client)
         cache_api.delete.assert_awaited_once_with(name="cache/owned")
 
+    async def test_worker_reuse_is_bound_to_scope_and_provider_expiry(self):
+        client = SimpleNamespace(aio=SimpleNamespace(caches=caches()))
+        request = fixtures.GeminiProviderTests.request()
+        contents = GeminiAIProvider._build_contents(request)
+        handles = OrderedDict()
+        first = GeminiPromptCache()
+        first.bind(handles, "project1/version1/user1")
+        await first.get(client, request, contents)
+        await first.get(client, request, contents)
+        await first.close(client)
+        client.aio.caches.delete.assert_not_awaited()
+        for scope in (
+            "project2/version1/user1",
+            "project1/version2/user1",
+            "project1/version1/user2",
+        ):
+            other = GeminiPromptCache()
+            other.bind(handles, scope)
+            self.assertEqual(await other.get(client, request, contents), (None, 2))
+        resumed = GeminiPromptCache()
+        resumed.bind(handles, "project1/version1/user1")
+        self.assertEqual(
+            await resumed.get(client, request, contents), ("cache/owned", 2)
+        )
+        key = next(iter(handles))
+        handles[key] = ("cache/owned", datetime.now(UTC) - timedelta(seconds=1))
+        self.assertEqual(await resumed.get(client, request, contents), (None, 2))
+        self.assertFalse(handles)
+        self.assertEqual(
+            await resumed.get(client, request, contents), ("cache/owned", 2)
+        )
+        resumed.invalidate("cache/owned")
+        self.assertFalse(handles)
+        self.assertEqual(await resumed.get(client, request, contents), (None, 2))
+
+    async def test_expired_shared_handle_is_not_reused_by_its_creator(self):
+        client = SimpleNamespace(aio=SimpleNamespace(caches=caches()))
+        request = fixtures.GeminiProviderTests.request()
+        contents = GeminiAIProvider._build_contents(request)
+        handles = OrderedDict()
+        cache = GeminiPromptCache()
+        cache.bind(handles, "project/version/user")
+        await cache.get(client, request, contents)
+        await cache.get(client, request, contents)
+        key = next(iter(handles))
+        handles[key] = ("cache/owned", datetime.now(UTC) - timedelta(seconds=1))
+        client.aio.caches.create.return_value = SimpleNamespace(name="cache/new")
+        self.assertEqual(await cache.get(client, request, contents), ("cache/new", 2))
+
+    async def test_variable_slice_stays_outside_the_shared_evidence(self):
+        models = fixtures.FakeModels(
+            response=fixtures.FakeResponse(
+                parsed=GroundedChatOutput(
+                    answer="Documented", evidence_basis="documents"
+                )
+            )
+        )
+        client = fixtures.FakeClient(models)
+        client.aio.caches = caches()
+        provider = GeminiAIProvider(
+            GeminiConfig(_env_file=None),
+            client_factory=fixtures.FakeClientFactory(client),
+        )
+        request = fixtures.GeminiProviderTests.request()
+        for part in ("first", "second", "third"):
+            batch = replace(request.sources[0], content=part, cacheable=False)
+            current = replace(request, sources=(*request.sources, batch))
+            result = await provider.generate(current)
+            self.assertEqual(result.explicit_cache_used, part != "first")
+            call = models.calls[-1]
+            self.assertEqual(call.contents[-2].parts[-1].text, part)
+            if part != "first":
+                self.assertEqual(call.config.cached_content, "cache/owned")
+                self.assertEqual(len(call.contents), 2)
+        self.assertEqual(client.aio.caches.create.call_count, 1)
+        await provider.aclose()
+
+    def test_json_layout_does_not_change_values(self):
+        source = replace(
+            fixtures.GeminiProviderTests.request().sources[0],
+            media_type="application/json",
+            content='{\n  "name": " a  b ",\n  "id": 1.000000000000000001\n}',
+        )
+        self.assertEqual(
+            GeminiAIProvider._source_content(source).parts[-1].text,
+            '{"name": " a  b ","id": 1.000000000000000001}',
+        )
+
     async def test_unavailable_cache_does_not_repeat_failed_creation(self):
         cache_api = caches()
         cache_api.create.side_effect = RuntimeError("Cache unavailable")
@@ -116,9 +205,9 @@ class GeminiPromptCacheTests(unittest.IsolatedAsyncioTestCase):
         )
         request = fixtures.GeminiProviderTests.request()
         for _ in range(3):
-            self.assertEqual(
-                (await provider.generate(request)).output.answer, "Documented"
-            )
+            result = await provider.generate(request)
+            self.assertEqual(result.output.answer, "Documented")
+            self.assertFalse(result.explicit_cache_used)
         self.assertEqual(client.aio.caches.create.call_count, 1)
         self.assertTrue(all(len(call.contents) == 3 for call in models.calls))
         self.assertTrue(all(call.config.system_instruction for call in models.calls))
