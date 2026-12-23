@@ -11,7 +11,13 @@ from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
-from core.v1.services.build.coding_agent import code_with_tools, coding_progress
+from core.v1.services.build.coding_agent import (
+    _coding_request,
+    _recent_tool_results,
+    _repeated_batch,
+    code_with_tools,
+    coding_progress,
+)
 from core.v1.services.build.coding_contracts import (
     CodingObservation,
     CodingSession,
@@ -30,7 +36,7 @@ from core.v1.services.build.coding_tools import (
 )
 from core.v1.services.build.editing import FileEdit, ProjectRepair
 from core.v1.services.build.runtime_selection import initial_request
-from core.v1.services.build.schemas import ProjectFile
+from core.v1.services.build.schemas import ProjectFile, TaskKnowledge
 from core.v1.services.build.validation import files_hash
 from model.api.v1.build_runtime import RuntimeCommand
 from tests.agent_stream_results import LifecycleProvider, _agent_result
@@ -41,6 +47,25 @@ from utils.v1.errors import ConflictError
 
 
 class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
+    def test_activity_reports_recorded_actions_without_source_or_provider_text(self):
+        from core.v1.services.build.coding_agent import coding_activity
+
+        for observed, expected in [
+            ({"reads": [{"text": "private"}]}, "Inspecting application files"),
+            ({"patch": "saved"}, "Saved application changes"),
+            (
+                {"patch": "saved", "execution": {"exit_code": 1, "output": "private"}},
+                "Developer checks failed",
+            ),
+            ({"execution": {"exit_code": 0}}, "Selected developer checks passed"),
+            ({"tool_error": "private"}, "Correcting a rejected action"),
+            ({"already_visible": ["private"]}, "Reusing inspected source"),
+        ]:
+            message = coding_activity(
+                {"sequence": 3, "observations_json": json.dumps(observed)}
+            )
+            self.assertEqual(message, expected + " · Step 4")
+
     def test_changing_files_or_error_codes_cannot_mask_a_stalled_repair(self):
         observations = [
             CodingObservation(
@@ -75,6 +100,32 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertTrue(all(coding_progress(CodingSession(observations=observations))))
 
+    def test_mixed_tool_results_keep_one_read_per_snapshot_and_all_outcomes(self):
+        page = {"path": "application.py", "text": "business rule " * 100}
+        session = CodingSession(
+            observations=[
+                CodingObservation(
+                    sequence=i,
+                    source_sha256=source,
+                    decision="continue",
+                    latency_ms=1,
+                    observations_json=json.dumps(
+                        {"reads": [page], "tool_error": f"error {i}"}
+                    ),
+                )
+                for i, source in enumerate(("a", "b", "b"))
+            ]
+        )
+        original = session.model_dump_json()
+        rows = [item["observations"] for item in _recent_tool_results(session)]
+        self.assertEqual(
+            [r["tool_error"] for r in rows], ["error 0", "error 1", "error 2"]
+        )
+        self.assertEqual(rows[0]["reads"], [page])
+        self.assertEqual(rows[1]["reads"], [{"same_read_as_sequence": 2, "index": 0}])
+        self.assertEqual(rows[2]["reads"], [page])
+        self.assertEqual(session.model_dump_json(), original)
+
     def test_distinct_evidence_pages_count_as_discovery_but_repeats_do_not(self):
         page = {
             "artifact_id": "flow",
@@ -98,6 +149,147 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             coding_progress(CodingSession(observations=observations)),
             [True, False, True],
         )
+
+    def test_cropped_batch_has_a_complete_line_cursor(self):
+        body = "\n".join(f"{i}: " + "x" * 86 for i in range(1, 101))
+        pages = [
+            dict(path=f"{i}.ts", text=body, start_line=1, total_lines=100)
+            for i in range(8)
+        ]
+        result = json.loads(tool_context(json.dumps({"reads": pages})))
+        for read in result["reads"]:
+            self.assertEqual(
+                read["text"],
+                "\n".join(body.splitlines()[: read["next_start_line"] - 1]),
+            )
+            self.assertTrue(read["truncated"])
+
+    async def test_read_batches_only_request_unseen_current_pages(self):
+        first, second = self.source.files[:2]
+        read = SourceRead(path=first.path)
+        other = SourceRead(path=second.path)
+        _, provider, _ = await self.run_agent(
+            [
+                self.turn(reads=[read]),
+                self.turn(reads=[read, other]),
+                self.turn(commands=self.indices).model_copy(
+                    update={"decision": "finish"}
+                ),
+            ]
+        )
+        recent = json.loads(provider.requests[2].messages[-1].text)[
+            "recent_tool_results"
+        ]
+        self.assertEqual(
+            [r["path"] for item in recent for r in item["observations"]["reads"]],
+            [first.path, second.path],
+        )
+        self.assertEqual(recent[-1]["observations"]["already_visible"], [first.path])
+
+    def test_repeated_inspection_with_one_new_file_and_snapshot_change(self):
+        pages = [dict(path=str(i), start_line=1, text="known") for i in range(6)]
+        prior = (
+            {
+                "source_sha256": "before",
+                "observations_json": json.dumps({"reads": pages[:5]}),
+            },
+        )
+        fresh = {"reads": pages}
+        self.assertTrue(_repeated_batch("before", fresh, prior, CodingSession()))
+        self.assertFalse(_repeated_batch("after", fresh, prior, CodingSession()))
+        self.assertFalse(
+            _repeated_batch("before", {"reads": pages[-2:]}, prior, CodingSession())
+        )
+        self.assertEqual(fresh["reads"], pages)
+
+    def test_unchanged_file_read_survives_other_file_edits(self):
+        page = read_source(self.source, SourceRead(path="app.py"))
+        prior = (
+            {
+                "source_sha256": "before",
+                "observations_json": json.dumps({"reads": [page]}),
+            },
+        )
+        self.assertTrue(
+            _repeated_batch("after", {"reads": [page]}, prior, CodingSession())
+        )
+        changed = dict(page, sha256="f" * 64)
+        self.assertFalse(
+            _repeated_batch("after", {"reads": [changed]}, prior, CodingSession())
+        )
+
+    def test_reuse_only_complete_visible_lines_with_identical_file_bytes(self):
+        from core.v1.services.build.coding_agent import _read_batch
+
+        page = read_source(self.source, SourceRead(path="app.py", line_count=3))
+        recent = [{"source_sha256": "older", "observations": {"reads": [page]}}]
+        read = SourceRead(path="app.py", start_line=2, line_count=2)
+        result = {}
+        _read_batch(self.source, [read, SourceRead(path="app.py")], recent, result)
+        self.assertEqual(result.get("already_visible"), ["app.py"])
+        self.assertEqual(len(result["reads"]), 1)
+        page["partial_line"] = True
+        _read_batch(self.source, [read], recent, result := {})
+        self.assertEqual(len(result["reads"]), 1)
+        page.pop("partial_line")
+        self.source.files[0].content += "# changed"
+        _read_batch(self.source, [read], recent, result := {})
+        self.assertEqual(len(result["reads"]), 1)
+
+    async def test_scoped_repair_yields_to_checks_even_after_repeated_edits(self):
+        from core.v1.services.build.coding_agent import CodingStalled
+
+        turns = [
+            self.turn(
+                patch=ProjectRepair(
+                    edits=[
+                        FileEdit(
+                            path="app.py", old_text=f"{i} OK", new_text=f"{i + 1} OK"
+                        )
+                    ]
+                )
+            )
+            for i in range(200, 203)
+        ]
+        with self.assertRaisesRegex(CodingStalled, "repair budget"):
+            await self.run_agent(turns, repair_turn_limit=2)
+        self.assertIn("202 OK", self.commits[-1][0].files[0].content)
+
+    def test_inspection_budget_survives_interleaved_commands(self):
+        from core.v1.services.build.coding_agent import inspection_streak
+
+        session = CodingSession()
+        for item in [
+            {"reads": [{"path": "app.py"}]},
+            {"execution": {"exit_code": 0}},
+            {"reads": [{"path": "app.py"}]},
+        ]:
+            session.observations.append(
+                CodingObservation(
+                    sequence=len(session.observations),
+                    decision="continue",
+                    latency_ms=1,
+                    source_sha256="saved",
+                    observations_json=json.dumps(item),
+                )
+            )
+        self.assertEqual(inspection_streak(session, "saved"), 2)
+        self.assertEqual(inspection_streak(session, "changed"), 0)
+
+    async def test_repeated_batch_across_attempts_switches_to_repair(self):
+        read = SourceRead(path=self.source.files[0].path)
+        observed = json.dumps({"reads": [read_source(self.source, read)]})
+        prior = [
+            {
+                "source_sha256": files_hash(self.source.files),
+                "observations_json": observed,
+            }
+        ] * 3
+        with self.assertRaisesRegex(ConflictError, "repeated source"):
+            await self.run_agent(
+                [self.turn(reads=[read])] * 3, prior_observations=prior
+            )
+        self.assertLessEqual(len(self.commits), 2)
 
     def test_large_tool_context_is_explicitly_cropped_without_losing_status(self):
         data = {
@@ -297,6 +489,38 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.commits[-1][0], self.source)
         self.assertEqual(self.commits[-1][1]["sequence"], 3)
 
+    def test_scoped_coding_keeps_stack_and_can_fetch_full_views(self):
+        architecture = {
+            "technology_stack": ["React"],
+            "views": [{"title": "flow" * 1400}],
+        }
+        scope = replace(
+            self.request.sources[0],
+            artifact_id=uuid4(),
+            category="build_task_scope",
+            content=json.dumps({"active_test_ids": ["TC-001"]}),
+        )
+        original = replace(
+            self.request,
+            sources=tuple(
+                replace(s, content=json.dumps(architecture))
+                if s.category == "architecture_design"
+                else s
+                for s in self.request.sources
+            )
+            + (scope,),
+        )
+        evidence = {}
+        scoped = _coding_request(original, evidence)
+        source = next(s for s in scoped.sources if s.category == "architecture_design")
+        inline = json.loads(source.content)
+        self.assertEqual(inline["technology_stack"], ["React"])
+        self.assertNotIn("views", inline)
+        page = read_evidence(
+            evidence, EvidenceRead(artifact_id=str(source.artifact_id), section="views")
+        )
+        self.assertEqual(json.loads(page["text"]), architecture["views"])
+
     async def test_coder_context_compacts_evidence_and_tool_results(self):
         source = self.request.sources[0]
         approved = {
@@ -324,9 +548,51 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         first = self.saved["observations"][0]
         context = json.loads(provider.requests[1].messages[-1].text)
         item = context["recent_tool_results"][0]
+        self.assertEqual(context["source_sha256"], files_hash(value.files))
+        self.assertEqual(
+            context["inventory"],
+            {f.path: len(f.content.splitlines()) for f in value.files},
+        )
         self.assertEqual(item["observations"], json.loads(first["observations_json"]))
         self.assertNotIn("model_latency_ms", item)
         self.assertEqual(context["successful_developer_commands"], self.indices)
+
+    async def test_large_inventory_keeps_a_stable_base_and_only_sends_deltas(self):
+        files = [
+            ProjectFile(path=f"backend/services/feature/section_{i}.py", content="pass")
+            for i in range(85)
+        ]
+        self.source.files.extend(files)
+        updated = self.source.model_copy(deep=True)
+        updated.files.pop()
+        updated.files[-1].content = "x = 1\ny = 2\n"
+        updated.files.append(ProjectFile(path="new.txt", content=""))
+        _, provider, _ = await self.run_agent(
+            [
+                self.turn(commands=self.indices),
+                self.turn().model_copy(update={"decision": "finish"}),
+            ],
+            normalize=AsyncMock(return_value=updated),
+        )
+        first, second = provider.requests
+        self.assertEqual(first.sources, second.sources)
+        base = next(s for s in second.sources if s.category == "coding_inventory")
+        self.assertTrue(base.cacheable)
+        self.assertLess(len(base.content), sum(len(f.path) for f in files))
+        current = {
+            f"{d}/{name}" if d else name: n
+            for d, items in json.loads(base.content).items()
+            for name, n in items.items()
+        }
+        delta = json.loads(second.messages[-1].text)["inventory"]
+        self.assertEqual(delta["remove"], [files[-1].path])
+        self.assertEqual(delta["upsert"], {files[-2].path: 2, "new.txt": 0})
+        for path in delta["remove"]:
+            del current[path]
+        current.update(delta["upsert"])
+        self.assertEqual(
+            current, {f.path: len(f.content.splitlines()) for f in updated.files}
+        )
 
     async def test_coder_requests_only_the_relevant_section_of_large_evidence(self):
         source = replace(
@@ -563,6 +829,47 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("# inspected change", value.files[0].content)
         self.assertEqual(workspace.execute.await_count, 1)
 
+    async def test_plan_uses_tool_results_and_replans_without_an_extra_call(self):
+        path = self.source.files[0].path
+        text = self.source.files[0].content
+        read = dict(objective="Find application entry", action="inspect", paths=[path])
+        patch = dict(objective="Update application", action="edit", paths=[path])
+        tests = dict(objective="Check changes", action="check", commands=self.indices)
+        turns = [
+            self.turn(plan=[read, patch], reads=[SourceRead(path=path)]),
+            self.turn(
+                plan=[patch, tests],
+                patch=ProjectRepair(
+                    edits=[
+                        FileEdit(path=path, old_text=text, new_text=text + "# update\n")
+                    ]
+                ),
+            ),
+            self.turn(
+                commands=self.indices, handoff="Use the application entry point."
+            ).model_copy(update={"decision": "finish"}),
+        ]
+        task = self.source.tasks[0]
+        note = TaskKnowledge(
+            task_id=task.task_id,
+            summary="Use the existing application entry.",
+            paths=task.paths,
+            source_sha256=files_hash(
+                [f for f in self.source.files if f.path in task.paths]
+            ),
+        )
+        _, provider, _ = await self.run_agent(turns, project_memory=[note])
+        self.assertEqual(len(provider.requests), 3)
+        second, third = [json.loads(r.messages[-1].text) for r in provider.requests[1:]]
+        self.assertEqual(second["project_memory"][0]["summary"], note.summary)
+        self.assertNotIn("project_memory", third)
+        self.assertEqual([item["observed"] for item in second["plan"]], [True, False])
+        self.assertEqual([item["action"] for item in third["plan"]], ["edit", "check"])
+        self.assertEqual([item["observed"] for item in third["plan"]], [True, False])
+        resumed = CodingSession.model_validate(self.saved)
+        self.assertEqual([step.action for step in resumed.plan], ["edit", "check"])
+        self.assertIn("handoff", json.loads(resumed.observations[-1].observations_json))
+
     async def test_read_search_patch_and_check_share_the_current_source(self):
         path = self.source.files[0].path
         old = self.source.files[0].content
@@ -779,8 +1086,16 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             await self.run_agent([self.turn(), self.turn(), self.turn()])
 
     async def test_unchanged_inspections_stop_before_another_model_request(self):
+        # Read distinct valid ranges so deduplication does not fire first.
+        self.source.files[0].content += "# code\n" * 14
         turns = [
-            self.turn(reads=[SourceRead(path=self.source.files[0].path, start_line=n)])
+            self.turn(
+                reads=[
+                    SourceRead(
+                        path=self.source.files[0].path, start_line=n, line_count=1
+                    )
+                ]
+            )
             for n in range(1, 14)
         ] + [self.turn(commands=self.indices).model_copy(update={"decision": "finish"})]
         provider = LifecycleProvider([_agent_result(turn, "tool") for turn in turns])
@@ -867,6 +1182,65 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ConflictError, "repeated static check failures"):
             await self.run_agent([check, inspect] * 5)
         self.assertEqual(count, 3)
+
+    async def test_route_edit_runs_provisioned_frontend_typecheck_first(self):
+        self.profile.commands.append(
+            RuntimeCommand(
+                stage="typecheck",
+                cwd="frontend",
+                argv=["node", "node_modules/typescript/bin/tsc"],
+            )
+        )
+        self.indices = [
+            i
+            for i, c in enumerate(self.profile.commands)
+            if c.stage not in {"install", "setup", "acceptance"}
+        ]
+        ts = next(
+            i
+            for i, c in enumerate(self.profile.commands)
+            if c.stage == "typecheck" and c.cwd == "frontend"
+        )
+        path = "frontend/src/App.tsx"
+        self.source.files.append(ProjectFile(path=path, content='navigate("/login");'))
+        edit = FileEdit(
+            path=path, old_text='navigate("/login");', new_text='navigate("/tasks");'
+        )
+        _, _, workspace = await self.run_agent(
+            [
+                self.turn(patch=ProjectRepair(edits=[edit])),
+                self.turn(commands=self.indices).model_copy(
+                    update={"decision": "finish"}
+                ),
+            ]
+        )
+        self.assertEqual(
+            [c.args[1] for c in workspace.execute.await_args_list], [[ts], self.indices]
+        )
+
+    async def test_reuses_verified_batch_after_another_independent_pass(self):
+        turns = [
+            self.turn(commands=[self.index]),
+            self.turn(commands=self.indices),
+            self.turn(commands=[self.index]),
+            self.turn().model_copy(update={"decision": "finish"}),
+        ]
+        _, _, workspace = await self.run_agent(turns)
+        self.assertEqual(workspace.execute.await_count, 2)
+        reused = json.loads(self.saved["observations"][2]["observations_json"])
+        self.assertEqual(reused["previous_passing_check"], 0)
+
+    async def test_ordinary_coding_reuses_only_live_passes_before_finish(self):
+        turns = [
+            self.turn(commands=self.indices),
+            self.turn(reads=[SourceRead(path=self.source.files[0].path)]),
+            self.turn(commands=self.indices),
+            self.turn(commands=self.indices).model_copy(update={"decision": "finish"}),
+        ]
+        _, _, workspace = await self.run_agent(turns)
+        self.assertEqual(workspace.execute.await_count, 2)
+        observed = json.loads(self.saved["observations"][2]["observations_json"])
+        self.assertEqual(observed["previous_passing_check"], 0)
 
     async def test_edit_recovery_reuses_the_last_passing_batch_after_inspection(self):
         turns = [

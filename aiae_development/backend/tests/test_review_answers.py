@@ -7,11 +7,36 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from core.v1.services.conversation.review_questions import saved_questions
 from core.v1.services.lifecycle import decision_context, review_answers
 from utils.v1.errors import NotFoundError
 
 
 class ReviewAnswerTests(unittest.IsolatedAsyncioTestCase):
+    def test_document_signoff_is_not_an_open_application_decision(self):
+        status = (
+            "Has the draft Todo_Application_BRD.docx received formal approval "
+            "(name, date, and signature) from both the Business Owner and the "
+            "Project Representative?"
+        )
+        decisions = [
+            "Who approves a task deletion?",
+            "Should the app block publishing until the BRD is signed?",
+            "Has the BRD been approved, and which fields must be stored?",
+        ]
+        raw = json.dumps({"unresolved_questions": [status, *decisions]}).encode()
+        for kind in ("data_source_catalog", "data_mapping_feasibility"):
+            notes = saved_questions(kind, 2, raw)
+            self.assertEqual([note.text for note in notes], decisions)
+            self.assertEqual(notes[0].label, "Question 2")
+        md = (
+            "## Open questions\n- Formal approval (name, date, and signature) of "
+            "the draft Business Requirements Document from both the Business Owner "
+            "and the Project Representative is required to confirm agreement with "
+            "the scope, capabilities, rules, and acceptance criteria."
+        )
+        self.assertEqual(saved_questions("requirement_baseline", 1, md.encode()), ())
+
     async def asyncSetUp(self):
         self.system_id = uuid4()
         self.artifact_id = uuid4()

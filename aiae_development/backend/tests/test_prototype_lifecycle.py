@@ -131,9 +131,9 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
         )
         self.assertTrue(
             any(
-                source.category == "prior_html_prototype"
+                "Current plan:" in message.text and "Contact review" in message.text
                 for request in self.provider.requests
-                for source in request.sources
+                for message in request.messages
             )
         )
         stale = await self._stream(

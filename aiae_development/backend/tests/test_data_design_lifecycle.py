@@ -2214,6 +2214,9 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         await self.session.commit()
         invalid_model = model_result()
         invalid_model.output.entities[0].entity_id = "ENT-999"
+        draft_cases = test_cases_result()
+        draft_cases.output.cases[0].business_uat = None
+        corrected_case = test_cases_result().output.cases[0]
         self.provider = LifecycleProvider(
             [
                 data_sources_result(),
@@ -2229,7 +2232,8 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                     "r",
                 ),
                 _agent_result(azure_architecture(), "a"),
-                test_cases_result(),
+                draft_cases,
+                _agent_result(TestCaseBaselineOutput(cases=[corrected_case]), "r"),
             ]
         )
         started = await self.client.post(
@@ -2353,17 +2357,30 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         )
         self.assertNotIn("workflow_failed", response.text, response.text)
         invalid_review = True
-        with patch.object(
-            self.provider, "generate", side_effect=generate_with_review_retry
-        ) as generate:
+        with (
+            patch.object(
+                self.provider, "generate", side_effect=generate_with_review_retry
+            ) as generate,
+            self.assertNoLogs(
+                "core.v1.services.requirements.generation_service", level="WARNING"
+            ),
+        ):
             cases = await self.client.post(
                 f"/systems/{self.system.id}/agent-stream",
                 json={"action": "start_test_cases"},
             )
-        draft, first_review, second_review = (
+        # Repair incomplete instructions before the first baseline review.
+        draft, correction, first_review, second_review = (
             call.args[0] for call in generate.call_args_list
         )
         self.assertIs(draft.response_schema, TestCaseBaselineOutput)
+        self.assertIn("Supply a business_uat view", correction.messages[-1].text)
+        self.assertIn("TC-001", correction.messages[-1].text)
+        self.assertNotIn("TC-002", correction.messages[-1].text)
+        self.assertEqual(
+            [source.category for source in correction.sources], ["requirement_baseline"]
+        )
+        self.assertIn("TC-002", first_review.sources[-1].content)
         self.assertIs(first_review.response_schema, ArtifactQualityReview)
         self.assertIn("standalone mandatory cases", draft.system_instruction)
         self.assertIn("all are distinct", draft.system_instruction)
@@ -2407,9 +2424,11 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             self.assertIn("data_source_catalog", categories)
             self.assertIn("context_package", categories)
             self.assertIn("requirement_baseline", categories)
-        test_categories = {
-            source.category for source in self.provider.requests[-1].sources
-        }
+        test_categories = {source.category for source in draft.sources}
+        self.assertEqual(
+            {source.category for source in second_review.sources},
+            test_categories | {"candidate_contract", "candidate_for_review"},
+        )
         self.assertEqual(
             test_categories,
             {

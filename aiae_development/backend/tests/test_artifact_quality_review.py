@@ -19,6 +19,8 @@ from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
     QualityReviewError,
     ReviewFinding,
+    _html_citation_context,
+    _preflight_coverage,
     review_artifact,
     source_need_inventory,
 )
@@ -28,6 +30,7 @@ from core.v1.services.agents.runtime.schemas import (
     ContextPackageStatementOutput,
     GroundedChatOutput,
 )
+from core.v1.services.prototype.schemas import PrototypeApplication
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import requirements_result
 from tests.agent_stream_results import test_cases_result as case_fixture
@@ -37,6 +40,209 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_partial_mapping_review_preserves_pointers_and_rejects_hidden_quotes(
+        self,
+    ):
+        draft = mapping_result().output
+        draft.mappings.append(
+            draft.mappings[0].model_copy(
+                update={
+                    "mapping_id": "MAP-002",
+                    "transformation": "Keep the original reference.",
+                }
+            )
+        )
+        provider = AsyncMock()
+
+        async def check(index):
+            provider.generate.return_value = self._review_result(
+                [
+                    self._coverage(
+                        "REQ-001",
+                        f"/mappings/{index}/transformation",
+                        draft.mappings[index].transformation,
+                    )
+                ]
+            )
+            await review_artifact(
+                provider,
+                self._review_request(draft),
+                draft,
+                review_rows={"mappings": {1}},
+                thinking_level="medium",
+                required_coverage_ids={"REQ-001"},
+                require_candidate_quotes=True,
+                retry_invalid_response=False,
+            )
+
+        await check(1)
+        sent = provider.generate.await_args.args[0]
+        self.assertEqual(sent.thinking_level, "medium")
+        self.assertEqual(
+            json.loads(sent.sources[-1].content)["mappings"],
+            [None, draft.mappings[1].model_dump(mode="json")],
+        )
+        self.assertIsNotNone(draft.mappings[0])
+        with self.assertRaises(InvalidReviewResponseError):
+            await check(0)
+
+    def test_overlapping_html_citations_share_one_exact_excerpt(self):
+        first, second = (
+            "first unique button identifier",
+            "second unique button identifier",
+        )
+        html = "-" * 3000 + first + second + "-" * 3000
+        rows = self._review_result(
+            [
+                self._coverage("REQ-001", "/html", second),
+                self._coverage("REQ-002", "/html", first),
+            ]
+        ).output.coverage
+        excerpt = _html_citation_context(html, rows)
+        self.assertIn(first + second, excerpt)
+        self.assertEqual(excerpt.count(first), 1)
+        self.assertLess(len(excerpt), len(html))
+        self.assertEqual(_html_citation_context(html + first, rows), html + first)
+
+    async def test_prototype_pointer_resumes_locally_and_preserves_business_gaps(self):
+        quote = "function hasPerm(p) {" + "/* check */" * 19 + "return user.has(p);}"
+        app = PrototypeApplication(html=f"<script>{quote}</script>")
+        row = self._coverage("REQ-001", "json_pointer:/html", quote)
+        provider = AsyncMock()
+        provider.generate.return_value = self._review_result(
+            [
+                row,
+                self._coverage(
+                    "REQ-003",
+                    "Sign-in button and hasPerm in /html",
+                    quote,
+                ),
+                self._coverage(
+                    "REQ-004",
+                    "https://example.invalid/candidate-for-review.json#/html",
+                    quote,
+                ),
+                self._coverage("REQ-005", r"\/html", quote),
+                self._coverage("REQ-006", "html#hasPerm", quote),
+                self._coverage("REQ-007", r"\\/html", quote),
+            ]
+        )
+        storage = MemoryArtifactStorage()
+        options = dict(
+            require_candidate_quotes=True,
+            resume_coverage=True,
+            storage=storage,
+            required_coverage_ids={"REQ-001"},
+        )
+        request = self._review_request(app)
+        result = await review_artifact(provider, request, app, **options)
+        self.assertEqual(
+            [row.candidate_location for row in result.output.coverage], ["/html"] * 6
+        )
+        provider.generate.assert_awaited_once()
+
+        key, _ = storage.values.popitem()
+        saved = provider.generate.return_value.output.model_dump()
+        saved["coverage"].append(
+            dict(
+                evidence="REQ-002",
+                candidate_location="/html",
+                status="missing",
+                explanation="Missing permission check on manual release.",
+            )
+        )
+        storage.values[key + ".pending"] = json.dumps(
+            dict(review=saved, failed_indices=[0, 2, 3, 4, 5], missing_ids=[])
+        ).encode()
+        provider.reset_mock()
+        with self.assertRaises(QualityReviewError) as caught:
+            await review_artifact(provider, request, app, **options)
+        provider.generate.assert_not_awaited()
+        self.assertIn("Missing permission check", caught.exception.detail)
+        self.assertNotIn(key + ".pending", storage.values)
+
+    async def test_prototype_quote_repair_uses_local_html_and_stops_on_no_progress(
+        self,
+    ):
+        anchor = 'document.getElementById("review-save-btn")'
+        app = PrototypeApplication(
+            html="unrelated markup" * 1500 + anchor + ".disabled = true;"
+        )
+        request = replace(
+            self._review_request(app),
+            sources=(
+                AISource(
+                    uuid4(), "rules", "requirement_baseline", "text/plain", "Full brief"
+                ),
+            ),
+        )
+        row = self._coverage(
+            "REQ-001",
+            "https://example.invalid/candidate-for-review.json#/html",
+            anchor + ".disabled = false;",
+        )
+        provider = AsyncMock()
+        bad_patch = replace(
+            self._review_result([row]),
+            output=dict(
+                corrections=[dict(row, coverage_index=0)],
+                missing_coverage=[],
+            ),
+        )
+        provider.generate.side_effect = [
+            self._review_result([row]),
+            bad_patch,
+            bad_patch,
+        ]
+        with self.assertRaises(InvalidReviewResponseError) as caught:
+            await review_artifact(
+                provider,
+                request,
+                app,
+                require_candidate_quotes=True,
+                resume_coverage=True,
+                required_coverage_ids={"REQ-001"},
+            )
+        patch = provider.generate.call_args_list[1].args[0]
+        self.assertEqual(patch.sources, ())
+        self.assertIn("review-save-btn", patch.messages[-1].text)
+        self.assertNotIn("unrelated markup" * 1500, patch.messages[-1].text)
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertFalse(caught.exception.recoverable_response)
+
+    async def test_html_correction_preserves_the_verdict_and_other_rows(self):
+        html = "<button>Save</button>" * 1000
+        app = PrototypeApplication(html=html)
+        first = self._coverage("REQ-001", "/html", "<button>Save</button>")
+        wrong = self._coverage("REQ-002", "json_pointer: /html", "Save and exit")
+        correction = dict(wrong, coverage_index=1, candidate_quote=">Save</button>")
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            self._review_result([first, wrong]),
+            replace(
+                self._review_result([wrong]),
+                output=dict(
+                    corrections=[correction],
+                    missing_coverage=[],
+                ),
+            ),
+        ]
+        result = await review_artifact(
+            provider,
+            self._review_request(app),
+            app,
+            require_candidate_quotes=True,
+            resume_coverage=True,
+            required_coverage_ids={"REQ-001", "REQ-002"},
+        )
+        sent = provider.generate.call_args.args[0]
+        self.assertFalse(sent.sources)
+        self.assertNotIn("REQ-001", sent.messages[-1].text)
+        self.assertIn(html, sent.messages[-1].text)
+        self.assertEqual(result.output.coverage[0].model_dump(exclude_none=True), first)
+        self.assertEqual(result.output.coverage[1].candidate_location, "/html")
+        self.assertEqual(result.output.coverage[1].candidate_quote, ">Save</button>")
+
     @staticmethod
     def _field_refs(request):
         message = next(
@@ -289,6 +495,87 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
             provider.generate.return_value = self._review_result([row])
             with self.subTest(row=row), self.assertRaises(InvalidReviewResponseError):
                 await review_artifact(provider, request, draft, **options)
+
+    async def test_bad_case_reference_retries_only_that_scenarios_fields(self):
+        candidate = case_fixture().output
+        scenario = "REQ-001-SC-01"
+        provider = AsyncMock()
+        invalid = dict(
+            self._coverage(scenario, "ref", None), candidate_reference="stale"
+        )
+
+        async def generate(sent):
+            if sent.response_schema is ArtifactQualityReview:
+                return self._review_result([invalid])
+            refs = self._field_refs(provider.generate.await_args_list[0].args[0])
+            chosen = refs["/cases/0/expected_result"]
+            self.assertEqual(sent.sources, ())
+            self.assertIn(chosen, sent.messages[-1].text)
+            self.assertNotIn(refs["/cases/1/expected_result"], sent.messages[-1].text)
+            return replace(
+                self._review_result([invalid]),
+                output={
+                    "corrections": [
+                        dict(invalid, coverage_index=0, candidate_reference=chosen)
+                    ],
+                    "missing_coverage": [],
+                },
+            )
+
+        provider.generate.side_effect = generate
+        result = await review_artifact(
+            provider,
+            self._review_request(candidate),
+            candidate,
+            require_candidate_quotes=True,
+            required_coverage_ids={scenario},
+            resume_coverage=True,
+        )
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(
+            result.output.coverage[0].candidate_location, "/cases/0/expected_result"
+        )
+
+    async def test_case_conflict_reference_keeps_repair_local_and_blocking(self):
+        candidate = case_fixture().output
+        provider = AsyncMock()
+        scenario = "REQ-001-SC-01"
+
+        async def review(sent):
+            refs = self._field_refs(sent)
+            return self._review_result(
+                [
+                    dict(
+                        self._coverage(scenario, "ref", None),
+                        candidate_reference=refs[path],
+                        status="conflict",
+                    ),
+                    dict(
+                        self._coverage("REQ-001-SC-02", "/cases/1/steps/0", None),
+                        status="conflict",
+                    ),
+                ]
+            )
+
+        provider.generate.side_effect = review
+        for path, expected in (
+            ("/cases/0/expected_result", {"TC-001", "TC-002"}),
+            ("/cases/1/expected_result", set()),
+        ):
+            with (
+                self.subTest(path=path),
+                self.assertRaises(QualityReviewError) as caught,
+            ):
+                await review_artifact(
+                    provider,
+                    self._review_request(candidate),
+                    candidate,
+                    require_candidate_quotes=True,
+                    required_coverage_ids={scenario, "REQ-001-SC-02"},
+                )
+            self.assertEqual(set(caught.exception.item_reviews), expected)
+            self.assertEqual(len(caught.exception.review.findings), 2)
+            self.assertEqual(caught.exception.review.coverage[0].status, "conflict")
 
     async def test_task_cannot_reopen_a_scope_decision_with_a_saved_reply(self):
         plan = task_plan()
@@ -559,6 +846,99 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaises(InvalidReviewResponseError):
                         await review_artifact(
                             provider, request, candidate, require_candidate_quotes=True
+                        )
+
+    async def test_requirements_review_verifies_first_pass_field_selection(self):
+        candidate = requirements_result(uuid4()).output
+        first = candidate.requirements[0]
+        first.exclusions = ["Shared lists are excluded."]
+        second = first.model_copy(deep=True)
+        second.requirement_id = "REQ-002"
+        candidate.requirements.append(second)
+        first_path = "/requirements/0/exclusions/0"
+        second_path = "/requirements/1/exclusions/0"
+        provider = AsyncMock()
+
+        async def respond(sent):
+            self.assertIn('set candidate_location to "ref"', sent.system_instruction)
+            self.assertNotIn("prefer a reference", sent.system_instruction)
+            refs = self._field_refs(sent)
+            return self._review_result(
+                [
+                    dict(
+                        self._coverage("REQ-001", "ref", None),
+                        candidate_reference=refs[first_path],
+                    ),
+                    dict(
+                        self._coverage("REQ-002", "ref", None),
+                        candidate_reference=second_path,
+                    ),
+                ]
+            )
+
+        provider.generate.side_effect = respond
+        result = await review_artifact(
+            provider,
+            self._review_request(candidate),
+            candidate,
+            require_candidate_quotes=True,
+            required_coverage_ids={"REQ-001", "REQ-002"},
+            resume_coverage=True,
+        )
+        provider.generate.assert_awaited_once()
+        self.assertEqual(
+            [row.candidate_location for row in result.output.coverage],
+            [first_path, second_path],
+        )
+        self.assertEqual(
+            [row.candidate_quote for row in result.output.coverage],
+            first.exclusions * 2,
+        )
+
+    async def test_requirements_review_checks_the_owner_of_wrapped_locations(self):
+        candidate = requirements_result(uuid4()).output
+        first = candidate.requirements[0]
+        first.exclusions = ["Shared lists are excluded."]
+        second = first.model_copy(deep=True)
+        second.requirement_id = "REQ-002"
+        candidate.requirements.append(second)
+        first_path = "/requirements/0/exclusions/0"
+        wrapped = json.dumps({"pointer": first_path})
+        for subject, reference, location, quote, valid in (
+            ("REQ-001", None, wrapped, first.exclusions[0], True),
+            ("REQ-002", None, wrapped, second.exclusions[0], False),
+            ("REQ-002", first_path, "ref", None, False),
+            ("REQ-001", None, "ref", None, False),
+            ("REQ-001", "/requirements/0/source_references/0", "ref", None, False),
+        ):
+            with self.subTest(subject=subject, reference=reference, location=location):
+                provider = AsyncMock()
+                provider.generate.return_value = self._review_result(
+                    [
+                        dict(
+                            self._coverage(subject, location, quote),
+                            candidate_reference=reference,
+                        ),
+                    ]
+                )
+                options = dict(
+                    require_candidate_quotes=True, retry_invalid_response=False
+                )
+                if valid:
+                    result = await review_artifact(
+                        provider, self._review_request(candidate), candidate, **options
+                    )
+                    self.assertEqual(
+                        result.output.coverage[0].candidate_location, first_path
+                    )
+                    provider.generate.assert_awaited_once()
+                else:
+                    with self.assertRaises(InvalidReviewResponseError):
+                        await review_artifact(
+                            provider,
+                            self._review_request(candidate),
+                            candidate,
+                            **options,
                         )
 
     async def test_requirement_ref_with_unique_quote_needs_no_second_call(self):
@@ -1000,6 +1380,46 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
     def _review_request(candidate):
         return AIRequest("Review", (), (), type(candidate), "test", "v1", "low")
 
+    def test_duplicate_with_conflict_cannot_be_pruned_as_a_positive_verdict(self):
+        first = self._coverage("TC-001", "first", "One")
+        second = self._coverage("TC-002", "second", "Two")
+        review = ArtifactQualityReview(
+            coverage=[first, second, dict(second, status="conflict")],
+            decision_checks=[],
+            findings=[],
+        )
+        self.assertIs(_preflight_coverage(review, {"TC-001", "TC-002"}), review)
+
+    async def test_duplicate_bound_verdict_repairs_only_affected_subject(self):
+        candidate = GroundedChatOutput(answer="Two outcomes", evidence_basis="none")
+        subjects = {"TC-001": ("first", "One"), "TC-002": ("second", "Two")}
+        first = self._coverage("TC-001", "first", "One")
+        second = self._coverage("TC-002", "second", "Two")
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            self._review_result(
+                [first, second, dict(second, explanation="Other claim")]
+            ),
+            replace(
+                self._review_result([first]),
+                output=dict(
+                    corrections=[],
+                    missing_coverage=[second],
+                ),
+            ),
+        ]
+        result = await review_artifact(
+            provider,
+            self._review_request(candidate),
+            candidate,
+            coverage_subjects=subjects,
+            resume_coverage=True,
+        )
+        self.assertEqual([r.evidence for r in result.output.coverage], list(subjects))
+        request = provider.generate.await_args_list[1].args[0]
+        self.assertEqual(request.response_schema.__name__, "ReviewCoveragePatch")
+        self.assertNotIn("TC-001", request.messages[-1].text)
+
     async def test_architecture_review_requires_one_verdict_and_binds_the_exact_claim(
         self,
     ):
@@ -1349,6 +1769,51 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                 )
                 self.assertEqual(result.output.coverage[0].candidate_quote, quote)
                 self.assertEqual(provider.generate.await_count, 2)
+
+    async def test_bad_citation_patch_retries_with_only_exact_field_and_feedback(self):
+        from config.v1.metiq_config import gemini_config
+
+        class Inventory(BaseModel):
+            stories: list[dict]
+
+        quote = "The register persists approvals."
+        candidate = Inventory(stories=[{"outcome": quote}, {"outcome": "Other rule."}])
+        source = AISource(
+            uuid4(), "brief", "source", "text/plain", "Full approved brief"
+        )
+        request = replace(self._review_request(candidate), sources=(source,))
+        initial = self._coverage(
+            "Persist decisions", "/stories/0/outcome", "Wrong text"
+        )
+        result = self._review_result([initial])
+        correction = dict(initial, coverage_index=0, candidate_quote=quote)
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            result,
+            replace(result, output={"invalid": True}),
+            replace(
+                result, output={"corrections": [correction], "missing_coverage": []}
+            ),
+        ]
+        final = await review_artifact(
+            provider,
+            request,
+            candidate,
+            require_candidate_quotes=True,
+            resume_coverage=True,
+            repair_quote_at_claimed_field=True,
+        )
+        first, patch, retry = [
+            call.args[0] for call in provider.generate.await_args_list
+        ]
+        self.assertEqual(
+            patch.thinking_level, gemini_config.GEMINI_ROUTING_THINKING_LEVEL
+        )
+        self.assertEqual(retry.thinking_level, first.thinking_level)
+        self.assertFalse(retry.sources)
+        self.assertEqual(retry.messages[:-1], patch.messages)
+        self.assertNotIn("Other rule.", str(retry.messages))
+        self.assertEqual(final.output.coverage[0].candidate_quote, quote)
 
     async def test_story_selector_reuses_exact_citation_without_an_extra_review(self):
         class Inventory(BaseModel):

@@ -10,9 +10,13 @@ from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.build.model_generation import review_candidate
-from core.v1.services.build.outcome_review import validate_outcome_review
+from core.v1.services.build.outcome_review import (
+    review_build_outcomes,
+    validate_outcome_review,
+)
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildBundle, TaskBuildExecution
+from core.v1.services.build.source_evidence import INLINE_SOURCE_BUDGET, SourceEvidence
 from core.v1.services.build.validation import files_hash
 from model.api.v1.code_change import CodeReviewAssessment
 from tests.agent_stream_results import _agent_result
@@ -22,9 +26,124 @@ from tests.test_build_resilience import check
 
 
 class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_invalid_range_can_move_to_another_allowed_file_and_keeps_peers(
+        self,
+    ):
+        source = project()
+        evidence = SourceEvidence(source, inline_budget=INLINE_SOURCE_BUDGET)
+        request = replace(
+            initial_request(build_evidence()), response_schema=CodeReviewAssessment
+        )
+        valid = reviewed_outcome()
+        peer = valid.model_copy(update={"outcome_id": "TASK-001-OUT-002"})
+        bad = valid.model_copy(
+            update={"quote": None, "line_start": 91, "path": "README.md"}
+        )
+        corrected = bad.model_copy(update={"line_start": 4, "path": "app.py"})
+        initial = CodeReviewAssessment(
+            summary="Checked",
+            verdict="ready",
+            limitations=["No mobile check"],
+            outcome_checks=[bad, peer],
+        )
+        repaired = CodeReviewAssessment(
+            summary="Verified", verdict="ready", outcome_checks=[corrected]
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(initial, "first"),
+            _agent_result(repaired, "repair"),
+        ]
+        outcomes = {
+            row.outcome_id: {"criterion": name, "paths": ["app.py", "README.md"]}
+            for row, name in [(valid, "Send HTTP 200"), (peer, "Send success")]
+        }
+        result = await review_build_outcomes(
+            provider, request, outcomes, evidence, lambda _: None
+        )
+        retry = provider.generate.await_args_list[1].args[0]
+        body = " ".join(m.text for m in retry.messages)
+        self.assertFalse(retry.sources)
+        self.assertIn("Send HTTP 200", body)
+        self.assertIn("4| start(", body)
+        self.assertIn("README.md", body)
+        self.assertNotIn("test_smoke", body)
+        self.assertNotIn(peer.outcome_id, body)
+        self.assertEqual(result.limitations, initial.limitations)
+        self.assertEqual(result.outcome_checks[1], peer)
+        self.assertEqual(result.outcome_checks[0].quote, valid.quote.strip())
+
+    def test_review_requests_can_batch_twelve_reads_and_reject_unbounded_requests(self):
+        from core.v1.services.build.source_evidence import SourceRequests
+
+        reads = [{"path": f"app{i}.py"} for i in range(12)]
+        self.assertEqual(len(SourceRequests.model_validate({"reads": reads}).reads), 12)
+        with self.assertRaises(ValueError):
+            SourceRequests.model_validate({"reads": reads + [reads[0]]})
+
+    def test_catalog_shares_only_identical_path_lists(self):
+        from core.v1.services.build.outcome_review import _outcome_catalog
+
+        original = {
+            f"TASK-001-OUT-{i:03d}": {
+                "criterion": f"Behavior {i}",
+                "paths": ["a.py", "b.py"],
+            }
+            for i in range(1, 4)
+        }
+        original["TASK-002-OUT-001"] = {"criterion": "Other", "paths": ["b.py"]}
+        paths, rows = _outcome_catalog(original)
+        self.assertEqual(len(paths), 2)
+        self.assertEqual(list(rows), list(original))
+        for key, row in rows.items():
+            self.assertEqual(paths[row["path_group"]], original[key]["paths"])
+            self.assertEqual(row["criterion"], original[key]["criterion"])
+
+    def test_task_links_real_source_changes_only_to_existing_current_mapping(self):
+        from core.v1.services.build.outcome_review import link_task_edits
+        from core.v1.services.build.schemas import ProjectFile
+
+        baseline = project()
+        candidate = project(500)
+        active = candidate.tasks[0].model_copy(
+            update={"task_id": "TASK-002", "paths": ["schema.sql"]}
+        )
+        candidate.tasks.append(active)
+        candidate.files.extend(
+            ProjectFile(path=path, content="new")
+            for path in (
+                "schema.sql",
+                "ui/Page.tsx",
+                "ui/Page.test.tsx",
+                "tests/helper.py",
+                "seed.py",
+                "prototype.html",
+            )
+        )
+        linked = link_task_edits(
+            candidate, baseline, "TASK-002", frozenset({"seed.py"})
+        )
+        self.assertEqual(linked.tasks[1].paths, ["schema.sql", "app.py", "ui/Page.tsx"])
+        self.assertEqual(linked.tasks[0], baseline.tasks[0])
+        self.assertEqual(active.paths, ["schema.sql"])
+        self.assertEqual(files_hash(linked.files), files_hash(candidate.files))
+        self.assertIs(
+            link_task_edits(linked, baseline, "TASK-002", frozenset({"seed.py"})),
+            linked,
+        )
+        self.assertIs(
+            link_task_edits(candidate, baseline, "TASK-003", frozenset()), candidate
+        )
+
     async def test_same_source_carries_prior_outcome_but_changed_code_reviews_both(
         self,
     ):
+        await self._exercise_review_reuse()
+
+    async def test_unrelated_minor_finding_survives_focused_review(self):
+        await self._exercise_review_reuse(minor=True)
+
+    async def _exercise_review_reuse(self, minor=False):
         prior_project = project()
         current_project = prior_project.model_copy(deep=True)
         current_project.tasks.append(
@@ -151,6 +270,17 @@ class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
             visual_evidence=visual,
         )
         self.assertTrue(ready)
+        if minor:
+            from model.api.v1.code_change import CodeReviewFinding
+
+            review.assessment.findings.append(
+                CodeReviewFinding(
+                    severity="low",
+                    path="README.md",
+                    evidence="Outdated usage note",
+                    recommendation="Update the example.",
+                )
+            )
         previous = BuildBundle(
             prompt_version="review",
             inputs=[],
@@ -177,6 +307,7 @@ class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ready)
         self.assertEqual(carried.reused_outcome_ids, [first.outcome_id])
         self.assertEqual(carried.assessment.outcome_checks, [first, second])
+        self.assertEqual(carried.assessment.findings, review.assessment.findings)
         sent = provider.generate.call_args.args[0]
         self.assertIn(capture, sent.sources)
         self.assertNotIn(first.outcome_id, sent.messages[-1].text)
@@ -365,6 +496,7 @@ class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
                 }
             else:
                 self.assertIn("Complete numbered source", current.messages[-1].text)
+                self.assertNotIn("61: # Additional source", current.messages[-1].text)
                 data["outcome_checks"] = [reviewed_outcome()]
             return _agent_result(current.response_schema.model_validate(data), "review")
 

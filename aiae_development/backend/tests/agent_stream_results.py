@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from collections.abc import Sequence
+from os.path import commonprefix
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
 from core.v1.services.agents.runtime.schemas import (
@@ -245,8 +246,36 @@ class LifecycleProvider:
         from core.v1.services.prototype.application_revision import (
             HtmlEdit,
             PrototypeApplicationRevision,
+            PrototypePlanRevision,
         )
-        from core.v1.services.prototype.schemas import PrototypeApplication
+        from core.v1.services.prototype.schemas import (
+            PrototypeApplication,
+            PrototypePlan,
+        )
+
+        if request.response_schema is PrototypePlanRevision and isinstance(
+            result.output, PrototypePlan
+        ):
+            old = PrototypePlan.model_validate_json(
+                request.messages[-1].text.split("Current plan:\n", 1)[1]
+            )
+            edits = result.output.model_dump(exclude_none=True)
+            for key, value in old.model_dump().items():
+                if edits.get(key) == value:
+                    edits.pop(key, None)
+            if "screens" in edits:
+                edits["screens"] = [
+                    s for s in result.output.screens if s not in old.screens
+                ]
+            return _agent_result(
+                PrototypePlanRevision(
+                    plan_sha256=hashlib.sha256(
+                        old.model_dump_json().encode()
+                    ).hexdigest(),
+                    **edits,
+                ),
+                "p",
+            )
 
         if request.response_schema is SyntheticDatasetRevision and isinstance(
             result.output, SyntheticDataset
@@ -293,10 +322,21 @@ class LifecycleProvider:
             new = result.output.html
             if new == old:
                 new = new.replace("</body>", "<!-- fixture revision -->\n</body>", 1)
+            # Represent the fixture change with a single unique local anchor.
+            start = len(commonprefix([old, new]))
+            end = len(commonprefix([old[::-1], new[::-1]]))
+            end = min(end, len(old) - start, len(new) - start)
+            while start and old.count(old[start : len(old) - end]) != 1:
+                start -= 1
             return _agent_result(
                 PrototypeApplicationRevision(
                     html_sha256=hashlib.sha256(old.encode()).hexdigest(),
-                    edits=[HtmlEdit(old_text=old, new_text=new)],
+                    edits=[
+                        HtmlEdit(
+                            old_text=old[start : len(old) - end],
+                            new_text=new[start : len(new) - end],
+                        )
+                    ],
                 ),
                 "p",
             )

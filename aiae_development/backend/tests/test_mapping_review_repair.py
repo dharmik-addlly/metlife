@@ -3,6 +3,7 @@
 import json
 import unittest
 from collections import Counter
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
@@ -11,9 +12,22 @@ from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
-from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
-from core.v1.services.data_design.generation import DataDesignGenerationService
-from core.v1.services.data_design.mapping_repair import MappingRepair, TargetFieldsPatch
+from core.v1.services.data_design.evidence import (
+    DataDesignEvidence,
+    EvidenceItem,
+    compact_flow_sources,
+)
+from core.v1.services.data_design.generation import (
+    DataDesignGenerationService,
+    _mapping_review,
+    _simple_catalog,
+    _simple_mapping,
+)
+from core.v1.services.data_design.mapping_repair import (
+    MappingRepair,
+    TargetFieldsPatch,
+    mapping_scope,
+)
 from core.v1.services.data_design.rendering import DataDesignValidationError
 from core.v1.services.data_design.schemas import (
     MappingFeasibilityDesign,
@@ -55,6 +69,115 @@ def rejection(location):
 
 
 class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
+    def test_patch_review_retains_only_explicit_independent_passes(self):
+        draft = mapping_result().output
+        draft.mappings.append(
+            draft.mappings[0].model_copy(
+                update={
+                    "mapping_id": "MAP-002",
+                    "source_field": "region",
+                    "target_field": "region",
+                    "requirement_ids": ["REQ-002"],
+                }
+            )
+        )
+        draft.feature_feasibility.append(
+            draft.feature_feasibility[0].model_copy(
+                update={"requirement_id": "REQ-002", "mapping_ids": ["MAP-002"]}
+            )
+        )
+        baseline = AISource(
+            uuid4(),
+            "requirements.md",
+            "requirement_baseline",
+            "text/markdown",
+            "## REQ-001 Consent\n### REQ-001-SC-01 Decision\n"
+            "## REQ-002 Region\n## Assumptions\nShared rule",
+        )
+        request = AIRequest(
+            "Map", (), (baseline,), MappingFeasibilityDesign, "fake", "test", "low"
+        )
+        options = {"focus": "Review", "required_coverage_ids": {"REQ-001", "REQ-002"}}
+        review = rejection("MAP-001").review
+        fixed = draft.model_copy(deep=True)
+        fixed.mappings[0].transformation = "Preserve the original decision."
+        uncertain = MappingRepair.from_review(draft, review)
+        self.assertIsNone(uncertain.review_scope(fixed, request.sources))
+        review.coverage[0].evidence = "REQ-002 region"
+        repair = MappingRepair.from_review(draft, review)
+        scoped, checks = _mapping_review(request, options, repair, fixed)
+        self.assertEqual(checks["required_coverage_ids"], {"REQ-001"})
+        self.assertEqual(
+            checks["review_rows"], {"mappings": {0}, "feature_feasibility": {0}}
+        )
+        self.assertIn("REQ-001-SC-01", scoped.sources[0].content)
+        self.assertIn("Shared rule", scoped.sources[0].content)
+        self.assertNotIn("REQ-002", scoped.sources[0].content)
+        self.assertIn("REQ-002", request.sources[0].content)
+        self.assertIsNone(repair.review_scope(fixed, ()))
+        upstream = replace(
+            baseline,
+            content=baseline.content.replace("Consent", "Consent depends on REQ-002"),
+        )
+        self.assertEqual(
+            mapping_scope((upstream,), {"REQ-001"}, options["required_coverage_ids"]),
+            ({"REQ-001"}, (upstream,)),
+        )
+        for text in (
+            "## REQ-001 Only one story",
+            baseline.content.replace("Region", "Uses REQ-001"),
+        ):
+            self.assertEqual(
+                mapping_scope(
+                    (replace(baseline, content=text),),
+                    {"REQ-001"},
+                    options["required_coverage_ids"],
+                )[0],
+                options["required_coverage_ids"],
+            )
+        fixed.unresolved_questions.append("Which regions may be served?")
+        self.assertIsNone(repair.review_scope(fixed, request.sources))
+        fixed.unresolved_questions.pop()
+        fixed.mappings[0].target_field = "region"
+        self.assertIsNone(repair.review_scope(fixed, request.sources))
+
+    def test_supplemental_evidence_requires_valid_selection(self):
+        source = AISource(uuid4(), "notes", "source_document", "text/plain", "Notes")
+        shared = replace(source, artifact_id=uuid4(), category="context_package")
+        review = rejection("MAP-001").review
+        for ids, expected in (
+            (None, (shared, source)),
+            (["unknown"], (shared, source)),
+            ([], (shared,)),
+            ([str(source.artifact_id)], (shared, source)),
+        ):
+            review.findings[0].repair_source_ids = ids
+            repair = MappingRepair.from_review(mapping_result().output, review)
+            self.assertEqual(repair.patch_sources((shared, source)), expected)
+
+    def test_patch_filters_real_business_upload_categories(self):
+        brd = AISource(uuid4(), "BRD", "business_requirements", "text/plain", "BRD")
+        rules = replace(brd, artifact_id=uuid4(), category="business_rules")
+        review = rejection("MAP-001").review
+        review.findings[0].repair_source_ids = [str(rules.artifact_id)]
+        repair = MappingRepair.from_review(mapping_result().output, review)
+        self.assertEqual(repair.patch_sources((brd, rules)), (rules,))
+
+    def test_light_review_requires_known_application_data_and_confirmed_bindings(self):
+        catalog = data_sources_result().output
+        source = catalog.sources[0]
+        source.origin = "application_created"
+        source.creation_authority = "The application stores this record."
+        source.fields[0].availability = "described"
+        self.assertTrue(_simple_catalog(catalog, {"REQ-001"}))
+        source.fields[0].availability = "unknown"
+        self.assertFalse(_simple_catalog(catalog, {"REQ-001"}))
+        draft = mapping_result().output
+        draft.mappings[0].status = "confirmed"
+        self.assertTrue(_simple_mapping(draft))
+        draft.mappings[0].status = "suggested"
+        self.assertFalse(_simple_mapping(draft))
+
     def test_locations_include_exclusions_and_multi_target_inputs_once(self):
         draft = mapping_result().output
         draft.mappings.append(
@@ -130,8 +253,21 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
             (),
             None,
         )
+        baseline = AISource(
+            uuid4(),
+            "requirements.md",
+            "requirement_baseline",
+            "text/markdown",
+            "## REQ-001 References\n## REQ-002 Independent story",
+        )
         request = AIRequest(
-            "Map", (), (supplied,), MappingFeasibilityDesign, "fake", "test", "low"
+            "Map",
+            (),
+            (baseline, supplied) if extra else (supplied,),
+            MappingFeasibilityDesign,
+            "fake",
+            "test",
+            "low",
         )
         counts = Counter()
         scopes = []
@@ -193,11 +329,27 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
             return _agent_result(output, "x")
 
         async def review(provider, req, candidate, **kwargs):
-            self.assertEqual(req, request)
+            if (
+                reviewed
+                and extra
+                and not expect_full
+                and candidate.unresolved_questions == reviewed[0].unresolved_questions
+            ):
+                self.assertEqual(kwargs["required_coverage_ids"], {"REQ-001"})
+                self.assertEqual(kwargs["review_rows"]["feature_feasibility"], {0})
+                self.assertNotIn("REQ-002", req.sources[0].content)
+            else:
+                self.assertNotIn("review_rows", kwargs)
+                self.assertEqual(
+                    req, replace(request, sources=compact_flow_sources(request.sources))
+                )
             self.assertEqual(len(candidate.mappings), 75)
             reviewed.append(candidate)
             if len(reviewed) <= len(locations):
-                raise rejection(locations[len(reviewed) - 1])
+                error = rejection(locations[len(reviewed) - 1])
+                if extra:
+                    error.review.coverage[0].evidence = "REQ-002 Independent story"
+                raise error
             return _agent_result(sample, "y")
 
         with (

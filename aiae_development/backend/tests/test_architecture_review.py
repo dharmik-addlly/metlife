@@ -15,6 +15,7 @@ from core.v1.services.agents.runtime.quality_review import (
 )
 from core.v1.services.delivery_stages.architecture_review import (
     apply_architecture_revision,
+    architecture_draft_request,
     architecture_repair_request,
     architecture_sources_for_prompt,
     review_architecture_claims,
@@ -29,6 +30,7 @@ from core.v1.services.prototype.draft_cache import reviewed_draft
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.delivery_stage_results import azure_architecture
+from tests.test_data_design_lifecycle import flow_result, mapping_result, model_result
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -85,6 +87,104 @@ def finding(source_ids):
 
 
 class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
+    def test_reasoning_escalates_on_complex_incomplete_or_revised_designs(self):
+        graph = flow_result().output
+        mapping = mapping_result().output
+        er = model_result().output
+        graph.unresolved_questions = []
+        mapping.unresolved_questions = []
+        mapping.mappings[0].status = "confirmed"
+        feature = mapping.feature_feasibility[0]
+        feature.status = "fully_feasible"
+        feature.limitations = []
+        feature.additional_data_needed = []
+        er.unresolved_questions = []
+
+        def draft():
+            return request(
+                *(
+                    replace(
+                        source(k),
+                        media_type="application/json",
+                        content=obj.model_dump_json(),
+                    )
+                    for k, obj in [
+                        ("data_flow_design", graph),
+                        ("data_mapping_feasibility", mapping),
+                        ("entity_relationship_design", er),
+                    ]
+                )
+            )
+
+        def level(req):
+            return architecture_draft_request(req, {"REQ-001"}).thinking_level
+
+        with patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "medium"):
+            small = draft()
+            self.assertEqual(level(small), "medium")
+            self.assertEqual(level(replace(small, recovery=True)), "high")
+            self.assertEqual(
+                level(request(*small.sources, source("prior_architecture_design"))),
+                "high",
+            )
+            self.assertEqual(level(request(*small.sources[:-1])), "high")
+            self.assertEqual(
+                level(
+                    request(*small.sources[:-1], source("entity_relationship_design"))
+                ),
+                "high",
+            )
+            for kind in ("agents", "approvals", "recovery"):
+                graph.required_views[0].kind = kind
+                self.assertEqual(level(draft()), "high")
+            graph.required_views[0].kind = "operation"
+            er.unresolved_questions = ["Confirm database choice"]
+            self.assertEqual(level(draft()), "high")
+            er.unresolved_questions = []
+            mapping.mappings[0].status = "suggested"
+            self.assertEqual(level(draft()), "high")
+
+    def test_compact_evidence_keeps_original_source_ids_and_exact_locators(self):
+        graph = flow_result().output
+        original = graph.steps[0].evidence[0]
+        second = original.model_copy(
+            update={"artifact_id": uuid4(), "locator": "Access rule 4"}
+        )
+        for step in graph.steps:
+            step.evidence = [original, second, original]
+        flow = replace(
+            source("data_flow_design"),
+            media_type="application/json",
+            content=graph.model_dump_json(),
+        )
+        citation = f"[Original BRD | {second.artifact_id}]"
+        text = "\n".join(f"Claim {n} {citation}" for n in range(10))
+        context = replace(source("context_package"), content=text)
+        packed_context, packed = architecture_sources_for_prompt((flow, context))
+        self.assertLess(len(packed_context.content), len(text))
+        body, legend = packed_context.content.rsplit("\n\n", 1)
+        tag, ref = legend.split(" = ")
+        self.assertEqual(body.replace(tag, ref), text)
+        self.assertEqual(context.content, text)
+        self.assertEqual(flow.content, graph.model_dump_json())
+        data = json.loads(packed.content)
+        data = data.get("evidence", data)
+        lookup = data["evidence_key"]["artifact_ids"]
+        steps = data["steps"]
+        rows = [dict(zip(steps["columns"], r, strict=True)) for r in steps["rows"]]
+        for row, step in zip(rows, graph.steps, strict=True):
+            self.assertEqual(
+                [(lookup[str(n)], loc) for n, loc in row["evidence"]],
+                [(str(e.artifact_id), e.locator) for e in step.evidence],
+            )
+            self.assertEqual(row["rules"], step.rules)
+            self.assertEqual(row["failure_handling"], step.failure_handling)
+        self.assertEqual(len(data["scenario_paths"]["rows"]), len(graph.scenario_paths))
+        self.assertEqual(
+            architecture_sources_for_prompt((packed_context, packed)),
+            (packed_context, packed),
+        )
+
     def test_patch_keeps_other_nodes_and_uses_original_edge_indexes(self):
         draft = azure_architecture()
         view = draft.views[0]
@@ -146,6 +246,7 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
                 [finding(ids).model_dump_json(), "Additional validation issue"],
             )
             self.assertEqual(repair.sources, expected)
+            self.assertEqual(repair.thinking_level, "high")
             self.assertIn("Additional validation issue", repair.messages[-1].text)
             self.assertIn("Show denial.", repair.messages[-1].text)
 
@@ -293,6 +394,40 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             await check(replace(baseline, content="Updated requirements")), 2
         )
+
+    async def test_global_and_local_reviews_overlap_and_merge_all_findings(self):
+        draft = large_design()
+        running = 0
+        ready = asyncio.Event()
+
+        async def review(*args, **kwargs):
+            nonlocal running
+            running += 1
+            if running == 3:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), 2)
+            raise QualityReviewError(finding(None))
+
+        with (
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3),
+            patch(
+                "core.v1.services.delivery_stages.architecture_review.review_artifact",
+                side_effect=review,
+            ),
+            self.assertRaises(QualityReviewError) as failure,
+        ):
+            await review_architecture_claims(
+                LifecycleProvider([]),
+                request(),
+                draft,
+                architecture_review_subjects(draft),
+                None,
+                [],
+                "Check design",
+                {},
+                cross_review=review,
+            )
+        self.assertEqual(len(failure.exception.review.findings), 3)
 
     async def test_failures_from_both_views_block_and_reach_one_repair(self):
         draft = large_design()

@@ -99,6 +99,47 @@ class PlanningLifecycleTests(PlanningLifecycleCase):
         )
         self.assertEqual(stale.status_code, 409)
 
+    async def test_unowned_executable_case_prevents_approval_and_build_queue(self):
+        from unittest.mock import patch
+
+        from core.v1.services.planning.schemas import (
+            TestPrerequisite,
+            TestPrerequisites,
+        )
+
+        audit = TestPrerequisites(
+            cases=[
+                TestPrerequisite(
+                    test_id="TC-001",
+                    test_quote="Unknown consent blocks contact.",
+                    required_task_ids=[],
+                    status="unmapped",
+                    reason="No approved owner.",
+                )
+            ]
+        )
+        with patch(
+            "core.v1.services.planning.drafting.audit_test_dependencies",
+            return_value=audit,
+        ):
+            _, artifact_id = await self.start_planning()
+        rejected = await self._stream(
+            {
+                "action": "decide_planning",
+                "artifact_id": artifact_id,
+                "decision": "approve",
+            }
+        )
+        self.assertIn("workflow_failed", [n for n, _ in parse_sse(rejected.text)])
+        self.assertIn("TC-001", rejected.text)
+        approvals = list(
+            await self.session.scalars(
+                select(Approval).where(Approval.subject_id == UUID(artifact_id))
+            )
+        )
+        self.assertTrue(approvals)
+        self.assertTrue(all(a.status == "pending" for a in approvals))
+
     async def test_changed_data_blocks_plan_approval(self):
         _, artifact_id = await self.start_planning()
         await self.add_input("entity_relationship_design")

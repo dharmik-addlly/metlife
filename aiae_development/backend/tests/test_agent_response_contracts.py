@@ -58,7 +58,10 @@ from core.v1.services.planning.schemas import (
     TaskPlan,
     TestPrerequisites,
 )
-from core.v1.services.prototype.application_revision import PrototypeApplicationRevision
+from core.v1.services.prototype.application_revision import (
+    PrototypeApplicationRevision,
+    PrototypePlanRevision,
+)
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
 from core.v1.services.requirements.story_generation import StoryPlan, StoryPlanPatch
 from model.api.v1.build_runtime import BuildRuntimeSelection
@@ -105,7 +108,7 @@ CONTRACTS = {
         SyntheticDataset,
         SyntheticDatasetRevision,
     ),
-    AgentPromptName.PROTOTYPE: (PrototypePlan,),
+    AgentPromptName.PROTOTYPE: (PrototypePlan, PrototypePlanRevision),
     AgentPromptName.PROTOTYPE_APPLICATION: (
         PrototypeApplication,
         PrototypeApplicationRevision,
@@ -167,6 +170,8 @@ class AgentResponseContractTests(unittest.TestCase):
                 "assert_developer_result",
                 "next_offset",
                 "required_finish_commands",
+                "same_read_as_sequence",
+                "source_sha256",
                 "successful_developer_commands",
             },
         }

@@ -69,8 +69,27 @@ class RequirementsRenderingTests(unittest.TestCase):
         with self.assertRaises(ProviderUnavailableError) as rejected:
             require_business_views(baseline)
         self.assertIn("TC-001", rejected.exception.detail)
-        case.steps.append("Reload the page and verify that the same record is listed.")
-        require_business_views(baseline)
+        self.assertEqual(set(rejected.exception.item_reviews), {"TC-001"})
+        for step in (
+            "Refresh the access token.",
+            "Reload data.",
+            "Refresh /api/session.",
+            "Reopen /settings.",
+        ):
+            case.steps.append(step)
+            with self.assertRaises(ProviderUnavailableError):
+                require_business_views(baseline)
+        for step in (
+            "Refresh and reopen /settings.",
+            "Reload the current page and verify the same record.",
+            "The tester reloads this page and checks the same record.",
+            "Reload the page and verify that the same record is listed.",
+            "When done, refresh the /campaigns page and inspect the batch.",
+            "Reload /jobs/42 screen and check the same job.",
+        ):
+            with self.subTest(step=step):
+                case.steps = [step]
+                require_business_views(baseline)
 
     def test_story_format_requires_user_story_and_scenario_criteria(self) -> None:
         """Accept atomic user-story syntax."""

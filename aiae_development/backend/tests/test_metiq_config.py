@@ -43,7 +43,7 @@ class GeminiConfigTests(unittest.TestCase):
             "context-package-v15",
         )
         self.assertEqual(config.GEMINI_REQUIREMENTS_PROMPT_VERSION, "requirements-v17")
-        self.assertEqual(config.GEMINI_TEST_CASES_PROMPT_VERSION, "test-cases-v22")
+        self.assertEqual(config.GEMINI_TEST_CASES_PROMPT_VERSION, "test-cases-v25")
         self.assertEqual(config.GEMINI_HISTORY_MESSAGE_LIMIT, 40)
         self.assertEqual(config.GEMINI_MAX_SOURCE_ARTIFACTS, 20)
         self.assertEqual(config.GEMINI_MAX_SOURCE_CHARACTERS, 300_000)

@@ -110,6 +110,11 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 profile,
             )
         self.contract_review.assert_awaited_once()
+        initial, _, retry = [
+            call.args[0] for call in provider.generate.await_args_list[:3]
+        ]
+        self.assertIn("timing_controls include TC-001.", initial.messages[-1].text)
+        self.assertIn("TC-001: /api/v1/preferences", retry.messages[-1].text)
         self.assertIn("PUT /api/v1/preferences", suite.contract)
         self.assertEqual(provider.generate.await_count, 5)
         for call in review.await_args_list:
@@ -203,7 +208,7 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                     return _agent_result(profiled_project(), "code")
                 return await super().generate(request)
 
-        async def review(*args, partitions_reviewed=False):
+        async def review(*args, partitions_reviewed=False, review_checkpoint=None):
             events.append(
                 "complete review" if partitions_reviewed else args[2].cases[0].test_id
             )
@@ -477,7 +482,7 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
 
         combined = 0
 
-        async def review(*args, partitions_reviewed=False):
+        async def review(*args, partitions_reviewed=False, review_checkpoint=None):
             nonlocal combined
             if not partitions_reviewed:
                 test_id = args[2].cases[0].test_id
@@ -676,7 +681,6 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                         {
                             "entity_id": "E",
                             "row": 2,
-                            "stored_values": {"id": 2, "state": "active"},
                         }
                     ],
                     "execution_input": "evaluate",
@@ -684,6 +688,11 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         self.assertEqual(json.loads(request.sources[0].content), dataset)
+        for number in (0, 3):
+            dataset["scenario_coverage"][0]["rows"][0]["row"] = number
+            bad = replace(source, content=json.dumps(dataset))
+            with self.assertRaisesRegex(ValueError, "outside its table"):
+                verification_context(replace(request, sources=(bad,)), {"TC-001"})
 
     def test_scoped_cases_keep_transitive_prerequisites_and_shared_policies(self):
         request = initial_request(build_evidence(cases={"TC-001": "REQ-001: First"}))
@@ -835,7 +844,14 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 profile,
                 cache_root=Path(tmp),
                 image_id="sha256:test",
+                priority_cases=frozenset({"TC-002"}),
             )
+        self.assertEqual([c.test_id for c in suite.cases], ["TC-002", "TC-001"])
+        self.assertEqual(
+            [f.path for f in suite.files],
+            ["part-000/test_api.py", "part-001/test_api.py"],
+        )
+        self.assertIn("test_TC_001", suite.files[1].content)
         self.assertEqual(generated.count("TC-001"), 1)
         self.assertEqual(generated.count("TC-002"), 2)
         self.assertEqual(len(suite.cases), 2)
@@ -947,9 +963,20 @@ class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
                 cache_root=Path(tmp),
                 image_id="sha256:fixed",
             )
+            # An implementation-only plan edit cannot invalidate identical QA.
+            edited = replace(
+                request,
+                sources=tuple(
+                    replace(s, content=s.content + " ")
+                    if s.category == "implementation_plan"
+                    else s
+                    for s in request.sources
+                ),
+            )
+            self.assertNotEqual(edited, request)
             second = await draft_verification(
                 provider,
-                request,
+                edited,
                 {"TC-001"},
                 {"REQ-001"},
                 profile,

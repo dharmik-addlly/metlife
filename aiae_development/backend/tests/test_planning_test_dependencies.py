@@ -7,6 +7,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.planning.schemas import TestPrerequisite, TestPrerequisites
@@ -47,6 +48,22 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
                 reason="Needs the server guard",
             ),
         ]
+
+    def test_control_append_requires_exact_unchanged_outcomes_and_dependencies(self):
+        updated = self.plan.model_copy(deep=True)
+        updated.tasks[1].description += "\nTest control TC-002: Freeze time in tests."
+
+        def affected():
+            return affected_test_dependencies(
+                self.plan, updated, self.cases, controls={"TC-002"}
+            )
+
+        self.assertEqual(affected(), {"TC-002"})
+        updated.tasks[0].depends_on = []
+        self.assertIsNone(affected())
+        updated.tasks[0].depends_on = ["TASK-002"]
+        updated.tasks[1].description += "\nChange the permission check."
+        self.assertIsNone(affected())
 
     def test_ordering_change_reaudits_only_cases_on_that_dependency_path(self):
         updated = self.plan.model_copy(deep=True)
@@ -371,6 +388,79 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.cases, cases)
         self.assertCountEqual(generated, ["TC-000", "TC-016"])
         self.assertCountEqual(reviews, ["TC-000", "TC-016", "TC-016"])
+
+    async def test_uneven_audit_balances_groups_and_preserves_case_order(self):
+        cases = [
+            self.cases[0].model_copy(update={"test_id": f"TC-{i:03d}"})
+            for i in range(27)
+        ]
+        text = "".join(
+            f"## {case.test_id}\n{case.test_quote}\n" + "Verify the reply. " * 12 + "\n"
+            for case in cases
+        )
+        source = AISource(
+            uuid4(), "cases.md", "test_case_baseline", "text/markdown", text
+        )
+        request = AIRequest(
+            "Plan", (), (source,), type(self.plan), "test", "v1", "medium"
+        )
+        sizes = []
+
+        async def generate(current):
+            body = current.sources[0].content
+            batch = [c for c in cases if c.test_id in body]
+            sizes.append(len(batch))
+            return _agent_result(TestPrerequisites(cases=batch), "audit")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3):
+            result = await audit_test_dependencies(
+                provider, request, self.plan, [], review_with_plan=True
+            )
+        self.assertCountEqual(sizes, [14, 13])
+        self.assertEqual(result.cases, cases)
+
+    async def test_partial_links_keep_only_connected_cases_together(self):
+        cases = [
+            self.cases[0].model_copy(update={"test_id": f"TC-{i:03d}"})
+            for i in range(24)
+        ]
+        links = {0: "TC-022", 22: "TC-023", 23: "TC-000"}
+        text = "".join(
+            f"## {case.test_id} · Example\n{case.test_quote}\n"
+            + "Use the result of "
+            + links.get(i, "this case")
+            + " Verify the result." * 12
+            + "\n"
+            for i, case in enumerate(cases)
+        )
+        source = AISource(
+            uuid4(), "cases.md", "test_case_baseline", "text/markdown", text
+        )
+        request = AIRequest(
+            "Plan", (), (source,), type(self.plan), "test", "v1", "medium"
+        )
+        seen = []
+        ready = asyncio.Event()
+
+        async def generate(current):
+            body = current.sources[0].content
+            batch = [case for case in cases if f"## {case.test_id} " in body]
+            seen.append({case.test_id for case in batch})
+            if len(seen) == 2:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), 2)
+            return _agent_result(TestPrerequisites(cases=batch), "audit")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        result = await audit_test_dependencies(
+            provider, request, self.plan, [], review_with_plan=True
+        )
+        self.assertEqual([len(keys) for keys in seen], [12, 12])
+        self.assertTrue(any(set(links.values()) <= keys for keys in seen))
+        self.assertEqual(result.cases, cases)
 
     async def test_linked_cases_stay_in_one_audit(self):
         cases = [

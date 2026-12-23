@@ -1,5 +1,6 @@
 """Project Conversation starts a revision only for explicit, authorized requests."""
 
+import json
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
@@ -33,6 +34,28 @@ from utils.v1.enum import MessageKind, RoleKey
 
 
 class ChangeIntentTests(TestCase):
+    def test_batch_rejects_incomplete_duplicate_or_suggestion_turns(self):
+        from core.v1.services.conversation.review_reply import explicit_replies
+
+        first = "Question 1 · Field mapping version 1\nWho?\n\nDiscussion:\nManagers."
+        second = "Question 2 · Field mapping version 1\nWhen?\n\nDiscussion:\nTBD"
+        stale = second.replace("TBD", "Today.").replace("version 1", "version 2")
+        for items in (
+            [first, first],
+            [first, second],
+            [first, stale],
+            [first, ""],
+            [first, None],
+        ):
+            self.assertFalse(explicit_replies("Review answers\n" + json.dumps(items)))
+        self.assertFalse(
+            explicit_replies(
+                "Review answers\n"
+                + json.dumps([first, second.replace("TBD", "Today.")]),
+                suggestion=True,
+            )
+        )
+
     def test_redraw_commands_take_precedence_over_incidental_comparison_words(self):
         for message in (
             "Regenerate the actual Data Flow artifact as a new draft version. "
@@ -274,6 +297,65 @@ class ChatChangesTests(RequirementsLifecycleCase):
             messages[-2].review_answer_body, f"{question}\n\nResponse:\n{answer}"
         )
         self.assertEqual(messages[-1].body, "Answer saved.")
+
+    async def test_batch_answers_share_one_review_but_reach_later_stages_separately(
+        self,
+    ):
+        from core.v1.services.build.decisions import prior_owner_replies
+        from core.v1.services.lifecycle.decision_context import load_decision_messages
+        from core.v1.services.lifecycle.review_answers import list_review_answers
+
+        questions = ["Who may archive tasks?", "When do sessions expire?"]
+        answers = ["Only managers can archive.", "After one hour of inactivity."]
+
+        def baseline(context_id):
+            result = requirements_result(context_id)
+            return [
+                replace(
+                    result,
+                    output=result.output.model_copy(
+                        update={"open_questions": questions}
+                    ),
+                )
+            ]
+
+        await self.approve_context(baseline)
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        artifact = UUID(
+            self._event_data(
+                self.requirements_started_response, "requirements_completed"
+            )["requirement_baseline_artifact_id"]
+        )
+        items = [
+            f"Question {i} · Business requirements version 1\n{q}\n\nDiscussion:\n{a}"
+            for i, (q, a) in enumerate(zip(questions, answers, strict=True), 1)
+        ]
+        reply = await self.chat(
+            "Review answers\n" + json.dumps(items),
+            intent="answer",
+            review_artifact=artifact,
+        )
+        self.assertEqual(reply.body, "Answers saved.")
+        self.assertEqual(len(self.provider.requests), 1)
+        saved = await list_review_answers(
+            self.session, self.principal, self.system.id, artifact
+        )
+        self.assertCountEqual(
+            [row["body"] for row in saved],
+            [item.replace("Discussion:", "Response:") for item in items],
+        )
+        version_id = self.system.working_version_id
+        messages = await load_decision_messages(
+            self.session, self.system.id, version_id
+        )
+        for answer in answers:
+            self.assertIn(answer, messages[0].text)
+        prior = await prior_owner_replies(
+            self.session, self.system.id, version_id, self.system.workspace_id
+        )
+        self.assertEqual(len({row.id for row in prior}), 2)
+        self.assertCountEqual([row.answer for row in prior], answers)
 
     async def test_plain_chat_matches_one_saved_question_without_an_attachment(self):
         questions = [

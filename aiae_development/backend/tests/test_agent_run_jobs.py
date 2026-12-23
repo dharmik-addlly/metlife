@@ -14,6 +14,7 @@ from sqlalchemy import event, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers
 
+from config.v1.agent_run_config import agent_run_config
 from core.v1.api.agents.agent_run_api import router as agent_run_router
 from core.v1.services.agents.graph.streaming import AgentGraphStreaming
 from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
@@ -27,13 +28,20 @@ from core.v1.services.agents.runtime.schemas import ClarificationBatchOutput
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.lifecycle import load_lifecycle_summary
 from core.v1.services.source.artifact_service import ArtifactService
+from core.v1.services.system import SystemService
 from model.api.v1.context import ChatAction, StartContextAction
+from model.api.v1.system import SystemCreateRequest
 from model.database.v1 import AgentRun, AgentRunEvent
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from tests.agent_stream_results import LifecycleProvider, _agent_result, _package_result
 from utils.v1.connections import database
-from utils.v1.enum import ArtifactClassification
-from utils.v1.errors import ConflictError
+from utils.v1.constant import (
+    PROJECT_CONVERSATION_VIEW_KEY,
+    SEPARATE_CONVERSATION_VIEW_KEY,
+)
+from utils.v1.enum import ArtifactClassification, LifecycleStage
+from utils.v1.errors import AuthorizationError, ConflictError
+from utils.v1.section_access import require_command_editor
 
 
 class DurableAgentRunTests(AgentLifecycleCase):
@@ -96,6 +104,84 @@ class DurableAgentRunTests(AgentLifecycleCase):
         assert run is not None
         self.assertNotIn("review_intent", run.request_payload)
 
+    async def test_project_chat_reuses_one_thread_and_queues_its_turns_in_order(self):
+        async def ask(stage, kind):
+            return await AgentRunService.submit(
+                self.session,
+                self.principal,
+                self.system.id,
+                ChatAction(
+                    action="chat",
+                    view_key=PROJECT_CONVERSATION_VIEW_KEY,
+                    stage_key=stage,
+                    section_kind=kind,
+                    message="Summarize the current artifact.",
+                ),
+                uuid4(),
+            )
+
+        context = await ask(LifecycleStage.CONTEXT, "context_package")
+        mapping = await ask(LifecycleStage.DATA_DESIGN, "data_mapping_feasibility")
+        self.assertIsNotNone(context.conversation_id)
+        self.assertEqual(context.conversation_id, mapping.conversation_id)
+        self.assertNotEqual(context.conversation_id, self.conversation.id)
+        request = ChatAction(
+            action="chat",
+            conversation_id=context.conversation_id,
+            stage_key=LifecycleStage.DATA_DESIGN,
+            section_kind="data_mapping_feasibility",
+            message="Summarize the mappings.",
+        )
+        await require_command_editor(
+            self.session, self.principal, self.system.id, request
+        )
+        with self.assertRaises(AuthorizationError):
+            await require_command_editor(
+                self.session,
+                self.principal,
+                self.system.id,
+                request.model_copy(update={"section_kind": "build_candidate"}),
+            )
+
+        separate = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            request.model_copy(
+                update={
+                    "conversation_id": None,
+                    "view_key": SEPARATE_CONVERSATION_VIEW_KEY,
+                }
+            ),
+            uuid4(),
+        )
+        self.assertIsNone(separate.conversation_id)
+        first = await AgentRunQueue.claim(
+            self.session, "first-chat", 60, chat_only=True
+        )
+        assert first is not None
+        self.assertEqual(first.id, context.id)
+        await self.session.commit()
+        independent = await AgentRunQueue.claim(
+            self.session, "separate-chat", 60, chat_only=True
+        )
+        assert independent is not None
+        self.assertEqual(independent.id, separate.id)
+        await self.session.commit()
+        self.assertIsNone(
+            await AgentRunQueue.claim(self.session, "next-chat", 60, chat_only=True)
+        )
+        await self.session.execute(
+            update(AgentRun).where(AgentRun.id == context.id).values(status="completed")
+        )
+        await self.session.commit()
+        second = await AgentRunQueue.claim(
+            self.session, "next-chat", 60, chat_only=True
+        )
+        assert second is not None
+        self.assertEqual(second.id, mapping.id)
+
+    @patch.object(agent_run_config, "AIAE_AGENT_WORKFLOW_LANES", 2)
     async def test_chat_runs_while_a_lifecycle_command_is_still_active(self) -> None:
         async def submit(request):
             return await AgentRunService.submit(
@@ -105,6 +191,26 @@ class DurableAgentRunTests(AgentLifecycleCase):
         context = await submit(StartContextAction(action="start_context"))
         followup = await submit(StartContextAction(action="start_context"))
         chat = await submit(ChatAction(action="chat", message="Hello"))
+        second = await SystemService.create(
+            self.session,
+            self.principal,
+            SystemCreateRequest(
+                system_key=f"other-{uuid4().hex[:8]}",
+                market_code="IN",
+                lifecycle_template_key="aiae-standard",
+                owners=[],
+            ),
+            uuid4(),
+        )
+        other = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            second.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        other_started = asyncio.Event()
+        owners = set()
         context_started, chat_started, hold = (asyncio.Event() for _ in range(3))
         connection_lock = asyncio.Lock()
 
@@ -116,6 +222,10 @@ class DurableAgentRunTests(AgentLifecycleCase):
 
         class HeldWorker(AgentRunWorker):
             async def _run_owned(self, run: AgentRun) -> None:
+                if run.id in (context.id, other.id):
+                    owners.add(run.lease_owner)
+                if run.id == other.id:
+                    other_started.set()
                 if run.id == context.id:
                     context_started.set()
                 if run.id == chat.id:
@@ -135,6 +245,8 @@ class DurableAgentRunTests(AgentLifecycleCase):
         poller = asyncio.create_task(worker.run_forever())
         try:
             await asyncio.wait_for(chat_started.wait(), timeout=5)
+            await asyncio.wait_for(other_started.wait(), timeout=5)
+            self.assertEqual(len(owners), 2)
             async with connection_lock:
                 row = await self.session.get(AgentRun, followup.id)
                 assert row is not None

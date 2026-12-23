@@ -1,12 +1,16 @@
+import asyncio
+import hashlib
 import os
 import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 from config.v1.artifact_storage_config import ArtifactStorageConfig
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.storage.local_artifact_storage import LocalArtifactStorage
-from utils.v1.errors import BadRequestError, NotFoundError
+from utils.v1.errors import BadRequestError, ConflictError, NotFoundError
 
 
 class FakeAsyncReader:
@@ -40,6 +44,42 @@ class LocalArtifactStorageTests(unittest.IsolatedAsyncioTestCase):
 
     def tearDown(self) -> None:
         self.temporary_directory.cleanup()
+
+    async def test_verified_reads_are_bounded_ordered_and_cancel_siblings_on_failure(
+        self,
+    ):
+        active = peak = 0
+        keys = [str(i) for i in range(8)]
+        objects = [
+            SimpleNamespace(
+                object_key=k,
+                size_bytes=1,
+                checksum_sha256=hashlib.sha256(k.encode()).hexdigest(),
+            )
+            for k in keys
+        ]
+
+        async def stream(key):
+            nonlocal active, peak
+            active += 1
+            peak = max(active, peak)
+            try:
+                await asyncio.sleep(0)
+                if key == "0":
+                    await asyncio.sleep(0)
+                yield key.encode()
+            finally:
+                active -= 1
+
+        storage = SimpleNamespace(stream=stream)
+        self.assertEqual(
+            await ArtifactEvidenceService.read_texts(storage, objects), keys
+        )
+        self.assertEqual(peak, 4)
+        objects[1].checksum_sha256 = "invalid"
+        with self.assertRaises(ConflictError):
+            await ArtifactEvidenceService.read_texts(storage, objects)
+        self.assertEqual(active, 0)
 
     async def test_save_streams_file_and_returns_checksum_and_size(self) -> None:
         content = b"abcdefgh"

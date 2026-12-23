@@ -2,11 +2,16 @@
 
 import unittest
 from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock
 
 from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.agents.runtime.quality_review import _matches_scoped_quote
-from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    ReviewCoveragePatch,
+)
 from core.v1.services.build.model_generation import check_verification
 from core.v1.services.build.native_contract import validate_native_project
 from core.v1.services.build.prompt_context import runtime_instruction
@@ -44,7 +49,7 @@ class NativeReviewEvidenceTests(unittest.IsolatedAsyncioTestCase):
         )
         suite = verification()
         suite.files[0].content += (
-            '\nimport os\nfrom pathlib import Path\n'
+            "\nimport os\nfrom pathlib import Path\n"
             'assert Path(os.environ.get("AIAE_PROJECT_DIR", ".")).exists()\n'
         )
 
@@ -280,6 +285,54 @@ class NativeReviewEvidenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("test_http.py", correction)
         self.assertIn("self.assertEqual(status[0],'200 OK')", correction)
         self.assertEqual(provider.generate.await_count, 2)
+
+    async def test_checkpoint_restores_only_failed_native_citations(self):
+        suite = verification()
+        request = initial_request(build_evidence())
+        args = (request, suite, {"TC-001"}, {"REQ-001"})
+        row = dict(
+            evidence="TC-001 GET / succeeds",
+            candidate_location="test_http.py",
+            status="covered",
+            explanation="HTTP response assertion.",
+        )
+        failed = ArtifactQualityReview(
+            coverage=[dict(**row, candidate_quote="bad citation")],
+            findings=[],
+            decision_checks=[],
+        )
+        valid = dict(**row, candidate_quote="self.assertEqual(status[0],'200 OK')")
+        patch = ReviewCoveragePatch(
+            corrections=[dict(**valid, coverage_index=0)], missing_coverage=[]
+        )
+        passed = ArtifactQualityReview(
+            coverage=[valid], findings=[], decision_checks=[]
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(failed, "bad"),
+            ProviderUnavailableError("provider_unavailable"),
+            _agent_result(patch, "patch"),
+            _agent_result(passed, "changed"),
+        ]
+        with TemporaryDirectory() as root:
+            checkpoint = Path(root) / "verification.json"
+            with self.assertRaises(ProviderUnavailableError):
+                await check_verification(provider, *args, review_checkpoint=checkpoint)
+            await check_verification(provider, *args, review_checkpoint=checkpoint)
+            resumed = provider.generate.await_args.args[0]
+            self.assertIs(resumed.response_schema, ReviewCoveragePatch)
+            self.assertFalse(resumed.sources)
+            self.assertIn(valid["candidate_quote"], resumed.messages[-1].text)
+            await check_verification(provider, *args, review_checkpoint=checkpoint)
+            self.assertEqual(provider.generate.await_count, 3)
+            suite.files[0].content += "\n# changed file\n"
+            await check_verification(provider, *args, review_checkpoint=checkpoint)
+            self.assertIs(
+                provider.generate.await_args.args[0].response_schema,
+                ArtifactQualityReview,
+            )
+            self.assertEqual(provider.generate.await_count, 4)
 
     async def test_discarded_loop_results_are_advisory_for_the_selected_case(
         self,

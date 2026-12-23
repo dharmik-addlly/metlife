@@ -26,8 +26,11 @@ from core.v1.services.data_design.evidence import (
 )
 from core.v1.services.data_design.flow_review import (
     ScenarioReviewError,
+    _case_signatures,
+    _scenario_groups,
     flow_fields,
     flow_repair_context,
+    flow_repair_detail,
     review_flow,
     shared_route_focus,
 )
@@ -330,6 +333,61 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(self.calls[k] == 1 for k in labels[1:]))
         self.assertEqual([v.label for v in draft.workflows], labels)
 
+    async def test_interrupted_selection_reuses_only_the_valid_workflows(self):
+        good, bad = self.named_views(2)
+        self.bad_case = bad
+
+        async def interrupt(req):
+            if self.calls["FlowSelections"] == 1:
+                raise ProviderUnavailableError("provider_unavailable")
+            return await self.generate(req)
+
+        async def select(generate):
+            return await select_views(
+                SimpleNamespace(generate=generate),
+                self.request,
+                _agent_result(self.graph, "g"),
+                None,
+                self.storage,
+                str(self.scope),
+            )
+
+        with self.assertRaises(ProviderUnavailableError):
+            await select(interrupt)
+        selected = await select(self.generate)
+        self.assertEqual([v.label for v in selected.output.workflows], [good, bad])
+        self.assertEqual((self.calls[good], self.calls[bad]), (1, 2))
+
+    async def test_split_workflows_resume_without_replaying_truncated_request(self):
+        first, last = self.named_views(2)
+        self.truncate_group = True
+
+        async def fail_last_only(req):
+            text = req.messages[-1].text
+            if last in text and first not in text:
+                raise ProviderUnavailableError("provider_unavailable")
+            return await self.generate(req)
+
+        with self.assertRaises(ProviderUnavailableError):
+            await select_views(
+                SimpleNamespace(generate=fail_last_only),
+                self.request,
+                _agent_result(self.graph, "g"),
+                None,
+                self.storage,
+                str(self.scope),
+            )
+        await select_views(
+            SimpleNamespace(generate=self.generate),
+            self.request,
+            _agent_result(self.graph, "g"),
+            None,
+            self.storage,
+            str(self.scope),
+        )
+        self.assertEqual(self.calls["FlowSelections"], 3)
+        self.assertEqual([v.label for v in self.graph.workflows], [first, last])
+
     async def test_long_workflow_title_is_shortened_without_retry(self):
         self.graph.required_views[0] = FlowViewTarget(
             label="Check permissions after a contact preference update " * 4,
@@ -627,6 +685,13 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         review.findings[0].repair_source_ids = []
         _, evidence = flow_repair_context(extended, inputs, QualityReviewError(review))
         self.assertNotIn(original, evidence)
+        # Even a correction covering every route can omit a document explicitly
+        # ruled out by the reviewer. Preserve the full baseline for this case.
+        _, shared = flow_repair_context(
+            self.graph, (*self.request.sources, original), QualityReviewError(review)
+        )
+        self.assertNotIn(original, shared)
+        self.assertEqual(shared[0].content, self.request.sources[0].content)
         review.findings[0].repair_source_ids = ["unknown"]
         _, evidence = flow_repair_context(extended, inputs, QualityReviewError(review))
         self.assertIn(original, evidence)
@@ -876,6 +941,7 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         self.graph.scenario_paths = self.graph.scenario_paths[:-3]
         draft = await self.draft()
         self.assertEqual(self.calls["FlowSelections"], 3)
+        self.assertEqual(self.peak, 2)
         self.assertEqual([v.label for v in draft.workflows], labels)
         self.assertEqual([p.scenario_id for p in draft.scenario_paths], self.cases[:-3])
 
@@ -1112,6 +1178,13 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         saved = graph.model_dump_json()
         prompt = json.loads(graph.prompt_json())
         self.assertLess(len(graph.prompt_json()), len(saved))
+        source = AISource(
+            uuid4(), "flow.json", "data_flow_design", "application/json", saved
+        )
+        packed = compact_flow_sources((source,), include_flow=True)
+        self.assertIn("branch_ids", packed[0].content)
+        self.assertEqual(compact_flow_sources(packed, include_flow=True), packed)
+        self.assertEqual(source.content, saved)
         prompt.pop("branch_key")
         edges = {
             edge.pop("branch_id"): {
@@ -1127,6 +1200,140 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(graph.model_dump_json(), saved)
         graph.workflows[1].branches[0].condition = "Unrecognized branch"
         self.assertEqual(graph.prompt_json(), graph.model_dump_json())
+
+    def test_keep_sibling_scenarios_together_without_extra_reviews(self):
+        ids = [
+            f"REQ-{owner:03}-SC-{i:02}"
+            for owner, count in enumerate([3, 6, 11, 3], 1)
+            for i in range(1, count + 1)
+        ]
+        self.assertEqual(list(_scenario_groups(ids)), [set(ids[:9]), set(ids[9:])])
+        for n in range(len(self.cases) + 1):
+            groups = list(_scenario_groups(self.cases[:n]))
+            self.assertEqual(len(groups), (n + 15) // 16)
+            self.assertTrue(all(0 < len(group) <= 16 for group in groups))
+            self.assertCountEqual(
+                [k for group in groups for k in group], self.cases[:n]
+            )
+
+    def test_external_shortcut_invalidates_only_the_dependent_path(self):
+        graph = self.graph
+        graph.scenario_paths = graph.scenario_paths[:2]
+        start, end = graph.steps
+        other = start.model_copy(deep=True, update={"step_id": "STEP-003"})
+        other.transitions[0].to_step_id = "STEP-004"
+        graph.steps.extend([other, end.model_copy(update={"step_id": "STEP-004"})])
+        graph.scenario_paths[1].trigger_step_id = "STEP-003"
+        graph.scenario_paths[1].result_step_ids = ["STEP-004"]
+        keys = set(self.cases[:2])
+        before = _case_signatures(graph, keys)
+        shortcut = start.model_copy(deep=True, update={"step_id": "STEP-005"})
+        graph.steps.append(shortcut)
+        after = _case_signatures(graph, keys)
+        self.assertNotEqual(before[self.cases[0]], after[self.cases[0]])
+        self.assertEqual(before[self.cases[1]], after[self.cases[1]])
+
+    async def test_unassigned_finding_rechecks_its_group_at_review_level(self):
+        graph = self.graph
+        graph.scenario_paths = graph.scenario_paths[:23]
+        graph.unresolved_questions = []
+        baseline, *rest = self.request.sources
+        baseline = replace(
+            baseline, content=baseline.content.split("### " + self.cases[23])[0]
+        )
+        request = replace(self.request, sources=(baseline, *rest))
+        requested = []
+        fail = True
+
+        async def generate(req):
+            keys = json.loads(req.messages[-1].text.split("Required coverage IDs: ")[1])
+            requested.extend(keys)
+            global_check = keys == ["REQ-001"]
+            step = json.loads(req.sources[-1].content)["steps"][0]
+            self.assertEqual("evidence" in step, global_check)
+            self.assertEqual(step["rules"], graph.steps[0].rules)
+            self.assertEqual(
+                req.thinking_level,
+                gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+                if global_check or not fail
+                else gemini_config.GEMINI_THINKING_LEVEL,
+            )
+            findings = []
+            if fail and self.cases[0] in keys:
+                findings = [
+                    dict(
+                        item_key=None,
+                        location="/steps/0/description",
+                        issue="Missing consent check",
+                        correction="Check before release",
+                        evidence="Consent",
+                        severity="material",
+                        confidence="high",
+                    )
+                ]
+            if fail and self.cases[22] in keys:
+                findings = [
+                    dict(
+                        item_key=None,
+                        location="Overview",
+                        issue="Long label",
+                        correction="Shorten the label",
+                        evidence="Label",
+                        severity="minor",
+                        confidence="high",
+                    )
+                ]
+            rows = [
+                dict(
+                    evidence=k,
+                    candidate_location="/steps/0/description",
+                    candidate_quote=graph.steps[0].description,
+                    status="covered",
+                    explanation="Verified",
+                )
+                for k in keys
+            ]
+            return _agent_result(
+                dict(coverage=rows, findings=findings, decision_checks=[]), "r"
+            )
+
+        async def review():
+            return await review_flow(
+                SimpleNamespace(generate=generate),
+                request,
+                graph,
+                required_coverage_ids={"REQ-001", *self.cases[:23]},
+                focus="Check",
+                storage=self.storage,
+                require_candidate_quotes=True,
+                enforce_source_inventory=False,
+                include_generation_contract=False,
+            )
+
+        with self.assertRaises(ScenarioReviewError) as failed:
+            await review()
+        self.assertCountEqual(requested, ["REQ-001", *self.cases[:23]])
+        requested.clear()
+        with self.assertRaises(ScenarioReviewError):
+            await review()
+        self.assertFalse(requested)
+        error = failed.exception
+        error.review.findings.append(
+            error.review.findings[0].model_copy(
+                update={"item_key": self.cases[1], "evidence": "Second entry"}
+            )
+        )
+        detail = json.loads(flow_repair_detail(error))
+        self.assertEqual(len(detail["findings"]), 1)
+        self.assertCountEqual(
+            [r["evidence"] for r in detail["findings"][0]["reports"]],
+            ["Consent", "Second entry"],
+        )
+        fail = False
+        graph.scenario_paths[0].required_step_ids = ["STEP-001"]
+        result = await review()
+        self.assertCountEqual(requested, self.cases[:16])
+        self.assertEqual(len(result.output.coverage), 24)
 
     async def test_parallel_reviews_restore_pointers_and_reuse_unchanged_cases(self):
         graph = await self.draft()

@@ -108,6 +108,13 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
             )
         return result
 
+    async def test_cancelled_build_returns_only_project_tasks_and_logs(self):
+        result = await self.failure_activity(
+            "Build cancelled", event_type="agent_run_cancelled", status="cancelled"
+        )
+        self.assertEqual(set(result), {"tasks", "logs"})
+        self.assertEqual(result["tasks"][0]["status"], "stopped")
+
     async def test_saved_task_repair_is_visible_during_an_active_run(self):
         result = await self.failure_activity(
             "Checks need repair. Source and results saved.",

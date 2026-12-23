@@ -2,6 +2,7 @@
 
 import unittest
 
+from core.v1.services.prototype.application_revision import ScreenRoute
 from core.v1.services.prototype.preview import (
     render_preview,
     render_screen_tour,
@@ -18,6 +19,70 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeValidationTests(unittest.TestCase):
+    def test_local_routes_accept_double_escaped_slashes_in_plans_and_patches(self):
+        data = prototype_plan().model_dump()
+        data["screens"][0]["route"] = r"\/leads\/detail"
+        plan = PrototypePlan.model_validate(data)
+        self.assertEqual(plan.screens[0].route, "/leads/detail")
+        for route in (r"\/profile", "./profile", "/profile"):
+            self.assertEqual(
+                ScreenRoute(screen_id="SCR-001", route=route).route, "/profile"
+            )
+        for route in (
+            r"\/\/external",
+            "//external",
+            "../other",
+            r"\/..\//other",
+            "https://example.com",
+        ):
+            with self.assertRaises(ValueError):
+                ScreenRoute(screen_id="SCR-001", route=route)
+            data["screens"][0]["route"] = route
+            self.assertIn(
+                "SCR-001", PrototypePlan.model_validate(data).invalid_routes()
+            )
+
+    def test_sidebar_links_require_a_shared_destination_and_browser_proof(self):
+        plan = prototype_plan()
+        app = application_output()
+        link = '<button data-screen-target="SCR-002">Review</button>'
+        app.html = app.html.replace(link, "").replace(
+            "<body>", f"<body><nav data-primary-nav>{link}</nav>"
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            validate_application(app, plan, defer_rendered_navigation=True)
+        plan.screens[0].interactions[0].shared_navigation = True
+        self.assertEqual(
+            validate_application(app, plan, defer_rendered_navigation=True),
+            [("SCR-001", "SCR-002")],
+        )
+
+    def test_overlong_browser_checks_remain_editable_but_cannot_be_published(self):
+        data = prototype_plan().model_dump()
+        data["screens"][0]["route"] = "./contact"
+        data["browser_checks"] = [
+            dict(
+                title="x" * 121,
+                steps=[dict(action="click", selector="#open")] * 24
+                + [dict(action="visible", selector="#result")],
+            )
+        ]
+        plan = PrototypePlan.model_validate(data)
+        self.assertEqual(plan.screens[0].route, "/contact")
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_plan(plan, {"REQ-001"})
+        self.assertIn("maximum 24", caught.exception.detail)
+        self.assertIn("maximum 120", caught.exception.detail)
+        with self.assertRaises(ValueError):
+            PrototypeBundle(plan=plan, inputs=[], prompt_version="test")
+        plan.screens[0].interactions.clear()
+        plan.screens[0].route = "#invalid"
+        with self.assertRaises(ProviderUnavailableError) as combined:
+            validate_plan(plan, {"REQ-001"})
+        self.assertIn("maximum 24", combined.exception.detail)
+        self.assertIn("Invalid screen routes", combined.exception.detail)
+        self.assertIn("has no planned transition", combined.exception.detail)
+
     def test_connected_preview_reports_independent_markup_defects_in_one_pass(self):
         app = application_output()
         app.html = app.html.replace(

@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
+from config.v1.metiq_config import gemini_config
 from core.v1.api.agents.delivery_stage_api import router as stage_router
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.api.agents.metrics_api import router as metrics_router
@@ -542,6 +543,18 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
 
         draft, *reviews = [call.args[0] for call in called.call_args_list]
         self.assertIs(draft.response_schema, ArchitectureDesign)
+        review = reviews[0]
+        self.assertEqual(
+            review.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+        )
+        self.assertEqual(review.sources[:-1], draft.sources)
+        self.assertEqual(review.sources[-1].category, "candidate_for_review")
+        candidate = ArchitectureDesign.model_validate_json(review.sources[-1].content)
+        self.assertEqual({v.kind for v in candidate.views}, {"infrastructure", "ai"})
+        self.assertTrue(any("Coverage subjects: " in m.text for m in review.messages))
+        self.assertTrue(
+            any("Required coverage IDs: " in m.text for m in review.messages)
+        )
         self.assertEqual(
             [request.response_schema for request in reviews],
             [ArtifactQualityReview, ArtifactQualityReview, ReviewCoveragePatch],

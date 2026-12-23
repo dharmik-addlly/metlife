@@ -22,6 +22,7 @@ from core.v1.integrations.gemini.provider import (
     GeminiClient,
     GeminiModels,
     GeminiResponse,
+    _observe_send,
 )
 from core.v1.integrations.gemini.schema_compatibility import compact_schema
 from core.v1.services.agents.prompts import (
@@ -43,6 +44,8 @@ class FakeUsageMetadata:
     prompt_token_count: int | None = None
     candidates_token_count: int | None = None
     cached_content_token_count: int | None = None
+    thoughts_token_count: int | None = None
+    total_token_count: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +196,21 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             thinking_level="low",
         )
 
+    def test_request_preserves_distinct_artifacts_projections_and_cache_boundaries(
+        self,
+    ):
+        request = self.request()
+        first, other = request.sources
+        projection = replace(first, content="partial")
+        dynamic = replace(first, cacheable=False)
+        same_content = replace(first, artifact_id=other.artifact_id)
+        scoped = replace(
+            request,
+            sources=(first, replace(first), projection, same_content, dynamic, dynamic),
+        )
+        self.assertEqual(scoped.sources, (first, projection, same_content, dynamic))
+        self.assertFalse(scoped.sources[-1].cacheable)
+
     async def test_generation_recovers_transient_http_failures_within_two_calls(self):
         answer = GroundedChatOutput(answer="Recovered", evidence_basis="documents")
         success = {
@@ -217,7 +235,8 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 )
 
                 async with httpx.AsyncClient(
-                    transport=httpx.MockTransport(respond)
+                    transport=httpx.MockTransport(respond),
+                    event_hooks={"request": [_observe_send]},
                 ) as http:
                     client = genai.Client(
                         vertexai=True,
@@ -231,17 +250,25 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                     provider = GeminiAIProvider(
                         self.config, client_factory=FakeClientFactory(client)
                     )
+                    journal = WorkflowObservations()
+                    observed = ObservedProvider(provider, journal)
                     try:
                         if expected == "success":
-                            result = await provider.generate(self.request())
+                            result = await observed.generate(self.request())
                             self.assertEqual(result.output.answer, "Recovered")
                         else:
                             with self.assertRaises(ProviderUnavailableError) as caught:
-                                await provider.generate(self.request())
+                                await observed.generate(self.request())
                             self.assertEqual(caught.exception.error_code, expected)
                     finally:
                         await provider.aclose()
                     self.assertEqual(respond.await_count, len(statuses))
+                    (row,) = journal.rows
+                    self.assertEqual(row["generation_http_attempts"], len(statuses))
+                    self.assertEqual(row["sdk_sends"], 1)
+                    self.assertGreaterEqual(row["provider_ms"], 0)
+                    self.assertEqual("validation_ms" in row, expected == "success")
+                    self.assertNotIn("ordinary request", str(row))
                     self.assertTrue(
                         all(
                             call.args[0].url.path.endswith(":generateContent")
@@ -374,7 +401,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 parsed=None,
                 text="private rejected model output",
                 candidates=[FakeCandidate(finish)],
-                usage_metadata=FakeUsageMetadata(1200, 220, 800),
+                usage_metadata=FakeUsageMetadata(1200, 220, 800, 60, 1480),
             )
             provider = GeminiAIProvider(
                 self.config,
@@ -392,6 +419,8 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 (row["input_tokens"], row["output_tokens"], row["cached_input_tokens"]),
                 (1200, 220, 800),
             )
+            self.assertEqual(row["reasoning_tokens"], 60)
+            self.assertEqual(row["provider_total_tokens"], 1480)
             self.assertNotIn("private rejected model output", str(row))
 
     async def test_provider_uses_vertex_v1_and_structured_output(self) -> None:

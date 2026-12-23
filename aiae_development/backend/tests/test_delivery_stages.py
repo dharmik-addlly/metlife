@@ -1,19 +1,35 @@
 """Exercise architecture references and actual ER-bound uploaded dataset values."""
 
+import asyncio
 import hashlib
 import io
+import json
 import unittest
+from dataclasses import replace
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from openpyxl import Workbook
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.quality_review import (
+    ArtifactQualityReview,
+    QualityReviewError,
+)
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.delivery_stages.fixture_links import fixture_link_warnings
 from core.v1.services.delivery_stages.fixture_repair import (
     SyntheticDatasetRevision,
     apply_fixture_revision,
+    fixture_errors,
     fixture_revision_request,
+    include_isolated_fixture_parents,
+    normalize_fixture_blanks,
     reconcile_isolated_fixture_counts,
+)
+from core.v1.services.delivery_stages.fixture_review import (
+    FixtureRejection,
+    review_fixture_batches,
 )
 from core.v1.services.delivery_stages.importing import import_report
 from core.v1.services.delivery_stages.schemas import (
@@ -34,6 +50,9 @@ from core.v1.services.delivery_stages.validation import (
     validate_dataset,
     validate_fixture_coverage,
 )
+from core.v1.services.prototype.draft_cache import reviewed_draft
+from tests.agent_stream_fakes import MemoryArtifactStorage
+from tests.agent_stream_results import _agent_result
 from tests.delivery_stage_results import (
     architecture,
     azure_architecture,
@@ -44,6 +63,71 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class DeliveryStageTests(unittest.TestCase):
+    def test_only_generated_optional_placeholders_become_null(self):
+        model = er_model()
+        fields = model.entities[1].fields
+        fields[1].required = fields[2].required = False
+        model.relationships[0].required = False
+        fields[2].data_type = "datetime"
+        data = dataset()
+        data.tables[1].rows[0] = ["", "", ""]
+        data.tables[0].rows[0][1] = ""
+        uploaded = data.model_copy(deep=True, update={"origin": "uploaded"})
+        normalize_fixture_blanks(uploaded, model)
+        self.assertEqual(uploaded.tables, data.tables)
+        normalize_fixture_blanks(data, model)
+        self.assertEqual(data.tables[1].rows[0], ["", None, None])
+        self.assertEqual(data.tables[0].rows[0][1], "")
+        fields[2].data_type = "string"
+        data.tables[0].rows[0][0] = ""
+        data.tables[1].rows[0] = [1, "", ""]
+        normalize_fixture_blanks(data, model)
+        self.assertEqual(data.tables[1].rows[0], [1, "", ""])
+
+    def test_grouped_fixture_errors_keep_every_original_row(self):
+        data = dataset()
+        case = data.scenario_coverage[0]
+        case.seed_mode = "isolated"
+        case.rows = [FixtureRow(entity_id="ENT-002", row=42)]
+        for row in data.tables[1].rows:
+            row[2] = None
+        errors = validate_dataset(data, er_model())["errors"]
+        local = [err for err in errors if err.get("test_id") == case.test_id]
+        self.assertTrue(local)
+        self.assertEqual({err["row"] for err in local}, {42})
+        grouped = json.loads(fixture_errors(errors))
+        self.assertEqual(
+            [e["rows"] for e in grouped if e["field"] == "name"], [list(range(1, 51))]
+        )
+
+    def test_cell_repairs_are_atomic_and_bound_to_the_exact_dataset(self):
+        data = dataset()
+        cell = dict(entity_id="ENT-002", row=42, column="name", value="Changed")
+        revision = SyntheticDatasetRevision(
+            dataset_sha256=hashlib.sha256(data.model_dump_json().encode()).hexdigest(),
+            cell_edits=[cell],
+        )
+        updated = apply_fixture_revision(data, revision)
+        self.assertEqual(updated.tables[1].rows[41], [42, 1, "Changed"])
+        with self.assertRaises(ProviderUnavailableError):
+            apply_fixture_revision(updated, revision)
+        for edits in (
+            dict(cell_edits=[cell, cell]),
+            dict(cell_edits=[cell, dict(cell, column="unknown")]),
+            dict(tables=[data.tables[1]]),
+            dict(
+                row_edits=[dict(entity_id="ENT-002", row=42, values=[42, 1, "Other"])]
+            ),
+        ):
+            with self.subTest(edits=edits), self.assertRaises(ProviderUnavailableError):
+                apply_fixture_revision(
+                    data,
+                    SyntheticDatasetRevision.model_validate(
+                        {**revision.model_dump(), **edits}
+                    ),
+                )
+        self.assertEqual(data, dataset())
+
     def test_fixture_rejects_identical_setup_for_distinct_approved_mock_outcomes(self):
         candidate = dataset()
         row = FixtureRow(entity_id="ENT-002", row=1)
@@ -162,6 +246,49 @@ class DeliveryStageTests(unittest.TestCase):
             request, dataset(), ["Check database keys.\nTC-001 needs input."]
         )
         self.assertEqual(general.sources, request.sources)
+
+    def test_isolated_fixture_edits_keep_shared_rules_and_linked_scenarios(self):
+        cases = AISource(
+            uuid4(),
+            "cases.md",
+            "test_case_baseline",
+            "text/markdown",
+            "TC-001: REQ-001: Intake\nTC-002: REQ-002: Reports\n",
+        )
+        rules = AISource(
+            uuid4(),
+            "rules.md",
+            "requirement_baseline",
+            "text/markdown",
+            "# Requirement Story Baseline\n"
+            + "".join(
+                f"## REQ-00{i} · Item\n- **Type:** {kind}\n"
+                f"### Acceptance scenarios\n- **Then:** scenario {i}\n"
+                for i, kind in enumerate(("functional", "functional", "control"), 1)
+            ),
+        )
+        request = AIRequest(
+            "Create fixtures",
+            (),
+            (rules, cases),
+            SyntheticDataset,
+            "fixture",
+            "v1",
+            "low",
+        )
+        data = dataset()
+        case = CaseFixture(test_id="TC-001", rows=[], seed_mode="isolated")
+        data.scenario_coverage = [case]
+        notes = ["TC-001 needs input."]
+        changes = fixture_revision_request(request, data, notes)
+        text = changes.sources[0].content
+        self.assertIn("scenario 1", text)
+        self.assertNotIn("scenario 2", text)
+        self.assertIn("scenario 3", text)
+        case.seed_mode = "shared"
+        self.assertEqual(
+            fixture_revision_request(request, data, notes).sources[0], rules
+        )
 
     def test_repair_keeps_existing_case_setup_when_replacement_is_empty(self):
         candidate = dataset()
@@ -545,3 +672,324 @@ class DeliveryStageTests(unittest.TestCase):
         messages = [e["message"] for e in report["errors"]]
         self.assertTrue(any("Duplicate" in m for m in messages))
         self.assertTrue(any("type" in m for m in messages))
+
+
+class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.data = dataset()
+        self.ids = [f"TC-{i:03}" for i in range(1, 50)]
+        self.data.scenario_coverage = [
+            CaseFixture(
+                test_id=key,
+                seed_mode="isolated",
+                rows=[FixtureRow(entity_id="ENT-002", row=i)],
+                execution_input=f"Open the approved product number {i}.",
+            )
+            for i, key in enumerate(self.ids, 1)
+        ]
+        self.source = AISource(
+            uuid4(),
+            "tests.md",
+            "test_case_baseline",
+            "text/markdown",
+            "".join(f"## {key}\nCheck the product.\n" for key in self.ids),
+        )
+        self.request = AIRequest(
+            "Check fixtures",
+            (),
+            (self.source,),
+            SyntheticDataset,
+            "fixture",
+            "v1",
+            "low",
+        )
+        self.storage = MemoryArtifactStorage()
+        self.active = self.peak = 0
+        self.batches = []
+        self.missing = set()
+        self.provider = AsyncMock()
+        self.provider.generate.side_effect = self.review
+
+    async def review(self, request):
+        self.assertIs(request.response_schema, ArtifactQualityReview)
+        candidate = json.loads(
+            next(
+                s.content
+                for s in request.sources
+                if s.category == "candidate_for_review"
+            )
+        )
+        cases = candidate["scenario_coverage"]
+        self.batches.append(candidate)
+        self.active += 1
+        self.peak = max(self.peak, self.active)
+        await asyncio.sleep(0)
+        self.active -= 1
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence=f"{key}: product setup",
+                    candidate_location=f"/scenario_coverage/{key}/execution_input",
+                    candidate_quote=case["execution_input"]
+                    if key not in self.missing
+                    else None,
+                    status="missing" if key in self.missing else "covered",
+                    explanation="Check the selected product number.",
+                )
+                for key, case in cases.items()
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        return _agent_result(review, "fixture review")
+
+    async def run_review(self):
+        await review_fixture_batches(
+            self.provider,
+            self.request,
+            self.data,
+            set(self.ids),
+            self.storage,
+            [],
+            None,
+        )
+
+    async def test_parallel_review_reuses_only_unchanged_evidence_and_rows(self):
+        with patch(
+            "core.v1.services.agents.runtime.concurrency.gemini_config"
+        ) as config:
+            config.GEMINI_EVIDENCE_MAX_CONCURRENCY = 2
+            await reviewed_draft(
+                self.provider,
+                self.request,
+                lambda _: None,
+                "",
+                [],
+                None,
+                self.storage,
+                stage="synthetic_data",
+                initial_candidate=self.data,
+                review_request=self.request,
+                required_coverage_ids=set(self.ids),
+            )
+        self.assertEqual(self.peak, 2)
+        self.assertEqual(
+            sorted(len(b["scenario_coverage"]) for b in self.batches), [16, 16, 17]
+        )
+        self.assertEqual(sum(b["complete_catalog"] for b in self.batches), 1)
+        tail = next(b for b in self.batches if "TC-049" in b["scenario_coverage"])
+        self.assertEqual(
+            list(tail["tables"]["ENT-002"]["rows"]), [str(i) for i in range(33, 50)]
+        )
+        self.batches.clear()
+        await self.run_review()
+        self.assertEqual(self.batches, [])
+        self.data.tables[1].rows[48][2] = "Updated product"
+        await self.run_review()
+        self.assertEqual(
+            {next(iter(b["scenario_coverage"])) for b in self.batches},
+            {"TC-001", "TC-033"},
+        )
+        self.batches.clear()
+        self.request = replace(
+            self.request,
+            sources=(
+                self.source,
+                AISource(
+                    uuid4(), "policy", "policy", "text/plain", "New approved evidence."
+                ),
+            ),
+        )
+        await self.run_review()
+        self.assertEqual(len(self.batches), 3)
+
+    async def test_balanced_review_and_one_case_patch_revalidate_whole_dataset(self):
+        self.ids = self.ids[:27]
+        self.data.scenario_coverage = self.data.scenario_coverage[:27]
+        baseline = replace(
+            self.source, content="".join(f"## {key}\nCase.\n" for key in self.ids)
+        )
+        request = replace(self.request, sources=(baseline,))
+        self.missing = {"TC-015"}
+        validated = []
+
+        def validate(candidate):
+            validated.append(len(candidate.scenario_coverage))
+            include_isolated_fixture_parents(candidate, er_model())
+            report = validate_dataset(candidate, er_model())
+            self.assertTrue(report["ok"], report["errors"][:2])
+
+        async def generate(req):
+            if req.response_schema is ArtifactQualityReview:
+                return await self.review(req)
+            self.assertIs(req.response_schema, SyntheticDatasetRevision)
+            self.missing.clear()
+            case = self.data.scenario_coverage[14].model_copy(
+                update={"execution_input": "Check the corrected product."}
+            )
+            return _agent_result(
+                SyntheticDatasetRevision(
+                    dataset_sha256=hashlib.sha256(
+                        self.data.model_dump_json().encode()
+                    ).hexdigest(),
+                    scenario_coverage=[case],
+                ),
+                "patch",
+            )
+
+        self.provider.generate.side_effect = generate
+        result = await reviewed_draft(
+            self.provider,
+            request,
+            validate,
+            "",
+            [],
+            None,
+            self.storage,
+            stage="synthetic_data",
+            initial_candidate=self.data,
+            review_request=request,
+            required_coverage_ids=set(self.ids),
+        )
+        self.assertEqual(validated, [27, 27])
+        self.assertEqual(len(result.scenario_coverage), 27)
+        self.assertEqual(
+            sorted(len(b["scenario_coverage"]) for b in self.batches[:2]), [13, 14]
+        )
+        self.assertEqual(len(self.batches), 3)
+        self.assertEqual(list(self.batches[-1]["scenario_coverage"]), ["TC-015"])
+        self.assertFalse(self.batches[-1]["complete_catalog"])
+        self.assertEqual(list(self.batches[-1]["tables"]["ENT-002"]["rows"]), ["15"])
+        self.assertIn("ENT-001", self.batches[-1]["tables"])
+
+    async def test_changed_seed_rechecks_its_consumers_and_unfixed_findings(self):
+        self.data.scenario_coverage[10].rows = [FixtureRow(entity_id="ENT-002", row=2)]
+        self.data.scenario_coverage[15].seed_mode = "shared"
+        self.data.scenario_coverage[
+            16
+        ].execution_input = "Repeat TC-011 with a second account"
+        self.missing = {"TC-005", "TC-040"}
+        with self.assertRaises(QualityReviewError) as error:
+            await self.run_review()
+        previous = FixtureRejection(self.request, self.data, error.exception.review)
+        updated = self.data.model_copy(deep=True)
+        updated.tables[1].rows[1][2] = "Another name"
+        updated.scenario_coverage[22].execution_input = "Changed input"
+        required = set(self.ids)
+        scope = previous.affected_cases(self.request, updated, required)
+        self.assertTrue(scope.catalog_changed)
+        self.assertEqual(
+            scope.case_ids,
+            {"TC-002", "TC-005", "TC-011", "TC-016", "TC-017", "TC-023", "TC-040"},
+        )
+        self.assertIsNone(
+            previous.affected_cases(
+                replace(self.request, prompt_version="new"), updated, required
+            )
+        )
+        updated.limitations.append("All clocks changed")
+        self.assertIsNone(previous.affected_cases(self.request, updated, required))
+        updated.limitations.pop()
+        previous.review.findings[0].item_key = None
+        previous.review.findings[0].issue = "Global catalog conflict"
+        self.assertIsNone(previous.affected_cases(self.request, updated, required))
+
+    async def test_merge_failures_across_groups_before_repair(self):
+        self.missing = {"TC-003", "TC-049"}
+        with self.assertRaises(QualityReviewError) as exc:
+            await self.run_review()
+        repair = fixture_revision_request(
+            self.request, self.data, [exc.exception.detail]
+        )
+        cases = repair.sources[0].content
+        self.assertIn("TC-003", cases)
+        self.assertIn("TC-049", cases)
+        self.assertNotIn("TC-004", cases)
+        self.assertEqual(len(exc.exception.review.findings), 2)
+
+    async def test_link_warnings_follow_the_selected_case_and_global_catalog(self):
+        await self.run_review()
+        self.batches.clear()
+        warnings = ["TC-049: wrong owner", "ENT-002 row 49 has mismatched owners"]
+        source = AISource(
+            uuid4(),
+            "links",
+            "fixture_link_evidence",
+            "application/json",
+            json.dumps({"count": 2, "warnings": warnings}),
+        )
+        self.request = replace(self.request, sources=(self.source, source))
+        await self.run_review()
+        self.assertEqual(len(self.batches), 2)
+        for call in self.provider.generate.await_args_list[-2:]:
+            sources = {s.category: s.content for s in call.args[0].sources}
+            actual = json.loads(sources["fixture_link_evidence"])["warnings"]
+            self.assertEqual(
+                actual,
+                warnings if "TC-049" in sources["test_case_baseline"] else warnings[1:],
+            )
+
+    async def test_shared_cases_see_every_row_and_receive_affected_repairs(self):
+        self.data.scenario_coverage[-1].seed_mode = "shared"
+        await self.run_review()
+        shared = next(b for b in self.batches if "TC-049" in b["scenario_coverage"])
+        self.assertEqual(len(shared["tables"]["ENT-002"]["rows"]), 50)
+        self.data.tables[1].rows[41][2] = None
+        detail = fixture_errors(
+            [dict(table="ENT-002", row=42, field="name", message="Required")]
+        )
+        repair = fixture_revision_request(self.request, self.data, [detail])
+        cases = repair.sources[0].content
+        self.assertIn("TC-042", cases)
+        self.assertIn("TC-049", cases)
+        self.assertNotIn("TC-041", cases)
+
+    async def test_truncated_patch_keeps_the_original_draft_and_the_defect(self):
+        data = dataset()
+        data.tables[1].rows[41][2] = None
+        original = data.model_copy(deep=True)
+
+        def check(candidate):
+            report = validate_dataset(candidate, er_model())
+            if not report["ok"]:
+                exc = ProviderUnavailableError("provider_invalid_response")
+                exc.detail = fixture_errors(report["errors"])
+                raise exc
+
+        self.provider.generate.side_effect = [
+            StructuredResponseError(SyntheticDatasetRevision, "truncated", "cut off"),
+            _agent_result(
+                SyntheticDatasetRevision(
+                    dataset_sha256=hashlib.sha256(
+                        data.model_dump_json().encode()
+                    ).hexdigest(),
+                    cell_edits=[
+                        dict(
+                            entity_id="ENT-002",
+                            row=42,
+                            column="name",
+                            value="Product 42",
+                        )
+                    ],
+                ),
+                "repair",
+            ),
+        ]
+        result = await reviewed_draft(
+            self.provider,
+            self.request,
+            check,
+            None,
+            [],
+            None,
+            self.storage,
+            stage="synthetic_data",
+            initial_candidate=data,
+        )
+        self.assertEqual(result, dataset())
+        self.assertEqual(data, original)
+        self.assertEqual(self.provider.generate.await_count, 2)
+        for call in self.provider.generate.await_args_list:
+            req = call.args[0]
+            self.assertIs(req.response_schema, SyntheticDatasetRevision)
+            self.assertIn("A required value is missing.", req.messages[-1].text)

@@ -286,7 +286,7 @@ test("a scheduled Build retry shows its eligibility time and supersedes a prior 
   }
 });
 
-test("a local benchmark refreshes independently of the cancelled project build", async () => {
+test("a cancelled build keeps project progress and retry available", async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
@@ -297,21 +297,13 @@ test("a local benchmark refreshes independently of the cancelled project build",
       task_id, title: i ? "Create tasks" : "Registration", status: i ? "stopped" : "completed",
       requirement_ids: [], depends_on: [], logs: [],
     }));
-    const benchmark = { state: "running", task: "TASK-001", passed: [], calls: 1,
-      started_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:01Z", phase: "Writing code" };
-    await mockBuild(page, [cancelled], () => ({ tasks, logs: [], benchmark }));
+    await mockBuild(page, [cancelled], () => ({ tasks, logs: [] }));
     await page.goto(`${origin}${base}/build/tasks`);
-    const live = page.getByRole("region", { name: "Build benchmark" });
-    await live.getByText("TASK-001 · Writing code").waitFor();
-    assert.equal(await live.getByText("Passed", { exact: true }).count(), 0);
-    assert.equal(await page.getByRole("button", { name: "Retry Build" }).count(), 0);
-    Object.assign(benchmark, { task: "TASK-002", passed: ["TASK-001"], calls: 3, phase: "Running checks" });
-    await live.getByText("TASK-002 · Running checks").waitFor();
-    await live.getByText("Passed", { exact: true }).waitFor();
-    await live.getByRole("button", { name: "View project build" }).click();
-    await page.getByRole("region", { name: "Code build", exact: true }).getByText("Build stopped", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "View benchmark" }).click();
-    await live.getByText("TASK-002 · Running checks").waitFor();
+    const workspace = page.getByRole("region", { name: "Code build", exact: true });
+    await workspace.getByText("Build stopped", { exact: true }).waitFor();
+    await workspace.getByText("1 / 2", { exact: true }).waitFor();
+    await workspace.getByRole("row", { name: /TASK-002/ }).getByText("Stopped", { exact: true }).waitFor();
+    await workspace.getByRole("button", { name: "Retry Build" }).waitFor();
   } finally {
     await browser.close();
   }

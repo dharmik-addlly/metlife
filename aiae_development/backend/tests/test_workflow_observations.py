@@ -8,20 +8,205 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
+from core.v1.services.agents.runtime.concurrency import gather_ordered, run_independent
 from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.agents.runtime.quality_review_models import ReviewCoveragePatch
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 from core.v1.services.telemetry.observations import (
     ObservedProvider,
     WorkflowObservations,
     canonical_stage,
+    workflow_slots,
 )
 from tests.agent_stream_results import _agent_result
 from tests.delivery_stage_results import architecture
 from utils.v1.errors import ProviderUnavailableError
 
 
+class OrderedCallTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ready_work_uses_first_free_slot_without_crossing_limit(self):
+        started = []
+        unblock = asyncio.Event()
+
+        async def job(index):
+            started.append(index)
+            if index == 0:
+                await unblock.wait()
+            if index == 1:
+                await asyncio.sleep(0)
+                self.assertEqual(started, [0, 1])
+            if index == 2:
+                unblock.set()
+            return index
+
+        jobs = (lambda i=i: job(i) for i in range(4))
+        result = await asyncio.wait_for(run_independent(jobs, limit=2), 2)
+        self.assertEqual(result, [0, 1, 2, 3])
+        self.assertEqual(await run_independent([]), [])
+
+    async def test_failed_batch_drains_active_work_and_skips_queued_calls(self):
+        cleaned = asyncio.Event()
+
+        async def running():
+            try:
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0)
+                cleaned.set()
+
+        async def fail():
+            raise RuntimeError("invalid group")
+
+        queued = AsyncMock()
+        with self.assertRaisesRegex(RuntimeError, "invalid group"):
+            await run_independent([running, fail, queued], limit=2)
+        self.assertTrue(cleaned.is_set())
+        queued.assert_not_called()
+
+    async def test_results_follow_input_order(self):
+        ready = asyncio.Event()
+
+        async def first():
+            await ready.wait()
+            return 1
+
+        async def second():
+            ready.set()
+            return 2
+
+        self.assertEqual(await gather_ordered([first(), second()]), [1, 2])
+        self.assertEqual(await gather_ordered([]), [])
+
+    async def test_cancelling_batch_waits_for_child_cleanup(self):
+        started = asyncio.Event()
+        cleaned = asyncio.Event()
+
+        async def pending():
+            try:
+                started.set()
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0)
+                cleaned.set()
+
+        batch = asyncio.create_task(gather_ordered([pending()]))
+        await started.wait()
+        batch.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await batch
+        self.assertTrue(cleaned.is_set())
+
+    async def test_failure_drains_siblings_before_propagating_original_error(self):
+        started = asyncio.Event()
+        cleaned = asyncio.Event()
+        failure = RuntimeError("review failed")
+
+        async def sibling():
+            try:
+                started.set()
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0)
+                cleaned.set()
+
+        async def fail():
+            await started.wait()
+            raise failure
+
+        with self.assertRaises(RuntimeError) as raised:
+            await gather_ordered([sibling(), fail()])
+        self.assertIs(raised.exception, failure)
+        self.assertTrue(cleaned.is_set())
+
+
 class ObservationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_identical_review_calls_share_work_only_while_pending(self):
+        request = AIRequest("check", (), (), ReviewCoveragePatch, "test", "v1", "low")
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def generate(current):
+            started.set()
+            await release.wait()
+            return _agent_result(
+                ReviewCoveragePatch(corrections=[], missing_coverage=[]), "checked"
+            )
+
+        source = AsyncMock()
+        source.generate.side_effect = generate
+        provider = ObservedProvider(source, WorkflowObservations())
+        calls = [
+            asyncio.create_task(provider.generate(r))
+            for r in (
+                request,
+                request,
+                request,
+                replace(request, recovery_task="TASK-002"),
+                replace(request, system_instruction="different"),
+            )
+        ]
+        await asyncio.wait_for(started.wait(), 2)
+        calls[0].cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await calls[0]
+        release.set()
+        results = await asyncio.gather(*calls[1:])
+        self.assertEqual(source.generate.await_count, 3)
+        self.assertEqual(len(provider.journal.rows), 3)
+        self.assertEqual(sum(r.input_token_count for r in results), 36)
+        self.assertEqual(sum(r.output_token_count for r in results), 24)
+        self.assertIsNot(results[0].output, results[1].output)
+        await provider.generate(request)
+        self.assertEqual(source.generate.await_count, 4)
+
+    async def test_review_failure_is_released_for_retry(self):
+        request = AIRequest("check", (), (), ReviewCoveragePatch, "test", "v1", "low")
+        source = AsyncMock()
+        source.generate.side_effect = [
+            ProviderUnavailableError("provider_timeout"),
+            _agent_result(
+                ReviewCoveragePatch(corrections=[], missing_coverage=[]), "ok"
+            ),
+        ]
+        provider = ObservedProvider(source, WorkflowObservations())
+        errors = await asyncio.gather(
+            provider.generate(request),
+            provider.generate(request),
+            return_exceptions=True,
+        )
+        self.assertTrue(all(isinstance(e, ProviderUnavailableError) for e in errors))
+        await provider.generate(request)
+        self.assertEqual(source.generate.await_count, 2)
+
+    async def test_project_lanes_share_capacity_and_release_it_on_cancellation(self):
+        started = asyncio.Event()
+        hold = asyncio.Event()
+
+        async def generate(request):
+            started.set()
+            await hold.wait()
+            return _agent_result(architecture(), "ok")
+
+        call = AsyncMock(side_effect=generate)
+        first, second = [
+            ObservedProvider(SimpleNamespace(generate=call), WorkflowObservations())
+            for _ in range(2)
+        ]
+        request = AIRequest("call", (), (), ArchitectureDesign, "test", "v1", "low")
+        with workflow_slots.set(asyncio.Semaphore(1)):
+            running = asyncio.create_task(first.generate(request))
+            await asyncio.wait_for(started.wait(), 2)
+            pending = asyncio.create_task(second.generate(request))
+            await asyncio.sleep(0)
+            self.assertEqual(call.await_count, 1)
+            running.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await running
+            hold.set()
+            await asyncio.wait_for(pending, 2)
+        self.assertEqual(call.await_count, 2)
+        self.assertIsNone(workflow_slots.get())
+
     async def test_shared_limit_shrinks_on_throttle_and_recovers_without_replay(self):
         from unittest.mock import patch
 

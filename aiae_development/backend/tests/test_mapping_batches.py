@@ -1,5 +1,6 @@
 """Validate large catalog mapping, scoped repairs and the final review gate."""
 
+import asyncio
 import json
 import unittest
 from collections import Counter
@@ -56,6 +57,7 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
         storage = MemoryArtifactStorage()
         counts = Counter()
         scopes = []
+        other_half_started = asyncio.Event()
 
         async def generate(req):
             schema = req.response_schema
@@ -80,7 +82,11 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
                 scopes.append(scope)
                 if scope == ("field_128", 11):
                     raise ProviderUnavailableError("provider_output_truncated")
+                if scope == ("field_128", 6):
+                    await asyncio.wait_for(other_half_started.wait(), 2)
                 if scope == ("field_134", 5) and scopes.count(scope) == 1:
+                    other_half_started.set()
+                    await asyncio.sleep(0)
                     raise ProviderUnavailableError("provider_unavailable")
                 output = schema(
                     mappings=[
@@ -358,7 +364,13 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
             )
         review.assert_awaited_once()
         self.assertEqual(review.await_args.args[2], result.output)
-        self.assertEqual(review.await_args.args[1].sources, request.sources)
+        (packed,) = review.await_args.args[1].sources
+        self.assertLess(len(packed.content), len(supplied.content))
+        fields = json.loads(packed.content)["evidence"]["sources"][0]["fields"]
+        self.assertEqual(
+            [dict(zip(fields["columns"], row, strict=True)) for row in fields["rows"]],
+            [field.model_dump(mode="json") for field in source.fields],
+        )
         self.assertEqual(counts["MappingPlan"], 1)
         self.assertEqual(counts["MappingBatch"], 7)
         self.assertEqual(counts["MappingAssessment"], 2)

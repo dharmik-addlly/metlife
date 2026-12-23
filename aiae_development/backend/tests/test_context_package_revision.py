@@ -190,7 +190,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_missing_cases_are_batched_and_saved_before_full_review(self):
-        ids = {f"AC-{i:03d}" for i in range(1, 34)}
+        ids = {f"AC-{i:03d}" for i in range(1, 50)}
         source = AISource(
             uuid4(),
             "brief.txt",
@@ -211,10 +211,12 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
                 if line.startswith("AC-")
             }
             request_batches.append(batch)
-            if len(request_batches) == 2:
+            if len(request_batches) == 4:
                 pair_started.set()
                 raise ProviderUnavailableError("provider_timeout")
-            await asyncio.wait_for(pair_started.wait(), 2)
+            # The fourth batch must start while the first is still waiting.
+            if len(request_batches) == 1:
+                await asyncio.wait_for(pair_started.wait(), 2)
             return _agent_result(
                 PackageRevision(
                     edits=[
@@ -264,9 +266,9 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             await ContextPackageService._generate_markdown(
                 provider, None, None, (), **options
             )
-        self.assertEqual([len(batch) for batch in request_batches], [16, 16, 1, 16])
-        self.assertEqual(request_batches[1], request_batches[3])
-        self.assertTrue(request_batches[0].isdisjoint(request_batches[3]))
+        self.assertEqual([len(batch) for batch in request_batches], [16, 16, 16, 1, 1])
+        self.assertEqual(request_batches[3], request_batches[4])
+        self.assertTrue(request_batches[0].isdisjoint(request_batches[4]))
         self.assertEqual(set.union(*request_batches), ids)
         self.assertIn("AC-001", draft.await_args.args[1].messages[-1].text)
         draft.assert_awaited_once()

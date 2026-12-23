@@ -132,6 +132,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             (before, "checks_failed", False),
             (after, "checks_passed", False),
             (after, "checks_passed", True),
+            (after, "checks_passed", "named_case"),
         )
         for candidate, expected, use_gate in variants:
             prior_check = (
@@ -141,9 +142,16 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                         "log": 'AIAE_STEP_RESULT={"stage":"lint","exit_code":1}',
                     }
                 )
-                if use_gate
+                if use_gate is True
                 else failed
             )
+            if use_gate == "named_case":
+                prior_check = failed.model_copy(
+                    update={
+                        "failed_test_names": [suite.cases[0].test_name],
+                        "tests_run": 1,
+                    }
+                )
             with (
                 self.subTest(expected=expected, use_gate=use_gate),
                 TemporaryDirectory() as temp,
@@ -202,6 +210,12 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(native.await_args.args[1].files, suite.files)
 
     async def test_followup_task_checks_inherited_source_before_coding(self):
+        await self._followup_task(missing=False)
+
+    async def test_new_operation_is_patched_before_the_first_cumulative_check(self):
+        await self._followup_task(missing=True)
+
+    async def _followup_task(self, missing):
         evidence = build_evidence(
             requirements={"REQ-001": "Open a workspace.", "REQ-002": "List records."},
             cases={
@@ -293,12 +307,30 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             return True
 
         drafting = "core.v1.services.build.drafting."
+        patched = source.model_copy(deep=True)
+        patched.tasks.append(
+            patched.tasks[0].model_copy(
+                update={
+                    "task_id": "TASK-002",
+                    "paths": ["app.py"],
+                    "requirement_ids": ["REQ-002"],
+                }
+            )
+        )
+        patched.files[0].content += "\n# Record list implemented\n"
         with (
             TemporaryDirectory() as temp,
             patch(drafting + "image_identity", AsyncMock(return_value="sha256:test")),
             patch(
                 drafting + "_prepare_verification", AsyncMock(return_value=(suite, []))
             ),
+            patch(
+                drafting + "missing_task_operations",
+                return_value=["GET /api/records"] if missing else [],
+            ) as operations,
+            patch(
+                drafting + "repair_project", AsyncMock(return_value=patched)
+            ) as repair,
             patch(drafting + "code_with_tools", AsyncMock()) as coder,
             patch(
                 drafting + "DockerBuildRunner.check", AsyncMock(return_value=check())
@@ -320,7 +352,16 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         coder.assert_not_awaited()
         native.assert_awaited_once()
         self.assertEqual(native.await_args.kwargs["case_ids"], {"TC-001", "TC-002"})
-        self.assertEqual(result.output.project.files, source.files)
+        operations.assert_called_once_with(previous, suite, {"TC-002"})
+        if missing:
+            repair.assert_awaited_once()
+            request = repair.await_args.args[1]
+            self.assertIn("GET /api/records", request.messages[-1].text)
+            self.assertEqual(result.output.project.files, patched.files)
+            self.assertEqual(native.await_args.args[0].files, patched.files)
+        else:
+            repair.assert_not_awaited()
+            self.assertEqual(result.output.project.files, source.files)
         self.assertEqual(result.output.project.tasks[-1].paths, ["app.py"])
         self.assertEqual(result.output.project.tasks[-1].task_id, "TASK-002")
         self.assertEqual(
@@ -752,6 +793,31 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Create a request.", current)
         self.assertNotIn("Approve a request.", current)
         self.assertEqual(baseline.content, text)
+        from core.v1.services.build.prompt_context import repair_context
+
+        categories = {
+            "repository_baseline",
+            "data_flow_design",
+            "data_mapping_feasibility",
+        }
+        repair = repair_context(
+            replace(
+                request,
+                sources=(
+                    *request.sources,
+                    *(replace(baseline, category=category) for category in categories),
+                ),
+            )
+        )
+        self.assertFalse(
+            categories.intersection(source.category for source in repair.sources)
+        )
+        self.assertEqual(
+            next(
+                s.content for s in repair.sources if s.category == "test_case_baseline"
+            ),
+            current,
+        )
         self.assertEqual(
             next(s for s in scoped.sources if s.category == "requirement_baseline"),
             next(s for s in request.sources if s.category == "requirement_baseline"),
@@ -931,6 +997,115 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(provider.generate.await_count, 2)
             self.assertTrue(provider.generate.call_args.args[0].recovery)
 
+    def test_relative_compiler_path_includes_route_definition_and_use(self):
+        from core.v1.services.build.source_evidence import SourceEvidence
+
+        source = project()
+        app = source.files[0].model_copy(
+            update={
+                "path": "frontend/src/App.tsx",
+                "content": 'type RoutePath = "/login";\n'
+                + "// filler\n" * 88
+                + 'navigate("/tasks");\n',
+            }
+        )
+        source.files.append(app)
+        message = (
+            "src/App.tsx(90,18): error TS2345: Argument of type "
+            "'\"/tasks\"' is not assignable to parameter of type 'RoutePath'."
+        )
+        context = json.loads(
+            SourceEvidence(source).initial_context((), diagnostics=message)
+        )
+        excerpts = [p["text"] for p in context["excerpts"] if p["path"] == app.path]
+        self.assertIn('navigate("/tasks")', "\n".join(excerpts))
+        self.assertIn("type RoutePath", "\n".join(excerpts))
+
+    def test_eslint_diagnostic_points_to_exact_line_with_container_prefix(self):
+        from core.v1.services.build.source_evidence import SourceEvidence
+
+        source = project()
+        source.files.append(
+            source.files[0].model_copy(
+                update={
+                    "path": "frontend/src/App.tsx",
+                    "content": "// top\n" * 138 + "if (loading) {}",
+                }
+            )
+        )
+        excerpts = json.loads(
+            SourceEvidence(source).initial_context(
+                (),
+                diagnostics=(
+                    "/work/project/frontend/src/App.tsx\n"
+                    "  139:11  error  Unnecessary conditional"
+                ),
+            )
+        )["excerpts"]
+        self.assertIn("139: if (loading)", excerpts[0]["text"])
+
+    def test_relative_compiler_paths_never_bind_to_an_ambiguous_file(self):
+        from core.v1.services.build.source_evidence import SourceEvidence
+
+        source = project()
+        for root in ("left", "right"):
+            source.files.append(
+                source.files[0].model_copy(
+                    update={
+                        "path": root + "/src/App.tsx",
+                        "content": "export const x = 1",
+                    }
+                )
+            )
+        excerpts = json.loads(
+            SourceEvidence(source).initial_context(
+                (), diagnostics="src/App.tsx(2,3): error TS2322: mismatch"
+            )
+        )["excerpts"]
+        self.assertFalse(any(p["path"].endswith("App.tsx") for p in excerpts))
+
+    async def test_cached_gate_fix_is_revalidated_on_reuse(self):
+        candidate, after = profiled_project(500), profiled_project()
+        failed = gate_failure().model_copy(
+            update={
+                "project_sha256": files_hash(candidate.files),
+                "executor_sha256": "same-executor",
+            }
+        )
+        patch_value = project_repair(candidate, after)
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            DiagnosedRepair(
+                category="application",
+                explanation="Invalid status",
+                evidence="Executed lint diagnostic",
+                affected_paths=["app.py"],
+                repair=patch_value,
+            ),
+            "repair",
+        )
+        validate = AsyncMock()
+        build_evidence_fixed, suite = build_evidence(), verification()
+        with TemporaryDirectory() as directory:
+            for _ in range(2):
+                await diagnose_failure(
+                    provider,
+                    initial_request(build_evidence_fixed),
+                    candidate,
+                    failed,
+                    suite,
+                    cache_root=Path(directory),
+                    check_repair=validate,
+                )
+        self.assertEqual(provider.generate.await_count, 1)
+        self.assertEqual(validate.await_count, 2)
+        self.assertEqual(validate.await_args.args[0], patch_value)
+        sent = {s.category for s in provider.generate.await_args.args[0].sources}
+        self.assertFalse(
+            sent & {"html_prototype", "synthetic_dataset", "test_case_baseline"}
+        )
+        self.assertIn("requirement_baseline", sent)
+
     async def test_reuses_diagnosis_only_for_identical_failure(
         self,
     ):
@@ -982,6 +1157,8 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 retry.model_copy(update={"log": "app.py:4: different failure"})
             )
             self.assertEqual(provider.generate.await_count, 2)
+            await assess(retry.model_copy(update={"executor_sha256": "new-runtime"}))
+            self.assertEqual(provider.generate.await_count, 3)
 
     async def test_non_application_diagnosis_cannot_smuggle_a_source_patch(self):
         result = DiagnosedRepair(
@@ -1244,6 +1421,78 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_repeated_repair_rechecks_anchored_changes_to_diagnosed_files(self):
         await self._check_stalled_repair(saved_edit=False, repeated=True)
 
+    def test_large_repairs_use_paged_source_but_host_assets_do_not_count(self):
+        from core.v1.services.build.drafting import _review_patch_fits
+        from core.v1.services.build.schemas import ProjectFile
+
+        source = project()
+        source.files.append(ProjectFile(path="prototype.html", content="x" * 300_000))
+        self.assertTrue(_review_patch_fits(source))
+        source.files.append(ProjectFile(path="other.py", content="x" * 300_000))
+        self.assertFalse(_review_patch_fits(source))
+
+    def test_review_patch_requires_current_passing_check_and_open_evidence(self):
+        from core.v1.services.build.drafting import (
+            _pending_review,
+            _review_patch_feedback,
+        )
+
+        source, suite = project(), verification()
+        checked = check().model_copy(
+            update={
+                "project_sha256": files_hash(source.files),
+                "verification_sha256": files_hash(suite.files),
+            }
+        )
+        outcome = reviewed_outcome()
+        review = BuildReview(
+            attempt=checked.attempt,
+            project_sha256=checked.project_sha256,
+            assessment=CodeReviewAssessment(
+                summary="Reload fails",
+                verdict="needs_attention",
+                outcome_checks=[
+                    outcome,
+                    outcome.model_copy(
+                        update={
+                            "outcome_id": "TASK-001-OUT-002",
+                            "status": "missing",
+                            "path": None,
+                            "quote": None,
+                            "rationale": "No direct entry point.",
+                        }
+                    ),
+                ],
+            ),
+        )
+        state = BuildCheckpoint(
+            workspace_key=uuid4().hex,
+            phase="coding",
+            project=source,
+            checks=[checked],
+            reviews=[review],
+            feedback=review.assessment.model_dump_json(),
+        )
+        self.assertEqual(_pending_review(state, suite, None), review)
+        message = _review_patch_feedback(review)
+        self.assertIn("TASK-001-OUT-002", message)
+        self.assertNotIn(outcome.outcome_id, message)
+        for changes in (
+            {"requires_fresh_check": True},
+            {"project": project(500)},
+            {"feedback": "another repair"},
+            {"checks": [checked.model_copy(update={"attempt": 2})]},
+            {"checks": [checked.model_copy(update={"exit_code": 1})]},
+        ):
+            self.assertIsNone(
+                _pending_review(state.model_copy(update=changes), suite, None)
+            )
+        suite.files[0].content += "# changed"
+        self.assertIsNone(_pending_review(state, suite, None))
+
+    async def test_review_patch_checks_changed_source_and_requests_fresh_review(self):
+        await self._check_stalled_repair(saved_edit=False, review=True)
+
     async def test_repeated_repair_rechecks_current_code_review_findings(self):
         await self._check_stalled_repair(saved_edit=False, repeated=True, review=True)
 
@@ -1255,7 +1504,10 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
 
         async def execute(project, *args, **kwargs):
             return next(results).model_copy(
-                update={"project_sha256": files_hash(project.files)}
+                update={
+                    "project_sha256": files_hash(project.files),
+                    "verification_sha256": files_hash(args[0].files),
+                }
             )
 
         turns = 0
@@ -1350,6 +1602,15 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
         self.assertEqual(result.output.status, "checks_passed")
+        if review:
+            self.assertEqual(
+                turns, 1, "Repair a checked finding before reopening the coding loop"
+            )
+            self.assertEqual(runner.await_count, 2)
+            self.assertNotEqual(
+                runner.await_args_list[0].args[0].files, runner.await_args.args[0].files
+            )
+            self.assertEqual(len(result.output.reviews), 2)
         if truncated or repeated:
             repairs = [
                 r

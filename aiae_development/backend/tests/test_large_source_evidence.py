@@ -21,6 +21,7 @@ from core.v1.services.context.large_source_evidence import (
     EvidenceFact,
     EvidenceFacts,
     LargeSourceEvidence,
+    _section_results,
 )
 from core.v1.services.context.pdf_evidence import OcrPageOutput, _selected_page_batch
 from core.v1.services.context.source_context_builder import (
@@ -673,6 +674,18 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
+    async def test_sections_do_not_wait_for_a_slow_sibling_to_release_a_wave(self):
+        third = asyncio.Event()
+
+        async def process(index):
+            if index == 0:
+                await asyncio.wait_for(third.wait(), 2)
+            if index == 2:
+                third.set()
+            return index
+
+        self.assertEqual(await _section_results(4, 2, process), [0, 1, 2, 3])
+
     async def test_reuses_completed_chunks_after_a_provider_failure(self) -> None:
         with self.assertRaises(ProviderUnavailableError):
             await LargeSourceEvidence.prepare(
@@ -767,6 +780,38 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 for request in provider.requests
             )
         )
+
+    async def test_interrupted_ocr_reuses_verified_pages_and_cleans_up(self):
+        buffer = BytesIO()
+        writer = PdfWriter()
+        for _ in range(3):
+            writer.add_blank_page(width=100, height=100)
+        writer.write(buffer)
+        source = replace(
+            self.context.sources[0],
+            display_name="pages.pdf",
+            media_type="application/pdf",
+            content=buffer.getvalue(),
+        )
+        checksum = hashlib.sha256(source.content).hexdigest()
+        config = self.config.model_copy(update={"GEMINI_EVIDENCE_MAX_CONCURRENCY": 3})
+        provider = EvidenceProvider(fail_after=2)
+        with patch(
+            "core.v1.services.context.pdf_evidence.extract_pdf_pages",
+            return_value=("", "", ""),
+        ):
+            with self.assertRaises(ProviderUnavailableError):
+                await LargeSourceEvidence.as_text(
+                    source, checksum, provider, self.storage, config
+                )
+            self.assertEqual(sum(k.endswith(".page") for k in self.storage.values), 2)
+            result = await LargeSourceEvidence.as_text(
+                source, checksum, provider, self.storage, config
+            )
+        self.assertEqual(len(provider.requests), 4)
+        self.assertEqual(provider.requests[1], provider.requests[-1])
+        self.assertEqual(result.content.count("Consent required."), 3)
+        self.assertFalse(any(k.endswith(".page") for k in self.storage.values))
 
     async def test_hybrid_pdf_ocrs_only_missing_pages(self) -> None:
         output = BytesIO()

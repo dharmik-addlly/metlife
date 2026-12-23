@@ -21,6 +21,7 @@ from core.v1.services.build.schemas import (
     VerificationRevision,
 )
 from core.v1.services.build.task_generation import (
+    _active_executions,
     _can_retry_source_failure,
     _reviewed_revision,
     _TaskArtifactCache,
@@ -50,6 +51,25 @@ from utils.v1.errors import BuildChecksFailedError, ConflictError
 
 
 class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stop_closes_only_unintegrated_execution_handles(self):
+        session = object()
+        pending, finished = object(), object()
+        with (
+            patch(
+                "core.v1.services.build.task_generation.ExecutionService.fail",
+                new_callable=AsyncMock,
+            ) as fail,
+            self.assertRaises(asyncio.CancelledError),
+        ):
+            async with _active_executions(session) as handles:
+                handles["TASK-001"] = finished
+                handles["TASK-002"] = pending
+                handles.pop("TASK-001")
+                raise asyncio.CancelledError()
+        fail.assert_awaited_once()
+        self.assertEqual(fail.await_args.args, (session, pending))
+        self.assertEqual(fail.await_args.kwargs["error_code"], "execution_blocked")
+
     async def test_task_prior_reuses_verified_bytes_for_current_storage_identity(self):
         evidence = build_evidence()
         system_id = uuid4()
@@ -114,6 +134,15 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
     async def test_saved_siblings_resume_together_and_recheck_after_serial_delivery(
         self,
     ):
+        await self._run_siblings(saved_retries=True)
+
+    async def test_fresh_siblings_publish_first_finished_and_recheck_slower_source(
+        self,
+    ):
+        async with asyncio.timeout(3):
+            await self._run_siblings(saved_retries=False)
+
+    async def _run_siblings(self, *, saved_retries):
         evidence = build_evidence(
             requirements={f"REQ-{n:03}": f"Feature {n}" for n in (1, 2, 3)},
             cases={f"TC-{n:03}": f"REQ-{n:03}: Feature {n}" for n in (1, 2, 3)},
@@ -209,8 +238,11 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                 passed=False,
                 revisions=revisions,
             )
-            save(saved[task.task_id])
+            if saved_retries:
+                save(saved[task.task_id])
 
+        leader, follower = (left, right) if saved_retries else (right, left)
+        published = asyncio.Event()
         started = []
         rechecked = []
         all_started = asyncio.Event()
@@ -218,21 +250,26 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         async def build(*args, task_scope):
             name, prior = task_scope.task.task_id, task_scope.previous
             if task_scope.base_sha == head:
-                self.assertIs(prior, saved[name])
+                self.assertIs(prior, saved[name] if saved_retries else common)
                 self.assertEqual(task_scope.delivered_artifact_id, str(first_artifact))
-                self.assertNotEqual(
-                    task_scope.previous_artifact_id, str(first_artifact)
-                )
+                if saved_retries:
+                    self.assertNotEqual(
+                        task_scope.previous_artifact_id, str(first_artifact)
+                    )
                 started.append(name)
                 if len(started) == 2:
                     all_started.set()
                 await asyncio.wait_for(all_started.wait(), 2)
+                if not saved_retries and name == follower.task_id:
+                    await published.wait()
+                prior = saved[name]
             else:
                 rechecked.append(name)
-                self.assertEqual(name, right.task_id)
+                self.assertEqual(name, follower.task_id)
                 self.assertEqual(prior.status, "checks_failed")
                 self.assertEqual(
-                    prior.verification_revisions, saved[name].verification_revisions
+                    prior.verification_revisions,
+                    saved[right.task_id].verification_revisions,
                 )
                 self.assertTrue(
                     {f"{t.task_id}.txt" for t in (left, right)}
@@ -270,6 +307,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(bundle.task_execution.base_sha, bound.base_sha)
             self.assertTrue(bundle.checks[-1].passed)
             delivered.append(bundle.task_execution.task_id)
+            published.set()
             bound.base_sha = str(len(delivered)) * 40
             return {"status": "merged", "merge_sha": bound.base_sha}
 
@@ -306,8 +344,8 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                 BuildConfig(_env_file=None),
             )
         self.assertCountEqual(started, [left.task_id, right.task_id])
-        self.assertEqual(rechecked, [right.task_id])
-        self.assertEqual(delivered, [left.task_id, right.task_id])
+        self.assertEqual(rechecked, [follower.task_id])
+        self.assertEqual(delivered, [leader.task_id, follower.task_id])
         self.assertEqual(result.output.verification, saved[right.task_id].verification)
         self.assertEqual(len(common.project.tasks), 1)
 

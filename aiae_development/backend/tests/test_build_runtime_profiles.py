@@ -108,6 +108,33 @@ class RuntimeContractTests(unittest.TestCase):
             self.assertNotIn("private-value", str(err.exception))
             self.assertNotIn("token=", str(err.exception))
 
+    def test_generated_setup_labels_are_redacted_without_skipping_the_http_check(self):
+        from core.v1.services.build import profile_harness
+
+        request = Request("http://127.0.0.1:8000/tasks", data=b"{}")
+        with (
+            patch.dict(
+                profile_harness.os.environ,
+                {"AIAE_ACCEPTANCE_URL": "http://127.0.0.1:8000"},
+            ),
+            patch.object(profile_harness, "build_opener") as opener,
+        ):
+            for label in (
+                "Register test@example.com",
+                "Create task 'private'",
+                "x" * 200,
+            ):
+                with self.subTest(label=label):
+                    opener.return_value.open.side_effect = HTTPError(
+                        request.full_url, 403, "private", None, None
+                    )
+                    with self.assertRaisesRegex(
+                        AssertionError, "expected HTTP 201, observed HTTP 403"
+                    ) as err:
+                        profile_harness.require_http_setup(request, 201, step=label)
+                    self.assertNotIn(label, str(err.exception))
+            self.assertEqual(opener.return_value.open.call_count, 3)
+
     def test_repaired_case_runs_first_without_dropping_regression_cases(self):
         from core.v1.services.build import profile_harness
 
