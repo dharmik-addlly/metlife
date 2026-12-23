@@ -180,14 +180,16 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     });
     assert.ok((await canvas.boundingBox()).width < originalWidth);
     await page.getByRole("button", { name: "Collapse navigation" }).click();
-    await page.getByRole("button", { name: "Open Files", exact: true }).click();
-    const filesDrawer = page.getByRole("dialog", { name: "Files" });
-    assert.ok(page.url().endsWith("/context/clarification"));
-    await filesDrawer.locator('input[type="file"]').setInputFiles({
+    assert.ok(page.url().endsWith("/context/inputs"));
+    assert.ok(await page.getByRole("button", { name: "Continue to clarification" }).isDisabled());
+    await page.getByRole("button", { name: /^Business requirements \(BRD\)/ }).click();
+    await page.getByLabel("Business requirements (BRD) uploads").locator('input[type="file"]').setInputFiles({
       name: "requirements.txt", mimeType: "text/plain", buffer: Buffer.from("Each lead needs an owner."),
     });
     await page.getByRole("button", { name: "Preview requirements.txt" }).waitFor();
-    await filesDrawer.getByRole("button", { name: "Close", exact: true }).click();
+    assert.equal(commands.length, 0);
+    await page.getByRole("link", { name: "Continue to clarification" }).click();
+    await page.waitForURL("**/context/clarification");
     const clarification = page.getByRole("textbox", { name: /Who assigns the lead owner/ });
     await clarification.fill("A sales manager.");
     assert.equal(await clarification.inputValue(), "A sales manager.");
@@ -318,6 +320,85 @@ test("task validation shows the saved failure and clears it after a successful r
     retryPassed = true;
     await page.getByRole("region", { name: "Build check results" }).getByText("Passed", { exact: true }).first().waitFor();
     assert.equal(await failure.count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Test cases use the shared filter panel and keep the toolbar compact", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1512, height: 860 } });
+    page.setDefaultTimeout(6000);
+    const longWorkflow = "Authentication and session lifecycle across desktop and mobile devices";
+    const cases = Array.from({ length: 27 }, (_, i) => [
+      "## TC-" + String(i + 1).padStart(3, "0") + " · " + (i ? "Sign in with an existing account" : "Create an account"),
+      "- **Category:** positive", "- **Requirements:** REQ-001",
+      "- **Audience:** " + (i === 2 ? "technical" : "business"),
+      "- **Mandatory:** " + (i === 1 ? "No" : "Yes"),
+      i === 2 ? "" : "- **Business workflow:** " + (i ? longWorkflow : "Account registration"),
+    ].join("\n")).join("\n\n");
+    const artifact = { artifact_id: "cases", revision: 1, approvals: [
+      { role: "business_owner", approver_id: "reviewer", status: "pending" },
+    ] };
+    await page.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/v1/")) {
+        const asset = decodeURIComponent(url.pathname);
+        const path = resolve(dist, asset.startsWith("/assets/") || asset.endsWith(".png") ? "." + asset : "index.html");
+        assert.ok(path.startsWith(dist + sep));
+        return route.fulfill({ path });
+      }
+      const api = url.pathname.slice("/api/v1".length);
+      const json = (value) => route.fulfill({ json: value });
+      if (api === "/auth/me") return json({ principal: { user_id: "reviewer", name: "Case Reviewer" } });
+      if (api === base) return json({ id, display_name: "Todo", status: "active", current_stage: "test_cases",
+        working_version_id: "working", current_user_roles: ["business_owner"] });
+      if (api.endsWith("/lifecycle")) return json({ current_stage: "test_cases", runs: [],
+        artifacts: { test_case_baseline: artifact } });
+      if (api.endsWith("/test_case_baseline/versions")) return json([artifact]);
+      if (api.endsWith("/artifacts/cases/content")) return json("# Test cases\n\n" + cases);
+      if (api.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+      return json({ items: [], total: 0 });
+    });
+    await page.goto(origin + base + "/cases/cases");
+    const trigger = page.getByRole("button", { name: /^Filter\b/ });
+    const panel = page.getByRole("dialog", { name: "Filter" });
+    const select = async (field, option) => {
+      await panel.getByRole("button", { name: field }).click();
+      await page.getByRole("menuitemradio", { name: option }).click();
+    };
+    await trigger.waitFor();
+    const toolbar = trigger.locator("xpath=ancestor::section[1]/*[1]");
+    assert.ok((await toolbar.boundingBox()).height < 80);
+    await trigger.click();
+    await panel.waitFor();
+    await panel.getByRole("button", { name: "Audience" }).press("Enter");
+    await page.getByRole("menu", { name: "Audience" }).waitFor();
+    await page.keyboard.press("Escape");
+    assert.ok(await panel.isVisible());
+    await select("Audience", "Business");
+    await select("Mandatory or optional", "Optional");
+    await select("Business workflow", longWorkflow);
+    await page.getByText("1 of 27 test cases", { exact: true }).waitFor();
+    assert.match(await trigger.innerText(), /^Filter\s*3$/);
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    assert.ok(await trigger.evaluate((element) => element === document.activeElement));
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.getByText("27 test cases", { exact: true }).waitFor();
+    await page.setViewportSize({ width: 320, height: 720 });
+    await trigger.click();
+    await panel.waitFor();
+    const bounds = await panel.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 320);
+    await select("Audience", "Technical");
+    assert.ok((await toolbar.boundingBox()).height < 80);
+    await select("Business workflow", "Account registration");
+    await page.getByText("No test cases match these filters.").waitFor();
+    await panel.getByRole("button", { name: "Reset" }).click();
+    await page.getByText("27 test cases", { exact: true }).waitFor();
   } finally {
     await browser.close();
   }

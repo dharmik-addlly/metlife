@@ -285,3 +285,34 @@ test("a scheduled Build retry shows its eligibility time and supersedes a prior 
     await browser.close();
   }
 });
+
+test("a local benchmark refreshes independently of the cancelled project build", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(11000);
+    const cancelled = { id: "old", action: "retry_current_step", status: "cancelled",
+      current_stage: "build", is_build_execution: true };
+    const tasks = ["TASK-001", "TASK-002"].map((task_id, i) => ({
+      task_id, title: i ? "Create tasks" : "Registration", status: i ? "stopped" : "completed",
+      requirement_ids: [], depends_on: [], logs: [],
+    }));
+    const benchmark = { state: "running", task: "TASK-001", passed: [], calls: 1,
+      started_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:01Z", phase: "Writing code" };
+    await mockBuild(page, [cancelled], () => ({ tasks, logs: [], benchmark }));
+    await page.goto(`${origin}${base}/build/tasks`);
+    const live = page.getByRole("region", { name: "Build benchmark" });
+    await live.getByText("TASK-001 · Writing code").waitFor();
+    assert.equal(await live.getByText("Passed", { exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Retry Build" }).count(), 0);
+    Object.assign(benchmark, { task: "TASK-002", passed: ["TASK-001"], calls: 3, phase: "Running checks" });
+    await live.getByText("TASK-002 · Running checks").waitFor();
+    await live.getByText("Passed", { exact: true }).waitFor();
+    await live.getByRole("button", { name: "View project build" }).click();
+    await page.getByRole("region", { name: "Code build", exact: true }).getByText("Build stopped", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "View benchmark" }).click();
+    await live.getByText("TASK-002 · Running checks").waitFor();
+  } finally {
+    await browser.close();
+  }
+});

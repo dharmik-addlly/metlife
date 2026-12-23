@@ -33,3 +33,17 @@ test("returning to an earlier step preserves the intermediate work in order", ()
     ["Drafting", "done"], ["Checking", "done"], ["Refining", "current"],
   ]);
 });
+
+test("step progress uses reported counts and resets when units are unknown", () => {
+  const report = (steps, details) => updateRunProgress(steps, 1, {
+    message: "Reviewing", step: "review", ...details,
+  });
+  let steps = report([], { documents_completed: 1, documents_total: 2 });
+  assert.deepEqual(steps[0].progress, { completed: 1, total: 2 });
+  steps = report(steps, { chunks_completed: 0, chunks_total: 12 });
+  assert.deepEqual(steps[0].progress, { completed: 0, total: 12 });
+  for (const total of [0, 2, undefined]) {
+    steps = report(steps, { chunks_completed: 3, chunks_total: total });
+    assert.equal(steps[0].progress, undefined);
+  }
+});

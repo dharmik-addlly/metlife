@@ -27,6 +27,7 @@ test("saved Version 1 stays readable while Version 2 continues generating", asyn
     const saved = { artifact_id: "data-v1", revision: 1, conversation_id: "data-thread",
       approvals: [{ role: "data_owner", status: "approved" }] };
     const run = { id: "data-v2-run", action: "revise_synthetic_data", status: "running",
+      started_at: new Date(Date.now() - 70000).toISOString(),
       current_stage: "synthetic_data", message: "Generating Version 2", conversation_id: "data-thread" };
     const revised = { ...saved, artifact_id: "data-v2", revision: 2,
       approvals: [{ role: "data_owner", status: "pending" }] };
@@ -61,6 +62,7 @@ test("saved Version 1 stays readable while Version 2 continues generating", asyn
 
     await page.goto(`${origin}${base}/synthetic-data/data`);
     await page.locator("[data-run-progress]").getByText("AIAE working", { exact: true }).waitFor();
+    assert.match(await page.getByRole("timer").innerText(), /Elapsed 1m \d+s/);
     const history = page.getByRole("button", { name: "Version history", exact: true });
     await history.click();
     await page.getByRole("menuitemradio", { name: "Version 1 (saved)", exact: true }).click();
@@ -70,13 +72,16 @@ test("saved Version 1 stays readable while Version 2 continues generating", asyn
     assert.equal(await page.locator("[data-content-page] [inert]").count(), 0);
     await page.waitForFunction(() => window.workflowStreams.length === 1);
     await page.evaluate(() => window.workflowStreams[0].dispatchEvent(new MessageEvent("workflow_progress", {
-      data: JSON.stringify({ sequence: 1, payload: { message: "Checking Version 2 relationships" } }),
+      data: JSON.stringify({ sequence: 1, payload: { message: "Checking Version 2 relationships", chunks_completed: 2, chunks_total: 5 } }),
     })));
     assert.equal(await page.evaluate(() => Boolean(window.workflowStreams[0].closed)), false);
     await history.click();
     await page.getByRole("menuitemradio", { name: "In progress", exact: true }).click();
     await page.waitForURL(`**${base}/synthetic-data/data`);
     await page.locator("[data-run-progress]").getByText("Checking Version 2 relationships", { exact: true }).first().waitFor();
+    const progress = page.getByRole("progressbar", { name: "Current step progress" });
+    assert.equal(await progress.getAttribute("value"), "2");
+    assert.equal(await progress.getAttribute("max"), "5");
     assert.equal(await page.evaluate(() => window.workflowStreams.length), 1);
     await history.click();
     await page.getByRole("menuitemradio", { name: "Version 1 (saved)", exact: true }).click();
