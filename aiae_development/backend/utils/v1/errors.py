@@ -172,6 +172,8 @@ class ProviderUnavailableError(DomainError):
 
     status_code = 503
     recovery_checkpoint_id: str | None = None
+    # Original command, node and task ID when resuming another command's failure.
+    recovery_origin: tuple[str, str, str] | None = None
     recoverable_response = False
     rejected_build_checkpoint: tuple[str, str] | None = None
 
