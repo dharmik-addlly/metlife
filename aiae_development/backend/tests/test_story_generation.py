@@ -161,6 +161,22 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             "medium",
         )
 
+    async def test_same_scope_chunk_invalidates_on_evidence_or_instruction_change(self):
+        provider = AsyncMock()
+        provider.generate.return_value = requirements_result(uuid4())
+        options = dict(storage=MemoryArtifactStorage(), checkpoint_scope="same-version")
+        source = AISource(uuid4(), "context_package", "context", "text/plain", "old")
+        request = replace(self.request(), sources=(source,))
+        await generate_chunk(provider, request, **options)
+        await generate_chunk(provider, request, **options)
+        self.assertEqual(provider.generate.await_count, 1)
+        changed = replace(request, sources=(replace(source, content="new"),))
+        await generate_chunk(provider, changed, **options)
+        await generate_chunk(
+            provider, replace(changed, system_instruction="New contract"), **options
+        )
+        self.assertEqual(provider.generate.await_count, 3)
+
     async def test_malformed_chunk_retries_only_that_bounded_request(self):
         good = requirements_result(uuid4())
         for failure in (

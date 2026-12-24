@@ -73,7 +73,11 @@ class AgentPromptTests(unittest.TestCase):
             ),
             AgentPromptName.CLARIFICATION: (
                 "`free_text`",
+                "`single_choice`",
+                "`multiple_choice`",
                 "`suggested_answers` to `[]`",
+                "configurable value override",
+                "zero delay",
             ),
             AgentPromptName.CONTEXT_PACKAGE: ("Never force a fixed outline",),
             AgentPromptName.CONTEXT_CHAT: ("`evidence_basis`",),
@@ -136,10 +140,17 @@ class AgentPromptTests(unittest.TestCase):
             ("drafting_messages", "inventory_review"),
             ("drafting_messages", "application_review"),
             ("application_revision_messages", "repair_plan"),
+            (
+                "application_revision_messages",
+                "for_this_repair_return_only_prototypeapplicationrevision_not",
+            ),
             ("draft_cache_messages", "navigation_controls"),
         ):
             with self.subTest(section=section):
-                text = render_prompt(f"interactive_prototype/{document}", section)
+                templates = prompt_loader._load_templates(
+                    f"interactive_prototype/{document}"
+                )
+                text = templates[section]
                 self.assertNotRegex(text, r"sidebar|vertical navigation")
         self.assertNotIn(design, load_agent_prompt(AgentPromptName.BUILD_VERIFICATION))
         self.assertNotIn(design, load_agent_prompt(AgentPromptName.DATA_FLOW))

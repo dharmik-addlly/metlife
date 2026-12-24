@@ -232,6 +232,36 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
         self.assertEqual(events[-1][0], "workflow_failed")
         self.assertNotIn("requirements_completed", [name for name, _ in events])
 
+    async def test_new_retry_job_reuses_chunks_but_still_reviews_the_baseline(self):
+        original = LifecycleProvider.generate
+        drafted = []
+        reviews = []
+
+        async def generate(provider, request):
+            if request.response_schema in (StoryPlan, RequirementOutput):
+                drafted.append(request.response_schema)
+            if request.response_schema is ArtifactQualityReview:
+                candidate = request.sources[-1].content
+                if "requirements" in json.loads(candidate):
+                    reviews.append(candidate)
+                    if len(reviews) == 1:
+                        raise ProviderUnavailableError("provider_unavailable")
+            return await original(provider, request)
+
+        with patch.object(LifecycleProvider, "generate", generate):
+            await self.approve_context()
+            self.assertIn("workflow_failed", self.requirements_started_response.text)
+            retry = await self._stream(
+                {
+                    "action": "retry_current_step",
+                    "conversation_id": str(self.conversation.id),
+                }
+            )
+        self._event_data(retry, "requirements_completed")
+        self.assertEqual(drafted, [StoryPlan, RequirementOutput])
+        self.assertEqual(len(reviews), 2)
+        self.assertEqual(reviews[0], reviews[1])
+
     async def test_invalid_review_retries_the_same_plan_and_draft(self) -> None:
         original_generate = LifecycleProvider.generate
         review_inputs: dict[str, list[str]] = {"stories": [], "requirements": []}

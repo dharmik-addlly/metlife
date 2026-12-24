@@ -36,6 +36,12 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
       id: "context-question", question_batch_id: "context-batch", message_kind: "clarification_question",
       body: "Who assigns the lead owner?", sequence_no: 1, is_required: true,
     };
+    const choices = [
+      { ...question, id: "scope", sequence_no: 2, body: "Which records are affected?",
+        question_answer_mode: "single_choice", suggested_answers_text: "One record\nAll related records" },
+      { ...question, id: "channels", sequence_no: 3, body: "Which channels apply?",
+        question_answer_mode: "multiple_choice", suggested_answers_text: "Email\nPhone" },
+    ];
     const buildMessage = "Check run 1 hit a temporary error. Rerunning checks on the saved code";
     const passedCheck = { purpose: "baseline", exit_code: 0, tests_run: 1, failures: 0, errors: 0,
       skipped: 0, project_sha256: "source-test", runtime_id: "react-fastapi" };
@@ -134,7 +140,7 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
       if (api.includes("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
       if (api.startsWith(`${base}/agent-runs/`)) return json(runs[0]);
       if (api.endsWith("/conversations/context-v1-thread")) {
-        return json({ id: "context-v1-thread", stage_key: "context", messages: { items: [question], total: 1 } });
+        return json({ id: "context-v1-thread", stage_key: "context", messages: { items: [question, ...choices], total: 3 } });
       }
       if (api.endsWith("/versions")) {
         const kind = api.split("/").at(-2);
@@ -193,6 +199,15 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     const clarification = page.getByRole("textbox", { name: /Who assigns the lead owner/ });
     await clarification.fill("A sales manager.");
     assert.equal(await clarification.inputValue(), "A sales manager.");
+    const select = (name) => page.getByRole("button", { name, exact: true });
+    assert.equal(await select("One record").getAttribute("aria-pressed"), "false");
+    await select("One record").click();
+    await select("All related records").press("Enter");
+    assert.equal(await select("One record").getAttribute("aria-pressed"), "false");
+    assert.equal(await select("All related records").getAttribute("aria-pressed"), "true");
+    assert.equal(await page.getByRole("textbox", { name: /Which records/ }).inputValue(), "All related records");
+    await select("Email").click();
+    await select("Phone").click();
     const destinations = [];
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame()) destinations.push(new URL(frame.url()).pathname);
@@ -208,6 +223,11 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
         await page.locator("main").innerText(), { cause: error });
     });
     await page.getByRole("button", { name: "Checking answers…" }).waitFor();
+    assert.deepEqual(commands.at(-1).answers, [
+      { question_id: "context-question", custom_answer: "A sales manager." },
+      { question_id: "scope", selected_answers: ["All related records"] },
+      { question_id: "channels", selected_answers: ["Email", "Phone"] },
+    ]);
     assert.ok(page.url().endsWith("/context/clarification"));
     answerRunVisible = true;
     runs = [{ ...runs[0], status: "running", current_stage: "context_package" }];

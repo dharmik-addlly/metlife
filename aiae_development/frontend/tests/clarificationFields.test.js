@@ -1,6 +1,37 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { answerFromDraft, clarificationSourceFiles, readClarificationList, updatedAnswer } from "../src/Components/System/Context/clarificationFields.js";
+import {
+  answerFromDraft, answerOptions, clarificationSourceFiles, readClarificationList,
+  selectedOptions, toggleOption, updatedAnswer,
+} from "../src/Components/System/Context/clarificationFields.js";
+
+test("one choice replaces another and remains editable", () => {
+  const q = { id: "a", ...answerOptions({ question_answer_mode: "single_choice", suggested_answers_text: "One record\nAll records" }) };
+  const draft = toggleOption(q, "One record", "All records");
+  assert.equal(draft, "All records");
+  assert.deepEqual(answerFromDraft(q, draft), { question_id: "a", selected_answers: ["All records"] });
+  assert.equal(toggleOption(q, draft, "All records"), "");
+  assert.deepEqual(answerFromDraft(q, "One record\nAll records"), { question_id: "a", custom_answer: "One record\nAll records" });
+  assert.deepEqual(answerFromDraft(q, "Not sure"), { question_id: "a", not_sure: true });
+});
+
+test("multiple selections submit together and a custom edit keeps all written detail", () => {
+  const q = { id: "b", ...answerOptions({ answer_mode: "multiple_choice", suggested_answers: ["Email", "Phone"] }) };
+  const draft = toggleOption(q, "Phone", "Email");
+  assert.deepEqual(answerFromDraft(q, draft), { question_id: "b", selected_answers: ["Email", "Phone"] });
+  assert.equal(updatedAnswer(q, draft, "Email\nPhone"), null);
+  assert.equal(toggleOption(q, draft, "Phone"), "Email");
+  const custom = draft + " by request";
+  assert.deepEqual(selectedOptions(q, custom), []);
+  assert.deepEqual(updatedAnswer(q, custom, draft), { question_id: "b", custom_answer: custom });
+});
+
+test("legacy, free text and incomplete options keep a normal text field", () => {
+  for (const message of [{}, { answer_mode: "free_text", suggested_answers: ["A", "B"] },
+    { answer_mode: "single_choice", suggested_answers: ["A", "A"] }]) {
+    assert.deepEqual(answerOptions(message).options, []);
+  }
+});
 
 test("reads newline references and preserves compatibility with arrays", () => {
   assert.deepEqual(readClarificationList("Section 6: Business Rules\r\nTable 3: FR-02"), ["Section 6: Business Rules", "Table 3: FR-02"]);

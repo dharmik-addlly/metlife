@@ -155,3 +155,19 @@ test("saved settings, sign-in and audit rows use plain language without hiding d
     assert.equal(row.label, "Supported by sources");
   }
 });
+
+test("shared limitations appear once and retain every affected requirement", () => {
+  const note = (id, feature, limitations) => ({
+    requirement_id: id, feature, limitations, status: "partially_feasible",
+  });
+  const value = { feature_feasibility: [
+    note("REQ-001", "Send", ["Verify the workbook", "Check recipient"]),
+    note("REQ-002", "Report", ["Verify the workbook ", "Check dates"]),
+    note("REQ-003", "Archive", ["Verify another workbook"]),
+  ] };
+  const rows = mappingOpenItems(value);
+  assert.deepEqual(rows.flatMap(row => row.items).sort(),
+    ["Check dates", "Check recipient", "Verify another workbook", "Verify the workbook"]);
+  assert.equal(rows.find(row => row.items.includes("Verify the workbook")).id, "REQ-001, REQ-002");
+  assert.equal(rows.find(row => row.items.includes("Check dates")).label, "Report");
+});

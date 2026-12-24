@@ -23,6 +23,29 @@ const model = {
     from_field: "lead_id", to_field: "linked_parent_lead_id", status: "supported", cardinality: "one_to_many", from_minimum: 0, to_minimum: 0 }],
   recovery_records: [{ entity_id: "ENT-001", identity_fields: ["lead_id"], recovery_rule: "Reuse the same lead." }],
 };
+
+async function serveDiagram(page, content, mappingRequests = []) {
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (!url.pathname.startsWith("/api/v1/")) {
+      const filename = resolve(dist, `.${decodeURIComponent(url.pathname)}`);
+      const isAsset = filename.startsWith(dist + sep) && existsSync(filename) && statSync(filename).isFile();
+      return route.fulfill({ path: isAsset ? filename : resolve(dist, "index.html") });
+    }
+    const api = url.pathname.slice("/api/v1".length);
+    const json = (value) => route.fulfill({ json: value });
+    if (api === "/auth/me") return json({ principal: { id: "reviewer", user_id: "reviewer", name: "Owner", is_workspace_admin: true } });
+    if (api === base) return json({ id: project, display_name: "Task management", status: "active", current_stage: "data_design", current_user_roles: ["technical_owner"], working_version_id: "working" });
+    if (api === `${base}/lifecycle`) return json({ artifacts, runs: [], current_stage: "data_design" });
+    if (api.endsWith("/artifacts/model/content")) return json(content);
+    if (api.endsWith("/artifacts/mapping-v1/content")) mappingRequests.push(api);
+    if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
+    if (api.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+    return json([]);
+  });
+}
+
 test("Complete ER model stays stable on hover and expands fields inline", async () => {
   const browser = await chromium.launch();
   try {
@@ -32,25 +55,7 @@ test("Complete ER model stays stable on hover and expands fields inline", async 
       const errors = [];
       const mappingRequests = [];
       page.on("pageerror", (error) => errors.push(error.message));
-      await page.route("**/*", (route) => {
-        const url = new URL(route.request().url());
-        if (url.origin !== origin) return route.abort();
-        if (!url.pathname.startsWith("/api/v1/")) {
-          const filename = resolve(dist, `.${decodeURIComponent(url.pathname)}`);
-          const isAsset = filename.startsWith(dist + sep) && existsSync(filename) && statSync(filename).isFile();
-          return route.fulfill({ path: isAsset ? filename : resolve(dist, "index.html") });
-        }
-        const api = url.pathname.slice("/api/v1".length);
-        const json = (value) => route.fulfill({ json: value });
-        if (api === "/auth/me") return json({ principal: { id: "reviewer", user_id: "reviewer", name: "Owner", is_workspace_admin: true } });
-        if (api === base) return json({ id: project, display_name: "Task management", status: "active", current_stage: "data_design", current_user_roles: ["technical_owner"], working_version_id: "working" });
-        if (api === `${base}/lifecycle`) return json({ artifacts, runs: [], current_stage: "data_design" });
-        if (api.endsWith("/artifacts/model/content")) return json(model);
-        if (api.endsWith("/artifacts/mapping-v1/content")) mappingRequests.push(api);
-        if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
-        if (api.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
-        return json([]);
-      });
+      await serveDiagram(page, model, mappingRequests);
       await page.goto(origin + base + "/data/model");
       const diagram = page.getByLabel("Entity relationship diagram");
       const lead = diagram.getByText("LeadRecord", { exact: true });
@@ -139,6 +144,55 @@ test("Complete ER model stays stable on hover and expands fields inline", async 
       assert.deepEqual(errors, []);
       await page.close();
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("large ER models fit on open and focus expanded fields without overlapping cards", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1512, height: 900 } });
+    page.setDefaultTimeout(6000);
+    const entities = Array.from({ length: 20 }, (_, i) => ({
+      ...model.entities[1], entity_id: "entity-" + i, name: "Record" + i,
+      entity_kind: i === 0 ? "request" : "record",
+      unique_rules: i === 1 ? [{ fields: ["lead_id", "value_1"], condition: "active" }] : [],
+    }));
+    const relationships = entities.slice(2).map((target, i) => ({
+      ...model.relationships[0], relationship_id: "rel-" + i, from_entity_id: entities[1].entity_id,
+      to_entity_id: target.entity_id, to_field: "value_0",
+    }));
+    await serveDiagram(page, { entities, relationships });
+    await page.goto(origin + base + "/data/model");
+    const diagram = page.getByLabel("Entity relationship diagram");
+    await diagram.getByText("Request", { exact: true }).waitFor();
+    await diagram.getByText(/20 entities/).waitFor();
+    const allVisible = () => page.waitForFunction(() => {
+      const bounds = document.querySelector(".react-flow").getBoundingClientRect();
+      const nodes = [...document.querySelectorAll(".react-flow__node")];
+      return nodes.length === 20 && nodes.every((node) => {
+        const box = node.getBoundingClientRect();
+        return box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bounds.bottom;
+      });
+    });
+    await allVisible();
+    await diagram.getByRole("button", { name: "Show full table Record19" }).click();
+    await page.waitForFunction(() => document.querySelector(".diagram-zoom").textContent === "100%");
+    const card = diagram.locator(".react-flow__node").filter({ hasText: "Record19" });
+    assert.ok(await card.getByText("value_4", { exact: true }).isVisible());
+    const bounds = await diagram.locator(".react-flow").boundingBox();
+    const focus = await card.boundingBox();
+    assert.ok(focus.y >= bounds.y && focus.y < bounds.y + 35);
+    assert.equal(await diagram.locator(".react-flow__node").evaluateAll((nodes) => {
+      const boxes = nodes.map((n) => n.getBoundingClientRect());
+      return boxes.some((a, i) => boxes.slice(0, i).some((b) =>
+        a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+    }), false);
+    await diagram.getByRole("button", { name: "Collapse table Record19" }).click();
+    await allVisible();
+    await diagram.getByRole("tab", { name: "Model notes" }).click();
+    await diagram.getByText(/lead_id \+ value_1 must be unique when active/).waitFor();
   } finally {
     await browser.close();
   }

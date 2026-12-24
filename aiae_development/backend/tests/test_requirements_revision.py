@@ -8,6 +8,7 @@ from sqlalchemy import select
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.runtime.schemas import ContextPackageOutput
+from core.v1.services.requirements.story_revision import StoryRevision
 from model.database.v1 import AgentRun, Approval, AuditEvent, WorkItem
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import (
@@ -147,10 +148,14 @@ class RequirementsRevisionTests(RequirementsLifecycleCase):
 
         def results(package_id):
             valid = requirements_result(package_id)
-            with_question = valid.output.model_copy(
-                update={"open_questions": ["What is the inactivity timeout?"]}
+            with_question = StoryRevision(
+                open_questions=["What is the inactivity timeout?"]
             )
-            return [valid, replace(valid, output=with_question), valid]
+            return [
+                valid,
+                replace(valid, output=with_question),
+                replace(valid, output=StoryRevision(open_questions=[])),
+            ]
 
         context_id = await self.approve_context(results)
         self.grant_roles(RoleKey.BUSINESS_OWNER, RoleKey.QA_LEAD)

@@ -136,7 +136,9 @@ class IncrementalBuildTests(unittest.TestCase):
         self.assertEqual(link["source_quote"], "Édition")
         self.assertEqual(link["requirement_id"], task.requirement_ids[0])
         indexes = link["acceptance_criteria_indexes_zero_based"]
-        self.assertEqual([brief["acceptance_criteria"][i] for i in indexes], outcomes[::-1])
+        self.assertEqual(
+            [brief["acceptance_criteria"][i] for i in indexes], outcomes[::-1]
+        )
         task.source_criteria[0].acceptance_criteria.append("Additional evidence")
         self.assertEqual(coding_task(task), task.model_dump_json())
 

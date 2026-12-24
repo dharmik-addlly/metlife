@@ -125,6 +125,7 @@ CONTRACTS = {
     ),
     AgentPromptName.BUILD_CODING_TOOLS: (CodingTurn,),
     AgentPromptName.BUILD_STANDARDS: (),
+    AgentPromptName.PRODUCT_DESIGN: (),
     AgentPromptName.BUILD_PYTHON_STDLIB: (),
     AgentPromptName.BUILD_REPAIR: (ProjectRepair,),
     AgentPromptName.BUILD_RUNTIME: (BuildRuntimeSelection,),

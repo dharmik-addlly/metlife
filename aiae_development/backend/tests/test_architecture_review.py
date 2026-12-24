@@ -14,6 +14,8 @@ from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
 )
 from core.v1.services.delivery_stages.architecture_review import (
+    _passed_locations,
+    align_proposed_protocols,
     apply_architecture_revision,
     apply_evidence_revision,
     architecture_draft_request,
@@ -89,6 +91,155 @@ def finding(source_ids):
 
 
 class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
+    def test_explicit_proposals_do_not_approve_the_underlying_protocol(self):
+        draft = large_design()
+        view = draft.views[1]
+        engine = view.nodes[0]
+        engine.technology = "Proposed embedded LangGraph orchestrator"
+        engine.label = "LangGraph engine"
+        engine.status = "approved"
+        for edge in view.edges[:4]:
+            edge.status = "approved"
+            edge.protocol = "LangGraph interrupt"
+            edge.evidence = [
+                view.edges[0].evidence[0].model_copy(update={"reference_id": "REQ-001"})
+            ]
+        view.edges[1].status = "unresolved"
+        view.edges[2].protocol = "Human decision"
+        view.edges[3].evidence[0].reference_id = str(uuid4())
+        align_proposed_protocols(draft)
+        self.assertEqual(engine.status, "proposed")
+        self.assertEqual(
+            [e.status for e in view.edges[:4]],
+            ["proposed", "unresolved", "approved", "approved"],
+        )
+
+    def test_status_findings_override_covered_labels_without_rechecking_siblings(self):
+        rejected = finding([])
+        a, b, c = "ai.edges[0].label", "ai.edges[1].label", "ai.nodes[0].responsibility"
+        rejected.coverage = [
+            rejected.coverage[0].model_copy(
+                update={"status": "covered", "candidate_location": loc}
+            )
+            for loc in [a, b, c]
+        ]
+        assigned = {a, b, c, "ai.nodes[1].responsibility"}
+        for location, expected in [
+            ("ai.edges[0].status", {b, c}),
+            ("ai.edges", {c}),
+            ("ai.nodes[0].evidence", {a, b}),
+            ("ai.edges[15]", set()),
+            ("unscoped", set()),
+        ]:
+            rejected.findings[0].location = location
+            self.assertEqual(_passed_locations(rejected, assigned), expected)
+
+    def test_scoped_correction_retains_explicit_documents_and_decision_messages(self):
+        baseline, flow, doc = map(
+            source, ["requirement_baseline", "data_flow_design", "doc"]
+        )
+        req = replace(
+            request(baseline, flow, doc),
+            messages=(AIMessage("user", "Use the approved roles."),),
+        )
+        review = finding([str(doc.artifact_id)])
+        review.findings[0].location = review.coverage[0].candidate_location = (
+            "ai.nodes[0].responsibility"
+        )
+        repair = architecture_repair_request(
+            req, azure_architecture(), [review.model_dump_json()]
+        )
+        self.assertEqual(repair.sources, (baseline, doc))
+        self.assertEqual(repair.messages[0], req.messages[0])
+        self.assertEqual(repair.thinking_level, gemini_config.GEMINI_THINKING_LEVEL)
+
+    async def test_patch_with_bad_citation_keeps_edits_and_only_repairs_the_row(self):
+        draft = azure_architecture()
+        node = draft.views[0].nodes[0]
+        changed = node.model_copy(
+            update={
+                "responsibility": "Check permission before forwarding requests.",
+                "evidence": ["REQ-404"],
+            }
+        )
+        patch_result = ArchitectureRevision(
+            patches=[dict(kind="infrastructure", nodes=[changed])]
+        )
+        citation = ArchitectureEvidenceRevision(
+            edits=[
+                dict(
+                    location="infrastructure.nodes[0]",
+                    status=node.status,
+                    evidence=[dict(reference_id="REQ-001")],
+                )
+            ]
+        )
+        provider = LifecycleProvider(
+            [
+                _agent_result(draft, "draft"),
+                _agent_result(patch_result, "edit"),
+                _agent_result(citation, "citation"),
+            ]
+        )
+        reject = QualityReviewError(finding([]))
+        with patch(
+            "core.v1.services.prototype.draft_cache.review_artifact",
+            side_effect=[reject, _agent_result(draft, "pass")],
+        ) as reviews:
+            result = await reviewed_draft(
+                provider,
+                request(source("requirement_baseline")),
+                lambda value: validate_architecture(value, {"REQ-001"}),
+                "Check design",
+                [],
+                None,
+                MemoryArtifactStorage(),
+                stage="architecture",
+                review_messages=(),
+                required_coverage_ids={"REQ-001"},
+            )
+        self.assertEqual(reviews.await_count, 2)
+        self.assertEqual(
+            result.views[0].nodes[0].responsibility, changed.responsibility
+        )
+        self.assertEqual(
+            [r.response_schema for r in provider.requests],
+            [ArchitectureDesign, ArchitectureRevision, ArchitectureEvidenceRevision],
+        )
+        self.assertNotIn("technology_stack", provider.requests[-1].messages[-1].text)
+
+    async def test_control_edit_rechecks_global_design_only(
+        self,
+    ):
+        draft = large_design()
+        req = request(source("requirement_baseline"))
+        passed = {}
+        calls = []
+
+        async def global_check():
+            calls.append("global")
+            return _agent_result(draft, "global")
+
+        with patch(
+            "core.v1.services.delivery_stages.architecture_review.review_artifact",
+            return_value=_agent_result(draft, "local"),
+        ) as local:
+            for title in ("Old control", "New control"):
+                draft.views[0].controls = [title]
+                await review_architecture_claims(
+                    LifecycleProvider([]),
+                    req,
+                    draft,
+                    architecture_review_subjects(draft),
+                    None,
+                    [],
+                    "Check",
+                    passed,
+                    cross_review=global_check,
+                )
+        self.assertEqual(calls, ["global", "global"])
+        self.assertEqual(local.await_count, 2)
+
     def test_reasoning_escalates_on_complex_incomplete_or_revised_designs(self):
         graph = flow_result().output
         mapping = mapping_result().output
@@ -397,6 +548,10 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
                     if len(final) == 1:
                         return _agent_result(finding([]), "reject")
                 else:
+                    if len(batches) == 2:
+                        self.assertIsNone(candidate["nodes"][0])
+                        self.assertTrue(candidate["nodes"][12])
+                        self.assertTrue(candidate["edges"][11])
                     active += 1
                     peak = max(peak, active)
                     await asyncio.sleep(0)

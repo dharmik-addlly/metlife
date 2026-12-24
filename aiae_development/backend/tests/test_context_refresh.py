@@ -197,7 +197,8 @@ class ContextRefreshTests(RequirementsLifecycleCase):
         )
         self.assertIn("Answer: India", prompts)
         self.assertIn(comment, prompts)
-        self.assertIn("# Context Package", prompts)
+        self.assertIn("Current package, for exact statement anchors", prompts)
+        self.assertNotIn("## Source register", prompts)
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.CONTEXT)
 

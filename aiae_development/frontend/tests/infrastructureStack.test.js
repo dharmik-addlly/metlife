@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aiNodeStatus, applicationRoute, runtimeBindings, azureDeploymentGroups, infrastructureLabel, infrastructureLabels, infrastructureStack, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "../src/Components/System/Lifecycle/infrastructureStack.js";
+import { aiNodeStatus, applicationRoute, requestRoutes, workflowLabels, runtimeBindings, azureDeploymentGroups, infrastructureLabel, infrastructureLabels, infrastructureStack, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "../src/Components/System/Lifecycle/infrastructureStack.js";
 
 const nodes = [
   { node_id: "front", label: "Web Frontend Client", technology: "React.js SPA" },
@@ -176,4 +176,29 @@ test("the primary route follows recorded request edges even with a longer hostin
   assert.deepEqual(applicationRoute(components, edges), ["browser", "gateway", "api", "db"]);
   assert.deepEqual(applicationRoute(components, edges.filter((edge) => edge.source !== "gateway")), []);
   assert.deepEqual(applicationRoute(components, edges.filter((edge) => edge.target !== "db")), []);
+});
+
+test("production traffic cannot follow the local shortcut to the API", () => {
+  const components = [...nodes, { node_id: "browser", label: "Staff browser" },
+    { node_id: "network", label: "Azure Virtual Network" },
+    { node_id: "prod", label: "Azure Database for PostgreSQL" },
+    { node_id: "local", label: "SQLite (local acceptance)" }];
+  const edges = [["browser", "front", "Load locally"], ["browser", "gateway"], ["gateway", "network"],
+    ["network", "front"], ["network", "api"], ["front", "api"], ["api", "prod"], ["api", "local"]]
+    .map(([source, target, label]) => ({ source, target, label }));
+  const routes = requestRoutes(components, edges);
+  assert.deepEqual(routes, [
+    { label: "Production", path: ["browser", "gateway", "network", "front", "api", "prod"] },
+    { label: "Local acceptance", path: ["browser", "front", "api", "local"] },
+  ]);
+  assert.deepEqual(requestRoutes(components, edges.filter(({ target }) => target !== "prod")), [{ path: routes[1].path }]);
+});
+
+test("old workflow labels lose repeated role prefixes only when still distinct", () => {
+  const labels = workflowLabels([
+    { node_id: "a", label: "Deterministic Rule: Review" },
+    { node_id: "b", label: "Human Decision: Review" },
+    { node_id: "c", label: "External Trigger: Start timer" },
+  ]);
+  assert.deepEqual([...labels.values()], ["Deterministic Rule: Review", "Human Decision: Review", "Start timer"]);
 });

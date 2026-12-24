@@ -16,14 +16,23 @@ from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AIResult,
+    AISource,
+)
 from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
     ClarificationQuestionOutput,
     ContextPackageOutput,
 )
 from core.v1.services.context.clarification_service import ClarificationService
-from core.v1.services.context.source_context_builder import SourceContextBuilder
+from core.v1.services.context.source_context_builder import (
+    SourceContext,
+    SourceContextBuilder,
+)
 from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.services.source.source_category_seed_service import (
@@ -220,6 +229,61 @@ class ConcurrentArtifactStorage:
         self.values.pop(object_key, None)
 
 
+class ClarificationRequestTests(unittest.TestCase):
+    def test_lighter_initial_request_keeps_both_sources_and_checks_the_byte_limit(self):
+        def request(*contents, follow_up=False):
+            sources = tuple(
+                AISource(uuid4(), "Rules", "source_document", "text/plain", content)
+                for content in contents
+            )
+            context = SourceContext(
+                system_version_id=uuid4(),
+                state_hash="fixture",
+                selected_artifact_ids=tuple(s.artifact_id for s in sources),
+                sources=sources,
+                sources_used=(),
+                sources_skipped=(),
+                classification=ArtifactClassification.INTERNAL,
+                object_identities=(),
+            )
+            result = ClarificationService._provider_request(
+                context, [], (AIMessage(role="user", text="abc"),), follow_up=follow_up
+            )
+            self.assertEqual(result.sources, sources)
+            return result.thinking_level
+
+        with patch.multiple(
+            gemini_config,
+            GEMINI_THINKING_LEVEL="medium",
+            GEMINI_CLARIFICATION_THINKING_LEVEL="low",
+            GEMINI_EVIDENCE_CHUNK_BYTES=45000,
+        ):
+            self.assertEqual(request("a" * 12000, "日" * 10999), "low")
+            self.assertEqual(request("a" * 12001, "日" * 10999), "medium")
+            self.assertEqual(request("brief", "rules", "examples"), "medium")
+            self.assertEqual(request(b"binary"), "medium")
+            self.assertEqual(request("brief", follow_up=True), "medium")
+
+    def test_malformed_options_fall_back_to_text_without_losing_the_decision(self):
+        for options in (["A"], ["A", "a"], ["A", "B\nC"], ["Not sure", "A"]):
+            with self.subTest(options=options):
+                question = ClarificationQuestionOutput(
+                    topic="Release time",
+                    question="When should the item be released?",
+                    reason="The release window is unclear.",
+                    required=True,
+                    answer_mode=QuestionAnswerMode.SINGLE_CHOICE,
+                    suggested_answers=options,
+                )
+                row = ClarificationService._question_message(
+                    uuid4(), uuid4(), uuid4(), 1, question, {}
+                )
+                self.assertEqual(row.question_answer_mode, QuestionAnswerMode.FREE_TEXT)
+                self.assertEqual(row.suggested_answers_text, "")
+                self.assertEqual(row.body, question.question)
+                self.assertTrue(row.is_required)
+
+
 class ClarificationServiceTests(
     FoundationDatabaseTestCase,
     unittest.IsolatedAsyncioTestCase,
@@ -358,6 +422,7 @@ class ClarificationServiceTests(
                     "Which channels may contact a lead?",
                     QuestionAnswerMode.SINGLE_CHOICE,
                     required=False,
+                    suggestions=["Email only", "SMS only"],
                 ),
             ),
         )
@@ -393,6 +458,9 @@ class ClarificationServiceTests(
         self.assertEqual(response.questions[0].suggested_answers[-1], "Other")
         self.assertEqual(messages[0].suggested_answers_text.count("\n"), 6)
         self.assertEqual(messages[1].question_answer_mode, "single_choice")
+        self.assertEqual(
+            response.questions[1].suggested_answers, ["Email only", "SMS only"]
+        )
         self.assertEqual(messages[0].generated_by_execution_id, execution.id)
         self.assertEqual(execution.status, "succeeded")
         self.assertEqual(execution.checkpoint_id, str(response.question_batch_id))
@@ -464,6 +532,10 @@ class ClarificationServiceTests(
         response = await self._generate(provider)
 
         first, review = provider.requests
+        self.assertEqual(
+            first.thinking_level, gemini_config.GEMINI_CLARIFICATION_THINKING_LEVEL
+        )
+        self.assertEqual(review.thinking_level, gemini_config.GEMINI_THINKING_LEVEL)
         self.assertEqual(review.sources, first.sources)
         self.assertEqual(review.messages, first.messages)
         self.assertNotEqual(review.system_instruction, first.system_instruction)

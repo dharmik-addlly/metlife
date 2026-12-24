@@ -27,6 +27,7 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseBaselineOutput,
 )
 from core.v1.services.data_design.generation import _apply_design_revision
+from core.v1.services.data_design.revisions import MappingRevision
 from core.v1.services.data_design.schemas import (
     DataFlowBranchReference,
     DataFlowCitation,
@@ -1201,7 +1202,9 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             )
         )
 
-        self.provider = LifecycleProvider([mapping_result()])
+        self.provider = LifecycleProvider(
+            [_agent_result(MappingRevision(design_rationale=reason), "m")]
+        )
         repaired = await self.client.post(
             f"/systems/{self.system.id}/agent-stream",
             json={
@@ -1746,7 +1749,26 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             for case in new_story.acceptance_scenarios
         )
         self.provider = LifecycleProvider(
-            [data_sources_result(), new_mapping, new_flow, model_result()]
+            [
+                _agent_result(
+                    MappingRevision(
+                        mappings=new_mapping.output.mappings,
+                        feature_feasibility=[
+                            new_mapping.output.feature_feasibility[-1]
+                        ],
+                    ),
+                    "m",
+                ),
+                _agent_result(
+                    DataFlowRevision(
+                        steps=new_flow.output.steps,
+                        remove_step_ids=[],
+                        scenario_paths=new_flow.output.scenario_paths,
+                        workflows=new_flow.output.workflows,
+                    ),
+                    "f",
+                ),
+            ]
         )
         resumed = await self.decide(run.conversation_id, "decide_requirements", revised)
         self.assertEqual(
@@ -2043,7 +2065,9 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         draft_result.output.workflows = []
         self.provider = LifecycleProvider(
             [
-                draft_result,
+                _agent_result(
+                    DataFlowRevision(steps=[], remove_step_ids=[], workflows=[]), "f"
+                ),
                 _agent_result(DataFlowRevision(steps=[], remove_step_ids=[]), "n"),
                 _agent_result(
                     DataFlowRevision(steps=[], remove_step_ids=[], workflows=workflows),
@@ -2065,7 +2089,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             "data_design_artifact_id"
         ]
         self.assertNotEqual(newer, flow)
-        repair, retry = [
+        draft, repair, retry = [
             request
             for request in self.provider.requests
             if request.response_schema is DataFlowRevision
@@ -2086,10 +2110,8 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             review.await_args.kwargs["required_coverage_ids"],
             {"REQ-001", *(f"REQ-001-SC-{n:02d}" for n in range(1, 5))},
         )
-        draft = next(
-            request
-            for request in self.provider.requests
-            if request.response_schema is DataFlowDesign
+        self.assertFalse(
+            any(r.response_schema is DataFlowDesign for r in self.provider.requests)
         )
         self.assertIn(
             instructions,
@@ -2132,7 +2154,19 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
             artifact_kind="entity_relationship_design",
         )
         self.assertEqual(opened["conversation_id"], str(thread))
-        self.provider = LifecycleProvider([model_result()])
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(
+                    DataModelRevision(
+                        entities=[],
+                        relationships=[],
+                        remove_ids=[],
+                        design_rationale="Bind each thread to one business instance.",
+                    ),
+                    "e",
+                )
+            ]
+        )
         revision = await self.client.post(
             f"/systems/{self.system.id}/agent-stream",
             json={
@@ -2234,7 +2268,19 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 (approval.approver_id, approval.decided_at, approval.comment),
                 original[approval.id],
             )
-        self.provider = LifecycleProvider([model_result()])
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(
+                    DataModelRevision(
+                        entities=[],
+                        relationships=[],
+                        remove_ids=[],
+                        design_rationale="Permit import before enrollment.",
+                    ),
+                    "e",
+                )
+            ]
+        )
         revision = await self.client.post(
             f"/systems/{self.system.id}/agent-stream",
             json={
@@ -2681,7 +2727,16 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
     async def test_requested_mapping_changes_create_a_new_bound_revision(self) -> None:
         await self._complete_requirements()
         self.provider = LifecycleProvider(
-            [data_sources_result(), mapping_result(), mapping_result()]
+            [
+                data_sources_result(),
+                mapping_result(),
+                _agent_result(
+                    MappingRevision(
+                        design_rationale="Check the lead's consent before contact."
+                    ),
+                    "m",
+                ),
+            ]
         )
         started = await self.client.post(
             f"/systems/{self.system.id}/agent-stream",
@@ -2732,10 +2787,13 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         assert old_approval is not None and revised_artifact is not None
         self.assertEqual(old_approval.status, "changes_requested")
         self.assertEqual(revised_artifact.artifact_revision, 2)
+        patch_request = self.provider.requests[-1]
+        self.assertIs(patch_request.response_schema, MappingRevision)
         self.assertIn(
             "Explain the lead to application mapping.",
-            self.provider.requests[-1].messages[-1].text,
+            " ".join(m.text for m in patch_request.messages),
         )
+        self.assertNotIn(mapping_id, {s.artifact_id for s in patch_request.sources})
 
     async def test_sources_cannot_be_revised_during_mapping_review(self) -> None:
         await self._complete_requirements()

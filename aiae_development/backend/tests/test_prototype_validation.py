@@ -16,6 +16,7 @@ from core.v1.services.prototype.schemas import (
 )
 from core.v1.services.prototype.validation import (
     validate_application,
+    validate_navigation,
     validate_plan,
     validate_screen,
 )
@@ -24,6 +25,23 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeValidationTests(unittest.TestCase):
+    def test_login_uses_entry_markup_even_with_an_unknown_password_alias(self):
+        plan = prototype_plan()
+        app = application_output()
+        plan.screens[0].fields[0].name = "transient_credential"
+        app.html = app.html.replace(
+            '<input name="draft">',
+            '<input type="password" autocomplete="current-password">'
+            "<button data-demo-account>Fill</button>",
+        )
+
+        def login():
+            return validate_navigation(app, plan, defer_rendered_navigation=True)[1]
+
+        self.assertTrue(login())
+        app.html = app.html.replace("current-password", "new-password")
+        self.assertFalse(login())
+
     def test_clock_is_bounded_and_field_assertion_accepts_empty_drafts(self):
         for value in ["", "0", "-1", "86401", "1.2", "1e3", "later"]:
             with self.subTest(value=value), self.assertRaises(ValueError):

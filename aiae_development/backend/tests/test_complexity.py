@@ -13,9 +13,9 @@ LIMITS = {
     "agents/runtime/quality_review.py:review_artifact": 93,
     "build/drafting.py:_draft_build": 136,
     "build/task_generation.py:draft_task_series": 51,
-    "context/context_chat_service.py:respond": 67,
-    "data_design/generation.py:_draft": 77,
-    "prototype/draft_cache.py:reviewed_draft": 100,
+    "context/context_chat_service.py:respond": 65,
+    "data_design/generation.py:_draft": 75,
+    "prototype/draft_cache.py:reviewed_draft": 98,
 }
 
 

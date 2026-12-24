@@ -4,9 +4,10 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from core.v1.services.planning.schemas import TaskPlan, TaskPlanRevision
 from model.database.v1 import Approval, WorkItem, WorkItemDependency
 from tests.agent_stream_fakes import parse_sse
-from tests.agent_stream_results import LifecycleProvider
+from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.planning_fixture import PlanningLifecycleCase
 from utils.v1.enum import LifecycleStage
 
@@ -73,12 +74,26 @@ class PlanningLifecycleTests(PlanningLifecycleCase):
         self.assertIn(
             "planning_revision_requested", [n for n, _ in parse_sse(changes.text)]
         )
-        self.set_planning_outputs("Revised permission implementation")
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(
+                    TaskPlanRevision(
+                        tasks=[],
+                        remove_task_ids=[],
+                        summary="Show contact permission before outreach.",
+                    ),
+                    "p",
+                )
+            ]
+        )
         revised = await self._stream({"action": "revise_planning"})
         new_id = self._event_data(revised, "planning_completed")[
             "implementation_plan_artifact_id"
         ]
         self.assertNotEqual(artifact_id, new_id)
+        schemas = [r.response_schema for r in self.provider.requests]
+        self.assertEqual(schemas.count(TaskPlanRevision), 1)
+        self.assertNotIn(TaskPlan, schemas)
         rows = (
             await self.client.get(f"/systems/{self.system.id}/implementation-plans")
         ).json()

@@ -443,6 +443,17 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
         )
         self.assertEqual(preview.status_code, 200, preview.text)
         paths = {i["path"] for i in preview.json()["files"]}
+        self.assertEqual(
+            {path for path in paths if path.startswith("prototype/")},
+            {"prototype/index.html"},
+        )
+        self.assertNotIn("documents/html_prototype.json", paths)
+        readme = await self.client.get(
+            f"/systems/{self.system.id}/builds/{build_id}/handover-preview",
+            params={"path": "README.md"},
+        )
+        self.assertIn("prototype/index.html", readme.json()["content"])
+        self.assertNotIn("prototype/tour.html", readme.json()["content"])
         self.assertTrue(
             {
                 "prototype/index.html",

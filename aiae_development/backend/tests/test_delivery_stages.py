@@ -17,14 +17,22 @@ from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
 )
+from core.v1.services.agents.runtime.quality_review_models import ReviewCoveragePatch
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.delivery_stages.fixture_auth import prepare_fixture_auth
+from core.v1.services.delivery_stages.fixture_groups import (
+    fixture_groups,
+    merge_fixture_groups,
+    repair_fixture_groups,
+)
 from core.v1.services.delivery_stages.fixture_links import fixture_link_warnings
 from core.v1.services.delivery_stages.fixture_repair import (
+    InvalidFixtureRevisionError,
     SyntheticDatasetRevision,
     apply_fixture_revision,
     fixture_errors,
     fixture_generation_request,
+    fixture_review_targets,
     fixture_revision_request,
     include_isolated_fixture_parents,
     normalize_fixture_blanks,
@@ -66,6 +74,42 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class DeliveryStageTests(unittest.TestCase):
+    def test_username_reference_account_gets_a_stable_non_login_verifier(self):
+        data = dataset()
+        data.tables[0].columns = ["user_id", "username", "password_verifier"]
+        data.tables[0].rows = [[1, "historical-actor", "@reference-only"]]
+        uploaded = data.model_copy(deep=True, update={"origin": "uploaded"})
+        prepare_fixture_auth(uploaded, {})
+        self.assertEqual(uploaded.tables[0].rows[0][2], "@reference-only")
+        prepare_fixture_auth(data, {})
+        verifier = data.tables[0].rows[0][2]
+        self.assertTrue(verifier.startswith("$argon2id$"))
+        self.assertFalse(PasswordHash.recommended().verify("@reference-only", verifier))
+        prepare_fixture_auth(data, {})
+        self.assertEqual(data.tables[0].rows[0][2], verifier)
+        data.tables[0].rows[0][1] = "@reference-only"
+        with self.assertRaises(ProviderUnavailableError):
+            prepare_fixture_auth(data, {})
+
+    def test_reference_account_cannot_replace_approved_sign_in(self):
+        data = dataset()
+        data.tables[0].columns = ["email", "password_hash"]
+        data.tables[0].rows = [["first@example.test", "@reference-only"]]
+        data.scenario_coverage = [
+            CaseFixture(
+                test_id="TC-001",
+                rows=[FixtureRow(entity_id="ENT-001", row=1)],
+                seed_mode="isolated",
+            )
+        ]
+        cases = {
+            "TC-001": "## TC-001\n- **Preconditions:**\n"
+            "- An account exists for first@example.test with password 'Pass123!'.\n"
+            "- **Steps:**\n1. Sign in."
+        }
+        with self.assertRaises(ProviderUnavailableError):
+            prepare_fixture_auth(data, cases)
+
     def test_seed_uses_existing_password_and_keeps_case_clocks(self):
         data = dataset()
         data.tables[0].columns = ["email_address", "password_verifier"]
@@ -819,6 +863,474 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
             None,
         )
 
+    async def test_unloaded_record_retries_only_its_case_with_original_row_keys(self):
+        patches = []
+        rules = replace(self.source, category="business_rules", content="Policy")
+        self.request = replace(self.request, sources=(self.source, rules))
+
+        async def review(request):
+            if request.response_schema is ReviewCoveragePatch:
+                patches.append(request)
+                return _agent_result(
+                    ReviewCoveragePatch(
+                        corrections=[
+                            dict(
+                                coverage_index=1,
+                                evidence="TC-002: product setup",
+                                status="covered",
+                                candidate_location="/tables/ENT-002/rows/2/2",
+                                candidate_quote="Product 2",
+                                explanation="Product 2 is loaded.",
+                            )
+                        ],
+                        missing_coverage=[],
+                    ),
+                    "corrected",
+                )
+            result = await self.review(request)
+            if result.output.coverage[0].evidence.startswith("TC-001:"):
+                # This quote is real and exists in the full catalog, but belongs
+                # to a different isolated setup.
+                row = result.output.coverage[1]
+                row.candidate_location = "/tables/ENT-002/rows/1/2"
+                row.candidate_quote = "Product 1"
+            return result
+
+        self.provider.generate.side_effect = review
+        await self.run_review()
+        await self.run_review()
+        self.assertEqual(len(patches), 1)
+        self.assertEqual(self.provider.generate.await_count, 4)
+        sources = {s.category: s.content for s in patches[0].sources}
+        self.assertNotIn("business_rules", sources)
+        self.assertEqual(
+            sources["test_case_baseline"], "## TC-002\nCheck the product.\n"
+        )
+        batch = json.loads(sources["candidate_for_review"])
+        self.assertFalse(batch["complete_catalog"])
+        self.assertEqual(list(batch["scenario_coverage"]), ["TC-002"])
+        self.assertEqual(list(batch["tables"]["ENT-002"]["rows"]), ["2"])
+        messages = "".join(m.text for m in patches[0].messages)
+        self.assertNotIn("TC-001", messages)
+        self.assertNotIn("/columns/", messages)
+
+    async def test_missing_verdict_retains_policy_and_full_batch(self):
+        rules = replace(self.source, category="business_rules", content="Policy")
+        self.request = replace(self.request, sources=(self.source, rules))
+        missing = []
+
+        async def review(request):
+            if request.response_schema is ReviewCoveragePatch:
+                self.assertIn(rules, request.sources)
+                baseline = next(
+                    s for s in request.sources if s.category == "test_case_baseline"
+                )
+                self.assertIn("TC-002", baseline.content)
+                return _agent_result(
+                    ReviewCoveragePatch(corrections=[], missing_coverage=missing),
+                    "added verdict",
+                )
+            result = await self.review(request)
+            if result.output.coverage[0].evidence.startswith("TC-001:"):
+                missing.append(result.output.coverage.pop(0))
+            return result
+
+        self.provider.generate.side_effect = review
+        await self.run_review()
+        self.assertEqual(self.provider.generate.await_count, 4)
+
+    async def test_parallel_case_edits_keep_distinct_appended_row_references(self):
+        self.missing = set(self.ids[:16])
+        with self.assertRaises(QualityReviewError) as caught:
+            await self.run_review()
+        groups = fixture_groups(self.data, [caught.exception.detail])
+        self.assertEqual([len(group.coverage) for group in groups], [8, 8])
+        seen = []
+
+        async def generate(request):
+            keys = [k for k in self.ids if k in request.sources[-1].content]
+            self.assertEqual(len(keys), 8)
+            seen.extend(keys)
+            rows = [
+                dict(entity_id="ENT-002", row=51, values=[50 + len(seen), 2, keys[0]])
+            ]
+            fixes = [
+                dict(
+                    test_id=k,
+                    seed_mode="isolated",
+                    rows=[dict(entity_id="ENT-002", row=51)],
+                )
+                for k in keys
+            ]
+            return _agent_result(
+                SyntheticDatasetRevision(row_edits=rows, scenario_coverage=fixes),
+                "edit",
+            )
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        usage = []
+        result = await repair_fixture_groups(
+            provider, self.request, self.data, groups, usage
+        )
+        self.assertEqual(set(seen), self.missing)
+        self.assertEqual(len(usage), 2)
+        self.assertEqual(len(self.data.tables[1].rows), 50)
+        for index in (0, 8):
+            row = result.scenario_coverage[index].rows[0].row
+            self.assertEqual(result.tables[1].rows[row - 1][-1], self.ids[index])
+        review = caught.exception.review
+        review.findings[0].issue += " Also changes TC-049."
+        self.assertFalse(fixture_groups(self.data, [review.model_dump_json()]))
+
+    def test_parallel_case_conflicting_edits_are_atomic(self):
+        request = fixture_revision_request(
+            self.request, self.data, ["TC-001 needs a row"]
+        )
+
+        def part(value):
+            edit = SyntheticDatasetRevision(
+                cell_edits=[
+                    dict(entity_id="ENT-002", row=1, column="name", value=value)
+                ]
+            )
+            return request, {"TC-001"}, edit
+
+        with self.assertRaises(InvalidFixtureRevisionError):
+            merge_fixture_groups(self.data, [part("one"), part("two")])
+        self.assertEqual(self.data.tables[1].rows[0][-1], "Product 1")
+
+    async def test_shared_citation_retry_keeps_full_catalog_and_own_setup(self):
+        self.data.scenario_coverage[0].seed_mode = "shared"
+        patches = []
+
+        async def review(request):
+            if request.response_schema is ReviewCoveragePatch:
+                patches.append(request)
+                return _agent_result(
+                    ReviewCoveragePatch(
+                        corrections=[
+                            dict(
+                                coverage_index=0,
+                                evidence="TC-001: product setup",
+                                status="covered",
+                                candidate_location="/tables/ENT-002/rows/50/2",
+                                candidate_quote="Product 50",
+                                explanation="Shared setup loads all products.",
+                            )
+                        ],
+                        missing_coverage=[],
+                    ),
+                    "corrected",
+                )
+            result = await self.review(request)
+            if result.output.coverage[0].evidence.startswith("TC-001:"):
+                result.output.coverage[
+                    0
+                ].candidate_location = "/scenario_coverage/TC-002/execution_input"
+                result.output.coverage[0].candidate_quote = "Open the approved product"
+            return result
+
+        self.provider.generate.side_effect = review
+        await self.run_review()
+        self.assertEqual(len(patches), 1)
+        batch = json.loads(
+            next(
+                s.content
+                for s in patches[0].sources
+                if s.category == "candidate_for_review"
+            )
+        )
+        self.assertTrue(batch["complete_catalog"])
+        self.assertEqual(list(batch["scenario_coverage"]), ["TC-001"])
+        self.assertEqual(len(batch["tables"]["ENT-002"]["rows"]), 50)
+
+    def test_missing_parent_repair_is_append_only_and_keeps_full_validation(self):
+        model = er_model()
+        unrelated = self.data.tables[0].model_copy(
+            update={"entity_id": "ENT-003", "rows": [[1, "unrelated@example.test"]]}
+        )
+        self.data.tables.append(unrelated)
+        model.entities.append(
+            model.entities[0].model_copy(
+                update={"entity_id": "ENT-003", "name": "unrelated"}
+            )
+        )
+        self.data.tables[1].rows[1][1] = 9000
+        include_isolated_fixture_parents(self.data, model)
+        request = replace(
+            self.request,
+            sources=(
+                self.source,
+                replace(self.source, category="requirement_baseline", content="Rules"),
+                AISource(
+                    uuid4(),
+                    "er.json",
+                    "entity_relationship_design",
+                    "application/json",
+                    model.model_dump_json(),
+                ),
+            ),
+        )
+        errors = validate_dataset(self.data, model)["errors"]
+        self.assertEqual(errors[0]["parent_table"], "ENT-001")
+        detail = fixture_errors(errors)
+        repair = fixture_revision_request(request, self.data, [detail])
+        self.assertNotIn("unrelated@example.test", repair.messages[-1].text)
+        self.assertIn("Product 2", repair.messages[-1].text)
+        self.assertIn("user1@example.test", repair.messages[-1].text)
+        for change in (
+            dict(entity_id="ENT-001", row=1, values=[9000, "new@example.test"]),
+            dict(entity_id="ENT-003", row=2, values=[9000, "new@example.test"]),
+        ):
+            with self.assertRaises(ProviderUnavailableError):
+                apply_fixture_revision(
+                    self.data,
+                    SyntheticDatasetRevision(row_edits=[change]),
+                    request=repair,
+                )
+        updated = apply_fixture_revision(
+            self.data,
+            SyntheticDatasetRevision(
+                row_edits=[
+                    dict(entity_id="ENT-001", row=4, values=[9000, "new@example.test"])
+                ]
+            ),
+            request=repair,
+        )
+        self.assertEqual(updated.tables[-1], unrelated)
+        self.assertEqual(updated.tables[0].rows[-1][0], 9000)
+        self.assertEqual(len(self.data.tables[0].rows), 3)
+        include_isolated_fixture_parents(updated, model)
+        self.assertTrue(validate_dataset(updated, model)["ok"])
+        retry = fixture_revision_request(
+            request, self.data, [detail, "The fixture patch was not applied. Invalid."]
+        )
+        self.assertIn("unrelated@example.test", retry.messages[-1].text)
+
+    async def test_follow_up_foreign_key_repair_keeps_the_original_case_need(self):
+        self.missing = {"TC-002", "TC-049"}
+        with self.assertRaises(QualityReviewError) as exc:
+            await self.run_review()
+        review = exc.exception.review
+        for finding in review.findings:
+            key = finding.evidence.split(":")[0]
+            finding.item_key = key
+            finding.correction = f"Keep the order for {key}"
+        self.data.tables[1].rows[1][1] = 9000
+        detail = fixture_errors(validate_dataset(self.data, er_model())["errors"])
+        self.assertIn("Required parent: ENT-001.id", detail)
+        note = fixture_errors(
+            [dict(table="ENT-002", field="owner_id", row=2, message="Missing parent")]
+        )
+        request = fixture_revision_request(
+            self.request, self.data, [review.model_dump_json(), note]
+        )
+        prompt = request.messages[-1].text
+        self.assertIn("Keep the order for TC-002", prompt)
+        self.assertNotIn("Keep the order for TC-049", prompt)
+        self.assertIn("Missing parent", prompt)
+
+    def test_host_binds_patch_to_unprojected_cases_too(self):
+        request = fixture_revision_request(
+            self.request, self.data, ["TC-001 needs a name."]
+        )
+        schema = request.response_schema.model_json_schema()
+        self.assertNotIn("dataset_sha256", schema["properties"])
+        self.assertNotIn("TC-049", request.messages[-1].text)
+        edit = SyntheticDatasetRevision(
+            cell_edits=[
+                dict(entity_id="ENT-002", row=1, column="name", value="Updated")
+            ]
+        )
+        result = apply_fixture_revision(self.data, edit, request=request)
+        self.assertEqual(result.tables[1].rows[0][2], "Updated")
+        self.assertEqual(self.data.tables[1].rows[0][2], "Product 1")
+        with self.assertRaises(ProviderUnavailableError):
+            apply_fixture_revision(self.data, edit)
+        with self.assertRaises(ProviderUnavailableError):
+            apply_fixture_revision(
+                self.data,
+                edit.model_copy(update={"dataset_sha256": "0" * 64}),
+                request=request,
+            )
+        self.data.scenario_coverage[-1].execution_input = "Another case changed"
+        with self.assertRaises(ProviderUnavailableError):
+            apply_fixture_revision(self.data, edit, request=request)
+
+    async def test_verified_catalog_range_includes_shared_and_link_consumers(self):
+        self.missing = {"TC-005"}
+        self.data.scenario_coverage[-1].seed_mode = "shared"
+        with self.assertRaises(QualityReviewError) as error:
+            await self.run_review()
+        review = error.exception.review
+        global_issue = review.findings[0].model_copy(
+            update={
+                "item_key": None,
+                "location": "tables.ENT-002.rows.32",
+                "issue": "ENT-002 rows 32-34 have inconsistent owners.",
+            }
+        )
+        review.findings.append(global_issue)
+        expected = {"TC-005", "TC-032", "TC-033", "TC-034", "TC-049"}
+        self.assertEqual(fixture_review_targets(review, self.data), expected)
+        patch_request = fixture_revision_request(
+            self.request, self.data, [review.model_dump_json()]
+        )
+        self.assertNotIn("TC-006", patch_request.messages[-1].text)
+        self.assertIn("TC-049", patch_request.messages[-1].text)
+        link = AISource(
+            uuid4(),
+            "links",
+            "fixture_link_evidence",
+            "application/json",
+            json.dumps(
+                {
+                    "warnings": [
+                        "ENT-002 row 9 has mismatched owners",
+                        "TC-042: wrong owner",
+                    ]
+                }
+            ),
+        )
+        previous = FixtureRejection(
+            replace(self.request, sources=(self.source, link)), self.data, review
+        )
+        scope = previous.affected_cases(self.request, self.data, set(self.ids))
+        self.assertTrue(scope.catalog_changed)
+        self.assertEqual(scope.case_ids, expected | {"TC-009", "TC-042"})
+        for issue in (
+            "ENT-002 rows 31-34",
+            "ENT-002 rows 32-99",
+            "Defect such as TC-005",
+        ):
+            global_issue.issue = issue
+            self.assertIsNone(
+                previous.affected_cases(self.request, self.data, set(self.ids))
+            )
+
+    async def test_retry_restores_only_an_exact_review_and_rechecks_the_edited_case(
+        self,
+    ):
+        self.missing = {"TC-015"}
+
+        async def run():
+            return await reviewed_draft(
+                self.provider,
+                self.request,
+                lambda _: None,
+                "",
+                [],
+                None,
+                self.storage,
+                stage="synthetic_data",
+                initial_candidate=self.data,
+                review_request=self.request,
+                required_coverage_ids=set(self.ids),
+                max_attempts=1,
+            )
+
+        with self.assertRaises(QualityReviewError):
+            await run()
+        self.assertEqual(len(self.batches), 3)
+        saved = dict(self.storage.values)
+
+        async def generate(req):
+            if req.response_schema is ArtifactQualityReview:
+                return await self.review(req)
+            self.assertIs(req.response_schema, SyntheticDatasetRevision)
+            case = self.data.scenario_coverage[14].model_copy(
+                update={"execution_input": "Use the corrected product."}
+            )
+            return _agent_result(
+                SyntheticDatasetRevision(scenario_coverage=[case]), "patch"
+            )
+
+        self.provider.generate.side_effect = generate
+        self.missing.clear()
+        self.batches.clear()
+        await run()
+        self.assertEqual(
+            [list(b["scenario_coverage"]) for b in self.batches], [["TC-015"]]
+        )
+        self.storage.values = {
+            k: v for k, v in saved.items() if k.endswith(".repair.json")
+        }
+        key = next(iter(self.storage.values))
+        checkpoint = json.loads(self.storage.values[key])
+        checkpoint["fixture_review_scope"] = "0" * 64
+        self.storage.values[key] = json.dumps(checkpoint).encode()
+        self.batches.clear()
+        await run()
+        self.assertEqual(sum(len(b["scenario_coverage"]) for b in self.batches), 49)
+
+    async def test_review_survives_a_structurally_invalid_patch_and_worker_retry(self):
+        self.missing = {"TC-015"}
+
+        def validate(candidate):
+            if candidate.tables[1].rows[14][1] == 999:
+                exc = ProviderUnavailableError("provider_invalid_response")
+                exc.detail = fixture_errors(
+                    [
+                        dict(
+                            table="ENT-002",
+                            field="owner_id",
+                            row=15,
+                            message="Missing parent",
+                        )
+                    ]
+                )
+                raise exc
+
+        def edit(value):
+            return _agent_result(
+                SyntheticDatasetRevision(
+                    cell_edits=[
+                        dict(
+                            entity_id="ENT-002", column="owner_id", row=15, value=value
+                        )
+                    ]
+                ),
+                "edit",
+            )
+
+        async def generate(req):
+            if req.response_schema is ArtifactQualityReview:
+                return await self.review(req)
+            self.assertIs(req.response_schema, SyntheticDatasetRevision)
+            if self.missing:
+                return edit(999)
+            self.assertIn("Missing parent", req.messages[-1].text)
+            return edit(2)
+
+        async def run(attempts):
+            return await reviewed_draft(
+                self.provider,
+                self.request,
+                validate,
+                "",
+                [],
+                None,
+                self.storage,
+                stage="synthetic_data",
+                initial_candidate=self.data,
+                review_request=self.request,
+                required_coverage_ids=set(self.ids),
+                max_attempts=attempts,
+            )
+
+        self.provider.generate.side_effect = generate
+        with self.assertRaises(ProviderUnavailableError):
+            await run(2)
+        self.assertEqual(len(self.batches), 3)
+        self.batches.clear()
+        self.missing.clear()
+        await run(1)
+        self.assertEqual(
+            [list(b["scenario_coverage"]) for b in self.batches], [["TC-015"]]
+        )
+        self.assertTrue(self.batches[0]["complete_catalog"])
+
     async def test_parallel_review_reuses_only_unchanged_evidence_and_rows(self):
         with patch(
             "core.v1.services.agents.runtime.concurrency.gemini_config"
@@ -1013,6 +1525,8 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_isolated_batches_use_normal_budget_and_shared_stays_high(self):
         self.data.scenario_coverage[0].seed_mode = "shared"
+        self.data.limitations.append("Large catalog with unrelated test data")
+        self.data.tables[1].rows.extend([[i, 1, str(i)] for i in range(51, 100)])
         with patch(
             "core.v1.services.delivery_stages.fixture_review.gemini_config"
         ) as cfg:
@@ -1106,6 +1620,37 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("TC-042", cases)
         self.assertIn("TC-049", cases)
         self.assertNotIn("TC-041", cases)
+
+    def test_local_unavailable_row_uses_approved_design_and_only_affected_case(self):
+        original = replace(self.source, artifact_id=uuid4(), category="business_rules")
+        rules = replace(
+            self.source,
+            artifact_id=uuid4(),
+            category="requirement_baseline",
+            content="Approved rules",
+        )
+        model = AISource(
+            uuid4(),
+            "er.json",
+            "entity_relationship_design",
+            "application/json",
+            er_model().model_dump_json(),
+        )
+        request = replace(self.request, sources=(original, rules, model, self.source))
+        detail = fixture_errors(
+            [dict(test_id="TC-042", message="Isolated setup cites an unavailable row.")]
+        )
+        scoped = fixture_revision_request(request, self.data, [detail])
+        self.assertEqual(
+            {s.artifact_id for s in scoped.sources},
+            {rules.artifact_id, model.artifact_id, self.source.artifact_id},
+        )
+        self.assertIn("TC-042", scoped.sources[-1].content)
+        self.assertNotIn("TC-041", scoped.sources[-1].content)
+        unknown = fixture_errors([dict(message="Unknown schema.")])
+        self.assertIn(
+            original, fixture_revision_request(request, self.data, [unknown]).sources
+        )
 
     async def test_truncated_patch_keeps_the_original_draft_and_the_defect(self):
         data = dataset()

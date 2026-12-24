@@ -19,6 +19,12 @@ from core.v1.services.context.source_context_builder import (
     SourceObjectIdentity,
     SourceUse,
 )
+from core.v1.services.data_design.catalog_repair import (
+    AuthorityRevision,
+    CatalogRepair,
+    CatalogRevision,
+    repair_authorities,
+)
 from core.v1.services.data_design.evidence import DataDesignEvidence
 from core.v1.services.data_design.generation import DataDesignGenerationService
 from core.v1.services.data_design.rendering import DataDesignValidationError
@@ -150,6 +156,187 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(StructuredResponseError) as mixed:
             parse_response(json.dumps(data), DataSourceCatalog)
         self.assertIsNone(SourceNameRepair.from_failure(mixed.exception, None))
+
+    async def test_authority_then_field_patch_without_catalog_regeneration(self):
+        quote = "Keep one service event per attempt for reporting."
+        proof = AISource(
+            uuid4(), "req.md", "requirement_baseline", "text/markdown", quote
+        )
+        first = draft("Events", "event_id").sources[0]
+        first.origin = "application_created"
+        first.creation_authority = "No such sentence in the requirements"
+        first.source_references = [str(proof.artifact_id)]
+        other = draft("sales.xlsx", "order_id").sources[0]
+        other.source_id = "SRC-002"
+        catalog = DataSourceCatalog(
+            sources=[first, other], unresolved_questions=["Confirm access"]
+        )
+        evidence = DataDesignEvidence(
+            uuid4(), ArtifactClassification.INTERNAL, "test", (), None, (), None
+        )
+        request = AIRequest(
+            "Prepare catalog", (), (proof,), DataSourceCatalog, "test", "v1", "high"
+        )
+        calls = []
+
+        async def generate(sent):
+            schema = sent.response_schema
+            calls.append(schema.__name__)
+            if len(calls) == 1:
+                return _agent_result(catalog, "initial")
+            self.assertNotIn("order_id", str(sent.messages))
+            if len(calls) == 2:
+                return _agent_result(
+                    schema.model_validate(
+                        {
+                            "updates": [
+                                {
+                                    "source_id": "SRC-001",
+                                    "creation_authority": quote,
+                                    "artifact_id": str(proof.artifact_id),
+                                }
+                            ]
+                        }
+                    ),
+                    "quote",
+                )
+            updated = first.model_copy(
+                update={
+                    "creation_authority": quote,
+                    "fields": [
+                        *first.fields,
+                        first.fields[0].model_copy(update={"name": "duration_ms"}),
+                    ],
+                }
+            )
+            return _agent_result(
+                schema.model_validate({"sources": [updated.model_dump()]}), "field"
+            )
+
+        issue = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="REQ-001",
+                        candidate_location="sources[source_id=SRC-001].fields",
+                        status="missing",
+                        explanation="Missing duration",
+                    )
+                ],
+                decision_checks=[],
+                findings=[
+                    dict(
+                        location="sources[source_id=SRC-001].fields",
+                        issue="Missing duration",
+                        evidence="REQ-001",
+                        correction="Add duration",
+                        severity="material",
+                        confidence="high",
+                    )
+                ],
+            )
+        )
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            side_effect=[issue, _agent_result(catalog, "ok")],
+        ) as review:
+            result, _ = await DataDesignGenerationService._draft(
+                SimpleNamespace(generate=generate),
+                request,
+                evidence,
+                SOURCES_SPEC,
+                set(),
+                (),
+                None,
+                None,
+            )
+        self.assertEqual(
+            calls, ["DataSourceCatalog", "AuthorityRevision", "CatalogRevision"]
+        )
+        self.assertEqual(review.await_count, 2)
+        self.assertEqual(result.output.sources[1], other)
+        self.assertEqual(result.output.sources[0].creation_authority, quote)
+        self.assertEqual(result.output.sources[0].fields[-1].name, "duration_ms")
+        self.assertEqual(
+            result.output.unresolved_questions, catalog.unresolved_questions
+        )
+
+    async def test_catalog_patch_cannot_overwrite_unrelated_sources(self):
+        source = draft("events.xlsx", "event_id").sources[0]
+        other = source.model_copy(update={"source_id": "SRC-002", "name": "sales.xlsx"})
+        catalog = DataSourceCatalog(sources=[source, other], unresolved_questions=[])
+        issue = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="REQ-001",
+                        candidate_location="/sources/0/fields",
+                        status="missing",
+                        explanation="Missing duration",
+                    )
+                ],
+                decision_checks=[],
+                findings=[],
+            )
+        )
+        patch = CatalogRepair.from_failure(issue, catalog)
+        self.assertEqual(patch.targets, {"SRC-001"})
+        request = AIRequest(
+            "Catalog", (), (), DataSourceCatalog, "test", "test", "high"
+        )
+        for edits in ([source], [source, other], [source, source], [other]):
+            provider = SimpleNamespace(
+                generate=AsyncMock(
+                    return_value=_agent_result(CatalogRevision(sources=edits), "patch")
+                )
+            )
+            with self.assertRaises(DataDesignValidationError):
+                await patch.revise(provider, request, "Add duration")
+        for location in ("/sources/2", "sources[0].fields (SRC-002)", "unknown"):
+            issue.review.coverage[0].candidate_location = location
+            self.assertIsNone(CatalogRepair.from_failure(issue, catalog))
+        issue.review.coverage[0].candidate_location = "/sources"
+        patch = CatalogRepair.from_failure(issue, catalog)
+        added = source.model_copy(update={"source_id": "SRC-003", "name": "log.xlsx"})
+        provider = SimpleNamespace(
+            generate=AsyncMock(
+                return_value=_agent_result(CatalogRevision(sources=[added]), "patch")
+            )
+        )
+        result = await patch.revise(provider, request, "Add log")
+        self.assertEqual(result.output.sources, [source, other, added])
+        self.assertEqual(catalog.sources, [source, other])
+
+    async def test_authority_patch_rejects_a_real_quote_from_the_wrong_artifact(self):
+        text = "Save each event for reporting."
+        first = AISource(uuid4(), "a", "requirement_baseline", "text/plain", text)
+        second = AISource(
+            uuid4(), "b", "context_package", "text/plain", "Another passage"
+        )
+        source = draft("events", "event_id").sources[0]
+        source.origin = "application_created"
+        source.source_references = [str(first.artifact_id)]
+        request = AIRequest(
+            "Catalog", (), (first, second), DataSourceCatalog, "test", "test", "high"
+        )
+        original = _agent_result(
+            DataSourceCatalog(sources=[source], unresolved_questions=[]), "initial"
+        )
+        revision = AuthorityRevision(
+            updates=[
+                dict(
+                    source_id=source.source_id,
+                    creation_authority=text,
+                    artifact_id=second.artifact_id,
+                )
+            ]
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(revision, "fix"))
+        )
+        with self.assertRaises(DataDesignValidationError):
+            await repair_authorities(provider, request, original, request.sources)
+        self.assertIsNone(source.creation_authority)
 
     async def test_source_names_repair_without_replacing_catalog(self):
         source = draft("events.xlsx", "event_id").sources[0]

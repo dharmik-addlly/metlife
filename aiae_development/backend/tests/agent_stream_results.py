@@ -366,6 +366,29 @@ class LifecycleProvider:
                     reference if value == "CONTEXT_EVIDENCE" else value
                     for value in statement.source_references
                 ]
+        from core.v1.services.context.package_revision import (
+            PackageRevision,
+            StatementEdit,
+        )
+
+        if issubclass(request.response_schema, PackageRevision):
+            base = json.JSONDecoder().raw_decode(
+                request.messages[-1].text.split("exact statement anchors:\n", 1)[1]
+            )[0]
+            old = {
+                row["heading"]: row["statements"][0]["text"] for row in base["sections"]
+            }
+            output = request.response_schema(
+                edits=[
+                    StatementEdit(
+                        heading=row.heading,
+                        old_text=old.get(row.heading),
+                        statement=row.statements[0],
+                    )
+                    for row in output.sections
+                    if row.statements and row.statements[0].text != old.get(row.heading)
+                ]
+            )
         return AIResult(
             output=output,
             provider=result.provider,

@@ -91,6 +91,10 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("data_design_artifact_id", update)
             with self.assertRaises(MappingRevisionRequired):
                 await data_model_agent({**state, **update}, runtime)
+            update["mapping_repair_steps"].append("STEP-003")
+            update["data_mapping_repair_sha256"] = "different-step-set"
+            with self.assertRaises(MappingRevisionRequired):
+                await data_model_agent({**state, **update}, runtime)
 
     async def test_legacy_mapping_repair_rechecks_model_once_before_revising(self):
         blocker = "STEP-001 needs an activity timestamp."

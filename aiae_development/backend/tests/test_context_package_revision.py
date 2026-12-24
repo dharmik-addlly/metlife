@@ -153,7 +153,6 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             side_effect=[
                 missing("Persistent settings required"),
                 missing("Lease expiry required"),
-                _agent_result(clear, "scoped"),
                 _agent_result(clear, "review"),
             ]
         )
@@ -185,11 +184,9 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
                 (),
                 progress.append,
             )
-        scoped, final = reviewer.call_args_list[-2:]
-        self.assertFalse(scoped.kwargs["enforce_source_inventory"])
-        self.assertEqual(
-            [len(s.statements) for s in scoped.args[2].sections], [4, 1, 0]
-        )
+        # No passed comparison or scoped finding can be reused in this case.
+        self.assertEqual(reviewer.await_count, 3)
+        final = reviewer.call_args_list[-1]
         self.assertEqual([len(s.statements) for s in final.args[2].sections], [4, 1, 1])
         self.assertFalse(final.kwargs["include_generation_contract"])
         self.assertTrue(final.kwargs["require_candidate_quotes"])

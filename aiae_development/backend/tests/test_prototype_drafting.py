@@ -1,5 +1,6 @@
 """Check reviewed draft reuse and prompt-based repair without a live AI provider."""
 
+import asyncio
 import hashlib
 import json
 import unittest
@@ -20,6 +21,7 @@ from core.v1.services.lifecycle.evidence_service import (
     PriorEvidence,
 )
 from core.v1.services.prototype.application_revision import (
+    ApplicationAnchorError,
     HtmlEdit,
     PrototypeAnchorChoice,
     PrototypeApplicationRevision,
@@ -27,10 +29,12 @@ from core.v1.services.prototype.application_revision import (
     PrototypeSyntaxRevision,
     apply_plan_revision,
     apply_revision,
+    apply_revision_with_anchor_repair,
     syntax_repair_span,
 )
 from core.v1.services.prototype.browser_review import verify_rendered_navigation
 from core.v1.services.prototype.draft_cache import (
+    _application_repair,
     _current_review_feedback,
     _prototype_patch_scope,
     _repair_request,
@@ -72,6 +76,128 @@ def plan_patch(plan, **changes):
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_timeout_resumes_verified_routes_and_checks_without_false_pass(self):
+        options = dict(
+            storage=MemoryArtifactStorage(),
+            cache_scope="s",
+            browser_image="sha256:fixture",
+        )
+        sent = []
+
+        async def execute(*args, stdin):
+            body = json.load(stdin)
+            sent.append(body)
+            token = body["progress_token"]
+            if len(sent) == 1:
+                return (
+                    137,
+                    True,
+                    (
+                        f"{token} route_ok 0 0\n{token} check_ok 0 0\n"
+                        f"forged check_ok 1 0\n{token} check 1 3\n"
+                    ),
+                )
+            return 0, False, ""
+
+        checks = [{"title": "one"}, {"title": "two"}]
+        routes = [("SCR-001", "SCR-002"), ("SCR-002", "SCR-003")]
+        with patch(
+            "core.v1.services.prototype.browser_review.run_container",
+            side_effect=execute,
+        ):
+            with self.assertRaisesRegex(ConflictError, "business check 2, step 3"):
+                await verify_rendered_navigation(
+                    "draft", routes, checks=checks, **options
+                )
+            await verify_rendered_navigation("draft", routes, checks=checks, **options)
+            await verify_rendered_navigation("draft", routes, checks=checks, **options)
+            self.assertEqual(len(sent), 2)
+            self.assertEqual(sent[1]["skip_checks"], [0])
+            self.assertEqual(sent[1]["skip_routes"], [0])
+            await verify_rendered_navigation("edited", routes, checks=checks, **options)
+            self.assertNotIn("skip_routes", sent[2])
+            self.assertNotIn("skip_checks", sent[2])
+
+    async def test_large_navigation_overlaps_business_suite_and_keeps_both_results(
+        self,
+    ):
+        waiting = asyncio.Event()
+        budgets = {}
+
+        async def execute(command, name, budget, *, stdin):
+            body = json.load(stdin)
+            lane = "business" if body.get("business_only") else "routes"
+            budgets[lane] = budget
+            if len(budgets) == 2:
+                waiting.set()
+            await asyncio.wait_for(waiting.wait(), 2)
+            return 2, False, lane + " failed"
+
+        with (
+            patch(
+                "core.v1.services.prototype.browser_review.run_container",
+                side_effect=execute,
+            ),
+            self.assertRaises(ProviderUnavailableError) as err,
+        ):
+            await verify_rendered_navigation(
+                "draft",
+                [("SCR-001", "SCR-002")] * 20,
+                checks=[{"steps": [{}] * 16}] * 8,
+                browser_image="sha256:fixture",
+            )
+        # One 16-step check runs alongside the routes, seven in the other browser.
+        self.assertEqual(budgets, {"routes": 146, "business": 142})
+        self.assertIn("business failed", err.exception.detail)
+        self.assertIn("routes failed", err.exception.detail)
+
+    async def test_both_browser_suites_report_the_same_script_failure_once(self):
+        diagnostic = "The browser could not parse the preview JavaScript."
+        with (
+            patch(
+                "core.v1.services.prototype.browser_review.run_container",
+                return_value=(2, False, diagnostic),
+            ),
+            self.assertRaises(ProviderUnavailableError) as err,
+        ):
+            await verify_rendered_navigation(
+                "draft",
+                [("SCR-001", "SCR-002")] * 6,
+                checks=[{"steps": [{}]}] * 2,
+                browser_image="sha256:fixture",
+            )
+        self.assertEqual(err.exception.detail, diagnostic)
+
+    def test_missing_parenthesis_in_long_callback_includes_opening_call(self):
+        prefix = "/* unrelated */" * 500
+        script = prefix + "rows.forEach(row=>{" + "use(row);" * 270
+        html = f"<script>{script}}}}});</script>"
+        diagnostic = (
+            "The browser could not parse the preview JavaScript. "
+            f"Check inline script 1, line 1, column {len(script) + 2}. "
+            "Parser error: missing ) after argument list"
+        )
+        left, right, offset = syntax_repair_span(html, [diagnostic])
+        self.assertIn("rows.forEach", html[left:right])
+        self.assertNotIn(prefix, html[left:right])
+        self.assertEqual(html[offset:], "});</script>")
+
+    def test_html_repair_uses_executable_steps_without_repeating_the_walkthrough(self):
+        steps = "- **Preconditions:**\nSigned in\n- **Steps:**\n1. Open the details."
+        text = (
+            '## TC-001 · Details\n- **Business UAT:** {"action":"Open details"}\n'
+            + steps
+        )
+        cases = AISource(uuid4(), "cases", "test_case_baseline", "text/plain", text)
+        request = AIRequest(
+            "Preview", (), (cases,), PrototypeApplication, "fixture", "v1", "low"
+        )
+        repair = _application_repair(
+            request, application_output(), ["Fix details"], None
+        )
+        self.assertEqual(repair.sources[0].content, "## TC-001 · Details\n" + steps)
+        self.assertEqual(request.sources[0].content, text)
+
     def test_html_patch_keeps_rules_and_only_selected_extra_evidence(self):
         def source(category):
             return AISource(uuid4(), "data", category, "text/plain", "evidence")
@@ -274,7 +400,11 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                 return (
                     2,
                     False,
-                    f"Passed checks {list(range(40))}\nSecond action failed",
+                    "".join(
+                        f"{sent[0]['progress_token']} check_ok {i} 0\n"
+                        for i in range(40)
+                    )
+                    + "Second action failed",
                 )
             return 0, False, ""
 
@@ -349,6 +479,23 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                 prototype_scope="project-b",
             )
             self.assertEqual(result, other)
+
+    def test_plan_patch_respects_final_inventory_limits_before_merge(self):
+        plan = prototype_plan()
+        check = PrototypeBrowserCheck(
+            title="Open",
+            steps=[
+                dict(action="click", selector="#open"),
+                dict(action="visible", selector="#item"),
+            ],
+        )
+        for field in ("browser_checks", "update_checks"):
+            plan_patch(plan, **{field: [check] * 8})
+            with self.assertRaisesRegex(ValueError, field):
+                plan_patch(plan, **{field: [check] * 9})
+        for field in ("title", "summary", "design_guidance", "coverage"):
+            with self.assertRaisesRegex(ValueError, field):
+                plan_patch(plan, **{field: [] if field == "coverage" else ""})
 
     async def test_filter_check_patches_plan_before_rendering_html(self):
         plan = prototype_plan()
@@ -788,6 +935,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(report.cacheable)
         self.assertIn('"business_checks": ["Save a decision"]', report.content)
+        self.assertIn('"primary_tour_outcome_checked": false', report.content)
 
     async def test_empty_repair_retries_against_the_same_html(self):
         draft = application_output()
@@ -2491,11 +2639,82 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                 apply_plan_revision(plan, rejected)
             self.assertEqual(plan, original)
 
+    def test_missing_anchor_limits_repeated_markers_and_prefers_unique_sources(self):
+        target = '<span id="analytics-status">Pending</span>'
+        uses = (" " * 2500).join([target, 'get("analytics-status")', "uniqueHandler()"])
+
+        def excerpts(html, fragment):
+            edit = HtmlEdit(old_text=fragment, new_text="new")
+            return ApplicationAnchorError(1, html, edit, []).missing_anchor_excerpts()
+
+        nearby = excerpts(uses, "analytics-status")
+        self.assertEqual(len(nearby), 2)
+        self.assertIn(target, nearby[0])
+        self.assertIn('get("analytics-status")', nearby[1])
+        unique = excerpts(uses, "analytics-status uniqueHandler")
+        self.assertEqual(len(unique), 1)
+        self.assertIn("uniqueHandler", unique[0])
+        self.assertNotIn("analytics-status", unique[0])
+        self.assertEqual(excerpts(uses * 2, "analytics-status"), ())
+
+    async def test_missing_anchor_rebases_only_the_failed_edit(self):
+        app = application_output()
+        target = '<span id="analytics-status">Pending</span>'
+        first = html_patch(app, "</body>", target + "</body>").output
+        first.edits.append(
+            HtmlEdit(old_text=target.replace("Pending", "Awaiting"), new_text="new")
+        )
+        changed = target.replace("Pending", "Approved")
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(first, "patch"),
+            _agent_result(PrototypeAnchorChoice(occurrences=[]), "anchor"),
+            _agent_result(HtmlEdit(old_text=target, new_text=changed), "one-edit"),
+        ]
+        request = AIRequest(
+            "Preview", (), (), PrototypeApplication, "fixture", "v1", "low"
+        )
+
+        def check(candidate):
+            if changed not in candidate.html:
+                invalid("Show the updated analytics status.")
+
+        result = await reviewed_draft(
+            provider, request, check, None, [], None, initial_candidate=app
+        )
+        self.assertEqual(result.html, app.html.replace("</body>", changed + "</body>"))
+        repair = provider.generate.await_args.args[0]
+        self.assertIs(repair.response_schema, HtmlEdit)
+        self.assertEqual(repair.sources, ())
+        self.assertIn(target, repair.messages[0].text)
+
+    async def test_rebased_anchor_must_be_in_the_supplied_excerpt(self):
+        app = application_output()
+        html = "analytics-status" + " " * 3000 + "<div>Unrelated</div>" + app.html
+        app = app.model_copy(update={"html": html})
+        patch = html_patch(app, "analytics-status old", "updated").output
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(PrototypeAnchorChoice(occurrences=[]), "anchor"),
+            _agent_result(
+                HtmlEdit(old_text="<div>Unrelated</div>", new_text="new"), "bad"
+            ),
+        ]
+        request = AIRequest(
+            "Preview", (), (), PrototypeApplication, "fixture", "v1", "low"
+        )
+        with self.assertRaises(ApplicationAnchorError):
+            await apply_revision_with_anchor_repair(provider, request, app, patch, [])
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(app.html, html)
+
     async def test_missing_anchor_recovers_only_an_exact_excerpt(self):
         app = application_output()
         actual = '<span id="analytics-status">Pending</span>'
+        # A control name is usually also referenced by its label or click handler.
+        label = '<label for="analytics-status">State</label>'
         app = app.model_copy(
-            update={"html": app.html.replace("</body>", actual + "</body>")}
+            update={"html": app.html.replace("</body>", label + actual + "</body>")}
         )
         incorrect = actual.replace("Pending", "Awaiting")
         approved = actual.replace("Pending", "Approved")

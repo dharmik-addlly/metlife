@@ -257,3 +257,64 @@ test("a failed worker event stops the progress panel before lifecycle polling ca
     await browser.close();
   }
 });
+
+test("Data Flow approval hands off directly to ER while the worker starts", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(8000);
+    await page.addInitScript(() => {
+      localStorage.setItem("aiae-system-sidebar-collapsed", "0");
+      window.EventSource = class extends EventTarget { close() {} };
+    });
+    const routes = [];
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) routes.push(new URL(frame.url()).pathname);
+    });
+    const artifacts = Object.fromEntries(["context_package", "requirement_baseline", "data_source_catalog",
+      "data_mapping_feasibility", "data_flow_design"].map((kind) => [kind, {
+      artifact_id: kind, revision: 1, conversation_id: "design-thread",
+      approvals: [{ role: "data_owner", status: kind === "data_flow_design" ? "pending" : "approved" }],
+    }]));
+    const runs = [];
+    await page.route("**/*", (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/v1/")) {
+        const filename = resolve(dist, url.pathname.startsWith("/assets/") ? `.${url.pathname}` : "index.html");
+        assert.ok(filename.startsWith(dist + sep));
+        return route.fulfill({ path: filename });
+      }
+      const api = url.pathname.slice("/api/v1".length);
+      const json = (value) => route.fulfill({ json: value });
+      if (api === "/auth/me") return json({ principal: { id: "owner", user_id: "owner", is_workspace_admin: true } });
+      if (api === base) return json({ id, display_name: "Flow approval", status: "active", current_stage: "data_design",
+        working_version_id: "working", current_user_roles: ["data_owner"], review_gate_roles: { data_flow: ["data_owner"] } });
+      if (api === `${base}/lifecycle`) return json({ artifacts, runs, current_stage: "data_design" });
+      if (api === `${base}/agent-runs` && request.method() === "POST") {
+        const command = request.postDataJSON();
+        assert.equal(command.decision, "approve");
+        runs.push({ id: "approve-flow", action: command.action, data_design_step: command.step, status: "queued" });
+        return json(runs[0]);
+      }
+      if (api.endsWith("/artifacts/data_flow_design/content")) return json({ start_step_id: "STEP-001",
+        steps: [{ step_id: "STEP-001", name: "Save the record", kind: "outcome", transitions: [] }] });
+      if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
+      return json([]);
+    });
+    await page.goto(origin + base + "/data/flow");
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    const working = page.locator("#lifecycle-design a").filter({ hasText: "Working" });
+    await working.waitFor();
+    assert.equal(await working.getAttribute("href"), base + "/data/flow");
+    artifacts.data_flow_design.approvals[0].status = "approved";
+    Object.assign(runs[0], { status: "running", current_stage: "data_design" });
+    await page.waitForURL("**/data/model");
+    assert.equal(await working.getAttribute("href"), base + "/data/model");
+    await page.locator("[data-run-progress]").waitFor();
+    assert.ok(!routes.includes(base + "/data/mapping"));
+  } finally {
+    await browser.close();
+  }
+});

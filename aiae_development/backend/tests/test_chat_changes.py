@@ -493,7 +493,14 @@ class ChatChangesTests(RequirementsLifecycleCase):
         )
 
     async def test_requirements_review_answer_queues_one_revision(self):
-        context_id = await self.approve_context()
+        prompt = "How should advisors record consent before scheduling contact?"
+
+        def baseline(context_id):
+            result = requirements_result(context_id)
+            result.output.open_questions = [prompt, "Which timezone applies?"]
+            return [result]
+
+        context_id = await self.approve_context(baseline)
         self.grant_roles(RoleKey.BUSINESS_OWNER)
         await self.session.commit()
         base = self._event_data(
@@ -535,6 +542,13 @@ class ChatChangesTests(RequirementsLifecycleCase):
             f"/systems/{self.system.id}/agent-stream", json=run.request_payload
         )
         revised = self._event_data(response, "requirements_completed")
+        updated = next(
+            data.decode()
+            for data in self.storage.values.values()
+            if b"## REQ-001 " in data and b"Require written consent" in data
+        )
+        self.assertNotIn(prompt, updated)
+        self.assertIn("- Which timezone applies?", updated)
         self.assertNotEqual(
             revised["requirement_baseline_artifact_id"],
             base["requirement_baseline_artifact_id"],

@@ -16,9 +16,11 @@ from core.v1.services.data_design.evidence import (
     DataDesignEvidence,
     EvidenceItem,
     compact_flow_sources,
+    compact_mapping_sources,
 )
 from core.v1.services.data_design.generation import (
     DataDesignGenerationService,
+    _local_mapping_fix,
     _mapping_review,
     _simple_catalog,
     _simple_mapping,
@@ -114,6 +116,15 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Shared rule", scoped.sources[0].content)
         self.assertNotIn("REQ-002", scoped.sources[0].content)
         self.assertIn("REQ-002", request.sources[0].content)
+        doc = AISource(uuid4(), "policy.pdf", "business_rules", "text/plain", "Rules")
+        full = replace(request, sources=(*request.sources, doc))
+        selected = replace(repair, supplemental_ids=frozenset())
+        limited, _ = _mapping_review(full, options, selected, fixed)
+        self.assertNotIn(doc, limited.sources)
+        broader, _ = _mapping_review(
+            full, options, replace(selected, verified_ids=frozenset()), fixed
+        )
+        self.assertEqual(broader, full)
         self.assertIsNone(repair.review_scope(fixed, ()))
         upstream = replace(
             baseline,
@@ -140,6 +151,22 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
         fixed.unresolved_questions.pop()
         fixed.mappings[0].target_field = "region"
         self.assertIsNone(repair.review_scope(fixed, request.sources))
+
+    def test_citation_key_survives_removal_of_last_story(self):
+        citation = f"[policy.pdf | {uuid4()}]"
+        text = (
+            f"## REQ-001 First\nKeep this {citation}\n"
+            f"## REQ-002 Last\nSkip this {citation}\nAnother {citation}"
+        )
+        baseline = AISource(
+            uuid4(), "requirements.md", "requirement_baseline", "text/markdown", text
+        )
+        compact = compact_mapping_sources((baseline,))
+        _, (filtered,) = mapping_scope(compact, {"REQ-001"}, {"REQ-001", "REQ-002"})
+        self.assertIn("Keep this [cite-1]", filtered.content)
+        self.assertIn(f"[cite-1] = {citation}", filtered.content)
+        self.assertNotIn("Skip this", filtered.content)
+        self.assertEqual(baseline.content, text)
 
     def test_supplemental_evidence_requires_valid_selection(self):
         source = AISource(uuid4(), "notes", "source_document", "text/plain", "Notes")
@@ -203,6 +230,26 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
         findings.append(rejection("target_entities[0]").review.findings[0])
         self.assertIsNone(MappingRepair.from_findings(draft, findings))
 
+    def test_repair_groups_explicit_sibling_edits_in_one_correction(self):
+        draft = mapping_result().output
+        entity = draft.target_entities[0]
+        first = entity.fields[0]
+        entity.fields.extend(
+            first.model_copy(update={"name": name}) for name in ("owner", "accepted_at")
+        )
+        finding = rejection(r"\/target_entities\/0\/fields\/0").review.findings[0]
+        finding.correction = (
+            "Change required to false on /target_entities/0/fields/0, "
+            "/target_entities/0/fields/1 and /target_entities/0/fields/2."
+        )
+        repair = MappingRepair.from_findings(draft, [finding])
+        self.assertEqual(
+            repair.target_fields, {(entity.entity_id, f.name) for f in entity.fields}
+        )
+        finding.correction = "See /target_entities/0/fields/1 for comparison."
+        repair = MappingRepair.from_findings(draft, [finding])
+        self.assertEqual(repair.target_fields, {(entity.entity_id, first.name)})
+
     async def run_repair(
         self,
         locations,
@@ -211,6 +258,7 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
         extra=False,
         questions=(),
         expect_full=False,
+        invalid_assessment=None,
     ):
         catalog = data_sources_result().output
         source = catalog.sources[0]
@@ -318,6 +366,19 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
                 text = req.messages[-1].text.split("Approved requirement IDs\n", 1)[1]
                 ids = json.loads(text.splitlines()[0])
                 assessments.append(set(ids))
+                if not reviewed and len(assessments) == 1:
+                    raw = req.messages[-1].text.split("Final mapping index\n", 1)[1]
+                    packed = json.loads(raw)
+                    decoded = [
+                        dict(zip(packed["columns"], row, strict=True))
+                        for row in packed["rows"]
+                    ]
+                    self.assertEqual(len(decoded), 75)
+                    self.assertEqual(decoded[-1]["mapping_id"], "MAP-075")
+                    self.assertIn("null_handling", decoded[0])
+                    self.assertLess(
+                        len(raw), len(json.dumps(decoded, separators=(",", ":")))
+                    )
                 output = schema(
                     feature_feasibility=[
                         row
@@ -326,6 +387,20 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
                     ],
                     unresolved_questions=list(questions) if not reviewed else ["New?"],
                 )
+                if invalid_assessment:
+                    if len(assessments) == 1 and invalid_assessment == "missing":
+                        output.feature_feasibility.pop(0)
+                    elif len(assessments) == 1:
+                        output.feature_feasibility[0] = output.feature_feasibility[
+                            0
+                        ].model_copy(update={"mapping_ids": ["MAP-999"]})
+                    else:
+                        self.assertEqual(ids, ["REQ-001"])
+                        self.assertNotIn("REQ-002", req.sources[0].content)
+                        self.assertIn(
+                            "Missing" if invalid_assessment == "missing" else "MAP-999",
+                            str(req.messages),
+                        )
             return _agent_result(output, "x")
 
         async def review(provider, req, candidate, **kwargs):
@@ -374,12 +449,30 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 assessments, [all_ids, all_ids if expect_full else {"REQ-001"}]
             )
-            self.assertEqual(
-                reviewed[0].feature_feasibility[1], reviewed[1].feature_feasibility[1]
+            self.assertIn(
+                sample.feature_feasibility[1], reviewed[-1].feature_feasibility
             )
         self.assertEqual(len(reviewed), len(locations) + 1)
         self.assertEqual(result.output, reviewed[-1])
         return counts, scopes, reviewed
+
+    async def test_invalid_batched_assessment_retries_only_bad_story_before_full_review(
+        self,
+    ):
+        counts, scopes, reviewed = await self.run_repair(
+            [], extra=True, invalid_assessment="unknown_id"
+        )
+        self.assertEqual((counts["MappingPlan"], len(scopes), len(reviewed)), (1, 2, 1))
+        self.assertNotIn("MAP-999", reviewed[0].feature_feasibility[0].mapping_ids)
+
+    async def test_missing_batched_assessment_retains_other_story(self):
+        _, _, reviewed = await self.run_repair(
+            [], extra=True, invalid_assessment="missing"
+        )
+        self.assertEqual(
+            {f.requirement_id for f in reviewed[0].feature_feasibility},
+            {"REQ-001", "REQ-002"},
+        )
 
     async def test_changed_field_reassesses_only_its_feasibility_owner(self):
         await self.run_repair(["mappings[67] (MAP-068)"], extra=True)
@@ -436,6 +529,70 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
             if a != b
         ]
         self.assertEqual(changed, ["MAP-068"])
+
+    async def test_nested_limitation_keeps_all_completed_groups(self):
+        counts, scopes, _ = await self.run_repair(
+            ["/feature_feasibility/0/limitations/0"], extra=True
+        )
+        self.assertEqual((counts["MappingPlan"], len(scopes)), (1, 2))
+
+    def test_nested_references_require_an_existing_list_item(self):
+        draft = mapping_result().output
+        for path in (
+            "$.feature_feasibility[0].additional_data_needed[0]",
+            "#/feature_feasibility/0/mapping_ids/0",
+            "/mappings/0/requirement_ids/0",
+        ):
+            with self.subTest(path=path):
+                self.assertIsNotNone(
+                    MappingRepair.from_review(draft, rejection(path).review)
+                )
+        for path in (
+            "/feature_feasibility/0/limitations/1",
+            "/mappings/0/status/0",
+            "/mappings/0/source_references/-1",
+            "/feature_feasibility/0/limits/0",
+        ):
+            with self.subTest(path=path):
+                self.assertIsNone(
+                    MappingRepair.from_review(draft, rejection(path).review)
+                )
+
+    def test_supplementary_failed_coverage_preserves_verified_neighbors(self):
+        draft = mapping_result().output
+        draft.feature_feasibility.append(
+            draft.feature_feasibility[0].model_copy(
+                update={"requirement_id": "REQ-002"}
+            )
+        )
+        review = rejection("/feature_feasibility/0").review
+        review.coverage[0].evidence = "REQ-002 unrelated"
+        path = "/feature_feasibility/0/limitations/0"
+        evidence = "REQ-001 missing restriction"
+        review.coverage.append(
+            review.coverage[0].model_copy(
+                update={
+                    "candidate_location": path,
+                    "evidence": evidence,
+                    "status": "missing",
+                }
+            )
+        )
+        review.findings.append(
+            review.findings[0].model_copy(
+                update={"location": path, "evidence": evidence, "item_key": None}
+            )
+        )
+        repair = MappingRepair.from_review(draft, review)
+        self.assertFalse(repair.whole_assessment)
+        self.assertEqual(repair.verified_ids, {"REQ-002"})
+        self.assertEqual(repair.feasibility_ids, {"REQ-001"})
+        self.assertIsNone(review.findings[-1].item_key)
+        self.assertTrue(_local_mapping_fix(repair, QualityReviewError(review), False))
+        review.findings[0].severity = "blocker"
+        self.assertFalse(_local_mapping_fix(repair, QualityReviewError(review), False))
+        review.findings[-1].evidence = "Unrelated"
+        self.assertTrue(MappingRepair.from_review(draft, review).whole_assessment)
 
     async def test_assessment_finding_reuses_all_field_bindings(self):
         counts, scopes, _ = await self.run_repair(["feature_feasibility[0]"])

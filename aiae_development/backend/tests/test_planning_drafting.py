@@ -483,7 +483,11 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             "test_case_baseline", [s.category for s in requests[1].sources]
         )
         self.assertIn("test_case_baseline", [s.category for s in requests[-1].sources])
-        self.assertIn("Preserve the original scope.", requests[0].messages[-1].text)
+        self.assertNotIn("Preserve the original scope.", requests[0].messages[-1].text)
+        for request in (requests[2], requests[-1]):
+            self.assertTrue(
+                any("Preserve the original scope." in m.text for m in request.messages)
+            )
         audit = next(
             s
             for s in requests[-1].sources

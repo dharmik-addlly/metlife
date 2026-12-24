@@ -1,5 +1,8 @@
 """Exercise role and record prerequisites in the same offline browser as UAT."""
 
+import asyncio
+import base64
+import json
 import os
 import runpy
 import shutil
@@ -9,9 +12,12 @@ from unittest import IsolatedAsyncioTestCase, TestCase, skipUnless
 from unittest.mock import MagicMock, patch
 
 from core.v1.services.prototype.browser_review import (
+    _read_progress,
+    _review_images,
     verify_rendered_navigation,
     verify_shared_revision,
 )
+from tests.agent_stream_fakes import MemoryArtifactStorage
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 _HTML = """<!doctype html><html><head><title>Work items</title></head><body>
@@ -84,6 +90,46 @@ _PASSWORD_HTML = (
 
 
 class BrowserProbeStartupTests(TestCase):
+    def test_capture_limits_exclude_sign_in_and_oversize_views(self):
+        api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
+        with patch.dict(sys.modules, {"playwright.sync_api": api}):
+            capture = runpy.run_module("core.v1.services.prototype.browser_probe")[
+                "capture_view"
+            ]
+        page, frame, views = MagicMock(), MagicMock(), {}
+        page.screenshot.return_value = b"\xff\xd8\xfftest\xff\xd9"
+        for screen in (None, "SCR-002", "SCR-002", "SCR-003", "SCR-004"):
+            frame.evaluate.return_value = screen
+            for width in (1440, 768, 390):
+                capture(page, frame, views, width)
+        self.assertEqual(list(views), ["SCR-002-1440", "SCR-002-390", "SCR-003-1440"])
+        self.assertEqual(page.screenshot.call_count, 3)
+        page.screenshot.return_value = b"x" * 84_001
+        views.clear()
+        capture(page, frame, views, 1440)
+        self.assertFalse(views)
+        self.assertFalse(_review_images('{"SCR-001-390":"??"}'))
+        self.assertFalse(_review_images('{"SCR-001-390":"dGVzdA=="}'))
+
+    def test_wrong_total_reports_the_value_without_prescribing_a_layout_fix(self):
+        api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
+        with patch.dict(sys.modules, {"playwright.sync_api": api}):
+            probe = runpy.run_module("core.v1.services.prototype.browser_probe")
+        frame = MagicMock()
+        target = frame.locator.return_value.filter.return_value
+        target.count.return_value = 1
+        target.inner_text.return_value = "0"
+        api.expect.return_value.to_have_text.side_effect = AssertionError()
+        check = {
+            "title": "Run batch",
+            "steps": [{"selector": "#count", "action": "text", "value": "1"}],
+        }
+        with self.assertRaises(RuntimeError) as caught:
+            probe["verify_business_check"](frame, check, [])
+        message = str(caught.exception)
+        self.assertIn("Expected exact text '1'. Observed '0'.", message)
+        self.assertNotIn("Separate status", message)
+
     def test_script_feedback_identifies_syntax_and_blocked_evaluation(self):
         api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
         with patch.dict(sys.modules, {"playwright.sync_api": api}):
@@ -141,6 +187,29 @@ class BrowserProbeStartupTests(TestCase):
 
 
 class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
+    async def test_review_images_survive_parallel_browser_and_receipt_reuse(self):
+        jpeg = b"\xff\xd8\xffsynthetic\xff\xd9"
+        views = json.dumps({"SCR-002-390": base64.b64encode(jpeg).decode()})
+        storage = MemoryArtifactStorage()
+        options = dict(
+            storage=storage,
+            cache_scope="fixture",
+            browser_image="sha256:test",
+            checks=[{"steps": [{}] * 6}] * 4,
+        )
+        with patch(
+            "core.v1.services.prototype.browser_review.run_container",
+            side_effect=[(0, False, views), (0, False, "")],
+        ) as run:
+            images = await verify_rendered_navigation(_HTML, [], **options)
+            self.assertEqual(len(images), 1)
+            self.assertEqual(images[0].content, jpeg)
+            self.assertFalse(images[0].cacheable)
+            self.assertEqual(
+                images, await verify_rendered_navigation(_HTML, [], **options)
+            )
+            self.assertEqual(run.await_count, 2)
+
     async def test_same_screen_acceptance_uses_the_existing_browser_review(self):
         checks = [
             {
@@ -162,6 +231,31 @@ class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
         self.assertEqual(probe.await_args.args[0]["checks"], checks)
         self.assertIn("expected Changes saved at #result", error.exception.detail)
 
+    async def test_few_routes_still_run_large_browser_suites_concurrently(self):
+        payloads = []
+        both_started = asyncio.Event()
+        checks = [{"title": str(i), "steps": [{}] * 10} for i in range(8)]
+
+        async def run_batch(payload, *_):
+            payloads.append(payload)
+            if len(payloads) == 2:
+                both_started.set()
+            await asyncio.wait_for(both_started.wait(), timeout=1)
+            return 0, ""
+
+        with patch("core.v1.services.prototype.browser_review._run_batch", run_batch):
+            await verify_rendered_navigation(
+                _HTML, [], checks=checks, browser_image="browser"
+            )
+        first, second = payloads
+        self.assertEqual(first["checks"] + second["checks"], checks)
+        self.assertEqual(second["check_offset"], 4)
+        self.assertTrue(second["business_only"])
+        passed = set()
+        _, last = _read_progress("token check_ok 0 0", "token", second, passed, set())
+        self.assertEqual(last, "business check 5")
+        self.assertEqual(passed, {0})
+
     async def test_browser_unavailability_is_not_a_navigation_defect(self):
         unavailable = ConflictError("The isolated browser is unavailable.")
         with (
@@ -180,6 +274,76 @@ class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
     "Set AIAE_RUN_CONTAINER_TESTS=1 to run offline Chromium.",
 )
 class PrototypeNavigationTests(IsolatedAsyncioTestCase):
+    async def test_role_variants_require_a_unique_matching_demo_account(self):
+        html = _HTML.replace(
+            '<button data-demo-account data-demo-role="Manager">',
+            '<button data-demo-account="manager_limited" data-demo-role="Manager">'
+            'Limited</button><button data-demo-account="manager" '
+            'data-demo-role="Manager">',
+        )
+        options = dict(
+            entry_transitions=[("SCR-001", "SCR-002")],
+            journeys=[("Manager", _JOURNEYS[1][1])],
+        )
+        route = [("SCR-003", "SCR-004")]
+        await verify_rendered_navigation(html, route, **options)
+        ambiguous = html.replace(
+            'data-demo-account="manager"', 'data-demo-account="other"'
+        )
+        with self.assertRaises(ProviderUnavailableError) as error:
+            await verify_rendered_navigation(ambiguous, route, **options)
+        self.assertIn("No unique demo account", error.exception.detail)
+
+    async def test_viewport_samples_and_collapsed_sidebar(self):
+        html = _HTML.replace(
+            "<body>",
+            """<body>
+        <style>
+        @media(max-width:400px){
+            body{display:flex}
+            nav{width:220px;visibility:hidden}
+            section{flex:1}
+        }
+        </style>
+        <nav data-primary-nav></nav>""",
+        )
+        with self.assertRaises(ProviderUnavailableError) as error:
+            await verify_rendered_navigation(html, [])
+        self.assertIn("closed navigation", error.exception.detail)
+        images = await verify_rendered_navigation(
+            html.replace("visibility:hidden", "display:none"), []
+        )
+        self.assertEqual(
+            [s.display_name for s in images], ["SCR-001-1440.jpg", "SCR-001-390.jpg"]
+        )
+
+    async def test_role_picker_selects_planned_role_before_login(self):
+        html = (
+            _PASSWORD_HTML.replace(
+                "<button data-demo-account>Employee</button>",
+                '<select id="demo-account"><option>Employee</option>'
+                '<option value="Manager">Manager (team)</option></select>',
+            )
+            .replace('data-demo-role="Manager">Manager', ">Fill credentials")
+            .replace(
+                "account = button.textContent;",
+                "account = document.querySelector('#demo-account').value;",
+            )
+            .replace(
+                "function navigate(id) {",
+                "function navigate(id) {if(!role && id !== 'SCR-001') return;",
+            )
+        )
+        options = dict(
+            entry_transitions=[("SCR-001", "SCR-002"), ("SCR-002", "SCR-003")],
+            journeys=[_JOURNEYS[1]],
+        )
+        await verify_rendered_navigation(html, [("SCR-003", "SCR-004")], **options)
+        ambiguous = html.replace("</select>", "<option>Manager</option></select>")
+        with self.assertRaises(ProviderUnavailableError) as err:
+            await verify_rendered_navigation(ambiguous, [], **options)
+        self.assertIn("multiple demo options", err.exception.detail)
+
     async def test_account_switch_and_expiry_use_real_values_and_an_isolated_clock(
         self,
     ):
@@ -303,6 +467,24 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_translation_gaps_are_grouped_before_ai_review(self):
+        html = _HTML.replace(
+            "<body>",
+            """<body>
+            <span data-i18n="heading">Inbox</span>
+            <option data-i18n="pending">Pending</option>
+            <script>const I18N = {
+                en: {heading: 'Inbox', pending: 'Pending'}, ja: {heading: ''}
+            };</script>""",
+        )
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(html, [])
+        self.assertIn("heading (ja)", caught.exception.detail)
+        self.assertIn("pending (ja)", caught.exception.detail)
+        await verify_rendered_navigation(
+            html.replace("heading: ''", "heading: '受信箱', pending: '保留中'"), []
+        )
+
     async def test_primary_tour_must_reach_the_checked_outcome(self):
         html = _HTML.replace(
             "</script>",
@@ -324,6 +506,8 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
                 ],
             )
         ]
+        # New single-file applications need only the real workflow.
+        await verify_rendered_navigation(_HTML, [], journeys=_JOURNEYS, checks=checks)
         with self.assertRaises(ProviderUnavailableError) as caught:
             await verify_rendered_navigation(
                 html, [], journeys=_JOURNEYS, checks=checks
@@ -336,6 +520,64 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
         await verify_rendered_navigation(
             complete, [], journeys=_JOURNEYS, checks=checks
         )
+
+    async def test_row_click_keeps_nested_navigation_separate(self):
+        html = """<!doctype html><html><body>
+        <section data-screen-id="SCR-001">
+          <table style="width:320px;table-layout:fixed">
+            <tr id="oldest"><td>First</td><td>
+              <button id="detail" style="width:100%"
+                data-screen-target="SCR-002">View</button>
+            </td><td>Pending</td></tr>
+          </table>
+          <div id="draft"></div>
+        </section>
+        <section data-screen-id="SCR-002" hidden>Details</section>
+        <script>
+        const row = document.querySelector('#oldest');
+        const draft = document.querySelector('#draft');
+        let subject = '';
+        row.addEventListener('click', () => {
+          const field = document.createElement('input');
+          field.id = 'subject';
+          field.value = subject;
+          field.oninput = () => { subject = field.value; };
+          draft.replaceChildren(field);
+        });
+        document.querySelector('#detail').onclick = () => {
+          document.querySelector('section').hidden = true;
+          document.querySelector('section[hidden]:last-of-type').hidden = false;
+        };
+        window.prototypePreview = {navigate(){}};
+        </script></body></html>"""
+        checks = [
+            dict(
+                title="Edit selected row",
+                steps=[
+                    dict(action="click", selector="#oldest"),
+                    dict(action="fill", selector="#subject", value="Unsaved"),
+                    dict(action="click", selector="#oldest"),
+                    dict(action="value", selector="#subject", value="Unsaved"),
+                    dict(action="idle_seconds", selector="body", value="5"),
+                    dict(action="click", selector="#detail"),
+                    dict(action="visible", selector='[data-screen-id="SCR-002"]'),
+                ],
+            )
+        ]
+        await verify_rendered_navigation(html, [], checks=checks)
+        # Removing the real row binding must fail. The harness cannot substitute
+        # a nested button click or fabricate the missing subject field.
+        broken = html.replace(
+            "row.addEventListener('click'", "row.addEventListener('dblclick'"
+        )
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(broken, [], checks=checks)
+        self.assertIn(
+            "browser check 1 failed at step 2 (fill)", caught.exception.message
+        )
+        self.assertNotIn("#subject", caught.exception.message)
+        self.assertIn("After click at #oldest", caught.exception.detail)
+        self.assertIn("On SCR-001", caught.exception.detail)
 
     async def test_mobile_table_keeps_primary_action_visible_with_record(self):
         html = _HTML.replace(

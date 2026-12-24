@@ -7,6 +7,8 @@ import {
   isActiveRun,
   nextConversationStep,
   latestStageRun,
+  workingRoute,
+  lifecycleNavigation,
   retryStageCommand,
 } from "../src/Components/System/Lifecycle/stages.js";
 
@@ -68,4 +70,41 @@ test("ER displays its mapping repair and can retry the saved conversation", () =
   assert.equal(latestStageRun([{ ...failed, data_design_step: "mapping" }], model), undefined);
   const resumed = { ...retry, current_stage: "data_model" };
   assert.equal(latestStageRun([resumed, failed], model), resumed);
+});
+
+test("Data Flow approval keeps the working indicator on Flow until ER takes over", () => {
+  const approved = { approvals: [{ status: "approved" }] };
+  const state = { current_stage: "data_design", runs: [], artifacts: {
+    data_mapping_feasibility: approved, data_flow_design: { approvals: [{ status: "pending" }] },
+  } };
+  const run = { action: "decide_data_design", status: "queued", data_design_step: "flow" };
+  state.runs.push(run);
+  const check = (path) => {
+    assert.equal(workingRoute(state), path);
+    assert.equal(nextConversationStep(state, "data").path, path);
+    assert.equal(latestStageRun([run], { step: path.split("/")[1] }, state.artifacts), run);
+    const sections = lifecycleNavigation({ state, route: path, search: "", openModuleIds: { data: 50 }, doneViews: {} });
+    assert.deepEqual(sections.flatMap(({ steps }) => steps.filter((s) => s.working).map((s) => s.path)), [path]);
+  };
+  check("data/flow");
+  Object.assign(run, { status: "running", current_stage: "data_design" });
+  check("data/flow");
+  state.artifacts.data_flow_design = approved;
+  check("data/model");
+  run.current_stage = "data_model";
+  check("data/model");
+  // A real mapping correction must still be visible.
+  run.current_stage = "data_mapping";
+  check("data/mapping");
+});
+
+test("queued design revisions, starts and retries preserve the correct section", () => {
+  const approved = { approvals: [{ status: "approved" }] };
+  const artifacts = { data_mapping_feasibility: approved, data_flow_design: approved };
+  const route = (action, step) => workingRoute({ current_stage: "data_design", artifacts,
+    runs: [{ status: "queued", current_stage: "queued", action, data_design_step: step }] });
+  assert.equal(route("start_data_design"), "data/mapping");
+  assert.equal(route("revise_data_design", "flow"), "data/flow");
+  assert.equal(route("decide_data_design", "mapping"), "data/flow");
+  assert.equal(route("retry_current_step"), "data/model");
 });
