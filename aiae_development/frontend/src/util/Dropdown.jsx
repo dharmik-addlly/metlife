@@ -28,7 +28,7 @@ const rowClass = (tone, selected) =>
 const badgeClass =
   "grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[4px] bg-primary text-[10px] leading-none font-semibold text-on-solid";
 
-const rowInner = ({ icon: RowIcon, badge, label, detail }, selected) => (
+const rowInner = ({ icon: RowIcon, badge, label, detail, wrapLabel }, selected) => (
   <>
     {badge && (
       <span aria-hidden="true" className={badgeClass}>
@@ -43,7 +43,7 @@ const rowInner = ({ icon: RowIcon, badge, label, detail }, selected) => (
       />
     )}
     <span className="min-w-0 flex-1">
-      <span className="block truncate">{label}</span>
+      <span className={wrapLabel ? "block whitespace-normal wrap-anywhere" : "block truncate"}>{label}</span>
       {/* A second line, for options that need to say what they are right now —
           a system's lifecycle module, or where a link takes you. */}
       {detail && (

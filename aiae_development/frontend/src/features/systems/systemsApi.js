@@ -37,7 +37,7 @@ export async function fetchAllPages(baseQuery, api, extraOptions, url, params = 
   return { data: { items, total: items.length, limit: PAGE_SIZE, offset: 0 } };
 }
 
-export const systemsApi = baseApi.injectEndpoints({
+const systemsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     // ---------------------------------------------------------------- projects
     getAllSystems: builder.query({
@@ -106,7 +106,6 @@ export const systemsApi = baseApi.injectEndpoints({
       invalidatesTags: (result, error, { systemId, review_gate_approvers }) => [
         { type: "System", id: systemId },
         { type: "System", id: "LIST" },
-        { type: "SystemMember", id: `LIST:${systemId}` },
         ...(!error && review_gate_approvers ? [{ type: "Lifecycle", id: systemId }, "ApprovalInbox"] : []),
       ],
     }),
@@ -171,63 +170,6 @@ export const systemsApi = baseApi.injectEndpoints({
       ],
     }),
 
-    // ----------------------------------------------------------- project people
-    getSystemMembers: builder.query({
-      query: (systemId) => ({
-        url: `/systems/${systemId}/members`,
-        method: "GET",
-      }),
-      providesTags: (result, error, systemId) => [
-        { type: "SystemMember", id: `LIST:${systemId}` },
-      ],
-    }),
-
-    addSystemMember: builder.mutation({
-      query: ({ systemId, ...body }) => ({
-        url: `/systems/${systemId}/members`,
-        method: "POST",
-        data: body,
-      }),
-      invalidatesTags: (result, error, { systemId }) => [
-        { type: "SystemMember", id: `LIST:${systemId}` },
-        { type: "System", id: systemId },
-      ],
-    }),
-
-    // ----------------------------------------------------------------- versions
-    getSystemVersions: builder.query({
-      query: (systemId) => ({
-        url: `/systems/${systemId}/versions`,
-        method: "GET",
-      }),
-      providesTags: (result, error, systemId) => [
-        { type: "Version", id: `LIST:${systemId}` },
-      ],
-    }),
-
-    createSystemVersion: builder.mutation({
-      query: ({ systemId, basedOnId }) => ({
-        url: `/systems/${systemId}/versions`,
-        method: "POST",
-        data: { based_on_id: basedOnId ?? null },
-      }),
-      invalidatesTags: (result, error, { systemId }) => [
-        { type: "Version", id: `LIST:${systemId}` },
-        { type: "System", id: systemId },
-      ],
-    }),
-
-    activateSystemVersion: builder.mutation({
-      query: ({ systemId, versionId }) => ({
-        url: `/systems/${systemId}/versions/${versionId}/activate`,
-        method: "POST",
-      }),
-      invalidatesTags: (result, error, { systemId }) => [
-        { type: "Version", id: `LIST:${systemId}` },
-        { type: "System", id: systemId },
-      ],
-    }),
-
     // ------------------------------------------------------------------ sources
     getSourceCategories: builder.query({
       query: () => ({ url: "/source-categories", method: "GET" }),
@@ -249,16 +191,6 @@ export const systemsApi = baseApi.injectEndpoints({
           type: "Artifact",
           id: artifact.id,
         })),
-      ],
-    }),
-
-    getArtifact: builder.query({
-      query: ({ systemId, artifactId }) => ({
-        url: `/systems/${systemId}/artifacts/${artifactId}`,
-        method: "GET",
-      }),
-      providesTags: (result, error, { artifactId }) => [
-        { type: "Artifact", id: artifactId },
       ],
     }),
 
@@ -330,13 +262,7 @@ export const {
   useAddWorkspaceMemberMutation,
   useUpdateWorkspaceMemberMutation,
   useRevokeWorkspaceMemberMutation,
-  useGetSystemMembersQuery,
-  useAddSystemMemberMutation,
-  useGetSystemVersionsQuery,
-  useCreateSystemVersionMutation,
-  useActivateSystemVersionMutation,
   useGetSourceCategoriesQuery,
   useGetArtifactsQuery,
-  useGetArtifactQuery,
   useUploadArtifactMutation,
 } = systemsApi;

@@ -21,7 +21,7 @@ export function publishFeedback(message, requestEpoch = epoch) {
   if (!account || requestEpoch !== epoch) return;
   for (const listener of listeners) listener(message);
 }
-export function workflowChanged() {
+function workflowChanged() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("aiae:workflow-changed"));
 }
 const body = (config) => {
@@ -31,7 +31,7 @@ const body = (config) => {
 const success = (title, level = "success") => ({ title, level, category: "Project" });
 
 // Settings and people already own their feedback locally; do not duplicate it.
-export function mutationFeedback(config, data) {
+function mutationFeedback(config, data) {
   const path = config.url?.split(/[?#]/)[0] ?? "";
   const method = config.method?.toUpperCase();
   if (!method || ["GET", "HEAD", "OPTIONS"].includes(method) || config.toastContext === false) return null;

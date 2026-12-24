@@ -23,7 +23,10 @@ const recordNames = new Map([
   ["user", "User account"],
   ["task audit log", "Task history"],
 ]);
-const displayRecord = (name) => recordNames.get(displayKey(readableName(name))) ?? readableName(name);
+function displayRecord(name) {
+  const readable = readableName(name);
+  return recordNames.get(displayKey(readable)) ?? readable;
+}
 
 const directions = new Map([
   ["direct copy of setting key identifier string", "Keep the setting name."],
@@ -128,28 +131,56 @@ export function mappingOpenItems(value) {
       });
     } else if (items.length) notes.push({ id: feature.requirement_id, label: feature.feature, items });
   }
-  return notes;
+  return groupSharedNotes(notes);
+}
+
+function groupSharedNotes(notes) {
+  const owners = new Map();
+  for (const note of notes) {
+    for (const item of note.items) {
+      if (!owners.has(item)) owners.set(item, []);
+      owners.get(item).push(note);
+    }
+  }
+  const groups = new Map();
+  for (const [item, affected] of owners) {
+    const id = affected.map(note => note.id).join(", ");
+    if (!groups.has(id)) {
+      const label = affected.length === 1 ? affected[0].label : "Shared limitation or data need";
+      groups.set(id, { id, label, items: [] });
+    }
+    groups.get(id).items.push(item);
+  }
+  return [...groups.values()];
 }
 
 export function mappingRows(value, sources) {
   const bySource = new Map(sources.map((source) => [source.source_id, source]));
   const byTarget = new Map(value.target_entities.map((target) => [target.entity_id, target]));
-  return value.mappings.map((row) => ({
-    ...row,
-    sourceName: bySource.get(row.source_id)?.name ?? row.source_id,
-    sourceDisplayName: bySource.get(row.source_id)?.name ? displayRecord(bySource.get(row.source_id).name) : "Not specified",
-    sourceLabel: fieldNames.get(row.source_field) ?? fieldLabel(row.source_field),
-    sourceMeaning: bySource.get(row.source_id)?.fields?.find((field) => field.name === row.source_field)?.business_meaning,
-    targetName: byTarget.get(row.target_entity_id)?.name ?? row.target_entity_id,
-    targetDisplayName: displayRecord(byTarget.get(row.target_entity_id)?.name ?? row.target_entity_id),
-    targetLabel: fieldNames.get(row.target_field) ?? fieldLabel(row.target_field),
-    targetMeaning: byTarget.get(row.target_entity_id)?.fields?.find((field) => field.name === row.target_field)?.business_meaning,
-    rule: displayRule(row, byTarget.get(row.target_entity_id)),
-    missingRule: missingValueRule(row.null_handling, row.target_field),
-    ...(Object.hasOwn(statusLabels, row.status)
+  const rows = value.mappings.map((row) => {
+    const source = bySource.get(row.source_id);
+    const target = byTarget.get(row.target_entity_id);
+    const targetName = target?.name ?? row.target_entity_id;
+    const status = Object.hasOwn(statusLabels, row.status)
       ? statusLabels[row.status]
-      : { label: titleizeKey(row.status) || "Not recorded" }),
-  })).sort((a, b) => Number(Boolean(b.needsDecision)) - Number(Boolean(a.needsDecision))
+      : { label: titleizeKey(row.status) || "Not recorded" };
+    return {
+      ...row,
+      sourceName: source?.name ?? row.source_id,
+      sourceFileName: source?.source_type === "file" ? source.name : undefined,
+      sourceDisplayName: source?.name ? displayRecord(source.name) : "Not specified",
+      sourceLabel: fieldNames.get(row.source_field) ?? fieldLabel(row.source_field),
+      sourceMeaning: source?.fields?.find((field) => field.name === row.source_field)?.business_meaning,
+      targetName,
+      targetDisplayName: displayRecord(targetName),
+      targetLabel: fieldNames.get(row.target_field) ?? fieldLabel(row.target_field),
+      targetMeaning: target?.fields?.find((field) => field.name === row.target_field)?.business_meaning,
+      rule: displayRule(row, target),
+      missingRule: missingValueRule(row.null_handling, row.target_field),
+      ...status,
+    };
+  });
+  return rows.sort((a, b) => Number(Boolean(b.needsDecision)) - Number(Boolean(a.needsDecision))
     || byName(a.sourceName, b.sourceName) || byName(a.source_id, b.source_id)
     || byName(a.sourceLabel, b.sourceLabel) || byName(a.targetLabel, b.targetLabel));
 }

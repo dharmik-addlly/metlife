@@ -15,11 +15,6 @@ export const ROLE_LABELS = {
   operations_owner: "Operations Owner",
 };
 
-/** Project roles the backend accepts for system members. */
-export const SYSTEM_ROLE_LABELS = Object.fromEntries(
-  Object.entries(ROLE_LABELS).filter(([key]) => key !== "workspace_admin"),
-);
-
 export const STAGE_LABELS = {
   intake: "Intake",
   context: "Context",
@@ -85,7 +80,7 @@ export function stageLabel(stage) {
   return STAGE_LABELS[stage] ?? titleizeKey(stage ?? "Intake");
 }
 
-export function moduleIdFromStage(stage) {
+function moduleIdFromStage(stage) {
   return STAGE_MODULES[stage] ?? "context";
 }
 
@@ -95,7 +90,7 @@ export function displayNameFromEmail(email = "") {
   return titleizeKey(local.replace(/[.+]/g, "-"));
 }
 
-export function initialsFromEmail(email = "") {
+function initialsFromEmail(email = "") {
   const name = displayNameFromEmail(email);
   const parts = name.split(" ").filter(Boolean);
   const first = parts[0]?.[0] ?? "U";
@@ -221,7 +216,7 @@ export function mapSystemMember(member) {
   };
 }
 
-export function mapArtifact(artifact) {
+function mapArtifact(artifact) {
   const category = artifact.source_category;
   return {
     id: artifact.id,
@@ -266,7 +261,7 @@ export function mapSourceFile(artifact) {
 }
 
 /** Human-readable byte size used by the sources panels. */
-export function formatBytes(bytes = 0) {
+function formatBytes(bytes = 0) {
   if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }

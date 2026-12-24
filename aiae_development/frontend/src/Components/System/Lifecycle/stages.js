@@ -67,21 +67,33 @@ const dataDesignProgressSteps = {
   data_model: "model",
 };
 
-export function dataDesignRunStep(run) {
+export function dataDesignRunStep(run, artifacts = {}) {
   if (["start_requirements", "decide_requirements", "refresh_context", "decide_context_package", "retry_current_step"].includes(run?.action)) {
     return dataDesignProgressSteps[run.current_stage] ?? null;
   }
   if (!dataDesignActions.has(run?.action)) return null;
   const requested = run.action === "start_data_design" ? "mapping" : run.data_design_step;
-  return dataDesignProgressSteps[run.current_stage] ?? dataDesignProgressSteps[`data_${requested}`] ?? null;
+  const reported = dataDesignProgressSteps[run.current_stage];
+  if (reported) return reported;
+  // Approval can be saved before the worker reports the next design step.
+  const view = lifecycleViews[`data/${requested}`];
+  if (run.action === "decide_data_design" && isActiveRun(run) && view?.step && isApproved(artifacts[view.kind])) {
+    return lifecycleViews[view.next]?.step ?? view.step;
+  }
+  return view?.step ?? null;
 }
 
 /** A single workflow can advance into another section before it fails. */
-export function latestStageRun(runs, view) {
+export function latestStageRun(runs, view, artifacts = {}) {
   const stages = { context_package: "context", architecture: "solution_design", prototype: "interactive_prototype", final_tests: "test" };
   return runs.find((run) => {
     if (run.action === "chat") return false;
-    if (view.step) return dataDesignRunStep(run) === view.step;
+    if (view.step === "model" && !artifacts.entity_relationship_design &&
+      dataDesignRunStep(run) === "mapping" && (
+        ["flow", "model"].includes(run.data_design_step) ||
+        (run.action === "retry_current_step" && isApproved(artifacts.data_flow_design))
+      )) return true;
+    if (view.step) return dataDesignRunStep(run, artifacts) === view.step;
     if (run.current_stage && run.current_stage !== "queued") {
       return (stages[run.current_stage] ?? run.current_stage) === view.stage;
     }
@@ -108,13 +120,13 @@ export function dataDesignStepActivity(activity, step) {
 }
 
 export function describeRun(run) {
+  if (!run) return "";
   if (run.status === "queued" && run.current_step === "build_retry_scheduled") {
     const eligible = new Date(run.retry_eligible_at);
     return run.retry_eligible_at && eligible.getTime() > Date.now()
       ? `Automatic retry eligible from ${eligible.toLocaleString()}.`
       : "An automatic Build retry is queued.";
   }
-  if (!run) return "";
   if (run.message === "Model request started" || run.message === "Model request measured") {
     return "AIAE is preparing the next deliverable.";
   }
@@ -125,7 +137,7 @@ export function describeRun(run) {
 }
 
 export const isApproved = (artifact) =>
-  Boolean(artifact?.approvals.length) && artifact.approvals.every((approval) => approval.status === "approved");
+  Boolean(artifact?.approvals?.length) && artifact.approvals.every((approval) => approval.status === "approved");
 
 export function workingRoute(state) {
   const run = state?.runs?.find((entry) => entry.action !== "chat" && isActiveRun(entry));
@@ -134,12 +146,19 @@ export function workingRoute(state) {
     intake: "context/clarification", context: "context/clarification", clarification: "context/clarification",
     context_package: "context/package", requirements: "requirements/review",
     data_mapping: "data/mapping", data_flow: "data/flow", data_model: "data/model",
-    data_design: "data/mapping", solution_design: "design/architecture", architecture: "design/architecture",
+    solution_design: "design/architecture", architecture: "design/architecture",
     test_cases: "cases/cases", interactive_prototype: "interactive-prototype/prototype",
     synthetic_data: "synthetic-data/data", planning: "plan/plan", build: "build/tasks", test: "test/final",
   };
   if (run.action === "submit_answers" && (!run.current_stage || ["queued", "context"].includes(run.current_stage))) return "context/package";
-  return paths[run.current_stage] ?? paths[state.current_stage];
+  if (paths[run.current_stage]) return paths[run.current_stage];
+  const step = dataDesignRunStep(run, state.artifacts);
+  if (step) return `data/${step}`;
+  if (run.current_stage === "data_design" || state.current_stage === "data_design") {
+    if (isApproved(state.artifacts?.data_flow_design)) return "data/model";
+    return isApproved(state.artifacts?.data_mapping_feasibility) ? "data/flow" : "data/mapping";
+  }
+  return paths[state.current_stage];
 }
 
 /** Permissions never advance the lifecycle beyond its preceding approval. */
@@ -199,9 +218,8 @@ export function nextConversationStep(state, moduleId) {
   if (!state) return null;
   const { artifacts, clarification } = state;
   if (moduleId === "data" && state.current_stage === "data_design") {
-    const step = dataDesignRunStep(state.runs.find((run) => isActiveRun(run) && dataDesignRunStep(run)));
-    if (step) {
-      const path = `data/${step}`;
+    const path = workingRoute(state);
+    if (path?.startsWith("data/")) {
       return { path, label: `View ${lifecycleViews[path].title.toLowerCase()} progress` };
     }
     if (!artifacts.data_mapping_feasibility?.approvals?.length) return { path: "data/sources", label: "Choose source files" };

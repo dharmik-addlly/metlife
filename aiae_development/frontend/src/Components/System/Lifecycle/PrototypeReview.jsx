@@ -85,10 +85,10 @@ export default function PrototypeReview({
         )}
         <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
           {expanded && onRequest && <PrototypeFeedbackActions screen={screen} onRequest={onRequest} />}
-          {screens.length > 0 && <a className="btn btn--secondary" target="_blank" rel="noopener noreferrer"
-            href={axiosClient.getUri({ url: `/systems/${systemId}/prototypes/${artifact.artifact_id}/preview`, params: {tour: true} })}>
-            Demo tour
-          </a>}
+          <a className="btn btn--secondary" download="index.html"
+            href={axiosClient.getUri({ url: `/systems/${systemId}/prototypes/${artifact.artifact_id}/download` })}>
+            Download HTML
+          </a>
           <LifecycleActions />
           <div className="flex shrink-0 items-center gap-1 border-l border-line pl-1.5">
             <button ref={expandButton} type="button" className={expanded ? "btn btn--secondary h-10 gap-1.5 px-2.5 sm:px-3" : "icon-btn h-10 w-10"} aria-expanded={expanded}

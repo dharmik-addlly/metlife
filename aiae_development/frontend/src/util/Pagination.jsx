@@ -4,9 +4,9 @@ import Dropdown from "./Dropdown";
 
 const ICON = { strokeWidth: 1.75 };
 
-export const PAGE_SIZES = [10, 20, 25];
+const PAGE_SIZES = [10, 20, 25];
 
-export const DEFAULT_PAGE_SIZE = 10;
+const DEFAULT_PAGE_SIZE = 10;
 
 function pageWindow(current, pageCount) {
   if (pageCount <= 7) return Array.from({ length: pageCount }, (_, i) => i + 1);

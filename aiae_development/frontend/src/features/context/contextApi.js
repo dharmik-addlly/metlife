@@ -158,16 +158,6 @@ export const contextApi = baseApi.injectEndpoints({
       providesTags: (result, error, { artifactId }) => [{ type: "Artifact", id: `working-draft:${artifactId}` }],
     }),
 
-    applyRequirementChange: builder.mutation({
-      query: ({ systemId, artifactId, requestId }) => ({
-        url: `/systems/${systemId}/requirements/${artifactId}/working-draft/changes/${requestId}`,
-        method: "POST",
-        timeout: 0,
-      }),
-      invalidatesTags: (result, error, { artifactId }) => result
-        ? [{ type: "Artifact", id: `working-draft:${artifactId}` }] : [],
-    }),
-
     editRequirement: builder.mutation({
       query: ({ systemId, artifactId, requirementId, patch }) => ({
         url: `/systems/${systemId}/requirements/${artifactId}/working-draft/items/${requirementId}`,
@@ -194,7 +184,7 @@ export const contextApi = baseApi.injectEndpoints({
         data: command,
         headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       }),
-      invalidatesTags: (result, error, { systemId }) => [
+      invalidatesTags: (result, error, { systemId, command }) => command.review_intent ? [] : [
         { type: "AgentRun", id: `LIST:${systemId}` },
         { type: "Conversation", id: `LIST:${systemId}` },
         { type: "Lifecycle", id: systemId },
@@ -228,10 +218,12 @@ export const contextApi = baseApi.injectEndpoints({
     }),
 
     getConversations: builder.query({
-      queryFn: ({ systemId, stageKey, status }, api, extraOptions, baseQuery) =>
+      queryFn: ({ systemId, stageKey, status, versionId, viewKey }, api, extraOptions, baseQuery) =>
         fetchAllPages(baseQuery, api, extraOptions, `/systems/${systemId}/conversations`, {
           ...(stageKey ? { stage_key: stageKey } : {}),
           ...(status ? { status } : {}),
+          ...(versionId ? { version_id: versionId } : {}),
+          ...(viewKey ? { view_key: viewKey } : {}),
         }),
       providesTags: (result, error, { systemId }) => [
         { type: "Conversation", id: `LIST:${systemId}` },
@@ -265,7 +257,6 @@ export const {
   useEditPlanTaskMutation,
   useRequestArtifactChangesMutation,
   useGetRequirementWorkingDraftQuery,
-  useApplyRequirementChangeMutation,
   useSubmitRequirementWorkingDraftMutation,
   useEditRequirementMutation,
   useCreateAgentRunMutation,

@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { useGetLifecycleQuery } from "./contextApi";
 
 /** Project access being active does not mean an agent is still doing work. */
-export function lifecyclePollingInterval({ data, error }, projectStatus) {
+function lifecyclePollingInterval({ data, error }, projectStatus) {
   if (error) return 30000;
   if (data?.runs?.some((run) => (run.status === "queued" && !run.deferred) || run.status === "running")) return 2000;
   if (["paused", "archived", "deleted"].includes(projectStatus)) return 0;

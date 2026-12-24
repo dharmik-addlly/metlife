@@ -1,4 +1,4 @@
-export const terminalRunEvents = Object.freeze({
+const terminalRunEvents = Object.freeze({
   agent_run_completed: "completed",
   agent_run_waiting: "waiting",
   agent_run_cancelled: "cancelled",
@@ -23,6 +23,18 @@ export function runTerminalStatus(eventType) {
   return Object.hasOwn(terminalRunEvents, eventType) ? terminalRunEvents[eventType] : null;
 }
 
+function stepProgress(payload) {
+  for (const unit of ["chunks", "documents"]) {
+    const completed = payload[unit + "_completed"];
+    const total = payload[unit + "_total"];
+    if (Number.isSafeInteger(total) && Number.isSafeInteger(completed) &&
+        total > 0 && completed >= 0 && completed <= total) {
+      return { completed, total };
+    }
+  }
+  return null;
+}
+
 /** Retain the backend's progress history and update consecutive reports of one step. */
 export function updateRunProgress(steps, sequence, payload, eventType = "workflow_progress") {
   const terminal = runTerminalStatus(eventType);
@@ -33,6 +45,8 @@ export function updateRunProgress(steps, sequence, payload, eventType = "workflo
   const activityKey = JSON.stringify([payload.stage, payload.step ?? payload.message, payload.task_id]);
   const entry = { id: String(sequence), message: payload.message.trim(), stage: payload.stage,
     step: payload.step, activityKey, status: payload.status === "failed" ? "failed" : payload.status === "completed" ? "done" : "current" };
+  const progress = stepProgress(payload);
+  if (progress) entry.progress = progress;
   return previous.at(-1)?.activityKey === activityKey
     ? [...previous.slice(0, -1), { ...entry, id: previous.at(-1).id }]
     : [...previous, entry];

@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { directoryUsers } from "../data/mockData";
 import Dropdown from "./Dropdown";
 
 export default function PersonPicker({
@@ -10,7 +9,7 @@ export default function PersonPicker({
   width = 320,
   disabled = false,
   showRole = false,
-  people = directoryUsers,
+  people = [],
 }) {
   const options = useMemo(
     () =>
