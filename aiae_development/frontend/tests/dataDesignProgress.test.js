@@ -3,10 +3,10 @@ import test from "node:test";
 import {
   dataDesignRunStep,
   describeRun,
-  dataDesignStepActivity,
   isActiveRun,
   nextConversationStep,
   latestStageRun,
+  lifecycleViews,
   workingRoute,
   lifecycleNavigation,
   retryStageCommand,
@@ -34,12 +34,17 @@ test("Data Design routes queued starts and revisions to their own step", () => {
   assert.equal(dataDesignRunStep({ action: "refresh_context", current_stage: "data_mapping" }), "mapping");
 });
 
-test("progress history contains only activity belonging to the selected step", () => {
-  const mapping = { stage: "data_mapping", message: "Saving field mapping" };
-  const flow = { stage: "data_flow", message: "Creating data flow" };
-  assert.deepEqual(dataDesignStepActivity([mapping, flow], "mapping"), [mapping]);
-  assert.deepEqual(dataDesignStepActivity([mapping, flow], "flow"), [flow]);
-  assert.deepEqual(dataDesignStepActivity([mapping, flow], "model"), []);
+test("each data design view selects its latest run and ignores unrelated activity", () => {
+  const mapping = { action: "start_data_design", current_stage: "data_mapping", message: "Saving field mapping" };
+  const flow = { action: "decide_data_design", data_design_step: "mapping", current_stage: "data_flow", message: "Creating data flow" };
+  const runs = [
+    { action: "chat", current_stage: "data_mapping" },
+    flow, mapping,
+    { ...mapping, message: "Previous field mapping" },
+  ];
+  assert.equal(latestStageRun(runs, lifecycleViews["data/mapping"]), mapping);
+  assert.equal(latestStageRun(runs, lifecycleViews["data/flow"]), flow);
+  assert.equal(latestStageRun(runs, lifecycleViews["data/model"]), undefined);
 });
 
 test("a requeued data flow generation stays active on Data flow until it terminates", () => {

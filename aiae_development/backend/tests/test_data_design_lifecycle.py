@@ -26,6 +26,7 @@ from core.v1.services.agents.runtime.schemas import (
     StageChangeOutput,
     TestCaseBaselineOutput,
 )
+from core.v1.services.data_design.catalog_repair import CatalogRevision
 from core.v1.services.data_design.generation import _apply_design_revision
 from core.v1.services.data_design.revisions import MappingRevision
 from core.v1.services.data_design.schemas import (
@@ -57,6 +58,7 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureRevision,
 )
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.requirements.approved_revision import RequirementAddition
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
 from model.api.v1.context import RetryCurrentStepAction
@@ -520,8 +522,9 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         await self._complete_requirements()
         invalid = mapping_result()
         invalid.output.mappings[0].source_field = "unknown_field"
+        repair = MappingRevision(mappings=mapping_result().output.mappings)
         self.provider = LifecycleProvider(
-            [data_sources_result(), invalid, mapping_result()]
+            [data_sources_result(), invalid, _agent_result(repair, "p")]
         )
         original_generate = self.provider.generate
         reviewed_mappings = []
@@ -552,9 +555,10 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         drafts = [
             request
             for request in self.provider.requests
-            if request.response_schema is MappingFeasibilityDesign
+            if request.response_schema in (MappingFeasibilityDesign, MappingRevision)
         ]
         self.assertEqual(len(drafts), 2)
+        self.assertIs(drafts[1].response_schema, MappingRevision)
         self.assertIn("unknown_field", drafts[1].messages[-2].text)
         self.assertIn("unknown source field", drafts[1].messages[-1].text)
 
@@ -1230,8 +1234,9 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         await self._complete_requirements()
         invalid = data_sources_result()
         invalid.output.sources[0].source_references = [str(uuid4())]
+        repair = CatalogRevision(sources=data_sources_result().output.sources)
         self.provider = LifecycleProvider(
-            [invalid, data_sources_result(), mapping_result()]
+            [invalid, _agent_result(repair, "p"), mapping_result()]
         )
         rejected = False
 
@@ -1269,7 +1274,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         repairs = [
             r
             for r in self.provider.requests
-            if r.response_schema is DataSourceCatalog
+            if r.response_schema is CatalogRevision
             and "Integrity:" in r.messages[-1].text
         ]
         self.assertEqual(len(repairs), 1)
@@ -1280,8 +1285,18 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
 
     async def test_focused_mapping_review_blocks_and_repairs_missing_history(self):
         await self._complete_requirements()
+        entity = mapping_result().output.target_entities[0]
+        entity.fields.append(
+            TargetField(
+                name="review_history",
+                business_meaning="History of review decisions.",
+                data_type="json",
+                required=False,
+            )
+        )
+        repair = MappingRevision(target_entities=[entity])
         self.provider = LifecycleProvider(
-            [data_sources_result(), mapping_result(), mapping_result()]
+            [data_sources_result(), mapping_result(), _agent_result(repair, "p")]
         )
         blocked = False
         mapping_focus = render_prompt(
@@ -1323,7 +1338,7 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
         repairs = [
             r
             for r in self.provider.requests
-            if r.response_schema is MappingFeasibilityDesign
+            if r.response_schema is MappingRevision
             and "Review decision history is absent" in r.messages[-1].text
         ]
         self.assertEqual(len(repairs), 1)
@@ -1676,7 +1691,8 @@ class DataDesignLifecycleTests(RequirementsLifecycleCase):
                 ],
             }
         )
-        self.provider = LifecycleProvider([_agent_result(new_story, "n")])
+        addition = RequirementAddition(requirement=new_story, covered_by=[])
+        self.provider = LifecycleProvider([_agent_result(addition, "n")])
         self.assertEqual(run.status, "queued")
         worker = AgentRunWorker(
             database,

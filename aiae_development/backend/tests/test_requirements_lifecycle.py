@@ -14,6 +14,7 @@ from core.v1.services.agents.runtime.quality_review import review_artifact
 from core.v1.services.agents.runtime.quality_review_models import (
     ArtifactQualityReview,
     ReviewCoveragePatch,
+    ReviewFinding,
 )
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
@@ -29,7 +30,8 @@ from core.v1.services.lifecycle.generated_artifact_service import (
     StagedGeneratedArtifact,
 )
 from core.v1.services.lifecycle.persistence_cleanup import cleanup_failed_persistence
-from core.v1.services.requirements.story_generation import StoryPlan
+from core.v1.services.requirements.story_generation import DependencyPatch, StoryPlan
+from core.v1.services.requirements.story_revision import StoryRevision
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import StoredArtifactObject
 from model.api.v1.context import DecideContextPackageAction
@@ -214,6 +216,59 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             {"pending"},
         )
 
+    async def test_parallel_story_repair_precedes_the_only_full_review(self):
+        original = LifecycleProvider.generate
+        full_reviews = []
+        rejected = []
+
+        def baseline(source_id):
+            result = requirements_result(source_id)
+            first = result.output.requirements[0]
+            second = first.model_copy(deep=True)
+            second.requirement_id = "REQ-002"
+            second.title = "Review access"
+            for scenario in second.acceptance_scenarios:
+                scenario.scenario_id = scenario.scenario_id.replace(
+                    "REQ-001", "REQ-002"
+                )
+            result.output.requirements.append(second)
+            return [result]
+
+        async def generate(provider, request):
+            result = await original(provider, request)
+            if request.response_schema is RequirementOutput and request.recovery:
+                return replace(
+                    result,
+                    output=result.output.model_copy(
+                        update={"title": "Verified access"}
+                    ),
+                )
+            if request.response_schema is ArtifactQualityReview:
+                rows = json.loads(request.sources[-1].content).get("requirements", [])
+                if len(rows) == 2:
+                    full_reviews.append(rows)
+                elif rows and rows[0]["title"] == "Review access":
+                    rejected.append(rows[0]["requirement_id"])
+                    result.output.findings.append(
+                        ReviewFinding(
+                            item_key="REQ-002",
+                            location="/requirements/0/title",
+                            issue="Clarify the access outcome",
+                            evidence="Review access",
+                            correction="Use Verified access",
+                            severity="material",
+                            confidence="high",
+                        )
+                    )
+            return result
+
+        with patch.object(LifecycleProvider, "generate", generate):
+            await self.approve_context(baseline)
+        self._event_data(self.requirements_started_response, "requirements_completed")
+        self.assertEqual(rejected, ["REQ-002"])
+        self.assertEqual(len(full_reviews), 1)
+        self.assertEqual(full_reviews[0][1]["title"], "Verified access")
+
     async def test_exhausted_story_repairs_do_not_restart_planning(self):
         original = LifecycleProvider.generate
         calls = []
@@ -384,18 +439,13 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             nonlocal full_rewrites
             if request.response_schema is RequirementsBaselineOutput:
                 full_rewrites += 1
-            result = await original_generate(provider, request)
-            if (
-                request.response_schema is RequirementOutput
-                and "Repair ONLY" in request.messages[-1].text
-            ):
-                story = result.output
-                repaired_ids.append(story.requirement_id)
-                if story.requirement_id == "REQ-001":
-                    return replace(
-                        result, output=story.model_copy(update={"dependencies": []})
-                    )
-            return result
+            if request.response_schema is DependencyPatch:
+                edit = DependencyPatch(
+                    updates=[{"requirement_id": "REQ-001", "prerequisites": []}]
+                )
+                repaired_ids.extend(item.requirement_id for item in edit.updates)
+                return replace(provider.planned_result, output=edit)
+            return await original_generate(provider, request)
 
         with patch.object(LifecycleProvider, "generate", generate):
             await self.approve_context(cyclic_baseline)
@@ -404,7 +454,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
         self.assertIsNotNone(
             self._event_data(response, "requirements_completed"), response.text
         )
-        self.assertCountEqual(repaired_ids, ["REQ-001", "REQ-002"])
+        self.assertEqual(repaired_ids, ["REQ-001"])
         self.assertEqual(full_rewrites, 0)
 
     async def test_worker_resumes_failed_review_without_redrafting_requirements(self):
@@ -487,7 +537,8 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
             valid = requirements_result(context_id)
             invalid_output = valid.output.model_copy(deep=True)
             invalid_output.requirements[0].description = "Contact leads with consent."
-            return [replace(valid, output=invalid_output), valid]
+            edit = StoryRevision(requirements=valid.output.requirements)
+            return [replace(valid, output=invalid_output), replace(valid, output=edit)]
 
         with patch(
             "core.v1.services.requirements.generation_service.review_artifact",
@@ -671,6 +722,7 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
                 "Preparing the approved business context",
                 "Creating detailed user stories and scenarios",
                 "Checking capability completeness before drafting stories",
+                "Drafting 1 user story",
                 "Drafted 1 of 1 user stories",
                 "Checking each story for detail and traceability",
                 "Saving the completed user stories",

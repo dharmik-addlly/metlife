@@ -237,6 +237,9 @@ test("continues a saved journey through its verified handoff to both landing sta
   const catalog = () => workflowCatalog(start, graph, [view, aggregate], [path], targets).entries;
   const entries = catalog();
   assert.deepEqual(entries.map((entry) => entry.label), ["Sign in"]);
+  const combined = { trigger_step_id: "session", result_step_ids: ["expired"], additional_runs: [path] };
+  const alternate = workflowCatalog(start, graph, [view, aggregate], [combined], targets);
+  assert.deepEqual(alternate.entries[0].branches, entries[0].branches);
   const selected = workflowSteps(graph, entries[0].branches);
   assert.deepEqual(ids(layoutFlow(selected, "signin")), ["signin", "session", "list", "empty", "tasks"]);
   assert.equal(view.branches.length, 1);

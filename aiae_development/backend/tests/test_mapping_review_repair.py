@@ -20,7 +20,9 @@ from core.v1.services.data_design.evidence import (
 )
 from core.v1.services.data_design.generation import (
     DataDesignGenerationService,
+    _edit_context,
     _local_mapping_fix,
+    _mapping_repair,
     _mapping_review,
     _simple_catalog,
     _simple_mapping,
@@ -30,12 +32,14 @@ from core.v1.services.data_design.mapping_repair import (
     TargetFieldsPatch,
     mapping_scope,
 )
+from core.v1.services.data_design.mapping_review import review_mapping
 from core.v1.services.data_design.rendering import DataDesignValidationError
 from core.v1.services.data_design.schemas import (
     MappingFeasibilityDesign,
     UnmappedSourceField,
 )
 from core.v1.services.data_design.specs import MAPPING_SPEC
+from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.test_data_design_lifecycle import data_sources_result, mapping_result
 from utils.v1.enum import ArtifactClassification
@@ -71,6 +75,227 @@ def rejection(location):
 
 
 class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
+    def test_wrapped_feasibility_location_requires_matching_owner(self):
+        draft = mapping_result().output
+        review = rejection("https://example.invalid/feature_feasibility/0").review
+        patch = MappingRepair.from_review(draft, review)
+        self.assertEqual(patch.feasibility_ids, {"REQ-001"})
+        review.findings[0].item_key = "REQ-002"
+        self.assertIsNone(MappingRepair.from_review(draft, review))
+        review.findings[0].item_key = "REQ-001"
+        review.findings[0].location = "https://example.invalid/feature_feasibility/3"
+        self.assertIsNone(MappingRepair.from_review(draft, review))
+
+    async def test_appended_binding_keeps_unrelated_review_and_rechecks_shared_rules(
+        self,
+    ):
+        draft = mapping_result().output
+        entity = draft.target_entities[0]
+        other = entity.model_copy(update={"entity_id": "ENT-002", "name": "History"})
+        draft.target_entities.append(other)
+        draft.mappings.append(
+            draft.mappings[0].model_copy(
+                update={
+                    "mapping_id": "MAP-002",
+                    "target_entity_id": "ENT-002",
+                    "requirement_ids": ["REQ-002"],
+                }
+            )
+        )
+        draft.feature_feasibility.append(
+            draft.feature_feasibility[0].model_copy(
+                update={"requirement_id": "REQ-002", "mapping_ids": ["MAP-002"]}
+            )
+        )
+        catalog = data_sources_result().output
+        source = AISource(
+            uuid4(),
+            "catalog.json",
+            "data_source_catalog",
+            "application/json",
+            catalog.model_dump_json(),
+        )
+        request = AIRequest(
+            "Review", (), (source,), MappingFeasibilityDesign, "fake", "test", "low"
+        )
+        storage = MemoryArtifactStorage()
+        calls = Counter()
+
+        async def generate(sent):
+            candidate = json.loads(sent.sources[-1].content)
+            rows = [
+                (i, row)
+                for i, row in enumerate(candidate["feature_feasibility"])
+                if row
+            ]
+            calls[rows[0][1]["requirement_id"] if len(rows) == 1 else "shared"] += 1
+            self.assertEqual(sent.recovery, request.recovery and len(rows) > 1)
+            self.assertEqual(
+                "This is the shared consistency pass." in sent.system_instruction,
+                len(rows) > 1,
+            )
+            self.assertIn("candidate_contract", {s.category for s in sent.sources})
+            if len(rows) == 1:
+                messages = "\n".join(m.text for m in sent.messages)
+                for source_row in catalog.sources:
+                    self.assertIn(source_row.source_id, messages)
+                    for field in source_row.fields:
+                        self.assertTrue(
+                            field.name in messages
+                            or any(
+                                field.name in src.content
+                                for src in sent.sources
+                                if src.category == "data_source_catalog"
+                            )
+                        )
+                for target in draft.target_entities:
+                    self.assertIn(target.entity_id, messages)
+                    self.assertIn(target.name, messages)
+                self.assertEqual(len([r for r in candidate["target_entities"] if r]), 1)
+            review = ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence=row["requirement_id"],
+                        candidate_location=f"/feature_feasibility/{i}/feasible_scope",
+                        candidate_quote=row["feasible_scope"],
+                        status="covered",
+                        explanation="Access is scoped.",
+                    )
+                    for i, row in rows
+                ],
+                decision_checks=[],
+                findings=[],
+            )
+            return _agent_result(review, "review")
+
+        async def run():
+            reviewed = await review_mapping(
+                SimpleNamespace(generate=generate),
+                request,
+                draft,
+                catalog=catalog,
+                required_coverage_ids={"REQ-001", "REQ-002"},
+                focus="Check",
+                storage=storage,
+                enforce_source_inventory=False,
+                require_candidate_quotes=True,
+            )
+            self.assertEqual(
+                {r.evidence for r in reviewed.output.coverage}, {"REQ-001", "REQ-002"}
+            )
+
+        await run()
+        other.fields = [
+            *other.fields,
+            other.fields[0].model_copy(update={"name": "snapshot"}),
+        ]
+        draft.mappings.append(
+            draft.mappings[1].model_copy(
+                update={"mapping_id": "MAP-003", "target_field": "snapshot"}
+            )
+        )
+        draft.feature_feasibility[1].mapping_ids.append("MAP-003")
+        request = replace(request, recovery=True)
+        await run()
+        self.assertEqual(calls, {"REQ-001": 1, "REQ-002": 2, "shared": 2})
+        calls.clear()
+        draft.unresolved_questions.append("Who can read consent history?")
+        await run()
+        self.assertEqual(calls, {"REQ-001": 1, "REQ-002": 1, "shared": 1})
+
+    async def test_shared_failure_blocks_parallel_mapping_reviews(self):
+        draft = mapping_result().output
+        draft.feature_feasibility.append(
+            draft.feature_feasibility[0].model_copy(
+                update={"requirement_id": "REQ-002"}
+            )
+        )
+        request = AIRequest(
+            "Review", (), (), MappingFeasibilityDesign, "fake", "test", "low"
+        )
+        owners = set()
+
+        async def review(provider, request, candidate, **options):
+            ids = options["required_coverage_ids"]
+            if not ids:
+                raise rejection("MAP-001")
+            owners.update(ids)
+            return replace(
+                mapping_result(),
+                output=rejection("MAP-001").review.model_copy(update={"findings": []}),
+            )
+
+        with (
+            patch(
+                "core.v1.services.data_design.mapping_review.review_artifact",
+                side_effect=review,
+            ),
+            self.assertRaises(QualityReviewError) as caught,
+        ):
+            await review_mapping(
+                SimpleNamespace(),
+                request,
+                draft,
+                catalog=data_sources_result().output,
+                required_coverage_ids={"REQ-001", "REQ-002"},
+                focus="Check",
+            )
+        self.assertEqual(owners, {"REQ-001", "REQ-002"})
+        self.assertEqual(len(caught.exception.review.findings), 1)
+
+    def test_answer_only_rechecks_changed_bindings_and_consumers(self):
+        draft = mapping_result().output
+        draft.unresolved_questions = ["Which channel?"]
+        original = draft.feature_feasibility[0]
+        draft.feature_feasibility.extend(
+            [
+                original.model_copy(update={"requirement_id": "REQ-002"}),
+                original.model_copy(
+                    update={"requirement_id": "REQ-003", "mapping_ids": []}
+                ),
+            ]
+        )
+        updated = draft.model_copy(deep=True)
+        updated.mappings[0].transformation = "Use the selected channel."
+        updated.unresolved_questions = []
+        baseline = AISource(
+            uuid4(),
+            "requirements.md",
+            "requirement_baseline",
+            "text/markdown",
+            "## REQ-001 First\n## REQ-002 Second\n## REQ-003 Other\n",
+        )
+        repair = MappingRepair(
+            draft,
+            frozenset(),
+            verified_ids=frozenset({"REQ-001", "REQ-002", "REQ-003"}),
+            resolved_questions=frozenset({"which channel"}),
+        )
+        owners, _, rows = repair.review_scope(updated, (baseline,))
+        self.assertEqual(owners, {"REQ-001", "REQ-002"})
+        self.assertEqual(rows["feature_feasibility"], {0, 1})
+        self.assertIsNone(
+            replace(repair, resolved_questions=frozenset()).review_scope(
+                updated, (baseline,)
+            )
+        )
+        updated.unresolved_questions = ["Another question?"]
+        self.assertIsNone(repair.review_scope(updated, (baseline,)))
+
+    def test_shared_default_repair_includes_named_consumers(self):
+        draft = mapping_result().output
+        draft.mappings.append(
+            draft.mappings[0].model_copy(
+                update={"mapping_id": "MAP-002", "source_field": "default_setting"}
+            )
+        )
+        finding = rejection("mappings/0").review
+        finding.findings[0].correction = "Apply MAP-002 when MAP-001 is absent."
+        repair = MappingRepair.from_review(draft, finding)
+        self.assertEqual(
+            repair.fields, {(m.source_id, m.source_field) for m in draft.mappings}
+        )
+
     def test_patch_review_retains_only_explicit_independent_passes(self):
         draft = mapping_result().output
         draft.mappings.append(
@@ -116,6 +341,15 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Shared rule", scoped.sources[0].content)
         self.assertNotIn("REQ-002", scoped.sources[0].content)
         self.assertIn("REQ-002", request.sources[0].content)
+        self.assertNotIn("thinking_level", checks)
+        verdict = draft.model_copy(deep=True)
+        verdict.feature_feasibility[0].feasible_scope = "Only verified permissions."
+        assessment = replace(repair, fields=frozenset(), target_fields=frozenset())
+        _, local = _mapping_review(request, options, assessment, verdict)
+        self.assertEqual(local["thinking_level"], gemini_config.GEMINI_THINKING_LEVEL)
+        verdict.unresolved_questions = ["Which source is authoritative?"]
+        _, broad = _mapping_review(request, options, assessment, verdict)
+        self.assertEqual(broad, options)
         doc = AISource(uuid4(), "policy.pdf", "business_rules", "text/plain", "Rules")
         full = replace(request, sources=(*request.sources, doc))
         selected = replace(repair, supplemental_ids=frozenset())
@@ -148,6 +382,17 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
             )
         fixed.unresolved_questions.append("Which regions may be served?")
         self.assertIsNone(repair.review_scope(fixed, request.sources))
+        with patch.object(gemini_config, "AIAE_MAPPING_SCOPED_REPAIR_ENABLED", True):
+            next_repair = _mapping_repair(
+                data_sources_result().output,
+                _agent_result(fixed, "new"),
+                rejection("MAP-001"),
+                options["required_coverage_ids"],
+                1,
+                repair,
+                request.sources,
+            )
+        self.assertFalse(next_repair.verified_ids)
         fixed.unresolved_questions.pop()
         fixed.mappings[0].target_field = "region"
         self.assertIsNone(repair.review_scope(fixed, request.sources))
@@ -229,6 +474,42 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
         )
         findings.append(rejection("target_entities[0]").review.findings[0])
         self.assertIsNone(MappingRepair.from_findings(draft, findings))
+
+    def test_missing_binding_uses_exact_inputs_or_falls_back(self):
+        draft = mapping_result().output
+        finding = rejection("mappings").review.findings[0]
+        finding.correction = "Also map SRC-001.consent_status to the history."
+        repair = MappingRepair.from_findings(draft, [finding])
+        self.assertEqual(repair.fields, {("SRC-001", "consent_status")})
+        synthesized = finding.model_copy(
+            update={
+                "issue": "SRC-001 lacks a required binding.",
+                "correction": "Resolve the gap.",
+            }
+        )
+        self.assertEqual(
+            MappingRepair.from_findings(draft, [synthesized]).fields, repair.fields
+        )
+        for extra in (" And SRC-001.unknown", " And SRC-999", " And REQ-999"):
+            invalid = finding.model_copy(
+                update={"correction": finding.correction + extra}
+            )
+            self.assertIsNone(MappingRepair.from_findings(draft, [invalid]))
+
+    def test_synthesized_coverage_keeps_a_qualified_binding_local(self):
+        draft = mapping_result().output
+        draft.mappings.append(
+            draft.mappings[0].model_copy(
+                update={"mapping_id": "MAP-002", "source_field": "survey_answers"}
+            )
+        )
+        finding = rejection("/mappings").review.findings[0]
+        finding.correction = "Resolve the missing binding."
+        finding.issue = "MAP-002 copies SRC-001.survey_answers in raw form only."
+        repair = MappingRepair.from_findings(draft, [finding])
+        self.assertEqual(repair.fields, {("SRC-001", "survey_answers")})
+        finding.issue = "Missing SRC-001.unknown."
+        self.assertIsNone(MappingRepair.from_findings(draft, [finding]))
 
     def test_repair_groups_explicit_sibling_edits_in_one_correction(self):
         draft = mapping_result().output
@@ -328,6 +609,15 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
                 output = schema(
                     target_entities=[entity], design_rationale="Preserve references."
                 )
+            elif schema.__name__ == "MappingRevision":
+                row = reviewed[-1].mappings[0]
+                output = schema(
+                    mappings=[
+                        row.model_copy(
+                            update={"transformation": "Keep the original reference."}
+                        )
+                    ]
+                )
             elif schema.__name__ == "TargetFieldsPatch":
                 output = schema.model_validate(
                     {
@@ -362,7 +652,12 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
                     unmapped_fields=[],
                 )
             else:
-                self.assertEqual(schema.__name__, "MappingAssessment")
+                revision = schema.__name__ == "AssessmentRevision"
+                if revision:
+                    self.assertTrue(reviewed and expect_full)
+                    self.assertIn("unchanged_ids", req.messages[-1].text)
+                else:
+                    self.assertEqual(schema.__name__, "MappingAssessment")
                 text = req.messages[-1].text.split("Approved requirement IDs\n", 1)[1]
                 ids = json.loads(text.splitlines()[0])
                 assessments.append(set(ids))
@@ -380,10 +675,12 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
                         len(raw), len(json.dumps(decoded, separators=(",", ":")))
                     )
                 output = schema(
+                    **({"unchanged_ids": ["REQ-002"]} if revision else {}),
                     feature_feasibility=[
                         row
                         for row in sample.feature_feasibility
                         if row.requirement_id in ids
+                        and not (revision and row.requirement_id == "REQ-002")
                     ],
                     unresolved_questions=list(questions) if not reviewed else ["New?"],
                 )
@@ -422,7 +719,7 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
             reviewed.append(candidate)
             if len(reviewed) <= len(locations):
                 error = rejection(locations[len(reviewed) - 1])
-                if extra:
+                if extra and "review_rows" not in kwargs:
                     error.review.coverage[0].evidence = "REQ-002 Independent story"
                 raise error
             return _agent_result(sample, "y")
@@ -446,9 +743,10 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
             )
         if extra:
             all_ids = {"REQ-001", "REQ-002"}
-            self.assertEqual(
-                assessments, [all_ids, all_ids if expect_full else {"REQ-001"}]
+            repeated = [all_ids if expect_full else {"REQ-001"}] * max(
+                1, len(locations)
             )
+            self.assertEqual(assessments, [all_ids, *repeated])
             self.assertIn(
                 sample.feature_feasibility[1], reviewed[-1].feature_feasibility
             )
@@ -476,6 +774,11 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_changed_field_reassesses_only_its_feasibility_owner(self):
         await self.run_repair(["mappings[67] (MAP-068)"], extra=True)
+
+    async def test_second_local_repair_retains_independent_verified_story(self):
+        await self.run_repair(
+            ["/mappings/67", "/mappings/66"], extra=True, questions=["New?"]
+        )
 
     async def test_unrelated_questions_survive_scoped_reassessment(self):
         _, _, reviewed = await self.run_repair(
@@ -594,6 +897,75 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
         review.findings[-1].evidence = "Unrelated"
         self.assertTrue(MappingRepair.from_review(draft, review).whole_assessment)
 
+    def test_conflict_summary_needs_matching_owner_and_full_recheck(self):
+        draft = mapping_result().output
+        draft.feature_feasibility.append(
+            draft.feature_feasibility[0].model_copy(
+                update={"requirement_id": "REQ-002"}
+            )
+        )
+        review = rejection("/feature_feasibility/0").review
+        review.coverage[0].evidence = "REQ-002 has no consent."
+        review.findings[
+            0
+        ].issue = (
+            "REQ-001 treats ENT-001.consent_status as available, contrary to REQ-002."
+        )
+        row = review.coverage[0].model_copy(
+            update=dict(
+                status="conflict",
+                evidence="Current recipient required before delivery.",
+                candidate_location="ref",
+                explanation="REQ-002 and REQ-001 conflict on ENT-001.consent_status.",
+            )
+        )
+        review.coverage.append(row)
+        review.findings.append(
+            review.findings[0].model_copy(
+                update=dict(
+                    item_key=None,
+                    location="ref",
+                    issue=row.explanation,
+                    evidence=row.evidence,
+                    correction=row.coverage_correction,
+                )
+            )
+        )
+        snapshot = review.model_dump_json()
+        repair = MappingRepair.from_review(draft, review)
+        self.assertEqual(repair.feasibility_ids, {"REQ-001"})
+        self.assertEqual(repair.verified_ids, {"REQ-002"})
+        self.assertFalse(repair.whole_assessment)
+        self.assertFalse(repair.fields or repair.target_fields)
+        self.assertEqual(review.model_dump_json(), snapshot)
+        baseline = AISource(
+            uuid4(),
+            "r.md",
+            "requirement_baseline",
+            "text/markdown",
+            "## REQ-001 Delivery\n## REQ-002 Consent",
+        )
+        fixed = draft.model_copy(deep=True)
+        fixed.feature_feasibility[0].feasible_scope = "Consent required."
+        self.assertIsNone(repair.review_scope(fixed, (baseline,)))
+        scoped = replace(repair, recheck_shared=False)
+        self.assertEqual(scoped.review_scope(fixed, (baseline,))[0], {"REQ-001"})
+        for index, change in (
+            (0, dict(location="/feature_feasibility/1")),
+            (0, dict(issue="REQ-001 and REQ-002 disagree about ENT-001.phone.")),
+            (0, dict(issue="REQ-001 contradicts ENT-001.consent_status.")),
+            (0, dict(correction="Reassign MAP-001 to a different source.")),
+            (1, dict(correction="Also add the missing source.")),
+        ):
+            with self.subTest(index=index, change=change):
+                different = review.model_copy(deep=True)
+                different.findings[index] = different.findings[index].model_copy(
+                    update=change
+                )
+                self.assertIsNone(MappingRepair.from_review(draft, different))
+        review.findings.append(rejection("/mappings/0").review.findings[0])
+        self.assertIsNone(MappingRepair.from_review(draft, review))
+
     async def test_assessment_finding_reuses_all_field_bindings(self):
         counts, scopes, _ = await self.run_repair(["feature_feasibility[0]"])
         self.assertEqual(
@@ -658,11 +1030,11 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
                 repair.apply_target_patch(patch, catalog)
         self.assertEqual(draft.target_entities[0].fields, [field])
 
-    async def test_repeated_rejection_falls_back_to_full_plan(self):
-        counts, scopes, _ = await self.run_repair(["mappings[0]", "mappings[0]"])
-        self.assertEqual((counts["MappingPlan"], len(scopes)), (2, 5))
+    async def test_repeated_rejection_stops_without_another_plan(self):
+        with self.assertRaises(QualityReviewError):
+            await self.run_repair(["mappings[0]", "mappings[0]"])
 
-    async def test_flag_off_and_unresolvable_findings_use_full_plan(self):
+    async def test_flag_off_and_unresolvable_findings_use_named_edits(self):
         for location, enabled in [
             ("mappings[0]", False),
             ("mappings[0] (MAP-002)", True),
@@ -670,5 +1042,17 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
             ("unmapped_fields[9]", True),
         ]:
             with self.subTest(location=location):
-                counts, scopes, _ = await self.run_repair([location], enabled)
-                self.assertEqual((counts["MappingPlan"], len(scopes)), (2, 4))
+                counts, scopes, reviewed = await self.run_repair([location], enabled)
+                self.assertEqual((counts["MappingPlan"], len(scopes)), (1, 2))
+                self.assertEqual(counts["MappingRevision"], 1)
+                original = reviewed[0]
+                compact = _edit_context(original, set())
+                self.assertLess(len(compact), len(original.model_dump_json()))
+                table = json.loads(compact)["mappings"]
+                self.assertEqual(
+                    [
+                        dict(zip(table["columns"], row, strict=True))
+                        for row in table["rows"]
+                    ],
+                    original.model_dump()["mappings"],
+                )

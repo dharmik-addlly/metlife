@@ -1,11 +1,12 @@
 """Record actual failed and successful requests without claiming business accuracy."""
 
 import asyncio
+import json
 import unittest
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.concurrency import gather_ordered, run_independent
@@ -121,6 +122,396 @@ class OrderedCallTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ObservationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_file_lookups_do_not_shorten_diagnosis_after_timeout(self):
+        from core.v1.services.agents.runtime.contracts import AIMessage
+        from core.v1.services.build.schemas import BuildDiagnosis
+        from core.v1.services.build.source_evidence import _evidence_schema
+
+        source = AsyncMock()
+        source.generate.return_value = _agent_result(architecture(), "ok")
+        journal = WorkflowObservations()
+        provider = ObservedProvider(source, journal)
+        request = AIRequest(
+            "Diagnose",
+            (),
+            (),
+            _evidence_schema(BuildDiagnosis),
+            "test",
+            "v1",
+            "medium",
+            timeout_seconds=180,
+        )
+
+        def turn(i, count):
+            return replace(
+                request,
+                messages=tuple(
+                    AIMessage("user", f"read {i} {n}") for n in range(count)
+                ),
+            )
+
+        for i in range(6):
+            await provider.generate(turn(i, 1))
+            journal.rows[-1]["latency_ms"] = 7000
+        self.assertEqual(journal.rows[-1]["timeout_seconds"], 30)
+        for i in range(5):
+            await provider.generate(turn(i, 2))
+            journal.rows[-1]["latency_ms"] = 40000
+        source.generate.side_effect = ProviderUnavailableError("provider_timeout")
+        with self.assertRaises(ProviderUnavailableError):
+            await provider.generate(turn(5, 2))
+        self.assertEqual(journal.rows[-1]["timeout_seconds"], 50)
+        source.generate.side_effect = None
+        await provider.generate(turn(6, 1))
+        self.assertEqual(journal.rows[-1]["timeout_seconds"], 30)
+        await provider.generate(turn(6, 2))
+        self.assertEqual(journal.rows[-1]["timeout_seconds"], 180)
+        # A single quick recovery must not reinstate the expired estimate.
+        journal.rows[-1]["latency_ms"] = 24000
+        for i in range(7, 11):
+            await provider.generate(turn(i, 2))
+            self.assertEqual(journal.rows[-1]["timeout_seconds"], 180)
+            journal.rows[-1]["latency_ms"] = 48000
+        await provider.generate(turn(11, 2))
+        self.assertEqual(journal.rows[-1]["timeout_seconds"], 60)
+
+    async def test_fast_outcome_reviews_do_not_shorten_full_source_reviews(self):
+        from core.v1.services.agents.runtime.contracts import AIMessage
+        from model.api.v1.code_change import CodeReviewAssessment
+
+        source = AsyncMock()
+        source.generate.return_value = _agent_result(architecture(), "ok")
+        journal = WorkflowObservations()
+        provider = ObservedProvider(source, journal)
+        request = AIRequest(
+            "Check one outcome",
+            (),
+            (),
+            CodeReviewAssessment,
+            "test",
+            "v1",
+            "medium",
+            timeout_seconds=200,
+        )
+        for i in range(5):
+            await provider.generate(
+                replace(request, messages=(AIMessage("user", f"case {i}"),))
+            )
+            journal.rows[-1]["latency_ms"] = 24000
+        await provider.generate(replace(request, system_instruction="Check all source"))
+        self.assertEqual(journal.rows[-1]["timeout_seconds"], 200)
+        await provider.generate(request)
+        self.assertEqual(journal.rows[-1]["timeout_seconds"], 30)
+
+    async def test_flow_reviews_do_not_inherit_mapping_or_other_review_deadlines(self):
+        from core.v1.services.agents.runtime.contracts import AIMessage
+        from core.v1.services.agents.runtime.quality_review_models import (
+            ArtifactQualityReview,
+        )
+
+        source = AsyncMock()
+        source.generate.return_value = _agent_result(architecture(), "ok")
+        journal = WorkflowObservations()
+        provider = ObservedProvider(source, journal)
+        request = AIRequest(
+            "permission",
+            (),
+            (),
+            ArtifactQualityReview,
+            "test",
+            "v1",
+            "medium",
+            timeout_seconds=240,
+        )
+        node = "core.v1.services.telemetry.observations._active_node"
+        with patch(node, return_value="data_mapping"):
+            for i in range(5):
+                await provider.generate(
+                    replace(request, messages=(AIMessage("user", f"case {i}"),))
+                )
+                journal.rows[-1]["latency_ms"] = 32000
+            await provider.generate(request)
+            self.assertEqual(journal.rows[-1]["timeout_seconds"], 40)
+            for other in (
+                replace(request, system_instruction="validation"),
+                replace(request, prompt_version="v2"),
+            ):
+                await provider.generate(other)
+                self.assertEqual(journal.rows[-1]["timeout_seconds"], 240)
+        with patch(node, return_value="data_flow"):
+            await provider.generate(request)
+        self.assertEqual(journal.rows[-1]["timeout_seconds"], 240)
+
+    @patch(
+        "core.v1.services.telemetry.observations.gemini_config.GEMINI_REQUEST_TIMEOUT_SECONDS",
+        600,
+    )
+    async def test_adaptive_timeout_uses_only_comparable_completed_requests(self):
+        request = AIRequest("draft", (), (), ArchitectureDesign, "custom", "v1", "low")
+        sample = {
+            "kind": "model_request",
+            "status": "completed",
+            "stage": "generation",
+            "step": "ArchitectureDesign",
+            "model": request.model,
+            "thinking_level": "low",
+            "instruction_bytes": 5,
+        }
+        rows = [
+            dict(sample, id=str(uuid4()), latency_ms=seconds * 1000)
+            for seconds in (10, 20, 30, 40, 80)
+        ]
+        rows.append(dict(sample, id=str(uuid4()), latency_ms=500000, model="other"))
+        rows.append(dict(sample, id=str(uuid4()), latency_ms=1, provider="saved-draft"))
+        session = AsyncMock()
+        session.scalars.return_value = Mock()
+        session.scalars.return_value.all.return_value = [
+            json.dumps(row) for row in reversed(rows)
+        ]
+        journal = WorkflowObservations()
+        await journal.load_timings(session, uuid4(), uuid4())
+        self.assertEqual(journal.rows, [])
+        self.assertEqual(journal.tokens, 0)
+        source = AsyncMock()
+        source.generate.return_value = _agent_result(architecture(), "ok")
+        provider = ObservedProvider(source, journal)
+        for call, expected in (
+            (replace(request, model="unknown"), 600),
+            (replace(request, thinking_level="high"), 600),
+            (replace(request, system_instruction="much larger context"), 600),
+            (replace(request, timeout_seconds=17), 17),
+            (request, 100),
+        ):
+            await provider.generate(call)
+            self.assertEqual(
+                source.generate.await_args.args[0].timeout_seconds, expected
+            )
+            self.assertEqual(journal.rows[-1]["timeout_seconds"], expected)
+
+        source.generate.side_effect = [
+            ProviderUnavailableError("provider_timeout"),
+            source.generate.return_value,
+        ]
+        with self.assertRaises(ProviderUnavailableError):
+            await provider.generate(replace(request, system_instruction="retry"))
+        await provider.generate(
+            replace(request, system_instruction="retry", recovery=True)
+        )
+        self.assertEqual(source.generate.await_args.args[0].timeout_seconds, 600)
+
+    @patch(
+        "core.v1.services.telemetry.observations.gemini_config.GEMINI_REQUEST_TIMEOUT_SECONDS",
+        240,
+    )
+    def test_parallel_qa_uses_slow_tail_and_respects_explicit_deadline(self):
+        journal = WorkflowObservations()
+        request = AIRequest(
+            "Write tests",
+            (),
+            (),
+            ArchitectureDesign,
+            "model",
+            "v1",
+            "low",
+            recovery_task="TASK-001/qa-0123456789abcdef",
+        )
+        row = dict(
+            kind="model_request",
+            stage="build",
+            step="VerificationSuite",
+            model=request.model,
+            status="completed",
+            thinking_level="low",
+            source_bytes=100,
+            message_bytes=10,
+            instruction_bytes=11,
+        )
+        for i in range(19):
+            journal._record_timing(dict(row, id=str(i), latency_ms=44000))
+        self.assertEqual(journal.deadline(request, row), 77)
+        journal._record_timing(dict(row, id="slow", latency_ms=67000))
+        self.assertEqual(journal.deadline(request, row), 84)
+        self.assertEqual(
+            journal.deadline(replace(request, timeout_seconds=35), row), 35
+        )
+        self.assertEqual(
+            journal.deadline(replace(request, recovery_task=None), row), 55
+        )
+
+    async def test_recovered_history_keeps_overlapping_timeout_last(self):
+        request = AIRequest(
+            "Repair",
+            (),
+            (),
+            ArchitectureDesign,
+            "custom",
+            "v1",
+            "low",
+            timeout_seconds=180,
+        )
+        rows = [
+            dict(
+                id=str(uuid4()),
+                kind="model_request",
+                status="completed",
+                step="ArchitectureDesign",
+                stage="generation",
+                model=request.model,
+                thinking_level="low",
+                instruction_bytes=6,
+                latency_ms=5000,
+            )
+            for _ in range(6)
+        ]
+        rows.append(
+            dict(
+                rows[-1],
+                id=str(uuid4()),
+                status="failed",
+                error_code="provider_timeout",
+                latency_ms=30000,
+            )
+        )
+        journal = WorkflowObservations(rows)
+        session = AsyncMock()
+        session.scalars.return_value = Mock()
+        # The durable query is capped. Its newest record is also the last
+        # recovery event, while the older fast samples appear only in recovery.
+        session.scalars.return_value.all.return_value = [json.dumps(rows[-1])]
+        await journal.load_timings(session, uuid4(), uuid4())
+        source = AsyncMock()
+        source.generate.return_value = _agent_result(architecture(), "ok")
+        await ObservedProvider(source, journal).generate(request)
+        self.assertEqual(journal.rows[-1]["timeout_seconds"], 180)
+
+    async def test_independent_generation_retries_only_interrupted_member(self):
+        source = AsyncMock()
+        request = AIRequest("peer", (), (), ArchitectureDesign, "test", "v1", "low")
+        started, recovered = asyncio.Event(), asyncio.Event()
+
+        async def send(current):
+            if current.system_instruction == "peer":
+                started.set()
+                await recovered.wait()
+            elif current.recovery:
+                recovered.set()
+            else:
+                await started.wait()
+                raise ProviderUnavailableError("provider_unavailable")
+            return _agent_result(architecture(), "ok")
+
+        source.generate.side_effect = send
+        provider = ObservedProvider(source, WorkflowObservations())
+        with patch(
+            "core.v1.services.agents.runtime.model_work.uniform", return_value=0
+        ):
+            results = await asyncio.wait_for(
+                asyncio.gather(
+                    provider.generate(request),
+                    provider.generate(request),
+                    provider.generate(
+                        replace(request, system_instruction="interrupted")
+                    ),
+                ),
+                2,
+            )
+        self.assertEqual(source.generate.await_count, 3)
+        self.assertIsNot(results[0].output, results[1].output)
+        self.assertEqual(sum(r.input_token_count for r in results), 24)
+        rows = provider.journal.rows
+        self.assertEqual(sum(r["repeated_input"] for r in rows), 1)
+        self.assertEqual([r["status"] for r in rows].count("failed"), 1)
+        self.assertTrue(rows[-1]["recovery"])
+
+    async def test_last_interrupted_call_retries_without_replaying_finished_peer(self):
+        for code in ("provider_unavailable", "provider_timeout"):
+            with self.subTest(code=code):
+                request = AIRequest(
+                    "slow", (), (), ArchitectureDesign, "test", "v1", "low"
+                )
+                started, release = asyncio.Event(), asyncio.Event()
+                source = AsyncMock()
+                provider = ObservedProvider(source, WorkflowObservations())
+
+                async def send(current, started=started, release=release, code=code):
+                    if current.system_instruction == "slow" and not current.recovery:
+                        started.set()
+                        await release.wait()
+                        raise ProviderUnavailableError(code)
+                    return _agent_result(architecture(), "ok")
+
+                source.generate.side_effect = send
+                with patch(
+                    "core.v1.services.agents.runtime.model_work.uniform", return_value=0
+                ):
+                    last = asyncio.create_task(provider.generate(request))
+                    await asyncio.wait_for(started.wait(), 2)
+                    await provider.generate(replace(request, system_instruction="fast"))
+                    release.set()
+                    await asyncio.wait_for(last, 2)
+                self.assertEqual(
+                    [
+                        (c.args[0].system_instruction, c.args[0].recovery)
+                        for c in source.generate.await_args_list
+                    ],
+                    [("slow", False), ("fast", False), ("slow", True)],
+                )
+                self.assertEqual(len(provider.journal.rows), 3)
+                self.assertEqual(provider.journal.recovery_calls["generation"], 1)
+                # A completed batch cannot sponsor a later, standalone request.
+                source.generate.side_effect = ProviderUnavailableError(code)
+                with self.assertRaises(ProviderUnavailableError):
+                    await provider.generate(
+                        replace(request, system_instruction="later")
+                    )
+                self.assertEqual(source.generate.await_count, 4)
+
+    async def test_late_timeout_respects_deadlines_recovery_and_task_boundaries(self):
+        base = AIRequest("slow", (), (), ArchitectureDesign, "test", "v1", "low")
+        for request in (
+            replace(base, timeout_seconds=2),
+            replace(base, recovery=True),
+            replace(base, recovery_task="TASK-001"),
+        ):
+            with self.subTest(request=request):
+                started, release = asyncio.Event(), asyncio.Event()
+
+                async def send(current, started=started, release=release):
+                    if current.system_instruction == "slow":
+                        started.set()
+                        await release.wait()
+                        raise ProviderUnavailableError("provider_timeout")
+                    return _agent_result(architecture(), "ok")
+
+                source = AsyncMock()
+                source.generate.side_effect = send
+                provider = ObservedProvider(source, WorkflowObservations())
+                last = asyncio.create_task(provider.generate(request))
+                await asyncio.wait_for(started.wait(), 2)
+                await provider.generate(replace(base, system_instruction="peer"))
+                release.set()
+                with self.assertRaises(ProviderUnavailableError):
+                    await asyncio.wait_for(last, 2)
+                self.assertEqual(source.generate.await_count, 2)
+
+    async def test_no_extra_retries_for_rejected_responses_and_quota(self):
+        for code in (
+            "provider_quota",
+            "provider_invalid_response",
+            "provider_authentication",
+        ):
+            source = AsyncMock()
+            source.generate.side_effect = ProviderUnavailableError(code)
+            provider = ObservedProvider(source, WorkflowObservations())
+            request = AIRequest("a", (), (), ArchitectureDesign, "test", "v1", "low")
+            results = await asyncio.gather(
+                provider.generate(request),
+                provider.generate(replace(request, system_instruction="b")),
+                return_exceptions=True,
+            )
+            self.assertEqual([e.error_code for e in results], [code, code])
+            self.assertEqual(source.generate.await_count, 2)
+
     async def test_identical_review_calls_share_work_only_while_pending(self):
         request = AIRequest("check", (), (), ReviewCoveragePatch, "test", "v1", "low")
         started, release = asyncio.Event(), asyncio.Event()
@@ -206,6 +597,11 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(pending, 2)
         self.assertEqual(call.await_count, 2)
         self.assertIsNone(workflow_slots.get())
+        interrupted = first.journal.rows[-1]
+        self.assertEqual(interrupted["status"], "failed")
+        self.assertEqual(interrupted["error_code"], "request_cancelled")
+        self.assertIsNone(interrupted.get("input_tokens"))
+        self.assertNotIn("error_code", second.journal.rows[-1])
 
     async def test_shared_limit_shrinks_on_throttle_and_recovers_without_replay(self):
         from unittest.mock import patch

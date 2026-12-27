@@ -152,7 +152,10 @@ class BusinessUATTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(selected, scope())
         self.assertEqual(provider.generate.await_count, 2)
         review.assert_awaited_once()
-        correction = provider.generate.call_args.args[0].system_instruction
+        retry = provider.generate.call_args.args[0]
+        self.assertNotIn("every original case exactly once", retry.system_instruction)
+        self.assertEqual(retry.messages[-1].role, "user")
+        correction = retry.messages[-1].text
         self.assertIn("every original case exactly once", correction)
 
     async def test_approved_classification_still_projects_mixed_technical_wording(self):

@@ -414,7 +414,13 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
         initial, quoted_retry, reference_retry = [
             call.args[0] for call in provider.generate.await_args_list
         ]
-        self.assertIn('"COR-102": {"TC-002/statement/1"', initial.system_instruction)
+        self.assertNotIn("TC-002/statement/1", initial.system_instruction)
+        self.assertNotIn(obligations[0].feedback_quote, initial.system_instruction)
+        message = next(m for m in initial.messages if "TC-002/statement/1" in m.text)
+        self.assertEqual(message.role, "user")
+        self.assertIn(
+            "TC-002/statement/1", json.loads(message.text)["references"]["COR-102"]
+        )
         for retry in [quoted_retry, reference_retry]:
             hint = retry.messages[-1].text
             self.assertIn('"references": {"TC-001/statement/1"', hint)
@@ -1010,7 +1016,7 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
                 CorrectionCheck(
                     criterion_id="COR-001",
                     status="open",
-                    rationale="Inspect setup",
+                    rationale="Missing proof. The README omits the checkout setup.",
                     evidence=[
                         CorrectionEvidence(
                             path="README.md",
@@ -1042,6 +1048,10 @@ class CorrectionReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(ready)
         request = provider.generate.call_args.args[0]
         self.assertNotIn("UNRELATED_PASS_HALO", str(request.messages))
+        policy = " ".join(request.system_instruction.split())
+        self.assertIn("For missing proof, name the absent artifact", policy)
+        self.assertIn("Never fabricate a reproduction", policy)
+        self.assertNotIn("For every open finding, give a concrete input", policy)
         self.assertTrue(
             all(
                 s.category

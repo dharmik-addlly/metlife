@@ -54,11 +54,14 @@ class ContextDiscoveryTests(RepositoryFixture):
         self.assertEqual(
             {file["path"] for file in evidence["files"]},
             {
+                "AGENTS.md",
                 "src/service.ts",
                 "package.json",
                 "src/domain.ts",
             },
         )
+        guidance = next(f for f in evidence["files"] if f["path"] == "AGENTS.md")
+        self.assertEqual(guidance["content"], "Follow existing interfaces.\n")
         self.assertEqual(len(audit["selection_calls"]), 3)
 
     async def test_overflow_feedback_allows_ai_to_choose_a_narrower_query(self):

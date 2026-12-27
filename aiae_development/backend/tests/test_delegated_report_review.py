@@ -195,7 +195,10 @@ class DelegatedReportTests(unittest.IsolatedAsyncioTestCase):
         args, kwargs = reviewer.await_args
         self.assertEqual({f.path for f in args[2].files}, {"part-001/test_http.py"})
         self.assertEqual(kwargs["required_coverage_ids"], {"TC-001"})
-        self.assertIn("check_optional_report at line 1", kwargs["focus"])
+        location = "check_optional_report at line 1"
+        self.assertNotIn(location, kwargs["focus"])
+        self.assertIn(location, args[1].messages[-1].text)
+        self.assertEqual(args[1].messages[-1].role, "user")
         self.assertIn("results.json is missing", kwargs["focus"])
         self.assertIn('"report": "backend.xml"', kwargs["focus"])
         self.assertIn('"name": "unrelated_test"', kwargs["focus"])

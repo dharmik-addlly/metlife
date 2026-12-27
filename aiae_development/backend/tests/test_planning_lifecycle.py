@@ -1,11 +1,14 @@
 """Exercise task persistence, approvals, revision and plan-grounded prototyping."""
 
+import os
+from unittest.mock import patch as patch_config
 from uuid import UUID
 
 from sqlalchemy import select
 
+from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.planning.schemas import TaskPlan, TaskPlanRevision
-from model.database.v1 import Approval, WorkItem, WorkItemDependency
+from model.database.v1 import AgentRun, Approval, WorkItem, WorkItemDependency
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.planning_fixture import PlanningLifecycleCase
@@ -176,7 +179,28 @@ class PlanningLifecycleTests(PlanningLifecycleCase):
 
     async def test_editing_approved_task_reopens_plan_and_keeps_its_links(self):
         _, artifact_id = await self.start_planning()
-        await self.approve_plan(artifact_id)
+        # The rollback project has no GitHub connection. Exercise its local queue
+        # even when the development environment requires delivery by default.
+        with patch_config.dict(
+            os.environ,
+            {
+                "AIAE_BUILD_ENABLED": "true",
+                "AIAE_BUILD_LOCAL_SYSTEM_IDS": f'["{self.system.id}"]',
+            },
+        ):
+            await self.approve_plan(artifact_id)
+        # Approval queues Build. Reopening the plan is allowed after that run stops.
+        build = await self.session.scalar(
+            select(AgentRun).where(
+                AgentRun.system_id == self.system.id,
+                AgentRun.status == "queued",
+                AgentRun.action == "start_build",
+            )
+        )
+        self.assertIsNotNone(build)
+        await AgentRunService.cancel(
+            self.session, self.principal, self.system.id, build.id
+        )
         path = f"/systems/{self.system.id}/implementation-plans"
         before = (await self.client.get(f"{path}/{artifact_id}")).json()
         patch = {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { filterMappingRows, mappingCitationGroups, mappingOpenItems, mappingRows } from "../src/Components/System/Lifecycle/mappingPresentation.js";
+import { filterMappingRows, mappingOpenItems, mappingRows } from "../src/Components/System/Lifecycle/mappingPresentation.js";
 
 test("field mapping review prioritizes real gaps, keeps parallel destinations, and searches business and exact names", () => {
   const title = { source_field: "customer_email", target_entity_id: "ENT-001", target_field: "email_address", transformation: "identity" };
@@ -99,28 +99,25 @@ test("the saved lead gap appears once and leaves other open issues intact", () =
   }]);
 });
 
-test("groups matching citations without confusing same-name files or hiding unavailable evidence", () => {
-  const first = { id: "0de40ebb-09cb-4185-93dd-ce111265b8e2", name: "requirements.txt" };
-  const second = { id: "034fa024-0fce-4400-9882-a98c5f9de468", name: "requirements.txt" };
-  const approved = { id: "22c55e0f-e924-486e-be08-4cb11152f3d2", name: "Approved requirements", href: "/systems/one/requirements/review" };
-  const ref = (file) => `[${file.name} | ${file.id}]`;
-  const rows = [
-    { mapping_id: "1", source_references: [ref(second), ref(approved), `requirements.txt | ${second.id.toUpperCase()} · Section 2`] },
-    { mapping_id: "2", source_references: [ref(approved), ref(second)] },
-    { mapping_id: "3", source_references: [ref(first)] },
-    { mapping_id: "4", source_references: [ref(first), "requirements.txt | 158b0859-516b-4528-b551-d09ba9ab0cc4"] },
-    { mapping_id: "5", source_references: ["requirements.txt", "https://example.com/requirements.txt"] },
-    { mapping_id: "6" },
-  ];
-  const { groups, byRow } = mappingCitationGroups(rows, [first, second, approved]);
-  assert.deepEqual(groups, [
-    { number: 1, citations: [second, approved], incomplete: false },
-    { number: 2, citations: [first], incomplete: false },
-    { number: 3, citations: [first], incomplete: true },
-    { number: 4, citations: [], incomplete: true },
+test("mapping rows distinguish same-name sources by ID and leave missing sources unresolved", () => {
+  const field = { source_field: "email", target_entity_id: "ENT-001", target_field: "email", transformation: "identity", status: "confirmed" };
+  const rows = mappingRows({
+    target_entities: [],
+    mappings: [
+      { ...field, mapping_id: "MAP-001", source_id: "SRC-002" },
+      { ...field, mapping_id: "MAP-002", source_id: "SRC-001" },
+      { ...field, mapping_id: "MAP-003", source_id: "SRC-003", source_references: ["contacts.csv"] },
+    ],
+  }, [
+    { source_id: "SRC-001", source_type: "file", name: "contacts.csv", fields: [{ name: "email", business_meaning: "Billing address" }] },
+    { source_id: "SRC-002", source_type: "file", name: "contacts.csv", fields: [{ name: "email", business_meaning: "Shipping address" }] },
   ]);
-  assert.deepEqual([...byRow], [["1", 1], ["2", 1], ["3", 2], ["4", 3], ["5", 4]]);
-  assert.deepEqual(mappingCitationGroups([rows[4]], [first]).groups[0].citations, [first]);
+  const byId = new Map(rows.map(row => [row.mapping_id, row]));
+  assert.equal(byId.get("MAP-001").sourceMeaning, "Shipping address");
+  assert.equal(byId.get("MAP-002").sourceMeaning, "Billing address");
+  assert.equal(byId.get("MAP-003").sourceDisplayName, "Not specified");
+  assert.equal(byId.get("MAP-003").sourceFileName, undefined);
+  assert.deepEqual(filterMappingRows(rows, "SRC-002", false), [byId.get("MAP-001")]);
 });
 
 test("saved settings, sign-in and audit rows use plain language without hiding defaults or access rules", () => {

@@ -409,10 +409,14 @@ class ChatChangesTests(RequirementsLifecycleCase):
         self.assertFalse(user_turn.review_answer_body)
         self.assertNotIn(
             '"question_ref": 1, "question":',
-            self.provider.requests[-1].system_instruction,
+            "\n".join(m.text for m in self.provider.requests[-1].messages),
         )
         reply = await self.chat(user_text, output=decision, review_artifact=artifact)
-        prompt = self.provider.requests[-1].system_instruction
+        request = self.provider.requests[-1]
+        self.assertNotIn(questions[0], request.system_instruction)
+        self.assertEqual(request.messages[0].role, "user")
+        self.assertIn(user_text, request.messages[-1].text)
+        prompt = request.messages[0].text
         self.assertIn(
             '"question_ref": 1, "question": "Which roles can archive tasks?"', prompt
         )
@@ -432,7 +436,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         await self.chat(
             "How long should the due-soon window be?", review_artifact=artifact
         )
-        next_prompt = self.provider.requests[-1].system_instruction
+        next_prompt = self.provider.requests[-1].messages[0].text
         self.assertNotIn('"question_ref": 1, "question":', next_prompt)
         self.assertIn('"question_ref": 2, "question":', next_prompt)
 
@@ -537,7 +541,40 @@ class ChatChangesTests(RequirementsLifecycleCase):
             .output.requirements[0]
             .model_copy(update={"title": "Require written consent"})
         )
+        from core.v1.services.requirements.answer_batch import AnswerPlan, AnswerReview
+
+        changed.implementation_details[0].detail = answer
         self.provider = LifecycleProvider([_agent_result(changed, "r")])
+        generate = self.provider.generate
+
+        async def review_answer(request):
+            if request.response_schema is AnswerPlan:
+                key = next(iter(json.loads(request.messages[-1].text)["answers"]))
+                return _agent_result(
+                    AnswerPlan(
+                        targets=[{"answer_id": key, "requirement_ids": ["REQ-001"]}]
+                    ),
+                    "map",
+                )
+            if request.response_schema is AnswerReview:
+                key = next(iter(json.loads(request.messages[-1].text)["answers"]))
+                return _agent_result(
+                    AnswerReview(
+                        checks=[
+                            {
+                                "answer_id": key,
+                                "requirement_id": "REQ-001",
+                                "verdict": "verified",
+                                "evidence": answer,
+                                "issue": "",
+                            }
+                        ]
+                    ),
+                    "check",
+                )
+            return await generate(request)
+
+        self.provider.generate = review_answer
         response = await self.client.post(
             f"/systems/{self.system.id}/agent-stream", json=run.request_payload
         )

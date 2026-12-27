@@ -54,6 +54,7 @@ class NativeBuildContainerTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertFalse(result.passed)
         self.assertIn("STATIC_DIAGNOSTIC", result.log)
+        self.assertNotIn("Missing native", result.log)
         self.assertNotIn("MUST_NOT_EXECUTE", result.log)
         self.assertEqual(result.executed_test_ids, [])
 

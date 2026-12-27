@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from core.v1.services.conversation.review_questions import saved_questions
 from core.v1.services.lifecycle import decision_context, review_answers
-from utils.v1.errors import NotFoundError
+from utils.v1.errors import NotFoundError, ProviderUnavailableError
 
 
 class ReviewAnswerTests(unittest.IsolatedAsyncioTestCase):
@@ -155,21 +155,30 @@ class DecisionContextTests(unittest.IsolatedAsyncioTestCase):
         ]
         revised_question = str(uuid4())
         session.execute.return_value = [
-            (uuid4(), now, "Which market is in scope?", "Japan", str(uuid4())),
+            (uuid4(), now, "Which market is in scope?", "Japan", str(uuid4()), True),
             (
                 uuid4(),
                 now,
                 "Where is the answer?",
                 "Answer provided in attached document.",
                 str(uuid4()),
+                True,
             ),
-            (uuid4(), now, "Who approves exceptions?", "Not sure.", revised_question),
+            (
+                uuid4(),
+                now,
+                "Who approves exceptions?",
+                "Not sure.",
+                revised_question,
+                True,
+            ),
             (
                 uuid4(),
                 now - timedelta(minutes=1),
                 "Who approves exceptions?",
                 "Operations lead.",
                 revised_question,
+                True,
             ),
         ]
         with patch.object(
@@ -195,6 +204,71 @@ class DecisionContextTests(unittest.IsolatedAsyncioTestCase):
             message.questions_with_replies,
             [question.upper(), "Which market is in scope?"],
         )
+
+    async def test_required_and_linked_replies_outlive_newer_optional_notes(self):
+        session = AsyncMock()
+        now = datetime.now(UTC)
+        older = now - timedelta(days=1)
+        note = uuid4()
+        session.execute.return_value = [
+            (note, now, "Color?", "青" * 16_000, str(uuid4()), False),
+            (uuid4(), older, "Where?", "日本", str(uuid4()), True),
+            (uuid4(), older, "TASK-004 action?", "Archive", str(uuid4()), False),
+            (uuid4(), older, "Deletion?", "Must log", str(uuid4()), False),
+            (uuid4(), older, "Policy?", "Team only", str(uuid4()), None),
+            (uuid4(), now, "Policy?", "Own only", str(uuid4()), False),
+            (uuid4(), older, "Label?", "List", str(uuid4()), False),
+        ]
+        included = []
+        with patch.object(
+            decision_context, "load_project_review_answers", return_value=[]
+        ):
+            (message,) = await decision_context.load_decision_messages(
+                session, uuid4(), uuid4(), included_answers=included
+            )
+        self.assertIn("is_required", str(session.execute.call_args.args[0]))
+        self.assertLessEqual(len(message.text.encode()), 48_000)
+        self.assertIn(str(note), message.text)
+        self.assertIn("Optional reply omitted", message.text)
+        self.assertNotIn("青", message.text)
+        self.assertNotIn("Color?", message.questions_with_replies)
+        self.assertCountEqual(
+            included,
+            [
+                ("Where?", "日本"),
+                ("TASK-004 action?", "Archive"),
+                ("Deletion?", "Must log"),
+                ("Policy?", "Own only"),
+                ("Label?", "List"),
+            ],
+        )
+        self.assertEqual(included, [(q, a) for _, q, a in message.decision_records])
+
+    def test_compact_encoding_retains_all_decisions_before_excluding_any(self):
+        records = [(str(uuid4()), f"Question {i}?", "記録" * 8) for i in range(400)]
+        result = decision_context._decision_message(records, {records[-1][0]})
+        self.assertEqual(result.decision_records, tuple(records))
+        self.assertLessEqual(len(result.text.encode()), 48_000)
+        payload = json.loads(result.text[result.text.index('{"fields"') :])
+        self.assertEqual(payload["records"], [list(row) for row in records])
+
+    async def test_required_overflow_cannot_publish_partial_answers(self):
+        session = AsyncMock()
+        session.execute.return_value = [
+            (uuid4(), datetime.now(UTC), "Required?", "証" * 16_000, str(uuid4()), True)
+        ]
+        included = []
+        with (
+            patch.object(
+                decision_context, "load_project_review_answers", return_value=[]
+            ),
+            self.assertRaises(ProviderUnavailableError) as caught,
+        ):
+            await decision_context.load_decision_messages(
+                session, uuid4(), uuid4(), included_answers=included
+            )
+        self.assertEqual(caught.exception.error_code, "source_evidence_too_dense")
+        self.assertEqual(included, [])
 
     async def test_no_extra_message_without_usable_answers(self):
         session = AsyncMock()

@@ -10,12 +10,16 @@ from uuid import uuid4
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
+    InvalidReviewResponseError,
     QualityReviewError,
 )
 from core.v1.services.agents.runtime.quality_review_models import DecisionCheck
 from core.v1.services.prototype.application_revision import apply_revision
+from core.v1.services.prototype.browser_review import layout_source
 from core.v1.services.prototype.draft_cache import (
+    _application_repair,
     _current_review_feedback,
+    _draft_repair,
     _has_application_review,
     _implementation_request,
     _rejection_digest,
@@ -25,7 +29,9 @@ from core.v1.services.prototype.draft_cache import (
 from core.v1.services.prototype.parallel_repair import screen_groups
 from core.v1.services.prototype.patch_review import (
     ApplicationRejection,
+    _prototype_patch_scope,
     application_fixes,
+    omitted_screen_fixes,
     plan_patch_review,
 )
 from core.v1.services.prototype.schemas import (
@@ -33,6 +39,7 @@ from core.v1.services.prototype.schemas import (
     PrototypeBrowserCheck,
     PrototypePlan,
 )
+from core.v1.services.prototype.screen_review import review_source
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.prototype_fixture import application_output, prototype_plan
@@ -51,6 +58,42 @@ def proof(key, quote):
         status="covered",
         explanation="Visible",
     )
+
+
+class ScreenReviewSourceTests(unittest.TestCase):
+    def test_read_only_plan_rows_keep_all_fields_and_order(self):
+        def unpack(value):
+            if isinstance(value, list):
+                return [unpack(item) for item in value]
+            if not isinstance(value, dict):
+                return value
+            if set(value) == {"columns", "rows"}:
+                return [
+                    dict(zip(value["columns"], unpack(row), strict=True))
+                    for row in value["rows"]
+                ]
+            return {key: unpack(item) for key, item in value.items()}
+
+        plan = prototype_plan()
+        original = plan.model_dump_json(exclude_defaults=True)
+        item = source("prototype_screen_plan", original)
+        packed = review_source(item)
+        self.assertLess(len(packed.content), len(original))
+        self.assertEqual(
+            unpack(json.loads(packed.content)["evidence"]), json.loads(original)
+        )
+        self.assertEqual(replace(packed, content=original), item)
+        self.assertEqual(item.content, original)
+        self.assertIs(review_source(packed), packed)
+
+    def test_other_evidence_and_noncanonical_plan_are_left_intact(self):
+        for item in [
+            source("prototype_screen_plan", "{"),
+            source("prototype_screen_plan", '{"screens":[]}'),
+            source("prototype_screen_plan", prototype_plan().model_dump_json() + " "),
+            source("candidate_for_review", prototype_plan().model_dump_json()),
+        ]:
+            self.assertIs(review_source(item), item)
 
 
 class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
@@ -221,6 +264,126 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("Display copy", corrected.args[1].sources[-1].content)
             self.assertIn("1. Submit", corrected.args[1].sources[-1].content)
 
+    def test_browser_repair_retains_an_alternating_failure_on_the_same_screen(self):
+        navigation = (
+            "Check the failed actions in their actual demo role and record context. "
+            "SCR-001 to SCR-002 — The action did not open its destination."
+        )
+        action = "Business interaction failed. Check 1: text on SCR-001 after saving"
+        unrelated = action.replace("SCR-001", "SCR-003")
+        for earlier, latest in ((navigation, action), (action, navigation)):
+            repair = _application_repair(
+                self.request, self.app, [earlier, unrelated, latest], latest
+            )
+            instructions = repair.messages[-2].text
+            self.assertEqual(instructions.count(latest), 1)
+            self.assertEqual(instructions.count(earlier), 1)
+            self.assertNotIn(unrelated, instructions)
+            self.assertIn("Preserve both checks", instructions)
+            self.assertEqual(repair.sources, (self.request.sources[1],))
+        repair = _application_repair(
+            self.request, self.app, [unrelated, navigation], navigation
+        )
+        self.assertNotIn(unrelated, repair.messages[-2].text)
+        self.assertNotIn("Preserve both checks", repair.messages[-2].text)
+
+    async def test_complete_an_untouched_screen_before_reviewing_both_edits(self):
+        plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
+        request = replace(
+            self.request,
+            response_schema=PrototypePlan,
+            sources=(self.request.sources[0], self.request.sources[2]),
+        )
+        first = self.failure.findings[0]
+        first.location = "SCR-001 (/screens/0/fields)"
+        second = first.model_copy(
+            update={
+                "item_key": "REQ-002",
+                "location": "candidate-for-review.json#/screens/1/interactions",
+                "issue": "Missing confirmation",
+                "correction": "Add a confirmation action",
+            }
+        )
+        self.failure.findings.append(second)
+        partial = plan.model_copy(deep=True)
+        partial.screens[0].title = "Contact draft"
+        partial.screens[0].fields[0].label = "Contact draft"
+        complete = partial.model_copy(deep=True)
+        complete.screens[1].title = "Confirm submission"
+        complete.screens[1].interactions.append(
+            partial.screens[0].interactions[0].model_copy(
+                update={"label": "Confirm", "target_screen_id": None}
+            )
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(plan, "plan"),
+            _agent_result(plan_patch(plan, screens=[partial.screens[0]]), "first"),
+            _agent_result(plan_patch(partial, screens=[complete.screens[1]]), "last"),
+        ]
+        usage = []
+        checked = []
+        with patch(
+            "core.v1.services.prototype.draft_cache.review_artifact",
+            side_effect=[
+                QualityReviewError(self.failure),
+                _agent_result(self.passed, "review"),
+            ],
+        ) as review:
+            output = await reviewed_draft(
+                provider,
+                request,
+                checked.append,
+                "inventory",
+                usage,
+                None,
+                MemoryArtifactStorage(),
+                required_coverage_ids=self.ids,
+                prototype_scope="case",
+            )
+        self.assertEqual(checked, [plan, partial, complete])
+        self.assertEqual(output, complete)
+        self.assertEqual(review.await_count, 2)
+        self.assertEqual(review.await_args.args[2], complete)
+        self.assertEqual(review.await_args.kwargs["required_coverage_ids"], self.ids)
+        followup = provider.generate.await_args.args[0].messages[-1].text
+        self.assertIn(second.correction, followup)
+        self.assertNotIn(first.correction, followup)
+        reminder = review.await_args.args[1].messages[-1].text
+        self.assertIn(first.correction, reminder)
+        self.assertIn(second.correction, reminder)
+
+    def test_only_explicit_unchanged_control_findings_get_a_followup(self):
+        plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
+        edited = plan.model_copy(deep=True)
+        edited.screens[1].title = "Confirm"
+        finding = self.failure.findings[0]
+        finding.location = "SCR-001 (/screens/0/fields)"
+        self.assertEqual(omitted_screen_fixes(plan, edited, self.failure), [finding])
+        edited.screens[0].title = "New description"
+        finding.location = "candidate-for-review.json#/screens/0/fields"
+        self.assertEqual(omitted_screen_fixes(plan, edited, self.failure), [finding])
+        edited.screens[0].fields = []
+        self.assertFalse(omitted_screen_fixes(plan, edited, self.failure))
+        edited.screens[0] = plan.screens[0].model_copy(deep=True)
+        finding.location = "SCR-001 (/screens/0/fields)"
+        self.assertFalse(omitted_screen_fixes(plan, plan, self.failure))
+        for field, value in (
+            ("location", "/screens/0/title"),
+            ("location", "SCR-002 (/screens/0/fields)"),
+            ("location", "/screens/0/fields and /screens/1/interactions"),
+            ("item_key", "REQ-002"),
+            ("severity", "minor"),
+            ("confidence", "medium"),
+            ("repair_source_ids", None),
+        ):
+            with self.subTest(field=field, value=value):
+                review = self.failure.model_copy(deep=True)
+                setattr(review.findings[0], field, value)
+                self.assertFalse(omitted_screen_fixes(plan, edited, review))
+        edited.screens.reverse()
+        self.assertFalse(omitted_screen_fixes(plan, edited, self.failure))
+
     async def test_local_plan_fix_reuses_only_unchanged_coverage(self):
         plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
         request = replace(
@@ -276,6 +439,19 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
                 request, plan, edited, [self.failure.model_dump_json()], self.ids
             )
 
+        finding = self.failure.findings[0]
+        finding.item_key = "SCR-001"
+        finding.location = "/screens/0/title and /screens/0/purpose"
+        self.assertEqual(scoped()[2], {"REQ-001"})
+        for location in (
+            "/screens/1/title",
+            "/screens/0/title and /screens/1/purpose",
+            "/screens/0/title and /journeys/0",
+        ):
+            finding.location = location
+            self.assertIsNone(scoped())
+        finding.item_key = "REQ-001"
+        finding.location = "/screens/0/title"
         edited.screens[0].roles.append("Reviewer")
         self.assertIsNone(scoped())
         edited.screens[0].roles.pop()
@@ -284,6 +460,62 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         self.failure.findings[0].repair_source_ids = []
         self.failure.coverage.pop()
         self.assertIsNone(scoped())
+
+    def test_plan_screen_summary_preserves_evidence_for_repair_only(self):
+        plan = PrototypePlan.model_validate_json(self.request.sources[1].content)
+        baseline, _, design = self.request.sources
+        mapping = source("data_mapping_feasibility", "Mappings")
+        request = replace(
+            self.request,
+            response_schema=PrototypePlan,
+            sources=(baseline, mapping, design),
+        )
+        finding = self.failure.findings[0]
+        finding.location = "/screens/0/fields"
+        finding.repair_source_ids = [str(mapping.artifact_id)]
+        summary = finding.model_copy(
+            update={
+                "item_key": None,
+                "evidence": "SCR-001",
+                "location": "/screens/0/title",
+                "repair_source_ids": None,
+                "issue": "Show the missing read-only fields",
+            }
+        )
+        self.failure.findings.append(summary)
+
+        def correction():
+            return _draft_repair(request, plan, [self.failure.model_dump_json()])
+
+        for owner in ("SCR-001", "REQ-001"):
+            finding.item_key = owner
+            patch = correction()
+            self.assertEqual(
+                [s.artifact_id for s in patch.sources],
+                [baseline.artifact_id, mapping.artifact_id],
+            )
+            self.assertIn(summary.issue, patch.messages[-1].text)
+            self.assertIn(finding.issue, patch.messages[-1].text)
+            # The review selector has no repair-only relaxation.
+            context, targets = _prototype_patch_scope(
+                request, [self.failure.model_dump_json()]
+            )
+            self.assertIs(context, request)
+            self.assertFalse(targets)
+        for item, field, value in (
+            (finding, "item_key", "SCR-002"),
+            (finding, "location", "/screens/0/fields and /screens/1/fields"),
+            (finding, "confidence", "medium"),
+            (finding, "repair_source_ids", []),
+            (finding, "repair_source_ids", ["unknown"]),
+            (summary, "evidence", "SCR-002"),
+            (summary, "location", "/screens/1/title"),
+            (summary, "location", "/screens/0/fields"),
+        ):
+            previous = getattr(item, field)
+            setattr(item, field, value)
+            self.assertEqual(correction().sources, request.sources)
+            setattr(item, field, previous)
 
     def test_added_browser_check_keeps_all_obligations_and_skips_unrelated_design(self):
         base = PrototypePlan.model_validate_json(self.request.sources[1].content)
@@ -324,6 +556,16 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
             ["requirement_baseline", "test_case_baseline"],
         )
         self.assertEqual(context.sources[-1].content, steps)
+        plan.screens[0].title = "Updated title"
+        mixed, candidate, owners, focus = scope()
+        self.assertEqual(owners, self.ids)
+        self.assertIs(candidate, plan)
+        self.assertEqual(mixed.sources, context.sources)
+        self.assertIn("/screens/0", focus)
+        self.assertIn("/browser_checks/1", focus)
+        plan.screens[0].roles.append("Additional reviewer")
+        self.assertIsNone(scope())
+        plan.screens[0].roles.pop()
         self.failure.findings[0].repair_source_ids = [str(cases.artifact_id)]
         self.assertIn(cases, scope()[0].sources)
         plan.browser_checks.clear()
@@ -356,6 +598,7 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
 
     async def run_review(self, responses, attempts=2):
         provider = AsyncMock()
+        self.provider = provider
         provider.generate.side_effect = [
             _agent_result(self.failure, "a"),
             self.patch,
@@ -460,7 +703,24 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
             [entry["candidate"]["html"] for entry in reviewed], [self.updated.html]
         )
 
+    def test_layout_evidence_must_match_the_exact_report_before_trimming(self):
+        expected = layout_source('{"field_name":["SCR-001-390"]}')
+        self.failure.findings[0].repair_source_ids = [str(expected.artifact_id)]
+        notes = [self.failure.model_dump_json()]
+        for old in (None, '{"field_name":["SCR-002-390"]}'):
+            repair = _application_repair(self.request, self.app, notes, None, old)
+            kinds = {s.category for s in repair.sources}
+            self.assertIn("architecture_design", kinds)
+            self.assertNotIn("prototype_layout", kinds)
+        current = _application_repair(
+            self.request, self.app, notes, None, expected.content
+        )
+        self.assertIn(expected, current.sources)
+        self.assertNotIn("architecture_design", {s.category for s in current.sources})
+
     async def test_resume_after_full_review_checks_only_the_edited_screen(self):
+        hints = layout_source('{"field_name":["SCR-001-390"]}')
+        self.failure.findings[0].repair_source_ids = [str(hints.artifact_id)]
         storage = MemoryArtifactStorage()
         checked = []
         provider = AsyncMock()
@@ -485,13 +745,18 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
                 review_messages=(),
                 prototype_scope="system",
                 required_coverage_ids=self.ids,
-                review_sources=lambda: (self.report(checked[-1]),),
+                review_sources=lambda: (self.report(checked[-1]), hints),
             )
 
         with self.assertRaises(QualityReviewError):
             await resume()
         self.assertEqual(await resume(), self.updated)
         self.assertEqual(checked, [self.app, self.updated])
+        correction = provider.generate.await_args_list[1].args[0]
+        self.assertIn(hints, correction.sources)
+        self.assertNotIn(
+            "architecture_design", {s.category for s in correction.sources}
+        )
         followup = provider.generate.await_args.args[0]
         self.assertNotIn("Confirmation", followup.sources[-1].content)
         self.assertNotIn("architecture_design", {s.category for s in followup.sources})
@@ -531,6 +796,107 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             json.loads(calls[-1].sources[-1].content)["html"], self.updated.html
         )
+
+    def shared_script_edit(self, *, open_decision=True):
+        baseline, inventory, diagram = self.request.sources
+        plan = PrototypePlan.model_validate_json(inventory.content)
+        plan.screens[0].roles.append("Reviewer")
+        if open_decision:
+            plan.open_decisions = ["Who may view drafts?"]
+        self.request = replace(
+            self.request,
+            sources=(
+                baseline,
+                replace(inventory, content=plan.model_dump_json()),
+                replace(diagram, content="Architecture detail\n" * 10_000),
+                source("context_package", "Draft access is still undecided."),
+            ),
+        )
+        self.patch = html_patch(
+            self.app, "textContent=state;", "textContent=String(state);"
+        )
+        self.updated = apply_revision(self.app, self.patch.output)
+        self.failure.decision_checks = [
+            DecisionCheck(
+                pending_decision="Who may view drafts?",
+                candidate_assertion="Draft",
+                candidate_location="/html",
+                status="consistent",
+                explanation="No assumption about permissions.",
+            )
+        ]
+        uncertain = self.failure.model_copy(deep=True)
+        uncertain.findings[0].issue = "Shared handler lost a draft."
+        uncertain.findings[0].repair_source_ids = None
+        return uncertain
+
+    async def test_shared_rejection_with_complete_evidence_costs_one_review(self):
+        uncertain = self.shared_script_edit()
+        with self.assertRaises(QualityReviewError) as caught:
+            await self.run_review([uncertain])
+        self.assertIn("Shared handler lost a draft.", caught.exception.detail)
+        full, _, followup = [
+            call.args[0] for call in self.provider.generate.await_args_list
+        ]
+        self.assertIn("Review all screens", followup.system_instruction)
+        self.assertIn("previous_decisions_to_recheck", str(followup.messages))
+        self.assertIn("old_text", str(followup.messages))
+        self.assertEqual(followup.thinking_level, full.thinking_level)
+        self.assertEqual(followup.sources[:4], self.request.sources)
+        self.assertEqual(followup.sources[4].content, self.report(self.updated).content)
+        self.assertEqual(
+            json.loads(followup.sources[-1].content)["html"], self.updated.html
+        )
+        self.assertEqual(self.checked, [self.app, self.updated])
+        self.assertEqual(len(self.usage), 3)
+
+    async def test_shared_review_with_partial_sources_still_gets_full_review(self):
+        uncertain = self.shared_script_edit(open_decision=False)
+        passed = uncertain.model_copy(update={"findings": []})
+        calls = await self.run_review([uncertain, passed])
+        self.assertEqual(len(calls), 4)
+        self.assertNotIn("architecture_design", {s.category for s in calls[2].sources})
+        self.assertIn("architecture_design", {s.category for s in calls[3].sources})
+
+    async def test_shared_correction_preserves_each_mapping_and_its_citations(self):
+        uncertain = self.shared_script_edit()
+        citation = f"{uuid4()} / Workbook / Approved input column"
+        rows = [
+            [f"MAP-{i:03}", f"column_{i}", [citation, f"Section {i}"]]
+            for i in range(1, 201)
+        ]
+        table = dict(
+            columns=["mapping_id", "source_field", "source_references"], rows=rows
+        )
+        packed = {"format": "Read rows by column.", "evidence": {"mappings": table}}
+        mapping = source(
+            "data_mapping_feasibility", json.dumps(packed, separators=(",", ":"))
+        )
+        self.request = replace(self.request, sources=(*self.request.sources, mapping))
+        self.failure.findings[0].repair_source_ids = [str(mapping.artifact_id)]
+        full, edit, followup = await self.run_review(
+            [uncertain.model_copy(update={"findings": []})]
+        )
+        self.assertIn(mapping, full.sources)
+        for request in (edit, followup):
+            projected = next(
+                s for s in request.sources if s.artifact_id == mapping.artifact_id
+            )
+            self.assertLess(len(projected.content), len(mapping.content))
+            data = json.loads(projected.content)
+            self.assertEqual(projected.content.count(citation), 1)
+            changed = data["evidence"]["mappings"]
+            for row in changed["rows"]:
+                row[2] = [data["citation_key"].get(ref, ref) for ref in row[2]]
+            self.assertEqual(changed, table)
+        self.assertEqual(json.loads(mapping.content), packed)
+
+    async def test_shared_review_cannot_lose_a_decision_even_on_fallback(self):
+        uncertain = self.shared_script_edit()
+        omitted = uncertain.model_copy(update={"decision_checks": [], "findings": []})
+        with self.assertRaises(InvalidReviewResponseError):
+            await self.run_review([omitted, omitted])
+        self.assertEqual(self.provider.generate.await_count, 4)
 
     async def test_second_correction_keeps_valid_proof_and_targets_recurring_issue(
         self,
@@ -579,6 +945,69 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(request.thinking_level, "medium")
         self.assertIn("Contact title still ambiguous", str(repair.messages))
         self.assertIn("Previous edit", str(repair.messages))
+
+    async def test_incomplete_body_resumes_at_exact_character_with_original_rules(self):
+        from core.v1.services.prototype.application_revision import (
+            InvalidApplicationRevisionError,
+            PrototypeContinuation,
+            apply_continuation,
+        )
+        from core.v1.services.prototype.draft_cache import _apply_draft_response
+
+        prefix = (
+            "<!DOCTYPE html><html><head><title>"
+            + "Demo " * 15
+            + "</title></head><body><header class="
+        )
+        base = PrototypeApplication(html=prefix)
+        rules = source("business_rules", "Authorization must be current")
+        request = replace(self.request, sources=(*self.request.sources, rules))
+        hint = ["The HTML document is incomplete. Finish the document."]
+        repair = _application_repair(request, base, hint, None)
+        digest = hashlib.sha256(prefix.encode()).hexdigest()
+        self.assertIs(repair.response_schema, PrototypeContinuation)
+        self.assertEqual(repair.revision_binding, ("html_sha256", digest))
+        self.assertIn(rules, repair.sources)
+        self.assertTrue(repair.messages[-1].text.endswith(prefix))
+        tail = '"bar">Queue</header></body></html>'
+        response = PrototypeContinuation(html_sha256=digest, suffix=tail)
+        result = await _apply_draft_response(
+            AsyncMock(), repair, _agent_result(response, "suffix"), base, hint, []
+        )
+        self.assertEqual(result.html, prefix + tail)
+        for invalid in (
+            {"html_sha256": "f" * 64},
+            {"suffix": "<body>" + tail},
+            {"suffix": prefix + tail},
+            {"suffix": tail + "</html>"},
+            {"suffix": tail[:-1]},
+        ):
+            with self.assertRaises(InvalidApplicationRevisionError):
+                apply_continuation(base, response.model_copy(update=invalid))
+        self.assertNotEqual(
+            _application_repair(request, result, hint, None).response_schema,
+            PrototypeContinuation,
+        )
+
+    def test_screen_finding_rechecks_only_proven_local_owners(self):
+        finding = self.failure.findings[0]
+        finding.item_key = "SCR-001"
+        finding.location = "SCR-001 · label"
+        result = self.scope(self.patch)
+        self.assertIsNotNone(result)
+        _, excerpt, targets, _ = result
+        self.assertEqual(targets, {"REQ-001"})
+        self.assertNotIn("Confirmation", excerpt.html)
+        self.assertIsNone(self.scope(self.patch, stale=True))
+        for key in ("SCR-002", "SCR-999", "invalid"):
+            finding.item_key = key
+            self.assertIsNone(self.scope(self.patch))
+        finding.item_key = "SCR-001"
+        finding.location = "SCR-001 and SCR-002"
+        self.assertIsNone(self.scope(self.patch))
+        finding.location = "SCR-001"
+        finding.repair_source_ids = None
+        self.assertIsNone(self.scope(self.patch))
 
     async def test_patch_regression_blocks_success(self):
         issue = self.failure.model_copy(deep=True)
@@ -829,6 +1258,19 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("REQ-002", request.sources[0].content)
         self.assertTrue(excerpt.html.startswith("<script>"))
         self.assertIn("textContent=String(state);", excerpt.html)
+
+    def test_unchanged_helper_keeps_one_review_with_all_scripts_and_roles(self):
+        self.app.html = self.app.html.replace(
+            "<script>", "<script>let ready=true;</script><script>", 1
+        )
+        patch = html_patch(self.app, "textContent=state;", "textContent=String(state);")
+        _, excerpt, ids, _ = self.scope(patch)
+        self.assertEqual(ids, self.ids)
+        self.assertEqual(excerpt.html, apply_revision(self.app, patch.output).html)
+        patch.output.edits.extend(
+            html_patch(self.app, "let ready=true;", "let ready=false;").output.edits
+        )
+        self.assertIsNone(self.scope(patch))
 
     def test_multi_role_script_patch_rechecks_all_roles_and_keeps_the_html(self):
         rules, inventory, diagram = self.request.sources

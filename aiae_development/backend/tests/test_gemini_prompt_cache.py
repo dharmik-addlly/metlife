@@ -249,6 +249,76 @@ class GeminiPromptCacheTests(unittest.IsolatedAsyncioTestCase):
                     await cache.get(client, other, render), ("cache/owned", 2)
                 )
 
+    async def test_parallel_prefixes_probe_an_unknown_model_once_without_waiting(self):
+        api = caches()
+        cache = GeminiPromptCache()
+        client = SimpleNamespace(aio=SimpleNamespace(caches=api))
+        render = GeminiAIProvider._source_content
+        request = fixtures.GeminiProviderTests.request()
+        requests = [replace(request, prompt_version=str(n)) for n in range(4)]
+        for item in requests:
+            await cache.get(client, item, render)
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def unsupported(**kwargs):
+            started.set()
+            await release.wait()
+            raise errors.ClientError(
+                400,
+                {
+                    "error": {
+                        "message": "Model does not support explicit context caching."
+                    }
+                },
+            )
+
+        api.create.side_effect = unsupported
+        first = asyncio.create_task(cache.get(client, requests[0], render))
+        try:
+            async with asyncio.timeout(2):
+                await started.wait()
+                results = await asyncio.gather(
+                    *(cache.get(client, item, render) for item in requests[1:])
+                )
+                self.assertEqual(results, [(None, 2)] * 3)
+        finally:
+            release.set()
+            await first
+        self.assertEqual(await cache.get(client, requests[2], render), (None, 0))
+        self.assertEqual(api.create.await_count, 1)
+
+    async def test_cancelled_probe_does_not_block_a_new_cache_or_other_models(self):
+        api = caches()
+        cache = GeminiPromptCache()
+        client = SimpleNamespace(aio=SimpleNamespace(caches=api))
+        render = GeminiAIProvider._source_content
+        request = fixtures.GeminiProviderTests.request()
+        entered = asyncio.Event()
+
+        async def probe(*, model, **kwargs):
+            if model == request.model:
+                entered.set()
+                await asyncio.Event().wait()
+            return SimpleNamespace(name="cache/other")
+
+        api.create.side_effect = probe
+        await cache.get(client, request, render)
+        pending = asyncio.create_task(cache.get(client, request, render))
+        try:
+            async with asyncio.timeout(2):
+                await entered.wait()
+                other = replace(request, model="another-model")
+                await cache.get(client, other, render)
+                self.assertEqual(
+                    await cache.get(client, other, render), ("cache/other", 2)
+                )
+        finally:
+            pending.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await pending
+        api.create.side_effect = None
+        self.assertEqual(await cache.get(client, request, render), ("cache/owned", 2))
+
     async def test_model_rejection_expires_and_stays_in_worker_scope(self):
         handles = OrderedDict()
         client = SimpleNamespace(aio=SimpleNamespace(caches=caches()))

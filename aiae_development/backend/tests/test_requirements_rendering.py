@@ -15,18 +15,50 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseOutput,
 )
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
+from core.v1.services.requirements.approved_revision import (
+    RequirementAddition,
+    _check_addition,
+)
 from core.v1.services.requirements.baseline_contract import (
     require_acyclic_story_dependencies,
     require_business_views,
     scenario_heading_ids,
 )
+from core.v1.services.requirements.editing import RequirementEdit, _render_edit
 from core.v1.services.requirements.rendering import RequirementsRenderer
+from core.v1.services.requirements.story_revision import _story
 from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ProviderUnavailableError
 
 
 class RequirementsRenderingTests(unittest.TestCase):
     """Verify complete requirement-to-test traceability."""
+
+    def test_covered_addition_requires_exact_specified_proof_and_no_new_story(self):
+        baseline = self._requirement_baseline()
+        story = baseline.requirements[0]
+        text = RequirementsRenderer.requirements(baseline, self._evidence()).markdown
+        proof = dict(
+            requirement_id=story.requirement_id,
+            evidence=story.acceptance_scenarios[0].then,
+        )
+        _check_addition(RequirementAddition(requirement=None, covered_by=[proof]), text)
+        _check_addition(RequirementAddition(requirement=story, covered_by=[]), text)
+        for candidate, proofs in (
+            (None, []),
+            (story, [proof]),
+            (None, [proof, proof]),
+            (None, [dict(proof, requirement_id="REQ-999")]),
+            (None, [dict(proof, evidence="invented")]),
+            (None, [dict(proof, evidence=story.implementation_details[0].detail)]),
+        ):
+            with (
+                self.subTest(proofs=proofs),
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                _check_addition(
+                    RequirementAddition(requirement=candidate, covered_by=proofs), text
+                )
 
     def test_story_dependencies_identify_cycles_and_preserve_external_names(self):
         story = self._requirement_baseline().requirements[0]
@@ -126,6 +158,25 @@ class RequirementsRenderingTests(unittest.TestCase):
         self.assertIn("Identity Security (decision required)", rendered.markdown)
         for category in ("Positive", "Negative", "Boundary", "Edge"):
             self.assertIn(f"· {category} ·", rendered.markdown)
+
+    def test_priority_advice_survives_revisions_until_the_owner_changes_rank(self):
+        output = self._requirement_baseline()
+        item = output.requirements[0]
+        reason = "Sign-in is essential for all restricted work."
+        item.priority_recommendation = reason
+        evidence = self._evidence()
+        rendered = RequirementsRenderer.requirements(output, evidence)
+        block = rendered.markdown.split("\n## ")[1]
+        restored = _story(block, str(evidence.artifact_id))
+        self.assertEqual(restored.priority_recommendation, reason)
+        for rank in ("must", "should"):
+            edit = RequirementEdit(
+                title="Sign in", priority=rank, description=item.description
+            )
+            edited = _render_edit(
+                rendered.markdown, rendered.work_items, rendered.work_items[0], edit
+            )
+            self.assertEqual(reason in edited.markdown, rank == "must")
 
     def test_scenario_inventory_uses_headings_owned_by_the_approved_story(self):
         criteria = "\n".join(

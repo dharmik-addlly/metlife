@@ -13,9 +13,18 @@ from core.v1.services.agents.runtime.quality_review import (
     ReviewFinding,
 )
 from core.v1.services.conversation.review_reply import REVIEW_BATCH
+from core.v1.services.lifecycle.deliverable import WorkItemDraft
+from core.v1.services.requirements.answer_batch import (
+    AnswerPlan,
+    AnswerReview,
+    _close_questions,
+    _proofs,
+    _targets,
+    revise_answers,
+    submitted_answers,
+)
 from core.v1.services.requirements.revision_questions import (
     chat_change_id,
-    close_answered_questions,
     linked_answer,
 )
 from core.v1.services.requirements.story_generation import (
@@ -28,6 +37,7 @@ from core.v1.services.requirements.story_review import review_story_patch
 from core.v1.services.requirements.story_scope import compact_sources
 from model.database.v1 import Artifact, ArtifactChangeRequest
 from tests.agent_stream_results import _agent_result, requirements_result
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 def proof(key, path, text):
@@ -53,6 +63,8 @@ class PatchReviewTests(unittest.IsolatedAsyncioTestCase):
         self.before = StoryPlan(
             stories=[
                 PlannedStory(
+                    priority="must",
+                    priority_recommendation="Enables the main workflow.",
                     requirement_id=f"REQ-{i:03}",
                     title=f"Story {i}",
                     outcome=f"BR-{i} Apply limit",
@@ -183,9 +195,88 @@ class PatchReviewTests(unittest.IsolatedAsyncioTestCase):
             proof("REQ-002", path, "Check before midnight."),
         )
         self.assertIsNotNone(await self.check())
+        self.error.review.findings[0].location = "REQ-002.description"
+        for baseline in (self.before, self.after):
+            for row in baseline.requirements:
+                row.description += " See BR-10."
+        self.provider.generate.return_value = verdict(
+            proof("FIX-1", path, "Check before midnight."),
+            *[
+                proof(
+                    row.requirement_id, f"/requirements/{i}/description", "See BR-10."
+                )
+                for i, row in enumerate(self.after.requirements)
+            ],
+        )
+        self.assertIsNotNone(await self.check())
+        self.error.review.findings[0].location = "REQ-002/acceptance_scenarios/0/then"
+        self.error.review.findings.append(
+            self.error.review.findings[0].model_copy(
+                update={"severity": "minor", "location": "requirements[*]/exclusions"}
+            )
+        )
+        self.assertIsNotNone(await self.check())
+        self.error.review.findings[
+            0
+        ].location = "REQ-002/acceptance_scenarios/0/unknown"
+        self.assertIsNone(await self.check())
+        self.error.review.findings.pop()
+        self.error.review.findings[0].location = "REQ-002.implementation_details[999]"
+        self.assertIsNone(await self.check())
+        self.error.review.findings[0].location = path
         self.after.requirements[1].dependencies = ["REQ-003"]
         self.assertIsNone(await self.check())
-        self.assertEqual(self.provider.generate.await_count, 1)
+        self.assertEqual(self.provider.generate.await_count, 3)
+
+    async def test_appended_boundary_needs_its_own_current_outcome_proof(self):
+        from core.v1.services.agents.runtime.quality_review import (
+            requirement_references,
+        )
+
+        self.before = requirements_result(uuid4()).output
+        first = self.before.requirements[0]
+        for i in (2, 3):
+            row = first.model_copy(deep=True)
+            row.requirement_id = f"REQ-{i:03}"
+            for item in row.acceptance_scenarios:
+                item.scenario_id = item.scenario_id.replace(
+                    "REQ-001", row.requirement_id
+                )
+            self.before.requirements.append(row)
+        self.after = self.before.model_copy(deep=True)
+        scenarios = self.after.requirements[1].acceptance_scenarios
+        root = "/requirements/1"
+        path = f"{root}/acceptance_scenarios/{len(scenarios)}/then"
+        description = root + "/description"
+        ref = next(
+            k
+            for k, v in requirement_references(self.before).items()
+            if v == description
+        )
+        finding = self.error.review.findings[0]
+        finding.location = f"ref:{ref} ({description}); {root}/acceptance_scenarios"
+        boundary = scenarios[0].model_copy(
+            update=dict(
+                scenario_type="boundary",
+                scenario_id="REQ-002-SC-99",
+                coverage_status="specified",
+                then="The deadline excludes completed work.",
+            )
+        )
+        scenarios.append(boundary)
+        fixed = proof("FIX-1", path, boundary.then)
+        owner = proof("REQ-002", path, boundary.then)
+        self.provider.generate.return_value = verdict(fixed, owner)
+        self.assertIsNone(await self.check())
+        self.provider.generate.return_value = verdict(
+            fixed, owner, proof(boundary.scenario_id, path, boundary.then)
+        )
+        self.assertIsNotNone(await self.check())
+        finding.location = finding.location.replace("ref:R", "ref:R0")
+        self.assertIsNone(await self.check())
+        finding.location = description
+        boundary.coverage_status = "decision_required"
+        self.assertIsNone(await self.check())
 
     def test_large_context_preserves_source_register_and_original(self):
         ref = f"[brief.docx | {uuid4()}]"
@@ -231,40 +322,236 @@ class AnswerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await linked_answer(session, artifact, change))
 
     def test_remove_exact_answer_only(self):
-        result = close_answered_questions(self.markdown, 1, self.answer, self.story)
+        answers = submitted_answers(self.answer, 1, uuid4(), self.markdown)
+        result = _close_questions(self.markdown, answers)
         self.assertEqual(result, self.markdown.replace("- Which scope?\n", ""))
         single = self.markdown.replace("- REQ-002 Which owner?\n", "")
         self.assertIn(
             "- None recorded\n\n## Evidence Source",
-            close_answered_questions(single, 1, self.answer, self.story),
+            _close_questions(single, answers),
         )
 
     def test_stale_or_unresolved_question_stays_open(self):
         for answer in (
-            None,
+            "",
             self.answer.replace("version 1", "version 2"),
             self.answer.replace("Pilot only", "unknown"),
             self.answer.replace("Which scope?", "Which day?"),
         ):
-            self.assertEqual(
-                close_answered_questions(self.markdown, 1, answer, self.story),
-                self.markdown,
-            )
-        self.story.acceptance_scenarios[0].coverage_status = "decision_required"
-        self.assertEqual(
-            close_answered_questions(self.markdown, 1, self.answer, self.story),
-            self.markdown,
+            with self.subTest(answer=answer), self.assertRaises(ConflictError):
+                submitted_answers(answer, 1, uuid4(), self.markdown)
+        answers = submitted_answers(self.answer, 1, uuid4(), self.markdown)
+        key = self.story.requirement_id
+        scenario = self.story.acceptance_scenarios[0]
+        scenario.then = "Contact is limited to the pilot."
+        review = AnswerReview(
+            checks=[
+                dict(
+                    answer_id=answers[0].id,
+                    requirement_id=key,
+                    verdict="verified",
+                    evidence=scenario.then,
+                    issue="",
+                )
+            ]
         )
+        self.assertFalse(_proofs(review, {key: answers}, {key: self.story}))
+        scenario.coverage_status = "decision_required"
+        self.assertIn(key, _proofs(review, {key: answers}, {key: self.story}))
 
-    def test_batch_cannot_close_other_stories(self):
-        markdown = self.markdown.replace("Which scope?", "REQ-001 Which scope?")
+    def test_every_answer_and_owner_needs_its_own_verified_proof(self):
+        batch = REVIEW_BATCH + json.dumps(
+            [
+                self.answer,
+                self.answer.replace("Which scope?", "REQ-002 Which owner?"),
+            ]
+        )
+        artifact = uuid4()
+        answers = submitted_answers(batch, 1, artifact, self.markdown)
+        self.assertEqual(answers, submitted_answers(batch, 1, artifact, self.markdown))
+        with self.assertRaises(ConflictError):
+            submitted_answers(batch, 2, artifact, self.markdown)
+        owners = {"REQ-001": "one", "REQ-002": "two"}
+        plan = AnswerPlan(
+            targets=[
+                dict(answer_id=answers[0].id, requirement_ids=list(owners)),
+                dict(answer_id=answers[1].id, requirement_ids=["REQ-002"]),
+            ]
+        )
+        assigned = _targets(plan, answers, owners)
+        self.assertEqual(assigned["REQ-002"], answers)
+        with self.assertRaises(ProviderUnavailableError):
+            _targets(AnswerPlan(targets=plan.targets[:1]), answers, owners)
+        evidence = self.story.implementation_details[0].detail
+        checks = [
+            dict(
+                answer_id=answer.id,
+                requirement_id=key,
+                verdict="verified",
+                evidence=evidence,
+                issue="",
+            )
+            for key, items in assigned.items()
+            for answer in items
+        ]
+        stories = {
+            key: self.story.model_copy(update={"requirement_id": key}) for key in owners
+        }
+        with self.assertRaises(ProviderUnavailableError):
+            _proofs(AnswerReview(checks=checks[:-1]), assigned, stories)
+        checks[-1]["evidence"] = "absent rule"
+        failures = _proofs(AnswerReview(checks=checks), assigned, stories)
+        self.assertEqual(list(failures), ["REQ-002"])
+
+    async def test_answer_review_can_route_a_missed_scenario_and_recheck_its_owner(
+        self,
+    ):
+        batch = REVIEW_BATCH + json.dumps(
+            [self.answer, self.answer.replace("Which scope?", "REQ-002 Which owner?")]
+        )
+        answers = submitted_answers(batch, 1, uuid4(), self.markdown)
+        a, b = (answer.id for answer in answers)
+        keys = ["REQ-001", "REQ-002"]
+        drafts = {
+            key: WorkItemDraft("story", key, key, "Refunds", rule, ())
+            for key, rule in zip(
+                keys, ("Approve refunds", "Reject refunds"), strict=True
+            )
+        }
+        existing = (
+            "".join(f"## {key} · Refunds\n\nSaved\n\n" for key in keys) + self.markdown
+        )
+        plan = AnswerPlan(
+            targets=[
+                dict(answer_id=a, requirement_ids=keys[:1]),
+                dict(answer_id=b, requirement_ids=keys[1:]),
+            ]
+        )
+        rule = self.story.implementation_details[0].detail
+        first = dict(
+            answer_id=a,
+            requirement_id=keys[0],
+            verdict="verified",
+            evidence=rule,
+            issue="",
+        )
+        other = dict(first, answer_id=b, requirement_id=keys[1])
+        missed = dict(
+            first,
+            requirement_id=keys[1],
+            verdict="failed",
+            evidence="Reject refunds",
+            issue="Apply rejection scope",
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(plan, "route"),
+            _agent_result(AnswerReview(checks=[first, other, missed]), "review"),
+            _agent_result(
+                AnswerReview(checks=[other, dict(first, requirement_id=keys[1])]),
+                "verify",
+            ),
+        ]
+        writes = []
+
+        async def write(key, text, brief):
+            writes.append((key, text, brief))
+            story = self.story.model_copy(update={"requirement_id": key}, deep=True)
+            story.acceptance_scenarios[0].then = drafts[key].acceptance_criteria
+            return (
+                text.replace("Saved", "Updated"),
+                drafts[key],
+                _agent_result(story, key),
+            )
+
+        rendered, _ = await revise_answers(
+            provider, AsyncMock(), existing, tuple(drafts.values()), answers, write
+        )
+        route, _, recheck = [
+            json.loads(call.args[0].messages[0].text)
+            for call in provider.generate.await_args_list
+        ]
+        self.assertEqual(
+            route["stories"][keys[1]]["acceptance_criteria"], "Reject refunds"
+        )
+        self.assertEqual(recheck["assignments"], {keys[1]: [b, a]})
+        self.assertEqual(len(writes), 3)
+        self.assertEqual(writes[-1][0], keys[1])
+        self.assertIn("Updated", writes[-1][1])
+        self.assertIn("Apply rejection scope", writes[-1][2])
+        self.assertIn("- None recorded", rendered.markdown)
+
+        # Both answers initially target only the first story. On the last pass,
+        # the reviewer finds another owner for the previously verified answer.
+        plan.targets[1].requirement_ids = keys[:1]
+        provider.generate.side_effect = [
+            _agent_result(plan, "route"),
+            _agent_result(
+                AnswerReview(checks=[first, dict(first, answer_id=b), missed]), "review"
+            ),
+            _agent_result(
+                AnswerReview(
+                    checks=[dict(other, answer_id=a), dict(missed, answer_id=b)]
+                ),
+                "verify",
+            ),
+        ]
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            await revise_answers(
+                provider, AsyncMock(), existing, tuple(drafts.values()), answers, write
+            )
+        self.assertIn("Unverified decisions remain", failure.exception.detail)
+        self.assertEqual(provider.generate.await_count, 6)
+
+    def test_extra_checks_require_a_real_answer_and_quoted_missing_owner(self):
+        answers = submitted_answers(self.answer, 1, uuid4(), self.markdown)
+        key = self.story.requirement_id
+        proof = dict(
+            answer_id=answers[0].id,
+            requirement_id=key,
+            verdict="verified",
+            evidence=self.story.implementation_details[0].detail,
+            issue="",
+        )
+        missed = dict(
+            proof,
+            requirement_id="REQ-002",
+            verdict="failed",
+            evidence="Reject refunds",
+            issue="Apply scope",
+        )
+        inventory = {"REQ-002": {"acceptance_criteria": "Reject refunds"}}
+        for invalid in (
+            dict(missed, requirement_id="REQ-999"),
+            dict(missed, answer_id="invented"),
+            dict(missed, issue=""),
+            dict(missed, verdict="verified"),
+            dict(missed, evidence="invented"),
+            proof,
+        ):
+            with (
+                self.subTest(invalid=invalid),
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                _proofs(
+                    AnswerReview(checks=[proof, invalid]),
+                    {key: answers},
+                    {key: self.story},
+                    inventory,
+                )
+
+    def test_batch_preserves_another_story_with_the_same_question(self):
+        markdown = self.markdown.replace(
+            "Which scope?", "REQ-001 Which scope?\n- REQ-001 Which owner?"
+        )
         batch = REVIEW_BATCH + json.dumps(
             [
                 self.answer.replace("Which scope?", q)
-                for q in ("REQ-001 Which scope?", "REQ-002 Which owner?")
+                for q in ("REQ-001 Which scope?", "REQ-001 Which owner?")
             ]
         )
+        answers = submitted_answers(batch, 1, uuid4(), markdown)
         self.assertEqual(
-            close_answered_questions(markdown, 1, batch, self.story),
-            markdown.replace("- REQ-001 Which scope?\n", ""),
+            _close_questions(markdown, answers),
+            self.markdown.replace("- Which scope?\n", ""),
         )

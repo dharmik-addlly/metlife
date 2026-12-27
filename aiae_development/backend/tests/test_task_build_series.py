@@ -4,7 +4,7 @@ import asyncio
 import unittest
 from dataclasses import asdict, replace
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
@@ -23,6 +23,7 @@ from core.v1.services.build.schemas import (
 from core.v1.services.build.task_generation import (
     _active_executions,
     _can_retry_source_failure,
+    _first_review_repair,
     _reviewed_revision,
     _TaskArtifactCache,
     draft_task_series,
@@ -51,6 +52,112 @@ from utils.v1.errors import BuildChecksFailedError, ConflictError
 
 
 class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unassigned_revision_never_starts_a_task_or_integrated_build(self):
+        evidence = replace(
+            build_evidence(),
+            review_messages=(AIMessage("user", "Already resolved."),),
+        )
+        session = AsyncMock()
+        session.scalar.return_value = None
+        prefix = "core.v1.services.build.task_generation."
+        prior = SimpleNamespace(task_results=["TASK-001"], status="checks_failed")
+        with (
+            patch(prefix + "_load_task_history", return_value=(None, {}, [])),
+            patch(prefix + "previous_build", return_value=prior),
+            patch(prefix + "revision_selection", return_value=None),
+            patch(prefix + "ExecutionService.start_tasks") as start,
+            patch(prefix + "draft_build") as draft,
+            patch(prefix + "GitHubClient") as client,
+        ):
+            result = await draft_task_series(
+                session,
+                Mock(),
+                uuid4(),
+                uuid4(),
+                Mock(),
+                MemoryArtifactStorage(),
+                uuid4(),
+                evidence,
+                BuildConfig(_env_file=None, AIAE_BUILD_TASK_DELIVERY_REQUIRED=False),
+            )
+        self.assertIsNone(result)
+        self.assertEqual(prior.status, "checks_failed")
+        start.assert_not_awaited()
+        draft.assert_not_awaited()
+        client.assert_not_called()
+
+    async def test_no_revision_stays_open_without_check_or_approval_events(self):
+        from core.v1.services.agents.nodes.build import build_agent
+        from core.v1.services.agents.workflow.events import AgentEventFormatter
+        from core.v1.services.build import generation
+
+        evidence = build_evidence()
+        sid, cid = uuid4(), uuid4()
+        events = []
+        session = AsyncMock()
+        runtime = SimpleNamespace(
+            context=Mock(
+                session=session,
+                principal=SimpleNamespace(
+                    is_workspace_admin=True, workspace_id=uuid4()
+                ),
+                approved_plan_id=None,
+                storage=MemoryArtifactStorage(),
+            ),
+            stream_writer=events.append,
+        )
+        with (
+            patch.object(
+                generation,
+                "BuildConfig",
+                return_value=SimpleNamespace(
+                    AIAE_BUILD_ENABLED=True,
+                    AIAE_BUILD_TASK_EXECUTION_ENABLED=True,
+                ),
+            ),
+            patch.object(
+                generation.ArtifactEvidenceService, "load", return_value=evidence
+            ),
+            patch.object(generation, "build_decision_answers", return_value=()),
+            patch.object(generation, "prior_owner_replies", return_value=()),
+            patch.object(
+                generation.ExecutionService,
+                "start",
+                return_value=SimpleNamespace(id=uuid4()),
+            ),
+            patch.object(generation, "prepare_build", return_value=evidence),
+            patch.object(generation, "draft_task_series", return_value=None),
+            patch.object(generation.GeneratedArtifactService, "stage_json") as stage,
+            patch.object(generation.ArtifactPersistence, "persist") as persist,
+        ):
+            result = await build_agent(
+                {"system_id": str(sid), "conversation_id": str(cid)}, runtime
+            )
+        self.assertEqual(result, {"phase": "build_revision", "approval_ids": []})
+        self.assertEqual(events[-1]["step"], "no_applicable_revision")
+        self.assertIn("review remains open", events[-1]["message"])
+        self.assertEqual(
+            session.execute.await_args.args[0].compile().params["status"], "blocked"
+        )
+        self.assertEqual(
+            AgentEventFormatter._events_for_update(
+                "revise_build", {"build_agent": result}, sid, cid
+            ),
+            [],
+        )
+        result["build_artifact_id"] = str(uuid4())
+        self.assertEqual(
+            [
+                e.name
+                for e in AgentEventFormatter._events_for_update(
+                    "revise_build", {"build_agent": result}, sid, cid
+                )
+            ],
+            ["build_completed", "build_checks_failed"],
+        )
+        stage.assert_not_awaited()
+        persist.assert_not_awaited()
+
     async def test_stop_closes_only_unintegrated_execution_handles(self):
         session = object()
         pending, finished = object(), object()
@@ -165,7 +272,11 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         head = "a" * 40
         bound = SimpleNamespace(base_sha=head, repository_full_name="example/project")
         session = SimpleNamespace(
-            scalar=AsyncMock(return_value=bound), refresh=AsyncMock()
+            scalar=AsyncMock(return_value=bound),
+            refresh=AsyncMock(),
+            add_all=Mock(),
+            commit=AsyncMock(),
+            rollback=AsyncMock(),
         )
         records = {}
         artifacts = {}
@@ -329,7 +440,6 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             patch(path + "draft_build", side_effect=build),
             patch(path + "delivery_status", side_effect=status),
             patch(path + "deliver_build", side_effect=deliver),
-            patch(path + "ExecutionService.start", new_callable=AsyncMock),
             patch(path + "retire_workspace"),
         ):
             result = await draft_task_series(
@@ -838,7 +948,11 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             feedback_quote=new_note.review_messages[0].text,
         )
         session = SimpleNamespace(
-            scalar=AsyncMock(return_value=destination), refresh=AsyncMock()
+            scalar=AsyncMock(return_value=destination),
+            refresh=AsyncMock(),
+            add_all=Mock(),
+            commit=AsyncMock(),
+            rollback=AsyncMock(),
         )
         prefix = "core.v1.services.build.task_generation."
         with (
@@ -872,7 +986,6 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                     )
                 ),
             ),
-            patch(prefix + "ExecutionService.start", new_callable=AsyncMock),
             patch(
                 prefix + "draft_build",
                 AsyncMock(return_value=_agent_result(candidate, "draft")),
@@ -982,6 +1095,19 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
 
         first = failure()
         self.assertTrue(first.repair_key)
+        self.assertFalse(_first_review_repair(bundle, first))
+        bundle.checks.insert(0, check(passed=False))
+        self.assertTrue(_first_review_repair(bundle, first))
+        bundle.reviews.append(review)
+        self.assertFalse(_first_review_repair(bundle, failure()))
+        bundle.reviews.pop()
+        review.attempt += 1
+        self.assertFalse(_first_review_repair(bundle, failure()))
+        review.attempt -= 1
+        settings.AIAE_BUILD_REPAIRS = 0
+        self.assertFalse(_first_review_repair(bundle, failure()))
+        settings.AIAE_BUILD_REPAIRS = 2
+        bundle.checks.pop(0)
         self.assertEqual(first.task_id, "TASK-001")
         self.assertTrue(first.artifact_id)
         self.assertNotIn(first.artifact_id, first.message)
@@ -990,6 +1116,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failure().repair_key, first.repair_key)
         bundle.project.files[0].content += "\n# Unchecked source\n"
         self.assertIsNone(failure().repair_key)
+        self.assertFalse(_first_review_repair(bundle, failure()))
         measured.project_sha256 = files_hash(bundle.project.files)
         self.assertIsNone(failure().repair_key)
         measured.exit_code = 1
@@ -1068,7 +1195,11 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             repository_full_name="example/project",
         )
         session = SimpleNamespace(
-            scalar=AsyncMock(return_value=bound), refresh=AsyncMock()
+            scalar=AsyncMock(return_value=bound),
+            refresh=AsyncMock(),
+            add_all=Mock(),
+            commit=AsyncMock(),
+            rollback=AsyncMock(),
         )
         settings = BuildConfig(_env_file=None, AIAE_BUILD_TASK_DELIVERY_REQUIRED=True)
         history = {}
@@ -1237,7 +1368,6 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                 side_effect=read,
             ),
             patch(path + "deliver_build", side_effect=deliver),
-            patch(path + "ExecutionService.start", new_callable=AsyncMock),
             patch(
                 "core.v1.services.github.task_delivery.TaskBuildReader.bundle",
                 side_effect=read,

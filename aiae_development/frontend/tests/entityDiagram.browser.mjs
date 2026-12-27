@@ -120,6 +120,9 @@ test("Complete ER model stays stable on hover and expands fields inline", async 
       assert.deepEqual(await lead.boundingBox(), leadPosition);
       const expandedField = diagram.getByText("value_4", { exact: true });
       await expandedField.waitFor();
+      // A deferred fit can move the node after the first click frame.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.deepEqual(await lead.boundingBox(), leadPosition);
       if (width !== 390) {
         await expandedField.hover();
         await tooltip.waitFor();
@@ -138,12 +141,36 @@ test("Complete ER model stays stable on hover and expands fields inline", async 
         await tooltip.waitFor();
         assert.equal(await tooltip.evaluate((el) => getComputedStyle(el).fontSize), "14px");
         await page.mouse.move(1, 1);
+        await diagram.getByRole("button", { name: "Show full table Receipt" }).click();
+        await expandedField.waitFor();
+        await expandedField.hover();
+        await tooltip.waitFor();
+        assert.equal(await diagram.locator(".diagram-zoom").innerText(), "83%");
       }
       await diagram.getByRole("tab", { name: "Workflow recovery" }).click();
       await diagram.getByText("Reuse the same lead.").waitFor();
       assert.deepEqual(errors, []);
       await page.close();
     }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("a small ER model still fits an expanded table taller than the viewport", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const fields = Array.from({ length: 36 }, (_, i) => ({ ...id, primary_key: false, name: "row_" + i }));
+    await serveDiagram(page, { ...model, entities: [model.entities[0], { ...model.entities[1], fields }] });
+    await page.goto(origin + base + "/data/model");
+    await page.getByRole("button", { name: "Show full table Receipt" }).click();
+    await page.getByText("row_35", { exact: true }).waitFor();
+    await page.waitForFunction(() => {
+      const bounds = document.querySelector(".react-flow").getBoundingClientRect();
+      const box = document.querySelector('.react-flow__node[data-id="ENT-002"]').getBoundingClientRect();
+      return box.top >= bounds.top && box.bottom <= bounds.bottom;
+    }, null, { timeout: 5000 });
   } finally {
     await browser.close();
   }

@@ -6,6 +6,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from config.v1.build_config import BuildConfig
+from core.v1.services.build.drafting import _task_instruction
 from core.v1.services.build.parallel_tasks import IndependentTasks, merge_project
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.planning.schemas import PlanningBundle
@@ -15,6 +16,34 @@ from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
+    def test_common_prerequisite_prepares_for_a_real_split_only(self):
+        row = next(
+            i
+            for i in build_evidence().additional
+            if i.source.category == "implementation_plan"
+        )
+        plan = PlanningBundle.model_validate_json(row.source.content)
+        root = plan.plan.tasks[0]
+        scope = TaskBuildScope(root, ())
+        metadata = SimpleNamespace(
+            mode="implementation", completed_task_ids=[], task_id=root.task_id
+        )
+        left = root.model_copy(
+            update={"task_id": "TASK-002", "depends_on": [root.task_id]}
+        )
+        right = left.model_copy(update={"task_id": "TASK-003"})
+        plan.plan.tasks = [root, left, right]
+        hint = "Multiple tasks can become ready"
+        self.assertIn(hint, _task_instruction(scope, metadata, plan))
+        right.depends_on.append(left.task_id)
+        self.assertNotIn(hint, _task_instruction(scope, metadata, plan))
+        right.depends_on = [root.task_id]
+        right.blockers = ["Missing input"]
+        self.assertNotIn(hint, _task_instruction(scope, metadata, plan))
+        right.blockers = []
+        metadata.mode = "revision"
+        self.assertNotIn(hint, _task_instruction(scope, metadata, plan))
+
     async def test_independent_candidates_overlap_and_are_cancelled_on_stop(self):
         row = next(
             i
@@ -50,9 +79,9 @@ class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
         async with IndependentTasks(
             settings.AIAE_BUILD_PARALLEL_TASKS, builder=build
         ) as pool:
-            pool.launch(tasks[:3], scope, None, None, settings, None)
+            await pool.launch(tasks[:3], scope, None, None, settings, None)
             first = dict(pool.pending)
-            pool.launch(tasks, scope, None, None, settings, None)
+            await pool.launch(tasks, scope, None, None, settings, None)
             self.assertTrue(
                 all(pool.pending[key] is value for key, value in first.items())
             )
@@ -77,7 +106,7 @@ class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.Event().wait()
 
         async with IndependentTasks(2, builder=wait) as pool:
-            pool.launch(tasks[1:], scope, None, None, None, None)
+            await pool.launch(tasks[1:], scope, None, None, None, None)
             self.assertEqual(pool.launchable(tasks, scope), [])
             self.assertIs(pool.next_ready(tasks), tasks[1])
 
@@ -99,8 +128,8 @@ class ParallelTasksTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.Event().wait()
 
         async with IndependentTasks(3, builder=wait) as pool:
-            pool.launch(tasks[:1], scope, None, None, None, None)
-            pool.launch(tasks[1:], scope, None, None, None, None)
+            await pool.launch(tasks[:1], scope, None, None, None, None)
+            await pool.launch(tasks[1:], scope, None, None, None, None)
             self.assertEqual(set(pool.pending), {"TASK-001", "TASK-003"})
             self.assertIs(pool.next_ready([tasks[1], tasks[0]]), tasks[0])
 

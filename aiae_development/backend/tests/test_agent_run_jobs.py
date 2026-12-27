@@ -56,6 +56,31 @@ class DurableAgentRunTests(AgentLifecycleCase):
         """Draft Context when clarification finds no questions."""
         await self._submit_worker_execution_and_event_replay()
 
+    async def test_identical_stage_commands_share_only_the_active_conversation(self):
+        async def submit(view):
+            return await AgentRunService.submit(
+                self.session,
+                self.principal,
+                self.system.id,
+                StartContextAction(
+                    action="start_context",
+                    conversation_id=self.conversation.id,
+                    view_key=view,
+                ),
+                uuid4(),
+            )
+
+        first = await submit("context")
+        duplicate = await submit("context")
+        distinct = await submit("other")
+        self.assertTrue(duplicate.reused)
+        self.assertEqual(duplicate.id, first.id)
+        self.assertNotEqual(distinct.id, first.id)
+        await AgentRunService.cancel(
+            self.session, self.principal, self.system.id, first.id
+        )
+        self.assertNotEqual((await submit("context")).id, first.id)
+
     async def test_cancelled_graph_releases_its_postgres_session_for_next_work(self):
         async with AsyncSession(self.engine) as session:
             connection = await session.connection()
@@ -256,6 +281,53 @@ class DurableAgentRunTests(AgentLifecycleCase):
             with suppress(asyncio.CancelledError):
                 await poller
 
+    async def test_metrics_merge_overlapping_model_intervals_across_stage_aliases(self):
+        from core.v1.services.telemetry.metrics import workflow_metrics
+
+        result = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, result.id)
+        start = datetime.now(UTC)
+        for stage, delay in (("context", 0), ("clarification", 50)):
+            left = start + timedelta(milliseconds=delay)
+            row = dict(
+                id=str(uuid4()),
+                stage=stage,
+                kind="model_request",
+                step="review",
+                status="completed",
+                queue_ms=3,
+                recovery=True,
+                repeated_input=bool(delay),
+                latency_ms=100,
+                started_at=left.isoformat(),
+                completed_at=(left + timedelta(milliseconds=100)).isoformat(),
+            )
+            await AgentRunStore.append(
+                self.session, run, "workflow_observation", {"observation": row}
+            )
+        await self.session.flush()
+        metrics = await workflow_metrics(self.system.id, self.principal, self.session)
+        stage = metrics["stages"]["context"]
+        self.assertEqual(
+            (
+                stage["model_latency_ms"],
+                stage["model_busy_ms"],
+                stage["model_queue_ms"],
+                stage["model_parallel_ms"],
+                stage["model_peak_concurrency"],
+                stage["model_recovery_requests"],
+                stage["model_repeated_inputs"],
+            ),
+            (200, 150, 6, 50, 2, 2, 1),
+        )
+        self.assertIsNone(metrics["runs"][0]["claim_wait_ms"])
+
     async def test_model_observation_preserves_visible_progress(self) -> None:
         submitted = await AgentRunService.submit(
             self.session,
@@ -377,6 +449,21 @@ class DurableAgentRunTests(AgentLifecycleCase):
                     await AgentRunStore.append(
                         self_session, claimed, event_type, payload
                     )
+                await self_session.flush()
+                with patch(
+                    "core.v1.services.agents.jobs.store.get_artifact_storage",
+                    return_value=self._storage,
+                ):
+                    active, _, _ = await AgentRunStore.event_page(
+                        self_session, principal, claimed.system_id, claimed.id, 0
+                    )
+                draft = next(
+                    item.payload
+                    for item in active
+                    if item.payload.get("step") == "draft_ready"
+                )
+                assert "draft_preview" in draft
+                assert "draft_checkpoint" not in draft
                 await AgentRunStore.append(
                     self_session,
                     claimed,
@@ -399,6 +486,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
                 )
 
         self_session = self.session
+        principal = self.principal
         worker = FixtureWorker(
             database,
             self.graph,
@@ -458,6 +546,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
                 headers={"Last-Event-ID": str(penultimate_sequence)},
             )
         self.assertEqual(streamed.status_code, 200, streamed.text)
+        self.assertEqual(streamed.headers["X-AIAE-Event-Sequence"], str(final_sequence))
         self.assertIn(f"id: {final_sequence}", streamed.text)
         self.assertIn("event: agent_run_waiting", streamed.text)
         self.assertEqual(streamed.text.count("event:"), 1)
@@ -827,6 +916,64 @@ class DurableAgentRunTests(AgentLifecycleCase):
             event_types,
             ["agent_run_queued", "agent_run_started", "agent_run_recovered"],
         )
+
+    async def test_graceful_release_allows_recovery_without_releasing_new_attempt(self):
+        await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        first = await AgentRunQueue.claim(self.session, "worker", 120)
+        assert first is not None
+        self.session.expunge(first)
+        await AgentRunQueue.release(self.session, first, "worker")
+        second = await AgentRunQueue.claim(self.session, "worker", 120)
+        assert second is not None
+        self.assertEqual(second.id, first.id)
+        self.assertEqual(second.attempt_count, first.attempt_count + 1)
+        await AgentRunQueue.release(self.session, first, "worker")
+        self.assertIsNone(await AgentRunQueue.claim(self.session, "other", 120))
+
+    async def test_native_checkpoint_rejects_stale_attempt_under_same_worker_name(self):
+        from core.v1.services.agents.claim import current_claim
+        from core.v1.services.agents.graph.checkpoints import PostgresStore
+        from core.v1.services.agents.runtime.transitions import Transition
+
+        await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await AgentRunQueue.claim(self.session, "owner", 120)
+        claim = (run.id, "owner", run.attempt_count)
+        head = Transition(
+            thread=str(uuid4()),
+            command="test",
+            node="gate",
+            kind="waiting",
+            values={
+                "workspace_id": str(self.principal.workspace_id),
+                "system_id": str(self.system.id),
+            },
+        )
+
+        @asynccontextmanager
+        async def sessions():
+            yield self.session
+
+        store = PostgresStore(sessions)
+        with current_claim.set(claim):
+            await store.save(head, None)
+            run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await self.session.commit()
+            self.assertIsNotNone(await AgentRunQueue.claim(self.session, "owner", 120))
+            with self.assertRaises(ConflictError):
+                await store.save(head.model_copy(update={"id": str(uuid4())}), head.id)
+        self.assertEqual(await store.read(head.thread), head)
 
     async def test_reclaimed_job_cannot_start_with_its_old_worker(self) -> None:
         """A stale claim cannot open a provider after the new owner takes over."""

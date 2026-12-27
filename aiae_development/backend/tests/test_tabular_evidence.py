@@ -6,11 +6,12 @@ import unittest
 from dataclasses import replace
 from io import BytesIO
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from openpyxl import Workbook
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.context.source_context_builder import (
     SourceContext,
@@ -217,6 +218,38 @@ class TabularCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [s.artifact_id for s in result.sources],
             [s.artifact_id for s in context.sources],
+        )
+
+    async def test_fourth_workbook_starts_before_slowest_of_first_three_finishes(self):
+        context, session, storage, provider = self.workbook_context(
+            "records.xlsx", workbook_bytes([["ID"], [1]]), ("Records",)
+        )
+        sources = tuple(
+            replace(context.sources[0], artifact_id=uuid4(), display_name=f"{i}.xlsx")
+            for i in range(4)
+        )
+        context = replace(
+            context,
+            sources=sources,
+            object_identities=tuple(
+                replace(context.object_identities[0], artifact_id=s.artifact_id)
+                for s in sources
+            ),
+        )
+        finished = asyncio.Event()
+
+        async def generate(request):
+            if provider.generate.await_count == 1:
+                await asyncio.wait_for(finished.wait(), 2)
+            elif provider.generate.await_count == 4:
+                finished.set()
+            return provider.generate.return_value
+
+        provider.generate.side_effect = generate
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3):
+            result = await prepare_workbooks(context, session, storage, provider)
+        self.assertEqual(
+            [s.artifact_id for s in result.sources], [s.artifact_id for s in sources]
         )
 
     async def test_profile_reused_and_changed_upload_invalidates_it(self):

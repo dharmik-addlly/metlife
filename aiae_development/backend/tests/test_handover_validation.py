@@ -5,9 +5,10 @@ import unittest
 from io import BytesIO
 from zipfile import ZipFile
 
+from core.v1.services.build.acceptance_reporting import automated_coverage
 from core.v1.services.build.business_uat import UATCaseScope, UATScope
 from core.v1.services.build.handover import acceptance_results, uat_csv
-from core.v1.services.build.handover_validation import qualify_handover_archive
+from core.v1.services.build.handover_validation import qualify_handover_entries
 from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.schemas import BuildBundle, PlatformVerificationCase
 from core.v1.services.build.validation import files_hash
@@ -106,39 +107,54 @@ class HandoverValidationTests(unittest.TestCase):
                 False,
             ),
         ]
-        return BuildReader._zip(files)
+        return BuildReader._zip(
+            qualify_handover_entries(
+                self.bundle, self.baseline, self.scope, self.delivery, files
+            )
+        )
 
     def test_only_verified_actual_archive_qualifies_handover(self):
         self.assertEqual(
             acceptance_results(self.bundle, self.delivery)[-1]["automated_result"],
             "not_run",
         )
-        data = qualify_handover_archive(
-            self.bundle, self.baseline, self.scope, self.delivery, self.archive()
-        )
+        data = self.archive()
         with ZipFile(BytesIO(data)) as archive:
             summary = json.loads(archive.read("handover-summary.json"))
             self.assertEqual(summary["acceptance_pass_percentage"], 100)
+            self.assertTrue(summary["automated_coverage"]["complete"])
             self.assertEqual(summary["handover_evidence"]["business_uat"], "not_run")
             self.assertEqual(summary["handover_evidence"]["verified_case_links"], 2)
             self.assertNotIn("TC-002", archive.read("uat-sheet.csv").decode())
         self.assertEqual(self.delivery["case_results"], {})
 
+    def test_unverified_platform_check_is_a_gap_until_actual_delivery(self):
+        cases = acceptance_results(self.bundle, self.delivery)
+        coverage = automated_coverage(self.bundle, cases)
+        self.assertFalse(coverage["complete"])
+        self.assertEqual(coverage["unverified_requirement_ids"], ["REQ-001"])
+        self.assertEqual(coverage["unverified_test_ids"], ["TC-002"])
+        self.assertEqual(automated_coverage(self.bundle, cases[:1]), coverage)
+        tampered = dict(
+            cases[-1], automated_result="passed", requirement_ids=["REQ-002"]
+        )
+        self.assertEqual(
+            automated_coverage(self.bundle, [cases[0], tampered]), coverage
+        )
+        cases[-1]["automated_result"] = "passed"
+        self.bundle.project.tasks[0].requirement_ids.append("REQ-002")
+        self.assertEqual(
+            automated_coverage(self.bundle, cases)["unverified_requirement_ids"],
+            ["REQ-002"],
+        )
+
     def test_handover_rejects_a_changed_requirement_link(self):
         suite = self.bundle.verification
         suite.cases[0].requirement_ids = ["REQ-002"]
         with self.assertRaisesRegex(ConflictError, "case links differ"):
-            qualify_handover_archive(
-                self.bundle, self.baseline, self.scope, self.delivery, self.archive()
-            )
+            self.archive()
 
     def test_source_mutation_and_fabricated_business_results_are_rejected(self):
         for options in ({"tampered": True}, {"uat_pass": True}):
             with self.subTest(options=options), self.assertRaises(ConflictError):
-                qualify_handover_archive(
-                    self.bundle,
-                    self.baseline,
-                    self.scope,
-                    self.delivery,
-                    self.archive(**options),
-                )
+                self.archive(**options)

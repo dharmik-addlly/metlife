@@ -23,6 +23,7 @@ from core.v1.services.lifecycle.evidence_service import (
 from core.v1.services.prototype.application_revision import (
     ApplicationAnchorError,
     HtmlEdit,
+    InvalidApplicationRevisionError,
     PrototypeAnchorChoice,
     PrototypeApplicationRevision,
     PrototypePlanRevision,
@@ -48,7 +49,7 @@ from core.v1.services.prototype.schemas import (
 )
 from core.v1.services.prototype.validation import (
     invalid,
-    validate_document,
+    validate_navigation,
     validate_plan,
 )
 from tests.agent_stream_fakes import MemoryArtifactStorage
@@ -76,6 +77,29 @@ def plan_patch(plan, **changes):
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_selected_controls_are_inlined_before_validation_and_repair(
+        self,
+    ):
+        request = AIRequest(
+            "Preview", (), (), PrototypeApplication, "fixture", "v1", "low"
+        )
+        draft = PrototypeApplication(
+            html=(
+                "<html><body><!--aiae:table--><!--aiae:table-->"
+                "<!--aiae:errors--><p>Initial version</p></body></html>"
+            )
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(draft, "draft")
+        checked = []
+        result = await reviewed_draft(provider, request, checked.append, None, [], None)
+        self.assertEqual(checked, [result])
+        self.assertEqual(result.html.count("window.previewTable ="), 1)
+        self.assertIn("window.previewErrors =", result.html)
+        self.assertNotIn("previewDecision", result.html)
+        self.assertNotIn("<!--aiae:", result.html)
+        provider.generate.assert_awaited_once()
+
     async def test_timeout_resumes_verified_routes_and_checks_without_false_pass(self):
         options = dict(
             storage=MemoryArtifactStorage(),
@@ -123,11 +147,17 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
     ):
         waiting = asyncio.Event()
         budgets = {}
+        batches = {}
 
         async def execute(command, name, budget, *, stdin):
             body = json.load(stdin)
             lane = "business" if body.get("business_only") else "routes"
             budgets[lane] = budget
+            batches[lane] = (
+                len(body["transitions"]),
+                body.get("check_offset", 0),
+                [check["title"] for check in body["checks"]],
+            )
             if len(budgets) == 2:
                 waiting.set()
             await asyncio.wait_for(waiting.wait(), 2)
@@ -143,11 +173,13 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             await verify_rendered_navigation(
                 "draft",
                 [("SCR-001", "SCR-002")] * 20,
-                checks=[{"steps": [{}] * 16}] * 8,
+                checks=[{"title": str(i), "steps": [{}] * 16} for i in range(8)],
                 browser_image="sha256:fixture",
             )
-        # One 16-step check runs alongside the routes, seven in the other browser.
-        self.assertEqual(budgets, {"routes": 146, "business": 142})
+        # Each route adds three steps of work and five seconds of timeout.
+        self.assertEqual(batches["routes"], (20, 0, ["0", "1"]))
+        self.assertEqual(batches["business"], (0, 2, ["2", "3", "4", "5", "6", "7"]))
+        self.assertEqual(budgets, {"routes": 162, "business": 126})
         self.assertIn("business failed", err.exception.detail)
         self.assertIn("routes failed", err.exception.detail)
 
@@ -490,9 +522,9 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         for field in ("browser_checks", "update_checks"):
-            plan_patch(plan, **{field: [check] * 8})
+            plan_patch(plan, **{field: [check] * 16})
             with self.assertRaisesRegex(ValueError, field):
-                plan_patch(plan, **{field: [check] * 9})
+                plan_patch(plan, **{field: [check] * 17})
         for field in ("title", "summary", "design_guidance", "coverage"):
             with self.assertRaisesRegex(ValueError, field):
                 plan_patch(plan, **{field: [] if field == "coverage" else ""})
@@ -659,6 +691,64 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("Missing second action" in m.text for m in messages))
         self.assertFalse(any("Missing first action" in m.text for m in messages))
 
+    async def test_first_business_review_can_patch_the_last_browser_repair(self):
+        draft = application_output()
+        source = AISource(
+            uuid4(), "rules", "requirement_baseline", "text/plain", "Rules"
+        )
+        plan = replace(source, artifact_id=uuid4(), category="prototype_screen_plan")
+        request = AIRequest(
+            "Preview", (), (source, plan), PrototypeApplication, "fixture", "v1", "low"
+        )
+        first = html_patch(draft, "</body>", "<p>Saved</p></body>")
+        repaired = apply_revision(draft, first.output)
+        provider = AsyncMock()
+        provider.generate.side_effect = (
+            first,
+            html_patch(repaired, "<p>Saved</p>", "<p role='status'>Saved</p>"),
+        )
+        failure = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="REQ-001: Save",
+                    candidate_location="html",
+                    status="missing",
+                    explanation="Save is not announced",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        checked = []
+
+        def check(value):
+            checked.append(value)
+            if value == draft:
+                invalid("Business interaction failed. Save status is missing.")
+
+        with patch(
+            "core.v1.services.prototype.draft_cache.review_artifact",
+            side_effect=[QualityReviewError(failure), _agent_result(repaired, "pass")],
+        ) as reviews:
+            result = await reviewed_draft(
+                provider,
+                request,
+                check,
+                "Full review",
+                [],
+                None,
+                max_attempts=2,
+                reserve_review_repair=True,
+                initial_candidate=draft,
+                edit_prior=False,
+                review_messages=(),
+                required_coverage_ids={"REQ-001"},
+                prototype_scope="project",
+            )
+        self.assertEqual(reviews.call_count, 2)
+        self.assertEqual(checked, [draft, repaired, result])
+        self.assertIn("role='status'", result.html)
+
     async def test_html_patch_and_other_regressions_are_reviewed_together(self):
         draft = application_output()
         source = AISource(
@@ -770,6 +860,10 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("role='status'", full.args[2].html)
         self.assertTrue(all(key.endswith(".repair.json") for key in storage.values))
 
+    @patch(
+        "core.v1.services.prototype.draft_cache.gemini_config.GEMINI_REVIEW_THINKING_LEVEL",
+        "high",
+    )
     async def test_lighter_review_only_for_small_single_role_screen_plans(self):
         request = AIRequest(
             "Prototype", (), (), PrototypePlan, "fixture", "v1", "medium"
@@ -815,7 +909,12 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             source("prototype_screen_plan"),
             source(
                 "data_flow_design",
-                evidence={"steps": ["permission"], "workflows": ["view"]},
+                evidence={
+                    "steps": ["permission"],
+                    "workflows": ["view"],
+                    "required_views": ["menu"],
+                    "branch_key": "index",
+                },
             ),
             source(
                 "entity_relationship_design", entities=["user"], data_controls=["read"]
@@ -968,6 +1067,12 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(draft.html, latest.messages[-1].text)
         self.assertIn("confirmation must remain visible", latest.messages[0].text)
         self.assertIn("made no change", latest.messages[0].text)
+        self.assertIn(
+            "Latest check:\nThe confirmation must remain visible",
+            latest.messages[0].text,
+        )
+        self.assertIn("at least one", latest.messages[0].text)
+        self.assertNotEqual(latest.thinking_level, "low")
 
     async def test_located_syntax_repair_uses_only_the_saved_html_and_diagnostic(self):
         app = application_output()
@@ -1213,6 +1318,9 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, apply_revision(app, revision))
         self.assertEqual(provider.generate.call_args.args[0].sources, (plan,))
         self.assertEqual(review.call_args.args[1].sources, (baseline, plan))
+        symptom = "Unexpected state in the demo after login."
+        self.assertIn(symptom, str(provider.generate.call_args.args[0].messages))
+        self.assertNotIn(symptom, str(review.call_args.args[1].messages))
 
     async def test_scoped_prototype_review_starts_with_an_edit_of_the_prior_html(self):
         app = application_output()
@@ -1237,7 +1345,9 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         storage = MemoryArtifactStorage()
 
         def check(output):
-            validate_document(output.html, require_review_controls=False)
+            validate_navigation(
+                output, prototype_plan(), defer_rendered_navigation=False
+            )
 
         for _ in range(2):
             result = await reviewed_draft(
@@ -1310,7 +1420,9 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         result = await reviewed_draft(
             provider,
             AIRequest("Preview", (), (), PrototypeApplication, "model", "v", "low"),
-            lambda app: validate_document(app.html, require_review_controls=False),
+            lambda app: validate_navigation(
+                app, prototype_plan(), defer_rendered_navigation=False
+            ),
             None,
             [],
             None,
@@ -1331,7 +1443,9 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         )
 
         def check(output):
-            validate_document(output.html, require_review_controls=False)
+            validate_navigation(
+                output, prototype_plan(), defer_rendered_navigation=False
+            )
 
         for resume in (False, True):
             with self.subTest(resume=resume):
@@ -1373,6 +1487,28 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                     any(key.endswith(".repair.json") for key in storage.values)
                 )
 
+    def test_identity_edit_does_not_invalidate_the_remaining_anchored_patch(self):
+        app = application_output()
+        patch = PrototypeApplicationRevision(
+            html_sha256=hashlib.sha256(app.html.encode()).hexdigest(),
+            edits=[
+                HtmlEdit(old_text="absent", new_text="absent"),
+                HtmlEdit(old_text="<", new_text="<"),
+                HtmlEdit(old_text="</body>", new_text="<p>Fixed</p></body>"),
+            ],
+        )
+        self.assertEqual(
+            apply_revision(app, patch).html,
+            app.html.replace("</body>", "<p>Fixed</p></body>"),
+        )
+        with self.assertRaises(InvalidApplicationRevisionError):
+            apply_revision(app, patch.model_copy(update={"html_sha256": "0" * 64}))
+        with self.assertRaises(InvalidApplicationRevisionError):
+            apply_revision(app, patch.model_copy(update={"edits": patch.edits[:2]}))
+        patch.edits[0].new_text = "actual change"
+        with self.assertRaises(InvalidApplicationRevisionError):
+            apply_revision(app, patch)
+
     async def test_invalid_anchor_retries_patch_and_still_validates(self):
         app = application_output()
         request = AIRequest(
@@ -1396,7 +1532,9 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             seen.append(value)
             if value == app:
                 invalid("The first screen needs a visible result.")
-            validate_document(value.html, require_review_controls=False)
+            validate_navigation(
+                value, prototype_plan(), defer_rendered_navigation=False
+            )
 
         result = await reviewed_draft(
             provider,
@@ -1500,7 +1638,9 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         def check(value):
             if value == app:
                 invalid("The first screen needs a visible result.")
-            validate_document(value.html, require_review_controls=False)
+            validate_navigation(
+                value, prototype_plan(), defer_rendered_navigation=False
+            )
 
         with (
             patch(
@@ -1543,7 +1683,8 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reviewer.await_args.args[2], updated)
         self.assertEqual(provider.generate.await_count, 2)
 
-    async def test_static_sign_in_link_still_requires_browser_verification(self):
+    @staticmethod
+    def sign_in_inventory():
         identifier = uuid4()
         source = "# REQ-001\nReview permission before contacting a lead."
         evidence = ApprovedEvidence(
@@ -1565,6 +1706,161 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         )
         plan = prototype_plan()
         plan.screens[0].fields[0].name = "password_plaintext"
+        return evidence, plan
+
+    async def test_html_finding_strengthens_the_plan_without_rewriting_the_app(self):
+        evidence, _ = self.sign_in_inventory()
+        plan = prototype_plan()
+        app = application_output()
+        original = PrototypeBrowserCheck(
+            title="Check contact",
+            steps=[
+                dict(action="click", selector="#review"),
+                dict(action="visible", selector="#contact"),
+            ],
+        )
+        plan.browser_checks = [original]
+        stronger = PrototypeBrowserCheck(
+            title=original.title,
+            steps=[
+                *original.steps,
+                dict(action="text", selector="#result", value="New"),
+            ],
+        )
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="REQ-001",
+                    candidate_location="/html",
+                    candidate_quote="Review",
+                    status="covered",
+                    explanation="The review screen is present.",
+                )
+            ],
+            decision_checks=[],
+            findings=[
+                dict(
+                    location="reviewed-screen-plan.json -> /evidence/browser_checks/0",
+                    issue="The 'Check contact' journey accepts seeded data.",
+                    severity="material",
+                    confidence="high",
+                    evidence="Record exists",
+                    correction="Verify the new record.",
+                ),
+                dict(
+                    location="/html",
+                    issue="Check the permission guard.",
+                    severity="material",
+                    confidence="high",
+                    evidence="Guard",
+                    correction="Verify the current permission.",
+                ),
+            ],
+        )
+        snapshots = []
+
+        async def assess(provider, request, candidate, **kwargs):
+            snapshots.append(candidate)
+            if len(snapshots) == 2:
+                raise QualityReviewError(review)
+            if len(snapshots) == 4:
+                self.assertIn("permission guard", request.messages[-1].text)
+                updated = next(
+                    s for s in request.sources if s.category == "prototype_screen_plan"
+                )
+                self.assertIn("#result", updated.content)
+            return _agent_result(review.model_copy(update={"findings": []}), "review")
+
+        async def generate(request):
+            if request.response_schema is PrototypePlan:
+                return _agent_result(plan, "plan")
+            if request.response_schema is PrototypeApplication:
+                return _agent_result(app, "html")
+            self.assertIs(request.response_schema, PrototypePlanRevision)
+            self.assertEqual(request.sources, ())
+            self.assertEqual(request.messages[-1].text, app.html)
+            return _agent_result(plan_patch(plan, update_checks=[stronger]), "checks")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        with (
+            patch(
+                "core.v1.services.prototype.drafting.prepare_prototype_browser",
+                return_value="browser",
+            ),
+            patch(
+                "core.v1.services.prototype.drafting.verify_rendered_navigation",
+                return_value=(),
+            ) as browser,
+            patch(
+                "core.v1.services.prototype.draft_cache.review_artifact",
+                side_effect=assess,
+            ),
+        ):
+            storage = MemoryArtifactStorage()
+            result = await draft_prototype(provider, evidence, storage=storage)
+            first_run = list(browser.await_args_list)
+            resumed = await draft_prototype(provider, evidence, storage=storage)
+            self.assertEqual(resumed.output, result.output)
+        self.assertEqual(provider.generate.await_count, 3)
+        self.assertEqual(snapshots, [plan, app, result.output.plan, app])
+        self.assertEqual(result.output.application, app)
+        self.assertEqual(result.output.plan.browser_checks, [stronger])
+        self.assertEqual(plan.browser_checks, [original])
+        self.assertEqual(
+            [len(c.kwargs["checks"][0]["steps"]) for c in first_run],
+            [2, 3],
+        )
+
+    async def test_inventory_failure_drains_browser_setup(self):
+        await self._interrupt_inventory(cancel=False)
+
+    async def test_inventory_cancellation_drains_browser_setup(self):
+        await self._interrupt_inventory(cancel=True)
+
+    async def _interrupt_inventory(self, *, cancel):
+        evidence, plan = self.sign_in_inventory()
+        started = asyncio.Event()
+        drained = asyncio.Event()
+        reviewing = asyncio.Event()
+
+        async def prepare():
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                drained.set()
+
+        async def generate(request):
+            if request.response_schema is PrototypePlan:
+                return _agent_result(plan, "plan")
+            self.assertIs(request.response_schema, ArtifactQualityReview)
+            await asyncio.wait_for(started.wait(), 2)
+            reviewing.set()
+            if cancel:
+                await asyncio.Future()
+            raise ProviderUnavailableError("provider_unavailable")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        with patch(
+            "core.v1.services.prototype.drafting.prepare_prototype_browser",
+            side_effect=prepare,
+        ) as browser:
+            draft = asyncio.create_task(draft_prototype(provider, evidence))
+            if cancel:
+                await asyncio.wait_for(reviewing.wait(), 2)
+                draft.cancel()
+            with self.assertRaises(
+                asyncio.CancelledError if cancel else ProviderUnavailableError
+            ):
+                await draft
+        browser.assert_awaited_once()
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertTrue(drained.is_set())
+
+    async def test_static_sign_in_link_still_requires_browser_verification(self):
+        evidence, plan = self.sign_in_inventory()
         app = application_output()
         blocked = LifecycleProvider([_agent_result(plan, "plan")])
         with (
@@ -1742,6 +2038,70 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             resumed.generate.call_args.args[0].response_schema, ArtifactQualityReview
         )
         self.assertEqual(result.output.application, rendered)
+
+    async def test_html_only_patch_reuses_exact_plan_review_but_rechecks_html(self):
+        key = uuid4()
+        source = "# REQ-001\nReview permission before contacting a lead."
+        evidence = ApprovedEvidence(
+            system_version_id=uuid4(),
+            artifact_id=key,
+            object_id=key,
+            checksum_sha256=hashlib.sha256(source.encode()).hexdigest(),
+            classification=ArtifactClassification.INTERNAL,
+            fingerprint="original",
+            source=AISource(
+                key, "requirements.md", "requirement_baseline", "text/markdown", source
+            ),
+            review_messages=(),
+            prior=None,
+        )
+        storage = MemoryArtifactStorage()
+        app = application_output()
+        provider = LifecycleProvider(
+            [_agent_result(prototype_plan(), "plan"), _agent_result(app, "app")]
+        )
+        first = await draft_prototype(provider, evidence, storage=storage)
+        prior_id = uuid4()
+        prior = PriorEvidence(
+            artifact_id=prior_id,
+            object_id=prior_id,
+            checksum_sha256=first.response_hash,
+            classification=ArtifactClassification.INTERNAL,
+            source=AISource(
+                prior_id,
+                "prior.json",
+                "prior_html_prototype",
+                "application/json",
+                first.output.model_dump_json(),
+            ),
+        )
+        comment = AIMessage("user", "HTML only. Increase the base font size.")
+        for decisions, expected_reviews in (
+            ((), 1),
+            ((AIMessage("user", "Use 16px for accessible body text."),), 2),
+        ):
+            with self.subTest(decisions=decisions):
+                update = replace(
+                    evidence,
+                    prior=prior,
+                    review_messages=(comment,),
+                    decision_messages=decisions,
+                    fingerprint="update",
+                )
+                provider.results.append(html_patch(app, "14px", "16px"))
+                with patch.object(
+                    provider, "generate", wraps=provider.generate
+                ) as call:
+                    result = await draft_prototype(provider, update, storage=storage)
+                reviews = [
+                    c.args[0]
+                    for c in call.await_args_list
+                    if c.args[0].response_schema is ArtifactQualityReview
+                ]
+                self.assertEqual(len(reviews), expected_reviews)
+                self.assertIn(comment.text, str(reviews[-1].messages))
+                self.assertEqual(result.output.plan, first.output.plan)
+                self.assertIn("16px", result.output.application.html)
 
     async def test_qa_only_revision_reuses_approved_html_with_current_input_lineage(
         self,
@@ -2163,7 +2523,9 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         storage = MemoryArtifactStorage()
 
         def check(value):
-            validate_document(value.html, require_review_controls=False)
+            validate_navigation(
+                value, prototype_plan(), defer_rendered_navigation=False
+            )
 
         with patch("core.v1.services.prototype.draft_cache.review_artifact", reviewer):
             with self.assertRaises(ProviderUnavailableError):
@@ -2589,6 +2951,72 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ProviderUnavailableError):
             apply_plan_revision(plan, plan_patch(plan, routes=routes * 2))
 
+    def test_control_patch_preserves_fields_links_and_checks(self):
+        plan = prototype_plan()
+        original = plan.model_copy(deep=True)
+        screen = plan.screens[0]
+        link = screen.interactions[0]
+        field = dict(
+            screen_id=screen.screen_id,
+            name="scope_note",
+            label="Scope",
+            data_reference="ENT-001.scope",
+            validation="Read only",
+        )
+        action = dict(
+            screen_id=screen.screen_id,
+            label="Inspect",
+            behavior="Show detail",
+            before_label=link.label,
+        )
+        edit = dict(
+            screen_id=screen.screen_id,
+            label=link.label,
+            behavior="Recheck access before navigating",
+        )
+        updated = apply_plan_revision(
+            plan,
+            plan_patch(
+                plan,
+                add_fields=[field],
+                add_interactions=[action],
+                update_behaviors=[edit],
+            ),
+        )
+        first = updated.screens[0]
+        self.assertEqual(first.fields[:-1], screen.fields)
+        self.assertEqual(first.fields[-1].name, "scope_note")
+        self.assertEqual(first.interactions[0].label, "Inspect")
+        self.assertEqual(
+            first.interactions[1],
+            link.model_copy(update={"behavior": edit["behavior"]}),
+        )
+        self.assertEqual(first.interactions[2:], screen.interactions[1:])
+        self.assertEqual(updated.screens[1:], plan.screens[1:])
+        self.assertEqual(updated.browser_checks, plan.browser_checks)
+        self.assertEqual(updated.journeys, plan.journeys)
+        added = dict(field, name="scope_id", before_name="scope_note")
+        revised = apply_plan_revision(updated, plan_patch(updated, add_fields=[added]))
+        self.assertEqual(
+            [f.name for f in revised.screens[0].fields[-2:]], ["scope_id", "scope_note"]
+        )
+        for edits in [
+            dict(add_fields=[field, field]),
+            dict(add_fields=[added]),
+            dict(add_fields=[field], screens=[screen]),
+            dict(add_fields=[dict(field, screen_id="SCR-999")]),
+            dict(update_behaviors=[edit, edit]),
+            dict(update_behaviors=[dict(edit, label="Missing")]),
+            dict(add_interactions=[dict(action, before_label="Missing")]),
+            dict(
+                update_behaviors=[edit],
+                add_interactions=[dict(action, label=link.label)],
+            ),
+        ]:
+            with self.subTest(edits=edits), self.assertRaises(ProviderUnavailableError):
+                apply_plan_revision(plan, plan_patch(plan, **edits))
+        self.assertEqual(plan, original)
+
     async def test_missing_link_repair_reuses_the_plan_without_design_documents(self):
         plan = prototype_plan()
         edge = plan.screens[0].interactions.pop()
@@ -2656,6 +3084,9 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("uniqueHandler", unique[0])
         self.assertNotIn("analytics-status", unique[0])
         self.assertEqual(excerpts(uses * 2, "analytics-status"), ())
+        actual = '<b id="go">送信</b>'
+        self.assertEqual(excerpts(actual, '<b id="go">送信する</b>'), (actual,))
+        self.assertEqual(excerpts(actual * 5, '<b id="go">送信する</b>'), ())
 
     async def test_missing_anchor_rebases_only_the_failed_edit(self):
         app = application_output()
@@ -2668,8 +3099,12 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         provider = AsyncMock()
         provider.generate.side_effect = [
             _agent_result(first, "patch"),
-            _agent_result(PrototypeAnchorChoice(occurrences=[]), "anchor"),
-            _agent_result(HtmlEdit(old_text=target, new_text=changed), "one-edit"),
+            _agent_result(
+                PrototypeAnchorChoice(
+                    occurrences=[], old_text=target, new_text=changed
+                ),
+                "one-edit",
+            ),
         ]
         request = AIRequest(
             "Preview", (), (), PrototypeApplication, "fixture", "v1", "low"
@@ -2684,7 +3119,8 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result.html, app.html.replace("</body>", changed + "</body>"))
         repair = provider.generate.await_args.args[0]
-        self.assertIs(repair.response_schema, HtmlEdit)
+        self.assertIs(repair.response_schema, PrototypeAnchorChoice)
+        self.assertEqual(provider.generate.await_count, 2)
         self.assertEqual(repair.sources, ())
         self.assertIn(target, repair.messages[0].text)
 
@@ -2694,19 +3130,56 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         app = app.model_copy(update={"html": html})
         patch = html_patch(app, "analytics-status old", "updated").output
         provider = AsyncMock()
-        provider.generate.side_effect = [
-            _agent_result(PrototypeAnchorChoice(occurrences=[]), "anchor"),
-            _agent_result(
-                HtmlEdit(old_text="<div>Unrelated</div>", new_text="new"), "bad"
+        provider.generate.return_value = _agent_result(
+            PrototypeAnchorChoice(
+                occurrences=[], old_text="<div>Unrelated</div>", new_text="new"
             ),
-        ]
+            "bad",
+        )
         request = AIRequest(
             "Preview", (), (), PrototypeApplication, "fixture", "v1", "low"
         )
         with self.assertRaises(ApplicationAnchorError):
             await apply_revision_with_anchor_repair(provider, request, app, patch, [])
-        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(provider.generate.await_count, 1)
         self.assertEqual(app.html, html)
+
+    async def test_missing_anchor_rejects_uncertainty_and_nearby_controls(self):
+        original = application_output()
+        target = '<span id="analytics-status">Pending</span>'
+        nearby = '<span id="billing-status">Pending</span>'
+        html = original.html.replace("</body>", target + nearby + "</body>")
+        app = original.model_copy(update={"html": html})
+        request = AIRequest(
+            "Preview", (), (), PrototypeApplication, "fixture", "v1", "low"
+        )
+        patch = html_patch(
+            app, target.replace("Pending", "Awaiting"), "Approved"
+        ).output
+        for choice in [
+            PrototypeAnchorChoice(occurrences=[]),
+            PrototypeAnchorChoice(occurrences=[], new_text="new"),
+            PrototypeAnchorChoice(occurrences=[1], old_text=target),
+            PrototypeAnchorChoice(occurrences=[], old_text=target, new_text=target),
+            PrototypeAnchorChoice(occurrences=[], old_text=nearby, new_text="new"),
+            PrototypeAnchorChoice(occurrences=[], old_text="Pending", new_text="new"),
+        ]:
+            with self.subTest(choice=choice):
+                provider = AsyncMock()
+                provider.generate.return_value = _agent_result(choice, "invalid")
+                usage = []
+                with self.assertRaises(ApplicationAnchorError):
+                    await apply_revision_with_anchor_repair(
+                        provider, request, app, patch, usage
+                    )
+                provider.generate.assert_awaited_once()
+                self.assertEqual(len(usage), 1)
+                self.assertEqual(app.html, html)
+
+    def test_missing_anchor_response_bounds(self):
+        for field, limit in [("old_text", 2048), ("new_text", 4096)]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                PrototypeAnchorChoice(occurrences=[], **{field: "x" * (limit + 1)})
 
     async def test_missing_anchor_recovers_only_an_exact_excerpt(self):
         app = application_output()

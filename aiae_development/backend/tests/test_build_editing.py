@@ -27,6 +27,62 @@ from utils.v1.errors import ProviderUnavailableError, SavedBuildRepairError
 
 
 class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
+    async def test_new_feature_requires_mapping_in_first_response_only(self):
+        app = project()
+        source = ProjectFile(path="backend/service.py", content="value = 1\n")
+        owned = app.tasks[0].model_copy(
+            update={
+                "task_id": "TASK-099",
+                "requirement_ids": ["REQ-099"],
+                "paths": [source.path],
+            }
+        )
+        allowed = {t.task_id: set(t.requirement_ids) for t in [*app.tasks, owned]}
+        request = initial_request(
+            build_evidence(
+                requirements={"REQ-099": "Write a value."},
+                cases={"TC-099": "REQ-099: Write a value."},
+            )
+        )
+        provider = AsyncMock()
+        proposal = ProjectRepair(new_files=[source], tasks=[owned])
+        provider.generate.return_value = _agent_result(
+            proposal.model_dump(), "new feature"
+        )
+        result = await repair_project(
+            provider,
+            request,
+            app,
+            AsyncMock(),
+            selected_cases={"TC-099"},
+            allowed_tasks=allowed,
+        )
+        provider.generate.assert_awaited_once()
+        sent = provider.generate.await_args.args[0]
+        self.assertIn("TASK-099", sent.messages[-1].text)
+        self.assertIn("REQ-099", sent.messages[-1].text)
+        self.assertIn("tasks", sent.response_schema.model_json_schema()["required"])
+        for missing in (None, []):
+            with self.assertRaises(ValueError):
+                sent.response_schema.model_validate({"tasks": missing})
+        self.assertIn(owned, result.tasks)
+
+        change = source.model_copy(update={"content": "value = 2\n"})
+        provider.generate.return_value = _agent_result(
+            ProjectRepair(replace_files=[change]), "edit"
+        )
+        await repair_project(
+            provider,
+            request,
+            result,
+            AsyncMock(),
+            selected_cases={"TC-099"},
+            allowed_tasks=allowed,
+        )
+        self.assertIs(
+            provider.generate.await_args.args[0].response_schema, ProjectRepair
+        )
+
     async def test_malformed_replies_keep_the_exact_source_proposal_across_cycles(
         self,
     ):
@@ -85,7 +141,14 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
                     validate.assert_awaited_once_with(result)
                     self.assertFalse(path.exists())
                 resumed = provider.generate.call_args_list[3].args[0]
-                self.assertIn("absent/file.py", resumed.system_instruction)
+                self.assertNotIn("absent/file.py", resumed.system_instruction)
+                self.assertTrue(
+                    any(
+                        "absent/file.py" in m.text
+                        for m in resumed.messages
+                        if m.role == "user"
+                    )
+                )
                 self.assertIn("Malformed JSON reply", str(resumed.messages))
                 self.assertEqual(
                     json.loads(

@@ -10,6 +10,8 @@ from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.structured_generation import BuildProvider
 from core.v1.services.build.validation import open_build_decisions, source_contract
+from core.v1.services.delivery_stages.fixture_repair import SyntheticDatasetRevision
+from core.v1.services.delivery_stages.schemas import SyntheticDataset
 from core.v1.services.planning.schemas import (
     PlanningBundle,
     TestPrerequisite,
@@ -19,6 +21,7 @@ from core.v1.services.planning.test_dependencies import repair_test_placement
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
+from tests.delivery_stage_results import dataset, er_model
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 SETUP = (
@@ -66,6 +69,65 @@ def example(quote=SETUP, mandatory="No", setup=SETUP):
 
 
 class BuildPreflightTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_named_setup_is_repaired_only_in_build_and_reused(self):
+        evidence = build_evidence(
+            cases={
+                "TC-001": "REQ-001: Use the product.\n- **Preconditions:**\n"
+                "- Products exist: product_one.\n- **Steps:**\n1. Read product_one."
+            }
+        )
+        seed = dataset()
+        seed.scenario_coverage[0].seed_mode = "isolated"
+        sources = {
+            "synthetic_dataset": seed.model_dump_json(),
+            "entity_relationship_design": er_model().model_dump_json(),
+        }
+        evidence = replace(
+            evidence,
+            additional=tuple(
+                replace(
+                    row,
+                    source=replace(row.source, content=sources[row.source.category]),
+                )
+                if row.source.category in sources
+                else row
+                for row in evidence.additional
+            ),
+        )
+        patch_data = SyntheticDatasetRevision(
+            row_edits=[
+                dict(entity_id="ENT-002", row=51, values=[51, 1, "product_one"])
+            ],
+            scenario_coverage=[
+                dict(
+                    test_id="TC-001",
+                    seed_mode="isolated",
+                    rows=[dict(entity_id="ENT-002", row=51)],
+                )
+            ],
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(patch_data, "setup")
+        storage = MemoryArtifactStorage()
+        with patch(
+            "core.v1.services.build.fixture_preflight.review_fixture_batches",
+            new_callable=AsyncMock,
+        ) as review:
+            prepared = await prepare_build(evidence, provider, storage, [])
+            cached = await prepare_build(evidence, provider, storage, [])
+        self.assertEqual(evidence.additional, prepared.additional)
+        self.assertEqual(prepared.execution_fixture, cached.execution_fixture)
+        self.assertEqual(provider.generate.await_count, 1)
+        review.assert_awaited_once()
+        repaired = SyntheticDataset.model_validate_json(
+            prepared.execution_fixture.content
+        )
+        self.assertEqual(repaired.tables[1].rows[:50], seed.tables[1].rows)
+        self.assertEqual(
+            {(r.entity_id, r.row) for r in repaired.scenario_coverage[0].rows},
+            {("ENT-001", 1), ("ENT-002", 51)},
+        )
+
     async def test_repair_only_after_targeted_audit_and_keep_approved_input(self):
         for mandatory in ("No", "Yes"):
             original = example(mandatory=mandatory)

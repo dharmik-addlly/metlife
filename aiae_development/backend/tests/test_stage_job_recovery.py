@@ -10,10 +10,12 @@ from uuid import UUID, uuid4
 from sqlalchemy import event, select, update
 from sqlalchemy.orm import with_loader_criteria
 
+from config.v1.agent_run_config import agent_run_config
 from core.v1.integrations.gemini.provider import GeminiAIProvider
 from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.agents.jobs.worker import AgentRunWorker
+from core.v1.services.agents.runtime.budget import Ledger, ProjectBudget
 from core.v1.services.agents.runtime.quality_review import InvalidReviewResponseError
 from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
@@ -29,6 +31,7 @@ from model.api.v1.context import (
     ClarificationAnswerItem,
     ClarificationAnswersRequest,
     DecideContextPackageAction,
+    RetryCurrentStepAction,
     StartContextAction,
     SubmitAnswersAction,
 )
@@ -40,6 +43,7 @@ from model.database.v1 import (
     AgentRunEvent,
     Artifact,
     Conversation,
+    LifecycleBudget,
     Message,
 )
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
@@ -58,7 +62,7 @@ from utils.v1.enum import (
     ReviewGate,
     RoleKey,
 )
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 def isolated_stage_worker(fixture):
@@ -387,6 +391,153 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         )
         self.assertEqual(self.progress_events.count("waiting_for_approval"), 2)
 
+    async def test_enabled_allowance_charges_actual_lifecycle_calls(self):
+        run = await self.submit()
+        version = run.system_version_id
+        budget = ProjectBudget(
+            self.system.id, version, False, self.worker._database.session
+        )
+        with (
+            # The fixture's requests list omits its automatic quality reviews.
+            patch.object(
+                self.provider, "generate", wraps=self.provider.generate
+            ) as send,
+            patch.object(
+                agent_run_config, "AIAE_SMALL_BUDGET_VERSION_IDS", frozenset({version})
+            ),
+            patch(
+                "core.v1.services.agents.workflow.service.ProjectBudget",
+                return_value=budget,
+            ),
+        ):
+            await self.execute(run)
+        self.assertEqual(run.status, "waiting_human")
+        row = await self.session.get(LifecycleBudget, version)
+        charges = Ledger.model_validate(row.body).charges
+        self.assertTrue(charges)
+        self.assertEqual(len(charges), send.await_count)
+        self.assertTrue(all(charge.settled for charge in charges.values()))
+
+    async def test_spent_version_reports_its_receipts_without_requeue(self):
+        run = await self.submit()
+        version = run.system_version_id
+        budget = ProjectBudget(
+            self.system.id, version, False, self.worker._database.session
+        )
+        ledger = Ledger(started=0.0, authorized_extension=False)
+        ledger.verified["TASK-001"] = str(uuid4())
+        self.session.add(
+            LifecycleBudget(system_version_id=version, body=ledger.model_dump())
+        )
+        await self.session.commit()
+        with (
+            patch.object(
+                agent_run_config, "AIAE_SMALL_BUDGET_VERSION_IDS", frozenset({version})
+            ),
+            patch(
+                "core.v1.services.agents.workflow.service.ProjectBudget",
+                return_value=budget,
+            ),
+        ):
+            await self.execute(run)
+        self.assertEqual((run.status, run.attempt_count), ("failed", 1))
+        self.assertFalse(self.provider.requests)
+        report = await self.session.scalar(
+            select(AgentRunEvent.payload).where(
+                AgentRunEvent.run_id == run.id,
+                AgentRunEvent.event_type == "workflow_failed",
+            )
+        )
+        self.assertEqual(report["error_code"], "lifecycle_budget_exhausted")
+        self.assertEqual(report["outcome"], "blocked")
+        self.assertFalse(report["fully_verified"])
+        self.assertEqual(report["checked_task_receipts"], ledger.verified)
+
+    async def test_cancelled_context_review_reuses_draft_after_fenced_write(self):
+        run = await self.submit()
+        graph = self.graph._require_graph()
+        store = graph.controller.store
+        save = store.save
+        generate = self.provider.generate
+
+        async def cancel_during_review(request):
+            if request.response_schema.__name__ == "ArtifactQualityReview":
+                await AgentRunService.cancel(
+                    self.session, self.principal, self.system.id, run.id
+                )
+                raise ProviderUnavailableError("provider_timeout")
+            return await generate(request)
+
+        async def fence_cancelled(head, previous):
+            if head.node == "context_package_agent" and head.kind == "failed":
+                raise ConflictError("This run no longer owns the generation step.")
+            await save(head, previous)
+
+        with (
+            patch.object(self.provider, "generate", side_effect=cancel_during_review),
+            patch.object(store, "save", side_effect=fence_cancelled),
+        ):
+            await self.execute(run)
+        self.assertEqual(run.status, "cancelled")
+        head = await store.read(f"context:{self.conversation.id}")
+        self.assertEqual(head.node, "context_package_agent")
+        self.assertIsNone(head.error)
+
+        async def submit_retry():
+            return await AgentRunService.submit(
+                self.session,
+                self.principal,
+                self.system.id,
+                RetryCurrentStepAction(
+                    action="retry_current_step", conversation_id=self.conversation.id
+                ),
+                uuid4(),
+            )
+
+        retry = await submit_retry()
+        self.assertEqual((await submit_retry()).id, retry.id)
+        resumed = await self.session.get(AgentRun, retry.id)
+        with patch.object(self.provider, "generate", wraps=generate) as calls:
+            await self.execute(resumed)
+        self.assertEqual(resumed.status, "waiting_human")
+        self.assertEqual(self.progress_events.count("waiting_for_approval"), 1)
+        self.assertEqual(self.progress_events.count("context_package_completed"), 1)
+        self.assertEqual(
+            [c.args[0].response_schema.__name__ for c in calls.await_args_list],
+            ["ArtifactQualityReview"],
+        )
+
+    async def test_manual_retry_reuses_original_command_during_provider_backoff(self):
+        run = await self.submit()
+        with patch.object(
+            self.provider,
+            "generate",
+            side_effect=ProviderUnavailableError("provider_rate_limit"),
+        ):
+            await self.execute(run)
+        self.assertEqual((run.action, run.status), ("start_context", "queued"))
+        self.assertTrue(run.request_payload["_recovery_checkpoint_id"])
+        deadline = run.lease_expires_at
+        self.assertIsNotNone(deadline)
+        for key in (None, "another-tab"):
+            retry = await AgentRunService.submit(
+                self.session,
+                self.principal,
+                self.system.id,
+                RetryCurrentStepAction(
+                    action="retry_current_step", conversation_id=self.conversation.id
+                ),
+                uuid4(),
+                idempotency_key=key,
+            )
+            self.assertEqual((retry.id, retry.reused), (run.id, True))
+        self.assertEqual(run.lease_expires_at, deadline)
+        run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await self.session.commit()
+        await self.execute(run)
+        self.assertEqual((run.status, run.attempt_count), ("waiting_human", 2))
+        self.assertFalse(await self.worker.run_once())
+
     async def test_transient_generation_resumes_only_failed_checkpoint(self):
         run = await self.submit()
         run.current_stage = "context"
@@ -474,6 +625,24 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(run.error_code, "stage_recovery_budget_exhausted")
         self.assertEqual(model.await_count, 2)
 
+    async def test_repeated_identical_schema_failure_stops_with_safe_location(self):
+        run = await self.submit()
+        error = StructuredResponseError(
+            ClarificationBatchOutput,
+            "schema",
+            "Invalid response",
+            [{"path": ["questions", 0, "text"], "issue": "missing"}],
+            raw="private project detail",
+        )
+        with patch.object(self.provider, "generate", side_effect=error):
+            await self.execute(run)
+            self.assertEqual(run.status, "queued")
+            await self.execute(run)
+        self.assertEqual((run.status, run.attempt_count), ("failed", 2))
+        self.assertIn("questions.0.text", run.current_message)
+        self.assertNotIn("private project detail", run.current_message)
+        self.assertFalse(await self.worker.run_once())
+
     async def test_unusable_verdict_preserves_checkpoint_and_stops_after_budget(self):
         run = await self.submit()
         with patch.object(
@@ -491,6 +660,32 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             self.assertTrue(run.request_payload["_recovery_checkpoint_id"])
         self.assertFalse(await self.worker.run_once())
         self.assertNotIn("waiting_for_approval", self.progress_events)
+
+    async def test_clarification_review_retry_keeps_the_completed_first_pass(self):
+        run = await self.submit()
+        generate = self.provider.generate
+        attempts = []
+
+        async def interrupt_first_review(request):
+            if request.response_schema is ClarificationBatchOutput:
+                attempts.append(request.prompt_version)
+                if len(attempts) == 2:
+                    raise ProviderUnavailableError("provider_rate_limit")
+            return await generate(request)
+
+        with patch.object(
+            self.provider, "generate", side_effect=interrupt_first_review
+        ):
+            await self.execute(run)
+            self.assertEqual(run.status, "queued")
+            run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await self.session.commit()
+            await self.execute(run)
+        self.assertEqual(
+            attempts, [attempts[0], attempts[0] + "-review", attempts[0] + "-review"]
+        )
+        self.assertEqual(run.status, "waiting_human")
+        self.assertEqual(self.progress_events.count("waiting_for_approval"), 1)
 
     async def test_provider_outage_releases_worker_until_backoff_expires(self):
         run = await self.submit()

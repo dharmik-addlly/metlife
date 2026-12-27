@@ -8,7 +8,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from config.v1.code_change_config import CodeChangeConfig
-from core.v1.services.code_change import build_decision, build_runner
+from core.v1.services.code_change import build_assessment, build_decision, build_runner
 from core.v1.services.code_change.build_workflow import CodeBuildWorkflow
 from core.v1.services.code_change.service import CodeChangeService
 from model.api.v1.code_change import CodeReviewDecision
@@ -20,6 +20,25 @@ def _state(value: str) -> SimpleNamespace:
 
 
 class CodeBuildWorkflowTests(unittest.IsolatedAsyncioTestCase):
+    def test_diagnose_concrete_failure_in_repair_turn(self):
+        failed = SimpleNamespace(
+            sequence=7,
+            status="failed",
+            exit_code=1,
+            details={"stdout": "FAILED test_min - AssertionError"},
+        )
+        summary = build_assessment._recorded_status("repair_ready", [failed])
+        self.assertIn("7", summary)
+        self.assertIsNone(build_assessment._recorded_status("review_ready", [failed]))
+        for detail in ({}, {"stderr": "error", "output_truncated": True}):
+            failed.details = detail
+            self.assertIsNone(
+                build_assessment._recorded_status("repair_ready", [failed])
+            )
+        failed.status = "timeout"
+        failed.details = {"stderr": "timed out"}
+        self.assertIsNone(build_assessment._recorded_status("repair_ready", [failed]))
+
     def test_patch_attempt_budget_is_operator_bounded(self) -> None:
         self.assertEqual(
             CodeChangeConfig(_env_file=None).AIAE_CODE_MAX_PATCH_ATTEMPTS, 8

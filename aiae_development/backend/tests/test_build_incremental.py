@@ -3,23 +3,37 @@
 import asyncio
 import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Barrier
 from types import SimpleNamespace
 
-from core.v1.services.build.coding_agent import _inspected_lines, _recent_tool_results
+from core.v1.services.build.coding_agent import (
+    _inspected_lines,
+    _recent_tool_results,
+    _reconcile_write,
+    _record_write,
+    _repeated_batch,
+)
 from core.v1.services.build.coding_contracts import (
     CodingObservation,
     CodingSession,
+    CodingTurn,
     SourceRead,
 )
 from core.v1.services.build.coding_tools import read_source
 from core.v1.services.build.drafting import _review_with_probe
-from core.v1.services.build.native_contract import profile_hash
+from core.v1.services.build.native_contract import acceptance_durations, profile_hash
 from core.v1.services.build.profile_harness import _check_groups, _run_group
+from core.v1.services.build.profile_runner import _acceptance_lanes
 from core.v1.services.build.runtime_selection import same_runtime
 from core.v1.services.build.schemas import ProjectFile
 from core.v1.services.build.source_evidence import INLINE_SOURCE_BUDGET, SourceEvidence
-from core.v1.services.build.task_scope import coding_task, missing_task_operations
+from core.v1.services.build.task_scope import (
+    coding_task,
+    missing_route_declarations,
+    missing_task_operations,
+)
 from core.v1.services.build.validation import source_contract
 from core.v1.services.build.verification_strength import _challenge_suite
 from core.v1.services.planning.schemas import TaskCriterion
@@ -112,6 +126,73 @@ class ConcurrentReviewTests(unittest.IsolatedAsyncioTestCase):
 
 
 class IncrementalBuildTests(unittest.TestCase):
+    def test_parallel_acceptance_balances_native_times_and_keeps_priority(self):
+        times = acceptance_durations(
+            {
+                "acceptance/acceptance.xml": (
+                    '<testsuite><testcase name="slow" time="8"/>'
+                    '<testcase name="fast" time="2"/></testsuite>'
+                ),
+                "acceptance/acceptance-2.xml": (
+                    '<testsuite><testcase name="medium" time="5"/>'
+                    '<testcase name="retry" time="1"/></testsuite>'
+                ),
+                "developer/backend.xml": (
+                    '<testsuite><testcase name="fast" time="99"/></testsuite>'
+                ),
+            }
+        )
+        names = ["slow", "fast", "medium", "retry"]
+        first, second = _acceptance_lanes(names, ("retry",), times)
+        self.assertEqual(first, ["slow"])
+        self.assertEqual(second, ["retry", "fast", "medium"])
+        self.assertCountEqual(first + second, names)
+        self.assertEqual(_acceptance_lanes(names, (), None), (names[::2], names[1::2]))
+
+    def test_resume_only_records_confirmed_write_once_without_passing_checks(self):
+        source = project()
+        turn = CodingTurn(decision="finish", rationale="save", draft=source)
+        with TemporaryDirectory() as root:
+            path = Path(root) / "journal.json"
+            _record_write(CodingSession(), path, source, turn)
+            saved = path.read_bytes()
+        session = CodingSession.model_validate_json(saved)
+        _reconcile_write(session, source)
+        _reconcile_write(session, source)
+        (result,) = session.observations
+        self.assertEqual(result.decision, "continue")
+        self.assertEqual(
+            set(json.loads(result.observations_json)), {"draft", "interrupted"}
+        )
+        source.files[0].content += "\n"
+        for other in (source, None):
+            stale = CodingSession.model_validate_json(saved)
+            _reconcile_write(stale, other)
+            self.assertFalse(stale.observations)
+            self.assertIsNone(stale.pending_write)
+
+    def test_repeat_detection_handles_shifted_typescript_pages_and_changes(self):
+        source = project()
+        source.files = [ProjectFile(path="app.ts", content="a\nb\nc\nd\n")]
+        page = read_source(source, SourceRead(path="app.ts", line_count=3))
+        prior = (
+            {
+                "source_sha256": "old",
+                "observations_json": json.dumps({"reads": [page]}),
+            },
+        )
+
+        def repeated(start):
+            read = read_source(
+                source, SourceRead(path="app.ts", start_line=start, line_count=2)
+            )
+            return _repeated_batch("current", {"reads": [read]}, prior, CodingSession())
+
+        self.assertTrue(repeated(2))
+        self.assertFalse(repeated(3))
+        source.files[0].content += "e\n"
+        self.assertFalse(repeated(2))
+
     def test_coding_prompt_retains_exact_outcome_links_without_repeating_text(self):
         plan, _ = source_contract(build_evidence())
         task = plan.plan.tasks[0]
@@ -177,7 +258,24 @@ class IncrementalBuildTests(unittest.TestCase):
         self.assertEqual(
             missing_task_operations(previous, suite, {"TC-001"}), ["POST /api/v1/tasks"]
         )
-        root.content += "api.include_router(api)\n"
+        for directive in (
+            "from . import tasks as feature",
+            "from backend.api import tasks as feature",
+        ):
+            with self.subTest(directive=directive):
+                root.content = (
+                    f"{directive}\n"
+                    'api = APIRouter(prefix="/api")\n'
+                    'api.include_router(feature.router, prefix="/v1")\n'
+                )
+                self.assertEqual(
+                    missing_task_operations(previous, suite, {"TC-001"}),
+                    ["POST /api/v1/tasks"],
+                )
+        known = root.content
+        root.content += "api.include_router(resolve().router)\n"
+        self.assertEqual(missing_task_operations(previous, suite, {"TC-001"}), [])
+        root.content = known + "api.include_router(api)\n"
         self.assertEqual(missing_task_operations(previous, suite, {"TC-001"}), [])
 
     def test_numbered_snapshot_respects_cap_and_omits_assets(self):
@@ -218,11 +316,100 @@ class IncrementalBuildTests(unittest.TestCase):
             ["DELETE /api/items/{parameter}"],
         )
         self.assertEqual(missing_task_operations(previous, suite, set()), [])
+        self.assertEqual(
+            missing_route_declarations(source, suite, {"TC-001"}),
+            ["DELETE /api/items/{parameter}"],
+        )
+        self.assertEqual(missing_route_declarations(source, suite, set()), [])
         routes.content += '@items.delete("/{item_id}")\ndef remove(item_id): pass\n'
+        self.assertEqual(missing_route_declarations(source, suite, {"TC-001"}), [])
         self.assertEqual(missing_task_operations(previous, suite, {"TC-001"}), [])
         routes.content = "register_all_routes(app)"
         self.assertEqual(missing_task_operations(previous, suite, {"TC-001"}), [])
         routes.content = "invalid Python"
+        self.assertEqual(missing_task_operations(previous, suite, {"TC-001"}), [])
+
+    def test_focus_hints_preserve_public_keyboard_controls_only(self):
+        suite = verification(
+            "def test_home():\n"
+            """    field = page.locator("[data-field='next_action']")\n"""
+            "    field.focus()\n"
+            """    page.locator("[data-action='open-detail']").first.press('Enter')\n"""
+            """    page.locator("[data-field='private']").is_visible()\n"""
+            """    page.locator("[data-field='unlisted']").focus()\n"""
+            """    other = page.locator("[data-field='stale']")\n"""
+            "    other = unknown\n"
+            "    other.focus()\n"
+        )
+        suite.contract = (
+            """[data-field="next_action"] [data-action="open-detail"] """
+            """[data-field="private"] [data-field="stale"]"""
+        )
+        source = project()
+        source.files.append(
+            ProjectFile(path="frontend/src/App.tsx", content="<main />")
+        )
+        previous = SimpleNamespace(
+            project=source, runtime=SimpleNamespace(id="react-fastapi")
+        )
+        self.assertEqual(
+            missing_task_operations(previous, suite, {"TC-001"}),
+            ["[data-action='open-detail']", "[data-field='next_action']"],
+        )
+
+    def test_only_positive_actions_on_contracted_controls_hint_new_work(self):
+        suite = verification(
+            "def test_home():\n"
+            '    page.locator("#existing").click()\n'
+            '    page.locator("#delete").click()\n'
+            '    page.locator("#unlisted").click()\n'
+            '    assert page.locator("#private").count() == 0\n'
+        )
+        suite.contract = "Controls #existing, #delete and #private"
+        source = project()
+        source.files.append(
+            ProjectFile(path="frontend/src/App.tsx", content='<button id="existing" />')
+        )
+        previous = SimpleNamespace(
+            project=source, runtime=SimpleNamespace(id="react-fastapi")
+        )
+        self.assertEqual(
+            missing_task_operations(previous, suite, {"TC-001"}), ["#delete"]
+        )
+        self.assertEqual(missing_task_operations(previous, suite, set()), [])
+
+    def test_contracted_attributes_and_named_developer_checks_hint_coding_first(self):
+        suite = verification(
+            "def test_home(assert_developer_result):\n"
+            """    page.locator("[data-action='return-g1']").click()\n"""
+            """    page.locator("[name='query']").fill('abc')\n"""
+            """    page.locator("[data-testid='unlisted']").check()\n"""
+            """    assert page.locator("[data-testid='gone']").count() == 0\n"""
+            """    assert_developer_result("backend.xml", "test_invalid_draft")\n"""
+        )
+        suite.contract = (
+            """[data-action="return-g1"], [name='query'], [data-testid='gone']"""
+        )
+        source = project()
+        component = ProjectFile(
+            path="frontend/src/App.tsx", content='<input name="query"/>'
+        )
+        source.files.append(component)
+        previous = SimpleNamespace(
+            project=source, runtime=SimpleNamespace(id="react-fastapi")
+        )
+        self.assertEqual(
+            missing_task_operations(previous, suite, {"TC-001"}),
+            ["[data-action='return-g1']", "backend.xml: test_invalid_draft"],
+        )
+        self.assertEqual(missing_task_operations(previous, suite, {"TC-002"}), [])
+        component.content += '<button data-action="return-g1"/>'
+        source.files.append(
+            ProjectFile(
+                path="backend/tests/test_draft.py",
+                content="def test_invalid_draft(): pass\n",
+            )
+        )
         self.assertEqual(missing_task_operations(previous, suite, {"TC-001"}), [])
 
     def test_scheduling_change_preserves_source_but_invalidates_checks(self):
@@ -293,10 +480,13 @@ class IncrementalBuildTests(unittest.TestCase):
                 ("typecheck", "."),
                 ("build", "frontend"),
                 ("test", "."),
+                ("test", "frontend"),
             )
         ]
         groups = list(_check_groups(commands, True))
-        self.assertEqual([len(group) for group in groups], [1, 3, 1, 1])
+        self.assertEqual([len(group) for group in groups], [1, 3, 1, 1, 1])
+        groups = list(_check_groups(commands, True, parallel_tests=True))
+        self.assertEqual([len(group) for group in groups], [1, 3, 1, 2])
         self.assertEqual(
             list(_check_groups(commands, False)), [[cmd] for cmd in commands]
         )
@@ -326,13 +516,16 @@ class IncrementalBuildTests(unittest.TestCase):
                 )
             ]
         )
-        self.assertEqual(_inspected_lines(session, source), {"app.py": [[1, 2]]})
+        self.assertEqual(
+            _inspected_lines(_recent_tool_results(session, source)),
+            {"app.py": [[1, 2]]},
+        )
         source.files[1].content += "\n"
         self.assertEqual(
             _recent_tool_results(session, source)[0]["observations"]["reads"], [read]
         )
         source.files[0].content += "\n"
-        self.assertEqual(_inspected_lines(session, source), {})
+        self.assertEqual(_inspected_lines(_recent_tool_results(session, source)), {})
         self.assertEqual(
             _recent_tool_results(session, source)[0]["observations"]["reads"],
             [{"superseded_read": "app.py"}],

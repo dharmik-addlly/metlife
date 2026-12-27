@@ -1,6 +1,8 @@
 """Verify source-first planning, semantic repair and reuse of fully reviewed drafts."""
 
+import asyncio
 import json
+import re
 import unittest
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
@@ -8,10 +10,17 @@ from uuid import uuid4
 
 from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.runtime.contracts import AIMessage, AISource
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.agents.runtime.quality_review import (
+    QualityReviewError,
+    review_artifact,
+)
 from core.v1.services.agents.runtime.quality_review_models import (
     ArtifactQualityReview,
     ReviewCoveragePatch,
+    ReviewFinding,
+    SubjectReview,
 )
 from core.v1.services.delivery_stages.schemas import CaseFixture, SyntheticDataset
 from core.v1.services.lifecycle.evidence_service import (
@@ -21,25 +30,413 @@ from core.v1.services.lifecycle.evidence_service import (
 from core.v1.services.planning.drafting import (
     _expand_outcomes,
     _outcomes,
+    _placement_review_subset,
+    _planning_fixtures,
     _planning_sources,
     draft_implementation_plan,
+    prerequisite_targets,
+)
+from core.v1.services.planning.feedback import CONTROL_FEEDBACK
+from core.v1.services.planning.revisions import (
+    _setup_data,
+    apply_obligation_revision,
+    apply_task_revision,
+    task_revision_request,
 )
 from core.v1.services.planning.schemas import (
+    ObligationRevision,
     PlanningObligations,
+    SetupRevision,
+    TaskCriterion,
     TaskPlan,
     TaskPlanRevision,
     TestPrerequisite,
     TestPrerequisites,
 )
+from core.v1.services.planning.task_reviews import finish_review, group_review_jobs
+from core.v1.services.planning.test_dependencies import repair_test_placement
+from core.v1.services.planning.validation import validate_obligations
+from core.v1.services.prototype.draft_cache import reviewed_draft
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.planning_results import task_plan
 from tests.prototype_fixture import application_output, prototype_plan
 from utils.v1.enum import ArtifactClassification
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 
 class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_one_obligation_can_have_two_independent_missing_clauses(self):
+        plan = task_plan()
+        request = AIRequest("Review", (), (), TaskPlan, "test", "v1", "low")
+        focus = load_agent_prompt(AgentPromptName.IMPLEMENTATION_PLAN_REVIEW)
+        for count, schema in ((1, ArtifactQualityReview), (16, SubjectReview)):
+            with self.subTest(schema=schema.__name__):
+                subjects = {
+                    f"OBL-{i:03}": ("tasks[0]", f"Outcome {i}")
+                    for i in range(1, count + 1)
+                }
+                result = self.verdict(*subjects)
+                result.coverage[0].status = "missing"
+                result.coverage[0].evidence = "OBL-001 Missing outcomes"
+                result.coverage[0].explanation = "Both required outcomes are absent."
+                result.findings = [
+                    ReviewFinding(
+                        item_key="REQ-001",
+                        location="tasks[0]",
+                        issue=clause,
+                        evidence=f"OBL-001 {clause}",
+                        correction=f"Require {clause}",
+                        severity="material",
+                        confidence="high",
+                    )
+                    for clause in ("Preserve the draft", "Display the optional field")
+                ]
+                if schema is SubjectReview:
+                    result = SubjectReview(
+                        coverage=[
+                            dict(
+                                evidence=key,
+                                status=row.status,
+                                explanation=row.explanation,
+                            )
+                            for key, row in zip(subjects, result.coverage, strict=True)
+                        ],
+                        findings=result.findings,
+                        decision_checks=[],
+                    )
+                provider = AsyncMock()
+                provider.generate.return_value = _agent_result(result, "review")
+                with self.assertRaises(QualityReviewError) as rejected:
+                    await review_artifact(
+                        provider,
+                        request,
+                        plan,
+                        coverage_subjects=subjects,
+                        focus=focus,
+                    )
+                provider.generate.assert_awaited_once()
+                sent = provider.generate.await_args.args[0]
+                self.assertIs(sent.response_schema, schema)
+                self.assertIn(
+                    "one missing verdict and two separate findings",
+                    sent.system_instruction,
+                )
+                self.assertIn("separate findings", sent.messages[-1].text)
+                rejected_review = rejected.exception.review
+                self.assertEqual(len(rejected_review.coverage), len(subjects))
+                self.assertEqual(
+                    rejected_review.coverage[0].candidate_location, "tasks[0]"
+                )
+                for finding in result.findings:
+                    self.assertIn(finding, rejected_review.findings)
+
+    def test_recheck_changed_assignment_and_outcomes_only_with_complete_proof(self):
+        before = task_plan()
+        before.tasks[0].test_ids = []
+        after = before.model_copy(deep=True)
+        after.tasks[0].test_ids = ["TC-032"]
+        subjects = {
+            "OBL-001": ("tasks[0].source_criteria[0]", "REQ-001"),
+            "OBL-002": ("tasks[1].source_criteria[0]", "REQ-002"),
+            "TC-032": ("test_dependencies[TC-032]", "row 32"),
+        }
+        review = self.verdict(*subjects)
+
+        def scoped():
+            return _placement_review_subset(subjects, before, after, review, {"TC-032"})
+
+        self.assertEqual(scoped().keys(), {"TC-032", "OBL-001"})
+        after.tasks[1].blockers.append("Missing integration")
+        self.assertEqual(scoped(), subjects)
+        after.tasks[1].blockers.pop()
+        review.coverage[1].status = "conflict"
+        self.assertEqual(scoped(), subjects)
+        review.coverage.pop(1)
+        self.assertEqual(scoped(), subjects)
+
+    def test_disputed_placement_retains_the_real_hold(self):
+        plan = task_plan()
+        owner = plan.tasks[0]
+        owner.blockers = ["Waiting for library"]
+        owner.readiness = "blocked"
+        owner.test_ids = []
+        repair_test_placement(plan, [])
+        review = self.verdict("TC-032")
+        review.findings = [
+            ReviewFinding(
+                item_key="TC-032",
+                location=location,
+                issue="TC-032 has a valid owner.",
+                correction="Map TC-032 to its task.",
+                evidence="TC-032",
+                severity="material",
+                confidence="high",
+            )
+            for location in ("test_dependencies[TC-032]", "tasks[0]")
+        ]
+
+        def targets():
+            return prerequisite_targets(plan, review, {"TC-032"})
+
+        self.assertEqual(targets(), {"TC-032"})
+        review.findings[1].issue = "Missing TC-099."
+        self.assertFalse(targets())
+        review.findings[1].issue = "TC-032"
+        review.findings[1].location = "tasks[0].acceptance_criteria"
+        self.assertFalse(targets())
+        repair_test_placement(
+            plan,
+            [
+                TestPrerequisite(
+                    test_id="TC-032",
+                    required_task_ids=[owner.task_id],
+                    test_quote="Select a template",
+                    reason="Uses the library after supply.",
+                )
+            ],
+        )
+        self.assertIn("TC-032", owner.test_ids)
+        self.assertEqual(owner.blockers, ["Waiting for library"])
+        self.assertEqual(owner.readiness, "blocked")
+        review.findings[1].location = "tasks[0]"
+        self.assertFalse(targets())
+
+    async def test_missing_named_record_blocks_drafting_before_model_work(self):
+        evidence = self.evidence(
+            "## TC-001\n- **Preconditions:**\n- Accounts exist: owner@example.test.\n"
+            "- **Expected result:** Access is granted.\n"
+        )
+        provider = AsyncMock()
+        with self.assertRaises(ConflictError):
+            await draft_implementation_plan(provider, evidence)
+        provider.generate.assert_not_awaited()
+
+    async def test_large_plan_overlaps_both_review_gates_and_reuses_the_cached_plan(
+        self,
+    ):
+        await self._large_plan(change_dependencies=False)
+
+    async def test_changed_dependencies_overlap_group_refresh_with_graph_review(self):
+        await self._large_plan(change_dependencies=True)
+
+    async def _large_plan(self, *, change_dependencies):
+
+        plan = task_plan()
+        plan.tasks[0].depends_on = []
+        for i in (3, 4):
+            task = plan.tasks[0].model_copy(deep=True)
+            task.task_id = f"TASK-{i:03}"
+            task.acceptance_criteria = [f"Result {i}."]
+            task.source_criteria[0].acceptance_criteria = task.acceptance_criteria
+            plan.tasks.append(task)
+            plan.coverage[0].task_ids.append(task.task_id)
+        ledger = PlanningObligations(
+            criteria=[t.source_criteria[0] for t in plan.tasks]
+        )
+        evidence = self.evidence(
+            "".join(
+                f"## TC-{i:03}\n- **Requirements:** REQ-001\n"
+                f"- **Expected result:** Check result {i}.\n"
+                for i in range(1, 65)
+            )
+        )
+        seen = []
+        draft_started = asyncio.Event()
+        audit_started = asyncio.Event()
+        group_started = asyncio.Event()
+        refresh_started = asyncio.Event()
+        graph_started = asyncio.Event()
+        tasks = []
+        provider = AsyncMock()
+
+        async def send(req):
+            schema = req.response_schema
+            seen.append(schema)
+            if schema is PlanningObligations:
+                output = ledger
+            elif schema is TaskPlan:
+                draft_started.set()
+                output = plan.model_copy(deep=True)
+            elif schema is TestPrerequisites:
+                audit_started.set()
+                await asyncio.wait_for(group_started.wait(), 2)
+                body = next(
+                    s.content for s in req.sources if s.category == "test_case_baseline"
+                )
+                output = TestPrerequisites(
+                    cases=[
+                        TestPrerequisite(
+                            test_id=k,
+                            test_quote="@expected",
+                            required_task_ids=["TASK-001", "TASK-002"]
+                            if change_dependencies and k == "TC-001"
+                            else [plan.tasks[(int(k[3:]) - 1) % 4].task_id],
+                            reason="Required capability.",
+                        )
+                        for k in re.findall(r"TC-\d+", body)
+                    ]
+                )
+            elif schema is SubjectReview:
+                group_started.set()
+                await asyncio.wait_for(audit_started.wait(), 2)
+                keys = re.findall(r'"(OBL-\d+|TC-\d+)"\s*:', req.messages[-1].text)
+                if change_dependencies and "TC-001" in keys:
+                    graph_started.set()
+                    await asyncio.wait_for(refresh_started.wait(), 2)
+                output = SubjectReview(
+                    coverage=[
+                        dict(evidence=k, status="covered", explanation="Checked")
+                        for k in keys
+                    ],
+                    findings=[],
+                    decision_checks=[],
+                )
+            elif schema is ArtifactQualityReview:
+                if "assigned outcome IDs" in req.system_instruction:
+                    group_started.set()
+                    await asyncio.wait_for(audit_started.wait(), 2)
+                    keys = re.findall(r'"(OBL-\d+)"\s*:', req.messages[-1].text)
+                    tasks.append(keys)
+                    if change_dependencies and len(tasks) > 2:
+                        refresh_started.set()
+                        await asyncio.wait_for(graph_started.wait(), 2)
+                    output = self.verdict(*keys)
+                else:
+                    await asyncio.wait_for(draft_started.wait(), 2)
+                    output = self.verdict("REQ-001")
+            else:
+                raise AssertionError(schema)
+            return _agent_result(output, "offline")
+
+        provider.generate.side_effect = send
+        storage = MemoryArtifactStorage()
+        result = await draft_implementation_plan(provider, evidence, storage=storage)
+        self.assertEqual(seen.count(TaskPlan), 1)
+        self.assertEqual(seen.count(TestPrerequisites), 4)
+        self.assertEqual(len(tasks), 3 if change_dependencies else 2)
+        self.assertEqual(graph_started.is_set(), change_dependencies)
+        self.assertEqual(len(result.output.test_dependencies), 64)
+        self.assertEqual(sum(len(t.test_ids) for t in result.output.plan.tasks), 64)
+        cached = await draft_implementation_plan(provider, evidence, storage=storage)
+        self.assertEqual(result.output, cached.output)
+        self.assertEqual(seen.count(TaskPlan), 1)
+
+    async def test_graph_and_group_rejections_reach_one_repair(self):
+        subjects = {"OBL-001": ("tasks[0]", "REQ-001"), "TC-001": ("case", "row")}
+        usage = []
+        request = AIRequest("Plan", (), (), TaskPlan, "fixture", "v1", "medium")
+
+        def rejection(key):
+            review = self.verdict(key)
+            review.coverage[0].status = "conflict"
+            return QualityReviewError(review)
+
+        shared = AsyncMock(side_effect=rejection("TC-001"))
+        with patch(
+            "core.v1.services.planning.task_reviews.review_artifact",
+            side_effect=rejection("OBL-001"),
+        ) as group:
+            jobs = group_review_jobs(
+                AsyncMock(), request, task_plan(), subjects, usage, None
+            )
+            with self.assertRaises(QualityReviewError) as failed:
+                await finish_review([], shared, subjects, usage, pending=jobs)
+        self.assertEqual(
+            [row.candidate_location for row in failed.exception.review.coverage],
+            ["OBL-001", "TC-001"],
+        )
+        group.assert_awaited_once()
+        shared.assert_awaited_once()
+        self.assertEqual(
+            shared.await_args.kwargs["coverage_subjects"].keys(), {"TC-001"}
+        )
+
+    async def test_graph_failure_drains_local_review_and_does_not_start_queued_work(
+        self,
+    ):
+        started = asyncio.Event()
+        drained = asyncio.Event()
+
+        async def blocked():
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                drained.set()
+
+        async def fail():
+            await asyncio.wait_for(started.wait(), 2)
+            raise ProviderUnavailableError("provider_unavailable")
+
+        queued = AsyncMock()
+        with (
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 2),
+            self.assertRaises(ProviderUnavailableError),
+        ):
+            await finish_review([], fail, {}, [], pending=[blocked, queued])
+        self.assertTrue(drained.is_set())
+        queued.assert_not_called()
+
+    async def test_unresolved_task_owner_keeps_one_complete_graph_gate(self):
+        subjects = {"OBL-001": ("tasks[9]", "REQ-001"), "TC-001": ("case", "row")}
+        request = AIRequest("Plan", (), (), TaskPlan, "fixture", "v1", "medium")
+        usage = []
+        jobs = group_review_jobs(
+            AsyncMock(), request, task_plan(), subjects, usage, None
+        )
+        shared = AsyncMock(return_value=_agent_result(self.verdict(*subjects), "all"))
+        await finish_review([], shared, subjects, usage, pending=jobs)
+        shared.assert_awaited_once_with()
+        self.assertEqual(usage, [shared.return_value])
+
+    async def test_bad_quote_patches_one_row_and_rechecks_merged_obligations(self):
+        def criterion(quote):
+            return TaskCriterion(
+                requirement_id="REQ-001",
+                source_quote=quote,
+                acceptance_criteria=[quote],
+            )
+
+        first, second = criterion("Sign in"), criterion("Sign out")
+        ledger = PlanningObligations(criteria=[first, criterion("Sign off")])
+        patch = ObligationRevision(replacements=[dict(index=1, criterion=second)])
+        request = AIRequest(
+            "Plan", (), (), PlanningObligations, "fixture", "v1", "medium"
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(ledger, "original"),
+            _agent_result(patch, "patch"),
+        ]
+        checks = []
+
+        def check(output):
+            checks.append(output)
+            validate_obligations(output.criteria, {"REQ-001"}, "Sign in. Sign out.")
+
+        result = await reviewed_draft(
+            provider,
+            request,
+            check,
+            None,
+            [],
+            None,
+            MemoryArtifactStorage(),
+            stage="planning",
+        )
+        self.assertEqual(result.criteria, [first, second])
+        self.assertEqual(checks, [ledger, result])
+        repair = provider.generate.await_args.args[0]
+        self.assertIs(repair.response_schema, ObligationRevision)
+        self.assertIn("Sign off", repair.messages[-1].text)
+        self.assertEqual(ledger.criteria[1].source_quote, "Sign off")
+        for indices in ([1], [-1], [2], [0, 0]):
+            with self.assertRaises(ProviderUnavailableError):
+                apply_obligation_revision(
+                    ledger, patch.model_copy(update={"remove_indices": indices})
+                )
+
     def test_outcomes_restore_exact_evidence_once_and_reject_unknown_ids(self):
         original = task_plan()
         ledger = PlanningObligations(
@@ -78,13 +475,10 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         )
         legacy = replace(source, content='{"html":"only preview"}')
         scoped, fallback = _planning_sources((source, legacy))
+        sent = json.loads(scoped.content)
+        self.assertEqual(set(sent), {"plan"})
         self.assertEqual(
-            json.loads(scoped.content),
-            {
-                "inputs": [],
-                "prompt_version": "v1",
-                "plan": plan,
-            },
+            type(prototype_plan()).model_validate(sent["plan"]), prototype_plan()
         )
         self.assertIs(fallback, legacy)
         self.assertEqual(json.loads(source.content), bundle)
@@ -142,6 +536,27 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
+    def test_setup_patch_rejects_unrequested_controls_and_preserves_scope(self):
+        plan = task_plan()
+        original = plan.model_copy(deep=True)
+        feedback = [CONTROL_FEEDBACK + "\nTC-002: Missing test clock."]
+        patch = SetupRevision(
+            controls=[
+                dict(test_id="TC-001", task_id="TASK-001", setup="Unexpected setup")
+            ]
+        )
+        with self.assertRaises(ProviderUnavailableError) as err:
+            apply_task_revision(plan, patch, feedback)
+        feedback.append(err.exception.detail)
+        patch.controls[0].test_id = "TC-002"
+        result = apply_task_revision(plan, patch, feedback)
+        self.assertEqual(plan, original)
+        self.assertEqual(result.tasks[1], plan.tasks[1])
+        self.assertEqual(
+            result.tasks[0].description,
+            plan.tasks[0].description + "\nTest control TC-002: Unexpected setup",
+        )
+
     async def test_missing_clock_control_patches_owner_once_then_reuses_audit(self):
         for mandatory in ("Yes", "No"):
             with self.subTest(mandatory=mandatory):
@@ -178,10 +593,14 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
             required_task_ids=["TASK-002"],
             reason="Guard owns the isolated clock.",
         )
-        guard = plan.tasks[1].model_copy(deep=True)
-        guard.title = "Unrelated edit"
-        guard.description += (
-            " Test control TC-002: Inject the clock in isolated tests only."
+        setup = SetupRevision(
+            controls=[
+                dict(
+                    test_id="TC-002",
+                    task_id="TASK-002",
+                    setup="Inject the clock in isolated tests only.",
+                )
+            ]
         )
         provider = AsyncMock()
         provider.generate.side_effect = [
@@ -191,7 +610,7 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
                 self.verdict("REQ-001"),
                 plan,
                 TestPrerequisites(cases=[ui, missing]),
-                TaskPlanRevision(tasks=[guard], remove_task_ids=[]),
+                setup,
                 TestPrerequisites(cases=[mapped]),
                 self.verdict("OBL-001", "OBL-002", "TC-001", "TC-002"),
             )
@@ -201,7 +620,28 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         calls = [c.args[0] for c in provider.generate.call_args_list]
         self.assertEqual([r.response_schema for r in calls].count(TaskPlan), 1)
         self.assertIn("TC-002", calls[2].messages[-1].text)
-        self.assertIs(calls[4].response_schema, TaskPlanRevision)
+        self.assertIs(calls[4].response_schema, SetupRevision)
+        retry = task_revision_request(
+            calls[2],
+            plan,
+            [
+                CONTROL_FEEDBACK + "\nTC-001: Already addressed.",
+                CONTROL_FEEDBACK + "\nTC-002: Missing clock setup.",
+                "Invalid setup patch. Retry only the clock.",
+            ],
+        )
+        prompt = retry.messages[-1].text
+        self.assertNotIn("Already addressed.", prompt)
+        self.assertIn("Missing clock setup.", prompt)
+        self.assertIn("Retry only the clock.", prompt)
+        self.assertNotIn("source_criteria", retry.messages[-2].text)
+        self.assertIn("Preserve the original scope.", [m.text for m in retry.messages])
+
+        self.assertEqual(
+            result.output.plan.tasks[1].description,
+            plan.tasks[1].description
+            + "\nTest control TC-002: Inject the clock in isolated tests only.",
+        )
         body = next(
             s.content for s in calls[4].sources if s.category == "test_case_baseline"
         )
@@ -219,6 +659,75 @@ class PlanningDraftingTests(unittest.IsolatedAsyncioTestCase):
         warm = await draft_implementation_plan(cached, evidence, storage=storage)
         cached.generate.assert_not_awaited()
         self.assertEqual(warm.output, result.output)
+
+    def test_planning_only_projects_verified_assignments_and_scopes_repairs(self):
+        dataset = SyntheticDataset(
+            title="Approved fixture",
+            tables=[
+                dict(
+                    entity_id="ENT-001",
+                    columns=["name"],
+                    rows=[["stored value " * 25] for _ in range(20)],
+                    record_count_rationale="Twenty active members.",
+                )
+            ],
+            scenario_coverage=[
+                CaseFixture(
+                    test_id="TC-001",
+                    rows=[dict(entity_id="ENT-001", row=20)],
+                    seed_mode="isolated",
+                    execution_input="Advance the clock.",
+                ),
+                CaseFixture(
+                    test_id="TC-002",
+                    rows=[],
+                    disposition="no_data",
+                    reason="Checks only the permission guard.",
+                ),
+            ],
+            limitations=["No real members."],
+        )
+        source = AISource(
+            uuid4(),
+            "data.json",
+            "synthetic_dataset",
+            "application/json",
+            dataset.model_dump_json(),
+        )
+        cases = {"TC-001": "Check date.", "TC-002": "Check permissions."}
+        (index,), checks = _planning_fixtures((source,), cases)
+        self.assertEqual(checks, ())
+        self.assertEqual(index.category, "planning_fixture_index")
+        self.assertEqual(index.artifact_id, source.artifact_id)
+        self.assertLess(len(index.content), len(source.content))
+        self.assertNotIn("stored value", index.content)
+        self.assertIn("stored value", source.content)
+        data = json.loads(index.content)
+        self.assertEqual(data["tables"][0]["row_count"], 20)
+        self.assertEqual(
+            data["scenario_coverage"], dataset.model_dump()["scenario_coverage"]
+        )
+        self.assertEqual(data["limitations"], dataset.limitations)
+        self.assertNotIn("TC-002", _setup_data(index, {"TC-001"}).content)
+        self.assertIs(_setup_data(index, {"TC-099"}), index)
+        dataset.tables[0].rows[0][0] = "new"
+        (changed,), _ = _planning_fixtures(
+            (replace(source, content=dataset.model_dump_json()),), cases
+        )
+        self.assertNotEqual(
+            json.loads(changed.content)["dataset_sha256"], data["dataset_sha256"]
+        )
+        for alternative in (
+            "{}",
+            dataset.model_copy(update={"origin": "uploaded"}).model_dump_json(),
+        ):
+            raw = replace(source, content=alternative)
+            self.assertEqual(_planning_fixtures((raw,), cases), ((raw,), ()))
+        dataset.tables[0].rows.pop()
+        broken = replace(source, content=dataset.model_dump_json())
+        inputs, findings = _planning_fixtures((broken,), cases)
+        self.assertEqual(inputs, (broken,))
+        self.assertIn("TC-001", findings[0].content)
 
     async def test_pinned_brd_and_failed_fixture_check_reach_the_existing_reviews(self):
         evidence = self.evidence(

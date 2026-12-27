@@ -152,6 +152,33 @@ class PromptContractTests(unittest.TestCase):
             with self.assertRaises(ProviderUnavailableError):
                 validate_fixture_coverage(output, baseline)
 
+    def test_business_walkthrough_can_explicitly_share_user_actions(self):
+        case = planned_cases().output.cases[0]
+        values = case.model_dump(exclude={"business_uat"})
+        shared = type(case).model_validate(dict(values, reuse_business_steps=True))
+        self.assertEqual(shared.business_uat.scenario, case.title)
+        self.assertEqual(shared.business_uat.steps, case.steps)
+        self.assertEqual(shared.business_uat.expected_result, case.expected_result)
+        self.assertNotIn("reuse_business_steps", shared.model_dump())
+        self.assertEqual(
+            type(case).model_validate_json(shared.model_dump_json()), shared
+        )
+        shared.steps.append("Extra executable check.")
+        self.assertNotEqual(shared.steps, shared.business_uat.steps)
+        with self.assertRaises(ValueError):
+            type(case).model_validate(
+                dict(case.model_dump(), reuse_business_steps=True)
+            )
+        with self.assertRaises(ValueError):
+            type(case).model_validate(
+                dict(
+                    values,
+                    audience="technical",
+                    business_workflow=None,
+                    reuse_business_steps=True,
+                )
+            )
+
     def test_legacy_case_is_readable_but_new_output_requires_a_business_view(self):
         output = planned_cases().output
         require_business_views(output)

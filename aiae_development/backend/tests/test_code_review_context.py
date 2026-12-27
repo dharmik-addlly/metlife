@@ -18,7 +18,9 @@ from utils.v1.errors import ConflictError
 
 
 class CodeReviewContextTests(unittest.IsolatedAsyncioTestCase):
-    async def exercise(self, *, stale=False):
+    async def exercise(
+        self, *, stale=False, finding=False, prior=None, count=1, retry=False
+    ):
         run = SimpleNamespace(
             id=uuid4(),
             state="review_ready",
@@ -27,7 +29,7 @@ class CodeReviewContextTests(unittest.IsolatedAsyncioTestCase):
             repo_path="repo",
             allowed_paths=["app.py"],
             intent="Preserve the public contract",
-            plan={"files": ["app.py"]},
+            plan={"files": ["app.py"], "steps": ["Use the new implementation"]},
             base_sha="a" * 40,
             worktree_path="/work",
         )
@@ -44,7 +46,20 @@ class CodeReviewContextTests(unittest.IsolatedAsyncioTestCase):
             ],
             "gaps": [],
         }
-        assessment = CodeReviewAssessment(summary="Read contracts", verdict="ready")
+        assessment = CodeReviewAssessment(
+            summary="Read contracts",
+            verdict="ready",
+            findings=[
+                dict(
+                    severity="medium",
+                    path="app.py",
+                    evidence="Hardcoded window",
+                    recommendation="Use constant",
+                )
+            ]
+            if finding
+            else [],
+        )
         provider = SimpleNamespace(
             generate=AsyncMock(
                 return_value=AIResult(
@@ -52,7 +67,12 @@ class CodeReviewContextTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
         )
-        session = SimpleNamespace(add=Mock(), commit=AsyncMock(), refresh=AsyncMock())
+        session = SimpleNamespace(
+            scalar=AsyncMock(return_value=count),
+            add=Mock(),
+            commit=AsyncMock(),
+            refresh=AsyncMock(),
+        )
         with ExitStack() as stack:
             for name, value in {
                 "_load": run,
@@ -74,6 +94,7 @@ class CodeReviewContextTests(unittest.IsolatedAsyncioTestCase):
                         side_effect=[
                             SimpleNamespace(payload={"diff_sha256": digest}),
                             None,
+                            prior,
                         ]
                     ),
                 )
@@ -120,7 +141,7 @@ class CodeReviewContextTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
             event = stack.enter_context(patch.object(CodeChangeService, "_event"))
-            stack.enter_context(patch.object(CodeChangeService, "_set_state"))
+            state = stack.enter_context(patch.object(CodeChangeService, "_set_state"))
             stack.enter_context(
                 patch.object(build_review, "_response", return_value=run)
             )
@@ -147,8 +168,103 @@ class CodeReviewContextTests(unittest.IsolatedAsyncioTestCase):
                     facts["untrusted_approved_context_package"],
                     "Approved project evidence",
                 )
-                self.assertEqual(request.prompt_version, "code-review-v3")
+                self.assertEqual(request.prompt_version, "code-review-v5")
+                self.assertEqual(
+                    facts["required_outcomes"], {"S1": "Use the new implementation"}
+                )
                 session.commit.assert_awaited_once()
+                self.assertEqual(event.call_args.args[3]["auto_repair"], retry)
+                state.assert_called_once_with(
+                    run, "repair_ready" if retry else "awaiting_review_approval"
+                )
+                self.assertEqual(session.add.call_count, 0 if retry else 1)
+
+    def test_citation_id_resolves_exact_source_indentation(self):
+        delta = "diff --git a/app.py b/app.py\n@@ -1 +1 @@\n-old()\n+    new()"
+        numbered = build_review._numbered_diff(delta, ["app.py"])
+        self.assertEqual(numbered, delta.replace("+    new()", "D4 +    new()"))
+        self.assertEqual(build_review._numbered_diff(delta, []), delta)
+
+    def test_cannot_store_oversize_lines_or_use_binary_file_headers(self):
+        header = "diff --git a/app.py b/app.py\nnew file mode 100644\n"
+        for delta in (
+            "GIT binary patch\nliteral 10\n",
+            "@@ -0,0 +1 @@\n+" + "x" * 1200,
+        ):
+            self.assertEqual(
+                build_review._changed_lines(header + delta, ["app.py"]), {"app.py": {}}
+            )
+
+    def test_mode_only_supports_empty_files(self):
+        mode = "new file mode 100644"
+        diff = "diff --git a/app.py b/app.py\n" + mode + "\n"
+        result = CodeReviewAssessment(
+            summary="Reviewed",
+            verdict="ready",
+            outcome_checks=[
+                dict(
+                    outcome_id="S1",
+                    status="supported",
+                    path="app.py",
+                    quote=mode,
+                    rationale="Created file.",
+                )
+            ],
+        )
+
+        def verdict(delta):
+            return build_review.grounded_review(
+                result, {"S1": "Create module"}, delta, ["app.py"]
+            ).verdict
+
+        self.assertEqual(verdict(diff), "ready")
+        self.assertEqual(verdict(diff + "@@ -0,0 +1 @@\n+run()\n"), "needs_attention")
+
+    def test_ready_review_must_support_every_step_with_changed_lines(self):
+        delta = (
+            "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n"
+            "@@ -1 +1 @@\n-old()\n+new()\n"
+        )
+        row = dict(
+            outcome_id="S1",
+            status="supported",
+            path="app.py",
+            quote="+new()",
+            rationale="Uses the new function.",
+        )
+        for rows, verdict in [
+            ([], "needs_attention"),
+            ([row, row], "needs_attention"),
+            ([row | {"path": "other.py"}], "needs_attention"),
+            ([row | {"quote": "old()"}], "needs_attention"),
+            ([row | {"quote": "+++ b/app.py"}], "needs_attention"),
+            ([row | {"quote": "    +new()"}], "ready"),
+            ([row | {"quote": "+    new()"}], "needs_attention"),
+            ([row | {"quote": "D6"}], "ready"),
+            ([row | {"quote": "D5"}], "needs_attention"),
+            ([row | {"quote": "D6", "path": "other.py"}], "needs_attention"),
+            ([row | {"quote": "D3"}], "needs_attention"),
+            ([row], "ready"),
+        ]:
+            result = CodeReviewAssessment(
+                summary="Reviewed", verdict="ready", outcome_checks=rows
+            )
+            review = build_review.grounded_review(
+                result, {"S1": "Use new()"}, delta, ["app.py"]
+            )
+            self.assertEqual(review.verdict, verdict)
+            if verdict == "ready":
+                self.assertEqual(review.outcome_checks[0].quote, "+new()")
+
+    async def test_reviewer_can_trigger_one_repair_within_patch_budget(self):
+        with patch.object(
+            build_review,
+            "CodeChangeConfig",
+            return_value=SimpleNamespace(AIAE_CODE_MAX_PATCH_ATTEMPTS=3),
+        ):
+            await self.exercise(finding=True, retry=True)
+            await self.exercise(finding=True, prior=object())
+            await self.exercise(finding=True, count=3)
 
     async def test_full_supporting_context_and_approved_scope_reach_reviewer(self):
         await self.exercise()

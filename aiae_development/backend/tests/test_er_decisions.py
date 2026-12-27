@@ -5,6 +5,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.data_design.evidence import design_prompt_sources
 from core.v1.services.data_design.generation import (
@@ -19,6 +24,7 @@ from core.v1.services.data_design.rendering import (
 )
 from core.v1.services.data_design.schemas import (
     DataModelRevision,
+    EntityField,
     EntityRelationshipDesign,
     RecoveryRecord,
     Relationship,
@@ -76,6 +82,108 @@ def large_design(count=64):
 
 
 class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
+    def test_named_decisions_expand_to_the_same_individual_fields(self):
+        mapping, original = large_design()
+        mapping.target_entities[0].fields[1].required = False
+        mapping.target_entities[0].fields[1].business_meaning = "Individual meaning"
+        fields = original.entities[0].fields
+        fields[0].data_classification = "restricted"
+        fields[-1].primary_key = True
+        compact = original.model_copy(deep=True)
+        group = compact.entities[0].fields[1]
+        group.same_decision_for = [field.name for field in fields[2:-1]]
+        compact.entities[0].fields = [fields[0], group, fields[-1]]
+        saved = compact.model_dump_json()
+        self.assertLess(len(saved), len(original.model_dump_json()) // 2)
+        expanded = expand_model(ModelDecisions.model_validate_json(saved), mapping)
+        self.assertEqual(expanded, expand_model(original, mapping))
+        self.assertNotIn("same_decision_for", expanded.model_dump_json())
+        self.assertFalse(expanded.entities[0].fields[-2].required)
+        self.assertEqual(
+            expanded.entities[0].fields[-2].rationale, "Individual meaning"
+        )
+        self.assertEqual(compact.model_dump_json(), saved)
+
+    def test_grouping_rejects_ambiguous_fields_and_independent_decisions(self):
+        mapping, draft = large_design(3)
+        entity = draft.entities[0]
+        first, second, third = entity.fields
+        first.same_decision_for = [second.name]
+        for update in (
+            {"same_decision_for": ["unknown"]},
+            {"same_decision_for": [first.name]},
+            {"same_decision_for": [second.name, third.name]},
+            {"primary_key": True},
+            {"unique": True},
+            {"evidence_status": "observed"},
+            {"evidence_status": "proposed"},
+            {"evidence_status": "unresolved"},
+            {"rationale": "This one has a different meaning."},
+            {"source_references": ["separate citation"]},
+        ):
+            entity.fields = [first.model_copy(update=update), third]
+            with self.subTest(update=update), self.assertRaises(ModelValidationError):
+                expand_model(draft, mapping)
+        entity.fields = [first]
+        with self.assertRaises(ModelValidationError):
+            expand_model(draft, mapping)
+        entity.fields = [first, third]
+        mapping.mappings = [
+            row for row in mapping.mappings if row.target_field != second.name
+        ]
+        with self.assertRaises(ModelValidationError):
+            expand_model(draft, mapping)
+
+    def test_compact_model_retains_pending_assignment_beside_decision_actor(self):
+        mapping, draft = large_design(1)
+        actor = mapping.target_entities[0].fields[0]
+        actor.name = draft.entities[0].fields[0].name = "decided_by"
+        actor.required = False
+        mapping.mappings[0].target_field = actor.name
+        assignment = EntityField(
+            name="assigned_to",
+            primary_key=False,
+            unique=False,
+            data_classification="internal",
+            evidence_status="proposed",
+            data_type="string",
+            required=True,
+            mapping_ids=[],
+            generated_by={"source_id": "SRC-001", "step_ids": ["STEP-001"]},
+            rationale="Current assignee while a request awaits a decision.",
+        )
+        draft.entities[0].additional_fields = [assignment]
+        draft.data_controls = [
+            "Check the current assignment and overrides before saving decided_by."
+        ]
+        expanded = expand_model(draft, mapping)
+        saved, pending = expanded.entities[0].fields
+        self.assertEqual((saved.name, saved.required), ("decided_by", False))
+        self.assertEqual(saved.mapping_ids, ["MAP-001"])
+        self.assertEqual(pending, assignment)
+        self.assertEqual(expanded.data_controls, draft.data_controls)
+        self.assertEqual(len(mapping.target_entities[0].fields), 1)
+
+    def test_unspecified_timeout_equality_survives_model_expansion(self):
+        mapping, decisions = large_design()
+        decisions.data_controls = [
+            "Check expiry before refresh. Active below 30 minutes and expired above."
+        ]
+        decisions.unresolved_questions = ["Does exactly 30 minutes expire the session?"]
+        model = expand_model(decisions, mapping)
+        self.assertEqual(model.data_controls, decisions.data_controls)
+        self.assertEqual(model.unresolved_questions, decisions.unresolved_questions)
+        for prompt in (
+            load_agent_prompt(AgentPromptName.DATA_MODEL),
+            render_prompt("data_design/generation_messages", "data_model_review_focus"),
+            load_agent_prompt(AgentPromptName.TEST_CASES),
+        ):
+            text = " ".join(prompt.split())
+            self.assertIn("If equality is ambiguous", text)
+            self.assertIn("activity definition and comparison operator", text)
+            self.assertNotIn("including equality", text)
+            self.assertNotIn(">= T", text)
+
     def test_unbound_fields_need_evidence_together(self):
         mapping, decisions = large_design(4)
         mapping.mappings = mapping.mappings[:1]
@@ -119,7 +227,13 @@ class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
             review_messages=(),
         )
         request = AIRequest(
-            "generate", (), sources, EntityRelationshipDesign, "fake", "v1", "medium"
+            load_agent_prompt(MODEL_SPEC.prompt),
+            (),
+            sources,
+            EntityRelationshipDesign,
+            "fake",
+            "v1",
+            "medium",
         )
         with patch(
             "core.v1.services.data_design.generation.review_artifact",
@@ -133,6 +247,22 @@ class ERDecisionTests(unittest.IsolatedAsyncioTestCase):
             provider.generate.await_args.args[0].response_schema, ModelDecisions
         )
         review.assert_awaited_once()
+        author = " ".join(
+            provider.generate.await_args.args[0].system_instruction.split()
+        )
+        reviewer = " ".join(review.await_args.kwargs["focus"].split())
+        for policy in (author, reviewer):
+            self.assertIn("pending assignee", policy)
+            self.assertIn("individual overrides", policy)
+            self.assertIn("stable actor identities", policy)
+            self.assertIn("effective value", policy)
+            self.assertIn("audit history", policy)
+            self.assertIn("historical calculations", policy)
+        self.assertIn("additional_fields", author)
+        self.assertIn("optional draft link becomes mandatory", author)
+        self.assertIn(
+            "a missing approval, a different target and a changed payload", reviewer
+        )
         self.assertEqual(result.output, review.await_args.args[2])
         self.assertEqual(
             result.output,

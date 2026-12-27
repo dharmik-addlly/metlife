@@ -142,8 +142,9 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
         await self.session.refresh(stored)
         self.assertEqual(stored.status, "failed")
         self.assertEqual(stored.attempt_count, 2)
+        # The worker rollback expires the shared fixture session's System.
         response = await self.client.get(
-            f"/systems/{self.system.id}/builds/{build_id}/handover-preview"
+            f"/systems/{stored.system_id}/builds/{build_id}/handover-preview"
         )
         self.assertEqual(response.status_code, 409)
 

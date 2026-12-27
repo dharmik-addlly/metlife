@@ -12,11 +12,14 @@ from uuid import uuid4
 from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.build.coding_agent import (
+    CodingProgress,
     _coding_request,
+    _coding_source,
+    _formatter_excerpt,
     _recent_tool_results,
     _repeated_batch,
     code_with_tools,
-    coding_progress,
+    rejected_edit_feedback,
 )
 from core.v1.services.build.coding_contracts import (
     CodingObservation,
@@ -47,6 +50,15 @@ from utils.v1.errors import ConflictError
 
 
 class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
+    def test_normal_tool_turns_can_omit_narration_but_blockers_need_a_reason(self):
+        for decision in ("continue", "finish"):
+            self.assertEqual(CodingTurn(decision=decision).rationale, "")
+        for reason in ("", "  "):
+            with self.assertRaisesRegex(ValueError, "missing input or tool"):
+                CodingTurn(decision="blocked", rationale=reason)
+        blocked = CodingTurn(decision="blocked", rationale="Missing approved input")
+        self.assertEqual(blocked.rationale, "Missing approved input")
+
     def test_activity_reports_recorded_actions_without_source_or_provider_text(self):
         from core.v1.services.build.coding_agent import coding_activity
 
@@ -82,8 +94,9 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             )
             for i, code in enumerate([1, 1, 2, 1, 1, 2, 0])
         ]
+        progress = CodingProgress(CodingSession())
         self.assertEqual(
-            coding_progress(CodingSession(observations=observations)),
+            [progress.observe(row) for row in observations],
             [True, True, True, True, False, False, True],
         )
 
@@ -98,7 +111,8 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             )
             for i in range(8)
         ]
-        self.assertTrue(all(coding_progress(CodingSession(observations=observations))))
+        progress = CodingProgress(CodingSession())
+        self.assertTrue(all(progress.observe(row) for row in observations))
 
     def test_mixed_tool_results_keep_one_read_per_snapshot_and_all_outcomes(self):
         page = {"path": "application.py", "text": "business rule " * 100}
@@ -126,6 +140,105 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[2]["reads"], [page])
         self.assertEqual(session.model_dump_json(), original)
 
+    def test_scenario_columns_keep_rules_and_pending_decisions_verbatim(self):
+        heading = "# Requirement Story Baseline\n\n## REQ-001 · Login\n"
+        unknown = "### REQ-001-SC-04 · Older format\n- **Then:** unchanged"
+        values = [
+            [
+                f"REQ-001-SC-{index:02} · Permission · Example {index}",
+                status,
+                'Rule BR-01, "quoted" and \\escaped',
+                "利用者がログインした",
+                "An administrator changes permission",
+                "Deny access without an explicit grant.",
+            ]
+            for index, status in enumerate(
+                ["specified", "decision_required", "specified"], 1
+            )
+        ]
+        text = (
+            heading
+            + "".join(
+                "### {}\n\n- **Coverage status:** {}\n- **Coverage rationale:** {}\n"
+                "- **Given:** {}\n- **When:** {}\n- **Then:** {}\n".format(*row)
+                for row in values
+            )
+            + unknown
+        )
+        source = replace(
+            self.request.sources[0], category="requirement_baseline", content=text
+        )
+        compact = _coding_source(source, {}, scoped_task=True).content
+        self.assertLess(len(compact.encode()), len(text.encode()))
+        self.assertIn("Coverage status, Coverage rationale, Given, When, Then", compact)
+        self.assertEqual(
+            [json.loads(line) for line in compact.splitlines() if line.startswith("[")],
+            values,
+        )
+        self.assertTrue(compact.endswith(unknown))
+        self.assertEqual(source.content, text)
+
+    def test_prompt_omits_successful_setup_without_hiding_failures_or_changing_journal(
+        self,
+    ):
+        setup = {"index": 0, "stage": "install", "exit_code": 0, "latency_ms": 45}
+        lint = {"index": 1, "stage": "lint", "exit_code": 1}
+        for failed in [False, True]:
+            setup["exit_code"] = int(failed)
+            log = (
+                "package installation output\n" * 300
+                + "AIAE_CODING_COMMAND="
+                + json.dumps(setup)
+                + "\n"
+                + "lint error\nAIAE_CODING_COMMAND="
+                + json.dumps(lint)
+                + "\n"
+            )
+            raw = json.dumps(
+                {
+                    "execution": {
+                        "commands": [setup, lint],
+                        "exit_code": 1,
+                        "output": log,
+                    },
+                    "reads": [{"text": "preserve current source"}],
+                }
+            )
+            observation = CodingObservation(
+                sequence=0,
+                decision="continue",
+                source_sha256="a",
+                latency_ms=1,
+                observations_json=raw,
+            )
+            session = CodingSession(observations=[observation])
+            result = _recent_tool_results(session)[0]["observations"]
+            self.assertEqual(result["execution"]["commands"], [setup, lint])
+            self.assertIn("lint error", result["execution"]["output"])
+            self.assertEqual(
+                "package installation" in result["execution"]["output"], failed
+            )
+            self.assertEqual(result["reads"][0]["text"], "preserve current source")
+            self.assertEqual(session.observations[0].observations_json, raw)
+
+    def test_install_marker_after_other_receipts_cannot_hide_diagnostics(self):
+        setup = {"index": 0, "stage": "setup", "exit_code": 0}
+        log = "warning\n" * 100 + "AIAE_CODING_TEST_FAILURE=problem\n"
+        log += "AIAE_CODING_COMMAND=" + json.dumps(setup) + "\n"
+        data = {"execution": {"commands": [setup], "output": log}}
+        session = CodingSession(
+            observations=[
+                CodingObservation(
+                    sequence=0,
+                    decision="continue",
+                    source_sha256="a",
+                    latency_ms=1,
+                    observations_json=json.dumps(data),
+                )
+            ]
+        )
+        self.assertEqual(_recent_tool_results(session)[0]["observations"], data)
+
     def test_distinct_evidence_pages_count_as_discovery_but_repeats_do_not(self):
         page = {
             "artifact_id": "flow",
@@ -145,8 +258,9 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                 [page, page, {**page, "offset": 6000, "text": "Resume"}]
             )
         ]
+        progress = CodingProgress(CodingSession())
         self.assertEqual(
-            coding_progress(CodingSession(observations=observations)),
+            [progress.observe(row) for row in observations],
             [True, False, True],
         )
 
@@ -218,22 +332,24 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             _repeated_batch("after", {"reads": [changed]}, prior, CodingSession())
         )
 
-    def test_reuse_only_complete_visible_lines_with_identical_file_bytes(self):
+    async def test_reuse_only_complete_visible_lines_with_identical_file_bytes(self):
         from core.v1.services.build.coding_agent import _read_batch
 
         page = read_source(self.source, SourceRead(path="app.py", line_count=3))
         recent = [{"source_sha256": "older", "observations": {"reads": [page]}}]
         read = SourceRead(path="app.py", start_line=2, line_count=2)
         result = {}
-        _read_batch(self.source, [read, SourceRead(path="app.py")], recent, result)
+        await _read_batch(
+            self.source, [read, SourceRead(path="app.py")], recent, result
+        )
         self.assertEqual(result.get("already_visible"), ["app.py"])
         self.assertEqual(len(result["reads"]), 1)
         page["partial_line"] = True
-        _read_batch(self.source, [read], recent, result := {})
+        await _read_batch(self.source, [read], recent, result := {})
         self.assertEqual(len(result["reads"]), 1)
         page.pop("partial_line")
         self.source.files[0].content += "# changed"
-        _read_batch(self.source, [read], recent, result := {})
+        await _read_batch(self.source, [read], recent, result := {})
         self.assertEqual(len(result["reads"]), 1)
 
     async def test_scoped_repair_yields_to_checks_even_after_repeated_edits(self):
@@ -370,6 +486,29 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             )
             self.saved = json.loads(self.journal.read_text())
         return value, provider, workspace
+
+    async def test_formatter_feedback_includes_the_rejected_source_lines(self):
+        file = self.source.files[0].model_copy(
+            update={"path": "frontend/src/App.tsx", "content": "line\n" * 100}
+        )
+        self.source.files.append(file)
+        error = "RuntimeError: Frontend formatting failed: frontend/src/App.tsx: "
+        failure = error + "Unexpected token (48:19)\n"
+        turn = CodingTurn(decision="finish", commands=self.indices)
+        _, _, _ = await self.run_agent(
+            [turn, turn],
+            normalize=AsyncMock(side_effect=[ValueError(failure), self.source]),
+        )
+        first = json.loads(self.saved["observations"][0]["observations_json"])
+        self.assertEqual(first["tool_error"], failure)
+        self.assertNotIn("execution", first)
+        self.assertIn("48: line", first["reads"][0]["text"])
+        self.assertEqual(first["reads"][0]["start_line"], 36)
+        self.assertNotIn("61: line", first["reads"][0]["text"])
+        self.assertIsNone(_formatter_excerpt(self.source, error + "Bad (101:1)"))
+        self.assertIsNone(
+            _formatter_excerpt(self.source, failure.replace("App.tsx", "../x.tsx"))
+        )
 
     async def test_reads_and_searches_describe_the_normalized_checked_source(self):
         self.source.files[0].content = "x=1\n"
@@ -544,6 +683,169 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertIn("Prior setup.", page["text"])
             self.assertNotIn("TC-002", page["text"])
+
+    def test_completed_examples_are_readable_without_paging_rules_or_active_work(self):
+        def story(number, detail, kind="functional"):
+            key = f"REQ-{number:03}"
+            return (
+                f"## {key} · Feature\n- **Type:** {kind}\n"
+                "- **Implementation details:**\n- Never merge accounts.\n"
+                "### Acceptance scenarios\n"
+                f"### {key}-SC-01 · Normal · Example\n- **Then:** {detail}\n"
+            )
+
+        prior = story(1, "Earlier interaction. " * 180) + (
+            "### REQ-001-SC-02 · Permission · Restricted\n- **Then:** Deny access.\n"
+            "### REQ-001-SC-03 · Normal · Pending\n"
+            "- **Coverage status:** decision_required\n- **Then:** Await review.\n"
+            "- **Exclusions:**\n- No exports.\n"
+        )
+        remaining = (
+            story(2, "Keep the billing limit.", "business")
+            + story(3, "Preserve the referenced flow.")
+            + story(4, "Follow REQ-003 for the current flow.")
+            + story(5, "Audit REQ-001 at final acceptance.", "control")
+        )
+        stories = "# Requirement Story Baseline\n\n" + prior + remaining
+        cases = {f"TC-{i:03}": f"REQ-{i:03}: Verify feature." for i in range(1, 5)}
+        request = initial_request(
+            build_evidence(
+                requirements={f"REQ-{i:03}": f"Feature {i}" for i in range(1, 5)},
+                cases=cases,
+            )
+        )
+        sources = {s.category: s for s in request.sources}
+        plan = json.loads(sources["implementation_plan"].content)
+        for task, key in zip(plan["plan"]["tasks"], cases, strict=True):
+            task["test_ids"] = [key]
+        original = replace(sources["requirement_baseline"], content=stories)
+        scope = replace(
+            original,
+            artifact_id=uuid4(),
+            category="build_task_scope",
+            content=json.dumps(
+                dict(
+                    task_id="TASK-004",
+                    title="Feature 4",
+                    requirement_ids=["REQ-004"],
+                    completed_task_ids=["TASK-001", "TASK-002", "TASK-003"],
+                    active_test_ids=list(cases),
+                    pending_test_ids=[],
+                )
+            ),
+        )
+        request = replace(
+            request,
+            sources=(
+                original,
+                replace(sources["implementation_plan"], content=json.dumps(plan)),
+                sources["test_case_baseline"],
+                scope,
+            ),
+        )
+        evidence = {}
+        compact = _coding_request(request, evidence).sources[0].content
+        self.assertLess(len(compact), len(stories) // 2)
+        self.assertIn(remaining, compact)
+        self.assertNotIn("Earlier interaction", compact)
+        self.assertIn("Never merge accounts.", compact.split("## REQ-002")[0])
+        self.assertIn("Deny access.", compact)
+        self.assertIn("Await review.", compact)
+        self.assertIn("No exports.", compact)
+        index = json.loads(compact.splitlines()[-1])
+        self.assertEqual(index["sections"], ["REQ-001"])
+        page = read_evidence(
+            evidence,
+            EvidenceRead(artifact_id=index["artifact_id"], section="REQ-001"),
+        )
+        self.assertEqual(page["text"], prior)
+        revision = replace(
+            scope, content=json.dumps({**json.loads(scope.content), "mode": "revision"})
+        )
+        ambiguous = replace(
+            sources["test_case_baseline"],
+            content=(
+                sources["test_case_baseline"].content.replace("REQ-001:", "Unknown:")
+            ),
+        )
+        for tests, task in (
+            (sources["test_case_baseline"], revision),
+            (ambiguous, scope),
+        ):
+            retained = _coding_request(
+                replace(request, sources=(*request.sources[:2], tests, task)), {}
+            )
+            self.assertEqual(retained.sources[0].content, stories)
+
+    def test_screen_details_are_pageable_even_without_browser_checks(self):
+        current = {
+            "screen_id": "SCR-001",
+            "requirement_ids": ["REQ-001"],
+            "fields": [{"label": "Current field"}],
+        }
+        other = {
+            "screen_id": "SCR-002",
+            "requirement_ids": ["REQ-002"],
+            "route": "/reports",
+            "states": ["empty"],
+            "fields": [{"label": f"Report field {i}"} for i in range(100)],
+            "interactions": [{"label": "Download"}],
+        }
+        source = replace(
+            self.request.sources[0],
+            category="html_prototype",
+            content=json.dumps({"plan": {"screens": [current, other]}}),
+        )
+        evidence = {}
+        compact = _coding_source(
+            source, evidence, scoped_task=True, requirements=frozenset({"REQ-001"})
+        )
+        self.assertLess(len(compact.content), len(source.content) // 2)
+        active, indexed = json.loads(compact.content)["plan"]["screens"]
+        self.assertEqual(active, current)
+        key = indexed.pop("details_section")
+        page = read_evidence(
+            evidence, EvidenceRead(artifact_id=str(source.artifact_id), section=key)
+        )
+        self.assertEqual(indexed | json.loads(page["text"]), other)
+
+    def test_followup_code_keeps_current_coverage_and_can_read_original_style(self):
+        css = ".card { color: blue; }" * 200
+        coverage = [{"requirement_id": key} for key in ("REQ-001", "REQ-002")]
+        source = replace(
+            self.request.sources[0],
+            category="html_prototype",
+            content=json.dumps(
+                {"plan": {"coverage": coverage}, "visual_reference_css": css}
+            ),
+        )
+        for existing in (False, True):
+            evidence = {}
+            result = _coding_source(
+                source,
+                evidence,
+                scoped_task=True,
+                requirements=frozenset({"REQ-002"}),
+                existing_app=existing,
+            )
+            data = json.loads(result.content)
+            if not existing:
+                self.assertEqual(data["visual_reference_css"], css)
+                continue
+            self.assertNotIn("visual_reference_css", data)
+            self.assertEqual(data["plan"]["coverage"], coverage[1:])
+            for section, expected in (
+                ("visual_reference_css", css),
+                ("coverage", coverage),
+            ):
+                page = read_evidence(
+                    evidence,
+                    EvidenceRead(artifact_id=data["artifact_id"], section=section),
+                )
+                self.assertEqual(
+                    page["text"] if section != "coverage" else json.loads(page["text"]),
+                    expected,
+                )
 
     def test_scoped_coding_keeps_stack_and_can_fetch_full_views(self):
         architecture = {
@@ -792,6 +1094,29 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             saved = json.loads(journal.read_text())
             self.assertEqual(len(saved["observations"]), 4)
             self.assertEqual(saved["progress_epoch_start"], 3)
+
+    async def test_long_edit_streak_triggers_checks_and_keeps_working(self):
+        turns = [
+            self.turn(
+                patch=ProjectRepair(
+                    edits=[
+                        FileEdit(
+                            path="app.py", old_text=f"{n - 1} OK", new_text=f"{n} OK"
+                        )
+                    ]
+                )
+            )
+            for n in range(201, 208)
+        ]
+        turns.append(
+            CodingTurn(decision="finish", rationale="verify", commands=self.indices)
+        )
+        project, provider, workspace = await self.run_agent(
+            turns, settings=BuildConfig(_env_file=None, AIAE_BUILD_AGENT_STALL_TURNS=3)
+        )
+        self.assertEqual(workspace.execute.await_count, 3)
+        self.assertIn("207 OK", project.files[0].content)
+        self.assertEqual(len(provider.requests), 8)
 
     async def test_task_finishes_beyond_the_former_total_turn_ceiling(self):
         settings = BuildConfig(_env_file=None, AIAE_BUILD_AGENT_TURNS=2)
@@ -1179,6 +1504,13 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             "inspection_guidance",
             json.loads(provider.requests[6].messages[-1].text),
         )
+        self.assertEqual(
+            [
+                json.loads(request.messages[-1].text)["inspection_only_turns_remaining"]
+                for request in provider.requests
+            ],
+            [6, 5, 4, 3, 2, 1, 0, 0],
+        )
         self.assertEqual(len(observations), 8)
         self.assertEqual(len(provider.requests), 8)
         self.assertEqual(workspace.execute.await_count, 0)
@@ -1273,6 +1605,61 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [c.args[1] for c in workspace.execute.await_args_list], [[ts], self.indices]
         )
+
+    async def test_alternating_passes_do_not_extend_unedited_task_inspections(self):
+        scope = replace(
+            self.request.sources[0],
+            artifact_id=uuid4(),
+            category="build_task_scope",
+            content=json.dumps({"active_test_ids": ["TC-001"]}),
+        )
+        self.request = replace(self.request, sources=(*self.request.sources, scope))
+        app = self.source.files[0]
+        app.content += "\n" + "# section\n" * 30
+        rounds = [
+            self.turn(
+                reads=[SourceRead(path=app.path, start_line=start, line_count=1)],
+                commands=[self.indices[start % 2]],
+            )
+            for start in range(1, 5)
+        ]
+        patch = ProjectRepair(
+            edits=[FileEdit(path=app.path, old_text="200 OK", new_text="201 OK")]
+        )
+        edit = self.turn(patch=patch, commands=[self.index])
+        finish = CodingTurn(decision="finish", commands=self.indices)
+        _, provider, workspace = await self.run_agent([*rounds, edit, finish])
+        rows = [json.loads(o["observations_json"]) for o in self.saved["observations"]]
+        self.assertTrue(rows[3]["inspection_rejected"])
+        self.assertNotIn("execution", rows[3])
+        self.assertIn("inspection_guidance", provider.requests[3].messages[-1].text)
+        self.assertEqual(rows[4]["patch"], "saved")
+        self.assertIn("execution", rows[4])
+        self.assertEqual(workspace.execute.await_args.args[1], self.indices)
+        self.assertIn("201 OK", workspace.execute.await_args.args[0].files[0].content)
+
+    async def test_search_failure_is_not_a_rejected_edit_on_resume(self):
+        turns = [
+            self.turn(searches=[SourceSearch(text="test", paths=["missing.py"])]),
+            CodingTurn(decision="finish", commands=self.indices),
+        ]
+        await self.run_agent(turns)
+        entry = self.saved["observations"][0]
+        result = json.loads(entry["observations_json"])
+        self.assertIn("outside the candidate inventory", result["tool_error"])
+        self.assertFalse(result["edit_attempted"])
+        with TemporaryDirectory() as directory:
+            journal = Path(directory) / "journal.json"
+            for marker in (False, None, True):
+                if marker is None:
+                    result.pop("edit_attempted")
+                elif marker:
+                    result.update(edit_attempted=True, tool_error="Missing anchor")
+                entry["observations_json"] = json.dumps(result)
+                journal.write_text(json.dumps(self.saved))
+                self.assertEqual(
+                    rejected_edit_feedback(journal), "Missing anchor" if marker else ""
+                )
 
     async def test_reuses_verified_batch_after_another_independent_pass(self):
         turns = [

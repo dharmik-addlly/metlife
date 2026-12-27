@@ -347,6 +347,15 @@ class TaskBuildLifecycleTests(GitHubDeliveryCase):
         self.assertIn("workflow_failed", response.text)
         self.task_draft.assert_not_awaited()
 
+    async def test_local_build_cannot_publish_to_a_connected_repository(self):
+        self.settings.AIAE_BUILD_TASK_DELIVERY_REQUIRED = True
+        self.settings.AIAE_BUILD_LOCAL_SYSTEM_IDS = frozenset({self.system.id})
+        self.assertTrue(self.settings.requires_delivery(uuid4()))
+        self.assertFalse(self.settings.requires_delivery(self.system.id))
+        response = await self._stream({"action": "start_build"})
+        self.assertIn("workflow_failed", response.text)
+        self.task_draft.assert_not_awaited()
+
     async def test_repository_replacement_delivers_only_the_approved_whole_build(self):
         base = self.development
         self.settings_git.GITHUB_REPLACE_DEVELOPMENT_BASES = {

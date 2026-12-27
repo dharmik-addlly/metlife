@@ -81,7 +81,34 @@ class LifecycleProvider:
                 ),
                 "o",
             )
-        from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
+        from core.v1.services.agents.runtime.quality_review_models import (
+            ArtifactQualityReview,
+            SubjectReview,
+        )
+
+        if request.response_schema is SubjectReview and not (
+            self.results and isinstance(self.results[0].output, SubjectReview)
+        ):
+            keys = next(
+                json.loads(m.text.split("Coverage subjects: ", 1)[1])
+                for m in request.messages
+                if "Coverage subjects: " in m.text
+            )
+            return _agent_result(
+                SubjectReview(
+                    coverage=[
+                        dict(
+                            evidence=key,
+                            status="covered",
+                            explanation="Fixture covers the supplied claim.",
+                        )
+                        for key in keys
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                ),
+                "q",
+            )
 
         if request.response_schema is ArtifactQualityReview:
             candidate = json.loads(request.sources[-1].content)
@@ -176,11 +203,18 @@ class LifecycleProvider:
                 StoryPlan(
                     stories=[
                         PlannedStory(
+                            priority="must",
+                            priority_recommendation="Enables the main workflow.",
                             requirement_id=item.requirement_id,
                             title=item.title,
                             outcome=item.description,
                             source_references=item.source_references,
                             unresolved_decisions=[],
+                            answer_ids=[
+                                answer_id
+                                for message in request.messages
+                                for answer_id, _, _ in message.decision_records
+                            ],
                         )
                         for item in baseline.requirements
                     ],
@@ -285,6 +319,14 @@ class LifecycleProvider:
                     "Current dataset, supplied as data for repair:\n", 1
                 )[1]
             )[0]
+            # Reconstruct a complete numbered catalog before binding the mock
+            # revision. A projection with hidden rows cannot reproduce the hash.
+            for table in base["tables"]:
+                if isinstance(table["rows"], dict):
+                    count = table.pop("row_count")
+                    if len(table["rows"]) != count:
+                        raise ValueError("Expected a complete fixture catalog")
+                    table["rows"] = [table["rows"][str(i + 1)] for i in range(count)]
             old = SyntheticDataset.model_validate(base)
             old_tables = {table.entity_id: table for table in old.tables}
             old_cases = {case.test_id: case for case in old.scenario_coverage}

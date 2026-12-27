@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { lifecycleSections } from "../src/util/Common.js";
 import { buildPageHref } from "../src/Components/System/Build/buildPresentation.js";
-import { isBuildExecution, lifecycleNavigation, lifecycleViews, nextConversationStep, prerequisiteStep, savedRevisionLink } from "../src/Components/System/Lifecycle/stages.js";
+import { isBuildExecution, lifecycleNavigation, lifecycleViews, nextConversationStep, prerequisiteStep, runStageTitle, savedRevisionLink } from "../src/Components/System/Lifecycle/stages.js";
 
 const project = (overrides = {}) => lifecycleNavigation({
   state: { current_stage: "intake", artifacts: {}, runs: [] },
@@ -113,4 +113,11 @@ test("the live Build selector follows authorized revisions and excludes ordinary
   assert.equal([review, correction, earlier].find(isBuildExecution), correction);
   assert.equal(isBuildExecution({ action: "decide_build", current_stage: "build" }), false);
   assert.equal(isBuildExecution(earlier), true);
+});
+
+test("runtime activity uses the existing stage titles throughout mapping", () => {
+  assert.equal(runStageTitle({ stage_run_type: "data_source_catalog" }, "data/mapping"), "Data sources");
+  assert.equal(runStageTitle({ current_step: "retry" }, "data/mapping"), "Field mapping");
+  assert.equal(runStageTitle({}, "data/flow"), "Data flow");
+  assert.equal(runStageTitle({}, "context/clarification"), "Clarification questions");
 });

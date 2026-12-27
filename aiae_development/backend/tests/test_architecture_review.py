@@ -4,14 +4,33 @@ import asyncio
 import json
 import unittest
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
+from pydantic import ValidationError
+
 from config.v1.metiq_config import gemini_config
+from core.v1.integrations.gemini.schema_compatibility import compact_schema
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
+    _require_review_pass,
+    _review_candidate,
+)
+from core.v1.services.agents.runtime.quality_review_models import SubjectReview
+from core.v1.services.data_design.evidence import (
+    compact_flow_sources,
+    indexed_flow_prompt,
+)
+from core.v1.services.data_design.schemas import (
+    DataFlowScenarioExclusion,
+    RecordWrite,
+    ScenarioRun,
+)
+from core.v1.services.delivery_stages.architecture_profile import (
+    workspace_architecture_policy,
 )
 from core.v1.services.delivery_stages.architecture_review import (
     _passed_locations,
@@ -21,16 +40,23 @@ from core.v1.services.delivery_stages.architecture_review import (
     architecture_draft_request,
     architecture_repair_request,
     architecture_sources_for_prompt,
+    control_edit,
     review_architecture_claims,
+    review_control_edit,
 )
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidenceRevision,
+    ArchitectureOmission,
     ArchitectureRevision,
 )
-from core.v1.services.delivery_stages.service import architecture_review_subjects
+from core.v1.services.delivery_stages.service import (
+    _draft_architecture,
+    architecture_review_subjects,
+)
 from core.v1.services.delivery_stages.validation import validate_architecture
 from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.requirements.baseline_contract import scenario_heading_ids
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.delivery_stage_results import azure_architecture
@@ -91,6 +117,69 @@ def finding(source_ids):
 
 
 class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_compact_draft_expands_before_review_without_changing_evidence(self):
+        design = azure_architecture()
+        source_text = "Only the application can write records."
+        artifact = replace(
+            source("requirement_baseline"), content="# REQ-001\n" + source_text
+        )
+        evidence = SimpleNamespace(
+            source=artifact,
+            additional=(),
+            prior=None,
+            generation_messages=(),
+            review_messages=(),
+        )
+        raw = design.model_dump()
+        for view in raw["views"]:
+            for row in [*view["nodes"], *view["edges"]]:
+                row["evidence"] = ["REQ-001"]
+        citation = dict(reference_id=str(artifact.artifact_id), quote=source_text)
+        raw["views"][0]["edges"][0]["evidence"].append(citation)
+        expected = design.model_dump()
+        expected["views"][0]["edges"][0]["evidence"].append(citation)
+
+        async def review(provider, request, validate, *args, **kwargs):
+            self.assertIn("as strings in node", request.system_instruction)
+            output = request.response_schema.model_validate_json(json.dumps(raw))
+            validate(output)
+            expected["build_profile_id"] = output.build_profile_id
+            self.assertEqual(output.model_dump(), expected)
+            return output
+
+        with patch(
+            "core.v1.services.delivery_stages.service.reviewed_draft",
+            side_effect=review,
+        ) as reviewer:
+            await _draft_architecture(
+                evidence, LifecycleProvider([]), None, (), [], None
+            )
+        reviewer.assert_awaited_once()
+
+    def test_edge_reference_shorthand_is_strict_and_input_only(self):
+        wire = compact_schema(ArchitectureDesign)
+        stored = ArchitectureDesign.model_json_schema(mode="serialization")
+        edge = wire["$defs"]["ArchitectureEdge"]["properties"]["evidence"]["items"]
+        self.assertIn("pattern", edge["anyOf"][0])
+        persisted = stored["$defs"]["ArchitectureEdge"]["properties"]["evidence"]
+        self.assertEqual(persisted["items"], {"$ref": "#/$defs/ArchitectureEvidence"})
+        raw = azure_architecture().model_dump()
+        row = raw["views"][0]["edges"][0]
+        for invalid in ("REQ-1", "REQ-001 extra", str(uuid4()), "REQ-001,REQ-002"):
+            row["evidence"] = [invalid]
+            with self.subTest(invalid=invalid), self.assertRaises(ValidationError):
+                ArchitectureDesign.model_validate(raw)
+        row["evidence"] = ["REQ-999"]
+        with self.assertRaises(ProviderUnavailableError):
+            validate_architecture(ArchitectureDesign.model_validate(raw), {"REQ-001"})
+
+    def test_draft_includes_the_exact_coverage_inventory(self):
+        original = request(source("requirement_baseline"))
+        draft = architecture_draft_request(original, {"REQ-007", "REQ-002"})
+        self.assertIn("2 coverage rows", draft.system_instruction)
+        self.assertIn("REQ-002, REQ-007", draft.system_instruction)
+        self.assertEqual(draft.messages, original.messages)
+
     def test_explicit_proposals_do_not_approve_the_underlying_protocol(self):
         draft = large_design()
         view = draft.views[1]
@@ -153,6 +242,100 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repair.messages[0], req.messages[0])
         self.assertEqual(repair.thinking_level, gemini_config.GEMINI_THINKING_LEVEL)
 
+    def test_exact_architecture_summary_keeps_source_scope_and_both_blockers(self):
+        baseline, flow, doc = map(
+            source, ["requirement_baseline", "data_flow_design", "doc"]
+        )
+        req = request(baseline, flow, doc)
+        draft = azure_architecture()
+        review = finding([str(doc.artifact_id)])
+        row = review.coverage[0]
+        owner = review.findings[0]
+        owner.item_key = row.evidence = "ARCH-INFRASTRUCTURE-EDGE-001"
+        owner.location = row.candidate_location = "infrastructure.edges[0].label"
+        row.status = "unsupported"
+        owner.issue = row.explanation = "The edge names an absent gateway."
+
+        def prepare(update, output=draft.views[0]):
+            rejected = review.model_copy(deep=True)
+            rejected.findings[0] = owner.model_copy(update=update)
+            with self.assertRaises(QualityReviewError) as failure:
+                _require_review_pass(
+                    rejected, output, "", {}, set(), bind_coverage_subjects=False
+                )
+            issues = failure.exception.review.findings
+            self.assertEqual(issues[-1].severity, "material")
+            self.assertEqual(issues[-1].issue, row.explanation)
+            history = [failure.exception.repair_detail]
+            return architecture_repair_request(req, draft, history), issues
+
+        repair, issues = prepare({})
+        self.assertIs(repair.response_schema, ArchitectureRevision)
+        self.assertEqual(repair.sources, (baseline, doc))
+        self.assertIn(owner.correction, repair.messages[-1].text)
+        self.assertIn(row.coverage_correction, repair.messages[-1].text)
+        self.assertEqual(len(issues), 2)
+        repair, issues = prepare({"severity": "minor", "repair_source_ids": []})
+        self.assertEqual(repair.sources, (baseline,))
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(prepare({}, output=draft)[0].sources, req.sources)
+        for update in (
+            {"item_key": "ARCH-INFRASTRUCTURE-EDGE-002"},
+            {"location": "infrastructure.edges[1].label"},
+            {"repair_source_ids": None},
+            {"repair_source_ids": [str(uuid4())]},
+            {"confidence": "low"},
+            {"severity": "minor", "issue": "A different credential defect."},
+        ):
+            with self.subTest(update=update):
+                fallback, _ = prepare(update)
+                self.assertEqual(fallback.sources, req.sources)
+        review.findings.append(
+            owner.model_copy(update={"severity": "minor", "repair_source_ids": []})
+        )
+        self.assertEqual(prepare({})[0].sources, req.sources)
+
+    async def test_local_proposal_review_uses_current_trusted_policy_only(self):
+        draft = large_design()
+        policy = workspace_architecture_policy()
+        self.assertTrue(any(n.status == "proposed" for n in draft.views[0].nodes))
+        passed = {}
+        provider = LifecycleProvider([])
+        baseline = source("requirement_baseline")
+
+        async def check():
+            await review_architecture_claims(
+                provider,
+                request(baseline),
+                draft,
+                architecture_review_subjects(draft),
+                None,
+                [],
+                "Review design",
+                passed,
+            )
+
+        module = "core.v1.services.delivery_stages.architecture_review"
+        with patch(
+            module + ".review_artifact", return_value=_agent_result(draft, "pass")
+        ) as local:
+            await check()
+            sent = {
+                call.args[2].kind: call.kwargs["review_instruction"]
+                for call in local.await_args_list
+            }
+            self.assertIn(policy, sent["infrastructure"])
+            self.assertIn("cannot grant approval", sent["infrastructure"])
+            self.assertNotIn(policy, sent["ai"])
+            await check()
+            self.assertEqual(local.await_count, 2)
+            with patch(
+                module + ".workspace_architecture_policy",
+                return_value=policy + " Updated",
+            ):
+                await check()
+            self.assertEqual(local.await_count, 4)
+
     async def test_patch_with_bad_citation_keeps_edits_and_only_repairs_the_row(self):
         draft = azure_architecture()
         node = draft.views[0].nodes[0]
@@ -207,6 +390,167 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
             [ArchitectureDesign, ArchitectureRevision, ArchitectureEvidenceRevision],
         )
         self.assertNotIn("technology_stack", provider.requests[-1].messages[-1].text)
+
+    async def test_no_ai_design_runs_infrastructure_permissions_and_global_together(
+        self,
+    ):
+        draft = large_design()
+        infra, ai = draft.views
+        infra.nodes.extend(ai.nodes)
+        infra.edges.extend(ai.edges)
+        infra.edges.append(
+            infra.edges[0].model_copy(update={"target": ai.nodes[0].node_id})
+        )
+        ai.nodes = []
+        ai.edges = []
+        ai.not_applicable = ArchitectureOmission(
+            reason="Fixed rules only.",
+            evidence=[dict(reference_id="REQ-001")],
+        )
+        baseline = source("requirement_baseline")
+        original = source("source_document")
+        prior = source("prior_architecture_design")
+        answer = AIMessage("user", "Recorded answer for this project")
+        started = set()
+        ready = asyncio.Event()
+
+        async def review(*args, **kwargs):
+            self.assertIn(answer, args[1].messages)
+            if "required_coverage_ids" in kwargs:
+                started.add("global")
+                self.assertIn(prior, args[1].sources)
+            elif isinstance(args[2], ArchitectureDesign):
+                self.assertEqual(args[1].sources, (baseline, original))
+                self.assertEqual(kwargs["thinking_level"], "high")
+                self.assertTrue(kwargs["resume_coverage"])
+                self.assertIn(
+                    "exact assigned control ID in evidence",
+                    kwargs["review_instruction"],
+                )
+                started.add("permissions")
+                self.assertEqual(
+                    kwargs["coverage_subjects"]["ARCH-INFRASTRUCTURE-CONTROL-001"][0],
+                    "/views/0/controls/0",
+                )
+            else:
+                started.add(args[2].kind)
+            if len(started) == 3:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), 2)
+            return _agent_result(finding([]), "pass")
+
+        with (
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3),
+            patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "high"),
+            patch(
+                "core.v1.services.delivery_stages.architecture_review.review_artifact",
+                side_effect=review,
+            ),
+            patch(
+                "core.v1.services.prototype.draft_cache.review_artifact",
+                side_effect=review,
+            ),
+        ):
+            await reviewed_draft(
+                LifecycleProvider([_agent_result(draft, "draft")]),
+                replace(request(baseline, original, prior), thinking_level="medium"),
+                lambda value: validate_architecture(value, {"REQ-001"}),
+                "Check",
+                [],
+                None,
+                MemoryArtifactStorage(),
+                stage="architecture",
+                review_messages=(answer,),
+                coverage_subjects=architecture_review_subjects,
+                required_coverage_ids={"REQ-001"},
+            )
+        self.assertEqual(started, {"infrastructure", "permissions", "global"})
+
+    async def test_control_patch_rechecks_only_affected_requirements(
+        self,
+    ):
+        base = azure_architecture()
+        base.views[0].controls = ["Managers can assign team tasks."]
+        base.coverage.append(
+            base.coverage[0].model_copy(update={"requirement_id": "REQ-002"})
+        )
+        baseline = replace(
+            source("requirement_baseline"),
+            content=(
+                "## REQ-001\nTeam tasks\n"
+                "### REQ-001-SC-01 · Permission · Assignment\n"
+                "Recheck role at save.\n"
+                "### REQ-001-SC-02 · Negative · Revocation\n"
+                "Deny revoked accounts.\n"
+                "## REQ-002\nOther rule\n"
+                "### REQ-002-SC-01 · Permission · Other action\n"
+                "Unrelated scenario.\n"
+            ),
+        )
+        original = source("business_requirements")
+        document = source("general_document")
+        req = request(
+            baseline, original, document, source("entity_relationship_design")
+        )
+        review = finding([])
+        review.findings[0].location = review.coverage[0].candidate_location = (
+            "/views/0/controls/0"
+        )
+        review.coverage.append(
+            review.coverage[0].model_copy(
+                update={
+                    "evidence": "REQ-002",
+                    "status": "covered",
+                    "candidate_location": "/coverage/1/rationale",
+                }
+            )
+        )
+        history = [review.model_dump_json()]
+        repair = architecture_repair_request(req, base, history)
+        self.assertEqual(repair.sources[1:], (original, document))
+        self.assertEqual(
+            repair.sources[0].content, baseline.content.partition("## REQ-002")[0]
+        )
+        self.assertNotIn("nodes", json.loads(repair.messages[-2].text))
+        new = base.model_copy(deep=True)
+        new.views[0].controls[0] = "Managers may assign team tasks to active users."
+        with patch(
+            "core.v1.services.delivery_stages.architecture_review.review_artifact",
+            return_value=_agent_result(review, "check"),
+        ) as check:
+            await review_control_edit(
+                LifecycleProvider([]), req, base, new, history, None
+            )
+            self.assertEqual(
+                check.await_args.kwargs["required_coverage_ids"], {"REQ-001"}
+            )
+            self.assertEqual(
+                check.await_args.kwargs["thinking_level"],
+                gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+            )
+            self.assertEqual(check.await_args.args[1].sources, repair.sources)
+            new.views[0].controls[0] = "Allow reassignment under REQ-002-SC-01."
+            self.assertIsNone(
+                await review_control_edit(
+                    LifecycleProvider([]), req, base, new, history, None
+                )
+            )
+            check.assert_awaited_once()
+            new.views[0].controls[0] = "Managers may assign team tasks to active users."
+            new.views[0].nodes[0].responsibility = "Other change"
+            self.assertIsNone(
+                await review_control_edit(
+                    LifecycleProvider([]), req, base, new, history, None
+                )
+            )
+        self.assertIsNone(control_edit(base, review, (original,)))
+        self.assertIsNone(control_edit(base, review, (baseline, *req.sources)))
+        base.views[0].controls[0] += " Related rule REQ-002-SC-01."
+        edit = control_edit(base, review, req.sources)
+        self.assertEqual(edit.requirements, {"REQ-001", "REQ-002"})
+        self.assertEqual(edit.sources[0].content, baseline.content)
+        review.findings[0].repair_source_ids = None
+        self.assertIsNone(control_edit(base, review, req.sources))
 
     async def test_control_edit_rechecks_global_design_only(
         self,
@@ -275,6 +619,17 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "medium"):
             small = draft()
             self.assertEqual(level(small), "medium")
+            exclusions = graph.non_flow_scenarios
+            graph.non_flow_scenarios = [
+                DataFlowScenarioExclusion(
+                    scenario_id=f"REQ-001-SC-{i:02}", reason="Deployment evidence"
+                )
+                for i in range(2, 67)
+            ]
+            self.assertEqual(level(draft()), "high")
+            graph.non_flow_scenarios = graph.non_flow_scenarios[:48]
+            self.assertEqual(level(draft()), "medium")
+            graph.non_flow_scenarios = exclusions
             self.assertEqual(level(replace(small, recovery=True)), "high")
             self.assertEqual(
                 level(request(*small.sources, source("prior_architecture_design"))),
@@ -313,6 +668,16 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(level(replace(draft(), messages=(partial,))), "high")
             self.assertEqual(level(replace(draft(), messages=(answered,))), "medium")
+            graph.unresolved_questions = list(mapping.unresolved_questions)
+            er.unresolved_questions = list(mapping.unresolved_questions)
+            self.assertEqual(level(draft()), "high")
+            with patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "low"):
+                self.assertEqual(
+                    level(replace(draft(), messages=(answered,))), "medium"
+                )
+            er.unresolved_questions = ["Which source records the reply?"]
+            self.assertEqual(level(replace(draft(), messages=(answered,))), "high")
+            er.unresolved_questions = []
             mapping.mappings[0].status = "conflict"
             self.assertEqual(level(replace(draft(), messages=(answered,))), "high")
             mapping.mappings[0].status = "suggested"
@@ -359,6 +724,144 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
             architecture_sources_for_prompt((packed_context, packed)),
             (packed_context, packed),
         )
+
+    async def test_mixed_flow_rows_round_trip_and_invalidate_older_drafts(self):
+        graph = flow_result().output.business_flow()
+        graph.steps[0].actor = None
+        graph.steps[1].record_writes = [
+            RecordWrite(entity_id="ENT-001", operation="create", fields=["consent"])
+        ]
+        graph.scenario_paths[0].required_step_ids = ["STEP-001"]
+        graph.scenario_paths[1].additional_runs = [
+            ScenarioRun(trigger_step_id="STEP-001", result_step_ids=["STEP-002"])
+        ]
+        flow = replace(
+            source("data_flow_design"),
+            media_type="application/json",
+            content=graph.model_dump_json(),
+        )
+        indexed = indexed_flow_prompt(graph)
+        (previous,) = compact_flow_sources(
+            (replace(flow, content=indexed),), include_flow=True
+        )
+        (packed,) = architecture_sources_for_prompt((flow,))
+        self.assertLess(len(packed.content.encode()), len(previous.content.encode()))
+        self.assertEqual(flow.content, graph.model_dump_json())
+        self.assertEqual(architecture_sources_for_prompt((packed,)), (packed,))
+
+        def restore(value):
+            if isinstance(value, list):
+                return [restore(item) for item in value]
+            if not isinstance(value, dict):
+                return value
+            if set(value) == {"columns", "rows"}:
+                return [
+                    dict(zip(value["columns"], restore(row), strict=True))
+                    for row in value["rows"]
+                ]
+            return {k: restore(v) for k, v in value.items()}
+
+        restored = restore(json.loads(packed.content)["evidence"])
+        for row in restored["steps"]:
+            if row["record_writes"] == []:
+                del row["record_writes"]
+        for row in restored["scenario_paths"]:
+            for name in ("required_step_ids", "additional_runs"):
+                if row[name] == []:
+                    del row[name]
+        self.assertEqual(restored, json.loads(indexed))
+
+        storage = MemoryArtifactStorage()
+        provider = LifecycleProvider(
+            [_agent_result(azure_architecture(), "draft") for _ in range(3)]
+        )
+
+        async def preview(evidence):
+            usage = []
+            await reviewed_draft(
+                provider,
+                request(evidence),
+                lambda value: validate_architecture(
+                    value, {"REQ-001"}, require_deployment=True
+                ),
+                "Check design",
+                usage,
+                None,
+                storage,
+                stage="architecture",
+                review_messages=(),
+                coverage_subjects=architecture_review_subjects,
+                required_coverage_ids={"REQ-001"},
+            )
+            return len(usage)
+
+        self.assertEqual(await preview(previous), 2)
+        self.assertEqual(await preview(packed), 2)
+        self.assertEqual(await preview(packed), 0)
+        graph.steps[1].record_writes[0].fields.append("owner")
+        (changed,) = architecture_sources_for_prompt(
+            (replace(flow, content=graph.model_dump_json()),)
+        )
+        self.assertEqual(await preview(changed), 2)
+
+    def test_unrecognized_and_explicit_empty_flow_fields_are_left_intact(self):
+        for field, value in (
+            ("record_writes", None),
+            ("record_writes", []),
+            ("record_writes", ["invalid"]),
+            ("external_field", "legacy"),
+        ):
+            with self.subTest(field=field, value=value):
+                raw = flow_result().output.model_dump(mode="json")
+                raw["steps"][0][field] = value
+                flow = replace(
+                    source("data_flow_design"),
+                    media_type="application/json",
+                    content=json.dumps(raw),
+                )
+                self.assertEqual(architecture_sources_for_prompt((flow,)), (flow,))
+
+    def test_prompt_shares_scenario_labels_preserving_boundaries_and_citations(self):
+        template = (
+            "### {} · Permission · Access\n\n"
+            "- **Coverage status:** decision_required\n"
+            "- **Coverage rationale:** BR-01 requires review\n"
+            "- **Given:** 利用者がログインした\n"
+            '- **When:** A "manager" asks for access\n'
+            "- **Then:** Deny without a grant. {}\n"
+        )
+        citation = f"[Original BRD | {uuid4()}]"
+        keys = ("REQ-001-SC-01", "REQ-001-SC-02", "REQ-001-SC-03")
+        legacy = "### REQ-002-SC-01 · Existing format\n- **Then:** No change."
+        text = (
+            "# Requirement Story Baseline\n\n## REQ-001 · Access\n"
+            + "".join(template.format(key, citation) for key in keys)
+            + "## REQ-002 · Other\n"
+            + legacy
+        )
+        baseline = replace(source("requirement_baseline"), content=text)
+        (packed,) = architecture_sources_for_prompt((baseline,))
+        body, legend = packed.content.rsplit("\n\n## Citation key\n", 1)
+        tag, ref = legend.split(" = ")
+        self.assertEqual(ref, citation)
+        self.assertEqual(scenario_heading_ids(body, "REQ-001"), keys)
+        self.assertTrue(body.endswith(legacy))
+        self.assertEqual(
+            [json.loads(line) for line in body.splitlines() if line.startswith("[")],
+            [
+                [
+                    "decision_required",
+                    "BR-01 requires review",
+                    "利用者がログインした",
+                    'A "manager" asks for access',
+                    f"Deny without a grant. {tag}",
+                ]
+            ]
+            * len(keys),
+        )
+        self.assertEqual(architecture_sources_for_prompt((packed,)), (packed,))
+        self.assertEqual(baseline.content, text)
+        self.assertLess(len(packed.content.encode()), len(text.encode()))
 
     def test_patch_keeps_other_nodes_and_uses_original_edge_indexes(self):
         draft = azure_architecture()
@@ -540,18 +1043,23 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
 
         async def respond(req):
             nonlocal active, peak
-            if req.response_schema is ArtifactQualityReview:
+            if req.response_schema in (ArtifactQualityReview, SubjectReview):
                 candidate = json.loads(req.sources[-1].content)
                 if "views" in candidate:
+                    self.assertIs(req.response_schema, ArtifactQualityReview)
                     final.append(candidate)
                     self.assertIn("REQ-001", req.messages[-1].text)
                     if len(final) == 1:
                         return _agent_result(finding([]), "reject")
                 else:
+                    self.assertIn(
+                        "only the exact subject ID in evidence", req.system_instruction
+                    )
+                    self.assertNotIn("short cue in evidence", req.system_instruction)
                     if len(batches) == 2:
-                        self.assertIsNone(candidate["nodes"][0])
-                        self.assertTrue(candidate["nodes"][12])
-                        self.assertTrue(candidate["edges"][11])
+                        self.assertEqual(candidate["nodes"][0], {"out_of_scope": True})
+                        self.assertIn("node_id", candidate["nodes"][12])
+                        self.assertIn("source", candidate["edges"][11])
                     active += 1
                     peak = max(peak, active)
                     await asyncio.sleep(0)
@@ -595,6 +1103,21 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
             [r.response_schema for r in provider.requests],
             [ArchitectureDesign, ArchitectureRevision],
         )
+
+    def test_scoped_view_labels_hidden_rows_without_making_them_evidence(self):
+        view = large_design().views[1]
+        original = view.model_dump(mode="json")
+        candidate, locations = _review_candidate(
+            request(), view, None, {"nodes": {1}, "edges": {2}}, True
+        )
+        data = json.loads(candidate)
+        self.assertEqual(data["nodes"][0], {"out_of_scope": True})
+        self.assertEqual(data["edges"][1], {"out_of_scope": True})
+        self.assertEqual(data["nodes"][1], original["nodes"][1])
+        self.assertEqual(data["edges"][2], original["edges"][2])
+        self.assertFalse(any(k.startswith("/nodes/0/") for k in locations))
+        self.assertIn("/nodes/1/node_id", locations)
+        self.assertEqual(view.model_dump(mode="json"), original)
 
     async def test_failed_claim_is_rechecked_without_repeating_valid_siblings(self):
         draft = large_design()

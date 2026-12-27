@@ -91,7 +91,7 @@ class GitHubPATTests(GitHubDatabaseCase):
                 f"{module}.BuildConfig",
                 return_value=SimpleNamespace(
                     AIAE_BUILD_ENABLED=True,
-                    AIAE_BUILD_TASK_DELIVERY_REQUIRED=True,
+                    requires_delivery=lambda _: True,
                 ),
             ),
             patch(

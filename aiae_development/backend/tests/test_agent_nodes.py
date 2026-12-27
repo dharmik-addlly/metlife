@@ -80,6 +80,7 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
         )
         state = self._state("data_sources")
         error = MappingRevisionRequired("STEP-002 needs a separate history record.")
+        error.draft_reference = "working-copy"
         with patch(
             "core.v1.services.agents.nodes.data_design._generate",
             new_callable=AsyncMock,
@@ -88,6 +89,7 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
             update = await data_model_agent(state, runtime)
             self.assertEqual(update["phase"], "data_mapping_repair")
             self.assertEqual(update["data_mapping_blocker"], error.message)
+            self.assertEqual(update["blocked_model_reference"], "working-copy")
             self.assertNotIn("data_design_artifact_id", update)
             with self.assertRaises(MappingRevisionRequired):
                 await data_model_agent({**state, **update}, runtime)

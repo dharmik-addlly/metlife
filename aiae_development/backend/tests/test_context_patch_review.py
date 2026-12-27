@@ -1,26 +1,37 @@
 """Exercise the Context generation, patch, citation and review path offline."""
 
+import asyncio
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AISource
-from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
+from core.v1.services.agents.runtime.quality_review import (
+    ArtifactQualityReview,
+    QualityReviewError,
+)
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
+    ContextPermission,
 )
-from core.v1.services.context.context_package_service import ContextPackageService
+from core.v1.services.context.context_package_service import (
+    ContextPackageService,
+    _audit_package,
+)
 from core.v1.services.context.package_review import RepairScope
 from core.v1.services.context.package_revision import (
     PackageRevision,
     StatementEdit,
     apply_revision,
 )
+from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
+from utils.v1.errors import ProviderUnavailableError
 
 TARGET = "/sections/0/statements/0/text"
 RELATED = "/sections/1/statements/0/text"
@@ -150,6 +161,171 @@ class ContextPatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("FIX1", focused.system_instruction)
         self.assertIn("EDIT1", focused.system_instruction)
 
+    async def test_equivalent_finding_pointer_preserves_scoped_review(self):
+        self.rejection.findings[0].location = "$.sections[0].statements[0].text"
+        self.assertIsNotNone(RepairScope.local(self.draft, self.rejection))
+        draft, _, repair, focused = await self.generate(
+            passed(
+                covered("FIX1", TARGET, CORRECTED), covered("EDIT1", TARGET, CORRECTED)
+            )
+        )
+        self.assertEqual(repair.sources, (self.rules,))
+        self.assertEqual(focused.sources[:-1], (self.rules,))
+        self.assertIn("EDIT1", focused.system_instruction)
+        self.assertIn("every affected example", draft.system_instruction)
+        self.assertIn("exact expected result", repair.system_instruction)
+        self.assertEqual(
+            repair.prompt_version, draft.prompt_version + "-statement-repair-v6"
+        )
+
+    def test_finding_pointer_which_also_names_another_heading_is_ambiguous(self):
+        self.draft.sections[2].heading = TARGET
+        self.assertIsNone(RepairScope.local(self.draft, self.rejection))
+
+    async def test_repair_totals_include_rejected_review_and_original_draft(self):
+        provider = AsyncMock()
+        focused = passed(
+            covered("FIX1", TARGET, CORRECTED), covered("EDIT1", TARGET, CORRECTED)
+        )
+        provider.generate.side_effect = [
+            replace(
+                _agent_result(value, "m"),
+                cached_input_token_count=i,
+                explicit_cache_used=i == 1,
+            )
+            for i, value in enumerate(
+                (self.draft, self.rejection, self.revision, focused), 1
+            )
+        ]
+        with patch(
+            "core.v1.services.context.context_package_service.perf_counter",
+            side_effect=[10, 11.5],
+        ):
+            result, _ = await ContextPackageService._generate_markdown(
+                provider, self.context, self.context, (self.answer,)
+            )
+        self.assertEqual(provider.generate.await_count, 4)
+        self.assertEqual(
+            (result.input_token_count, result.output_token_count), (48, 32)
+        )
+        self.assertEqual(result.cached_input_token_count, 10)
+        self.assertTrue(result.explicit_cache_used)
+        self.assertEqual(result.latency_ms, 1500)
+        self.assertEqual(result.output.sections[0].statements[0].text, CORRECTED)
+
+    async def test_resume_rebuilds_scope_only_from_the_original_review(self):
+        self.context.system_version_id = uuid4()
+        self.context.state_hash = "unchanged"
+        self.context.selected_artifact_ids = (
+            self.rules.artifact_id,
+            self.other.artifact_id,
+        )
+        for lost_review in (False, True):
+            with self.subTest(lost_review=lost_review):
+                storage = MemoryArtifactStorage()
+                progress = []
+                provider = AsyncMock()
+                focused = passed(
+                    covered("FIX1", TARGET, CORRECTED),
+                    covered("EDIT1", TARGET, CORRECTED),
+                )
+                full = passed(covered("LN-01", TARGET, CORRECTED))
+                provider.generate.side_effect = [
+                    _agent_result(self.draft, "draft"),
+                    _agent_result(self.rejection, "review"),
+                    _agent_result(self.revision, "revision"),
+                    ProviderUnavailableError("provider_timeout"),
+                    _agent_result(full if lost_review else focused, "complete"),
+                ]
+
+                async def generate(
+                    provider=provider, progress=progress, storage=storage
+                ):
+                    return await ContextPackageService._generate_markdown(
+                        provider,
+                        self.context,
+                        self.context,
+                        (self.answer,),
+                        progress.append,
+                        storage=storage,
+                        checkpoint_scope="same-scope",
+                    )
+
+                with self.assertRaises(ProviderUnavailableError):
+                    await generate()
+                self.assertEqual(provider.generate.await_count, 4)
+                if lost_review:
+                    for key in list(storage.values):
+                        if key.startswith("review-cache/"):
+                            del storage.values[key]
+                progress.clear()
+                result, markdown = await generate()
+                self.assertEqual(result.input_token_count, 12)
+                self.assertEqual(result.output_token_count, 8)
+                self.assertIn(CORRECTED, markdown)
+                self.assertEqual(provider.generate.await_count, 5)
+                final = provider.generate.call_args.args[0]
+                self.assertEqual("EDIT1" in final.system_instruction, not lost_review)
+                self.assertEqual(
+                    "Unrelated instructions." in final.sources[-1].content, lost_review
+                )
+                self.assertEqual(progress[0]["step"], "resuming_draft")
+                self.assertNotIn("drafting", [p["step"] for p in progress])
+
+    async def test_parallel_reviews_collect_both_findings_before_repair(self):
+        source = replace(
+            self.rules,
+            content="Role\tPermissions\nManager\tview tasks\nEmployee\tview own tasks\n"
+            "Unrelated project history",
+        )
+        self.draft.sections[1].statements.extend(
+            ContextPackageStatementOutput(
+                classification="supported",
+                text="Permission",
+                permission=ContextPermission(role=role, action="view", scope=scope),
+                source_references=[str(source.artifact_id)],
+            )
+            for role, scope in (("Manager", "tasks"), ("Employee", "own tasks"))
+        )
+        self.context.sources = (source, self.other)
+        request = ContextPackageService._provider_request(self.context, (self.answer,))
+        provider = AsyncMock()
+        started = asyncio.Barrier(2)
+
+        async def review(sent):
+            await started.wait()
+            if "GRANT1" not in sent.messages[-1].text:
+                return _agent_result(self.rejection, "coverage")
+            self.assertEqual(len(sent.sources), 2)
+            self.assertNotIn("Unrelated project history", sent.sources[0].content)
+            extra = passed(
+                *[
+                    dict(
+                        evidence=f"GRANT{i} role",
+                        candidate_location=f"GRANT{i}",
+                        explanation="Scope conflict" if i == 1 else "Verified",
+                        status="conflict" if i == 1 else "covered",
+                    )
+                    for i in (1, 2)
+                ]
+            )
+            return _agent_result(extra, "access")
+
+        provider.generate.side_effect = review
+        with self.assertRaises(QualityReviewError) as rejected:
+            await asyncio.wait_for(
+                _audit_package(
+                    provider, request, self.draft, [], None, None, has_cases=False
+                ),
+                2,
+            )
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertEqual(len(rejected.exception.usage), 2)
+        self.assertEqual(
+            {item.location for item in rejected.exception.review.findings},
+            {TARGET, "/sections/1/statements/1/text"},
+        )
+
     async def test_valid_quote_from_wrong_statement_requires_full_review(self):
         requests = await self.generate(
             passed(covered("FIX1", TARGET, CORRECTED), covered("EDIT1", RELATED, CASE)),
@@ -171,6 +347,9 @@ class ContextPatchTests(unittest.IsolatedAsyncioTestCase):
         for field, value in (
             ("location", "ContextPackageOutput"),
             ("location", "/sections/9"),
+            ("location", "$.sections[0].statements[9].text"),
+            ("location", "$.sections[*].statements[0].text"),
+            ("location", "$.sections[0].statements[0].text or /sections/2"),
             ("severity", "blocker"),
         ):
             review = self.rejection.model_copy(deep=True)
@@ -208,6 +387,20 @@ class ContextPatchTests(unittest.IsolatedAsyncioTestCase):
                     self.request.sources,
                 )
 
+    def test_added_permission_forces_a_full_review(self):
+        after = apply_revision(self.draft, self.revision)
+        after.sections[0].statements.append(
+            ContextPackageStatementOutput(
+                text="Permission",
+                classification="supported",
+                permission=ContextPermission(
+                    role="Manager", action="view", scope="tasks"
+                ),
+                source_references=[str(self.rules.artifact_id)],
+            )
+        )
+        self.assertIsNone(self.scope.after_patch(self.request, self.draft, after))
+
     def test_missing_fix_and_wrong_fix_anchor_do_not_close_review(self):
         after = apply_revision(self.draft, self.revision)
         scoped = self.scope.after_patch(self.request, self.draft, after)
@@ -218,10 +411,13 @@ class ContextPatchTests(unittest.IsolatedAsyncioTestCase):
 
     def test_decision_link_expands_scope_and_shared_change_escalates(self):
         ref = str(self.answer.id)
-        self.draft.sections[-1].statements[0].source_references.append(ref)
-        after = apply_revision(self.draft, self.revision)
-        after.sections[0].statements[0].source_references.append(ref)
-        self.assertIsNone(self.scope.after_patch(self.request, self.draft, after))
+        for label in (ref, f"[Conversation answer | {ref.upper()}]"):
+            with self.subTest(label=label):
+                before = self.draft.model_copy(deep=True)
+                before.sections[-1].statements[0].source_references.append(label)
+                after = apply_revision(before, self.revision)
+                after.sections[0].statements[0].source_references.append(ref)
+                self.assertIsNone(self.scope.after_patch(self.request, before, after))
 
     def test_prior_verified_obligation_is_included_in_edit_check(self):
         self.rejection.coverage.append(

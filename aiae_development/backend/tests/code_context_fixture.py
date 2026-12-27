@@ -14,7 +14,7 @@ from tests.repository_fixture import RepositoryFixture
 
 
 class CodeContextFixture(RepositoryFixture):
-    async def create_plan(self, plan_hook=None):
+    async def create_plan(self, plan_hook=None, *, discover=False, operations=None):
         env = patch.dict(
             os.environ,
             {
@@ -39,7 +39,9 @@ class CodeContextFixture(RepositoryFixture):
             context_package_id=uuid4(),
             repository="repo",
             intent="Change needle from one to two",
-            allowed_paths=["src/service.ts"],
+            allowed_paths=[] if discover else ["src/service.ts"],
+            discover_paths=discover,
+            operations=operations or [],
         )
         self.package = SimpleNamespace(checksum_sha256="approved-context-hash")
         self.session = CodeContextSession(self)
@@ -62,7 +64,17 @@ class CodeContextFixture(RepositoryFixture):
                 output = {
                     "summary": "Change the approved needle value",
                     "steps": ["Update value and verify behavior"],
-                    "files": ["src/service.ts"],
+                    "files": list(
+                        dict.fromkeys(
+                            ["src/service.ts"]
+                            + [
+                                p
+                                for op in self.request.operations
+                                for p in (op.path, op.destination)
+                                if p
+                            ]
+                        )
+                    ),
                     "verification_profile_ids": ["project-tests"],
                     "checks": [],
                     "risks": [],
@@ -125,10 +137,14 @@ class CodeContextFixture(RepositoryFixture):
 
         async def generate(request):
             self.edit_calls.append(json.loads(request.messages[0].text))
+            if callable(decision):
+                output = await decision(self.edit_calls[-1])
+                if output:
+                    return SimpleNamespace(output=output, model="test-model")
             file = self.edit_calls[-1]["files"][0]
             if hook:
                 hook()
-            if decision:
+            if decision and not callable(decision):
                 return SimpleNamespace(output=decision, model="test-model")
             return SimpleNamespace(
                 output={

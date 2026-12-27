@@ -1,7 +1,6 @@
 """Unified governed agent workflow service tests."""
 
 import unittest
-from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, patch
@@ -9,8 +8,14 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.graph import AgentGraphManager
+from core.v1.services.agents.jobs import AgentRunWorker
+from core.v1.services.agents.jobs.worker_state import AgentRunLeaseLost
 from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.runtime.controller import MemoryStore
 from core.v1.services.agents.workflow import AgentWorkflowService
+from core.v1.services.context.clarification_service import ClarificationService
+from core.v1.services.telemetry.observations import WorkflowObservations
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
@@ -21,13 +26,9 @@ from model.api.v1.context import (
     SubmitAnswersAction,
 )
 from model.api.v1.data_design import StartDataDesignAction
+from tests.agent_stream_fakes import _iterator
 from utils.v1.enum import ContextDecision, RoleKey
 from utils.v1.errors import ConflictError
-
-
-async def _updates() -> AsyncIterator[dict[str, object]]:
-    if False:
-        yield {}
 
 
 class RecordingGraph:
@@ -36,25 +37,25 @@ class RecordingGraph:
 
     async def prepare_stream(self, state, runtime):
         self.calls.append(("start", state, None))
-        return _updates()
+        return _iterator([])
 
     async def prepare_answers_stream(self, state, payload, runtime):
         self.calls.append(("answers", state, payload))
-        return _updates()
+        return _iterator([])
 
     async def prepare_decision_stream(self, state, payload, runtime):
         self.calls.append(("decision", state, payload))
-        return _updates()
+        return _iterator([])
 
     async def prepare_retry_stream(
         self, state, runtime, *, recovery_checkpoint_id=None
     ):
         self.calls.append(("retry", state, None))
-        return _updates()
+        return _iterator([])
 
     async def prepare_data_sources_stream(self, state, payload, runtime):
         self.calls.append(("data_sources", state, payload))
-        return _updates()
+        return _iterator([])
 
 
 class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
@@ -219,3 +220,82 @@ class AgentWorkflowServiceTests(unittest.IsolatedAsyncioTestCase):
             await prepared.aclose()
 
         self.assertEqual(self.graph.calls[-1][0], "retry")
+
+    async def test_worker_lost_after_gate_publish_recovers_without_redrafting(self):
+        manager = AgentGraphManager(native_store=MemoryStore())
+        await manager.connect()
+        self.addAsyncCleanup(manager.disconnect)
+        worker = AgentRunWorker(
+            None,
+            manager,
+            None,
+            self.storage,
+            worker_id="test",
+            lease_seconds=60,
+            poll_seconds=1,
+        )
+        worker._complete = AsyncMock()
+        request = StartContextAction(
+            action="start_context", conversation_id=self.conversation_id
+        )
+        run = SimpleNamespace(
+            id=uuid4(),
+            action=request.action,
+            conversation_id=self.conversation_id,
+            request_payload=request.model_dump(mode="json"),
+            correlation_id=self.correlation_id,
+            system_id=self.system_id,
+            system_version_id=self.version_id,
+            attempt_count=1,
+        )
+        session = AsyncMock(spec=AsyncSession)
+        session.scalar.return_value = self.version_id
+        session.scalars.return_value = []
+        events = []
+
+        async def record(_run, name, _data):
+            if name == "waiting_for_answers" and run.attempt_count == 1:
+                raise AgentRunLeaseLost
+            events.append(name)
+
+        worker._record_event = record
+        with (
+            patch(
+                "core.v1.services.agents.jobs.worker.require_command_editor"
+            ) as authorize,
+            patch(
+                "core.v1.services.agents.workflow.context.ConversationScopeService.load_visible",
+                return_value=self.scope,
+            ),
+            patch.object(WorkflowObservations, "load_timings"),
+            patch.object(
+                ClarificationService,
+                "generate",
+                return_value=SimpleNamespace(
+                    question_batch_id=uuid4(),
+                    questions=[SimpleNamespace(is_required=True)],
+                ),
+            ) as ask,
+        ):
+            with self.assertRaises(AgentRunLeaseLost):
+                await worker.execute_claimed(
+                    session, run, self.principal, self.provider
+                )
+            run.attempt_count = 2
+            await worker.execute_claimed(session, run, self.principal, self.provider)
+            self.assertEqual(
+                events,
+                [
+                    "clarification_started",
+                    "clarification_completed",
+                    "waiting_for_answers",
+                ],
+            )
+            ask.assert_awaited_once()
+            self.assertEqual(authorize.await_count, 2)
+            worker._complete.assert_awaited_once_with(run.id, waiting=True)
+            session.scalar.return_value = uuid4()
+            with self.assertRaisesRegex(ConflictError, "earlier project version"):
+                await worker.execute_claimed(
+                    session, run, self.principal, self.provider
+                )

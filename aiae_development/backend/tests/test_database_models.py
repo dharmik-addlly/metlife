@@ -41,6 +41,8 @@ EXPECTED_AIAE_TABLES = {
     "systems",
     "system_versions",
     "conversations",
+    "agent_heads",
+    "lifecycle_budgets",
     "agent_runs",
     "agent_run_events",
     "code_runs",
@@ -256,6 +258,7 @@ class DatabaseModelTests(unittest.TestCase):
                 "question_answer_mode",
                 "question_source_references_text",
                 "suggested_answers_text",
+                "recommended_answer",
                 "is_required",
                 "requirement_change",
                 "stage_change",
@@ -382,6 +385,7 @@ class DatabaseModelTests(unittest.TestCase):
             "question_answer_mode",
             "question_source_references_text",
             "suggested_answers_text",
+            "recommended_answer",
             "is_required",
         ):
             self.assertTrue(table.c[column_name].nullable)

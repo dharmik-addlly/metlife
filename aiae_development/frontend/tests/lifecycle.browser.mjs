@@ -5,7 +5,7 @@ import { resolve, sep } from "node:path";
 import { chromium } from "playwright";
 
 const origin = "http://localhost:8000";
-const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const dist = resolve(process.env.AIAE_BROWSER_DIST ?? fileURLToPath(new URL("../dist", import.meta.url)));
 const id = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
 const base = `/systems/${id}`;
 
@@ -19,6 +19,8 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     page.on("pageerror", (error) => errors.push(error.message));
 
     const commands = [];
+    let lostAnswer;
+    let answerReplays = 0;
     const files = [];
     const role = { role: "technical_owner", approver_id: "reviewer" };
     const saved = (artifactId, status = "approved") => ({
@@ -32,16 +34,27 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     let answerRunVisible = false;
     let releaseAnswerRun;
     const answerRunGate = new Promise((resolve) => { releaseAnswerRun = resolve; });
+    const fileId = "a82332b1-25ba-4e8c-a1cd-201fc5335fc7";
     const question = {
       id: "context-question", question_batch_id: "context-batch", message_kind: "clarification_question",
       body: "Who assigns the lead owner?", sequence_no: 1, is_required: true,
+      question_topic: "Owner assignment", question_source_references_text: `requirements.txt | ${fileId}`,
     };
     const choices = [
-      { ...question, id: "scope", sequence_no: 2, body: "Which records are affected?",
+      { ...question, id: "scope", sequence_no: 2, question_topic: "Record scope", body: "Which records are affected?",
         question_answer_mode: "single_choice", suggested_answers_text: "One record\nAll related records" },
-      { ...question, id: "channels", sequence_no: 3, body: "Which channels apply?",
+      { ...question, id: "channels", sequence_no: 3, question_topic: "Channels", body: "Which channels apply?",
         question_answer_mode: "multiple_choice", suggested_answers_text: "Email\nPhone" },
     ];
+    // The order answers were saved must not determine which question a citation opens.
+    const ownerId = "6b815e3e-b02e-48a0-bcca-ed97121bc93c";
+    const scopeId = "828bc9f8-9ce6-4aa3-855b-7b219292f90d";
+    const answers = [
+      { id: scopeId, reply_to_message_id: "scope", body: "All related records" },
+      { id: ownerId, reply_to_message_id: question.id, body: "A sales manager." },
+      { id: "6b55ad71-627e-4f7f-a529-5a328bec3294", reply_to_message_id: "channels", body: "Email\nPhone" },
+    ].map((answer, index) => ({ ...answer, sequence_no: index + 4, sender_type: "user",
+      question_batch_id: question.question_batch_id, message_kind: "clarification_answer" }));
     const buildMessage = "Check run 1 hit a temporary error. Rerunning checks on the saved code";
     const passedCheck = { purpose: "baseline", exit_code: 0, tests_run: 1, failures: 0, errors: 0,
       skipped: 0, project_sha256: "source-test", runtime_id: "react-fastapi" };
@@ -98,7 +111,7 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
         if (request.method() === "POST") {
           assert.match(request.postData(), /filename="requirements.txt"/);
           assert.match(request.postData(), /name="source_category_key"\r\n\r\nbusiness_requirements/);
-          const file = { id: "input-v1", system_id: id, kind: "source_document",
+          const file = { id: fileId, system_id: id, kind: "source_document",
             introduced_in_version_id: "working", original_filename: "requirements.txt",
             file_extension: ".txt", scan_status: "clean", extraction_status: "ready",
             source_category: { category_key: "business_requirements", label: "Business requirements" },
@@ -110,6 +123,12 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
       }
       if (api === `${base}/agent-runs` && request.method() === "POST") {
         const command = request.postDataJSON();
+        if (command.action === "submit_answers" && lostAnswer) {
+          assert.equal(request.headers()["idempotency-key"], lostAnswer.key);
+          assert.deepEqual(command, lostAnswer.command);
+          answerReplays += 1;
+          return json({ ...lostAnswer.run, reused: true });
+        }
         commands.push(command);
         const run = { id: `run-${commands.length}`, action: command.action,
           status: "succeeded", conversation_id: "context-v1-thread" };
@@ -123,11 +142,13 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
           run.current_stage = "queued";
           run.current_message = "Preparing the context package";
         } else if (command.action === "decide_context_package") {
+          assert.match(request.headers()["idempotency-key"], /^approval-[0-9a-f]{64}$/);
           assert.equal(command.package_artifact_id, "context-v1");
           assert.equal(command.decision, "approve");
           artifacts.context_package = saved("context-v1");
           stage = "requirements";
         } else if (command.action === "decide_final_tests") {
+          assert.match(request.headers()["idempotency-key"], /^approval-[0-9a-f]{64}$/);
           assert.equal(command.artifact_id, "tests-v1");
           assert.equal(command.decision, "approve");
           artifacts.final_test_report = saved("tests-v1");
@@ -135,19 +156,34 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
           assert.fail(`Unexpected command ${command.action}`);
         }
         runs = [run];
+        if (command.action === "submit_answers") {
+          // The server committed the answers, but the connection broke before the reply.
+          lostAnswer = { command, run, key: request.headers()["idempotency-key"] };
+          assert.match(lostAnswer.key, /^answers-[0-9a-f]{64}$/);
+          return route.abort("connectionreset");
+        }
         return json(run);
       }
       if (api.includes("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
       if (api.startsWith(`${base}/agent-runs/`)) return json(runs[0]);
       if (api.endsWith("/conversations/context-v1-thread")) {
-        return json({ id: "context-v1-thread", stage_key: "context", messages: { items: [question, ...choices], total: 3 } });
+        const items = [question, ...choices, ...(artifacts.context_package ? answers : [])];
+        return json({ id: "context-v1-thread", stage_key: "context", messages: { items, total: items.length } });
       }
       if (api.endsWith("/versions")) {
         const kind = api.split("/").at(-2);
         return json(artifacts[kind] ? [artifacts[kind]] : []);
       }
       if (api.endsWith("/artifacts/context-v1/content")) {
-        return route.fulfill({ contentType: "text/plain", body: "# Project Scope\n\nAssign an owner to each lead." });
+        return route.fulfill({ contentType: "text/plain", body: [
+          "# Context Package", "", "## Project Scope", "",
+          "- **Supported:** Permission · Sales manager · assign · lead owner [source 2]",
+          `- **Supported:** Include all related records. [source 1] [Conversation answer | ${scopeId}]`,
+          "", "## Source register", "",
+          `- Source: [source 1] [requirements.txt | ${fileId}]`,
+          `- Formal answer: [source 2] [Conversation answer | ${ownerId}]`,
+          `- Formal answer: [Conversation answer | ${scopeId}]`,
+        ].join("\n") });
       }
       if (api.endsWith("/repository-connection")) return json({ connected: true });
       if (api.endsWith("/build/task-activity")) return json({ tasks: [{
@@ -199,6 +235,10 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     const clarification = page.getByRole("textbox", { name: /Who assigns the lead owner/ });
     await clarification.fill("A sales manager.");
     assert.equal(await clarification.inputValue(), "A sales manager.");
+    const why = page.locator("#cq-context-question");
+    await why.locator("summary").click();
+    const source = why.getByRole("link", { name: "requirements.txt" });
+    assert.equal(new URL(await source.getAttribute("href"), origin).searchParams.get("source"), fileId);
     const select = (name) => page.getByRole("button", { name, exact: true });
     assert.equal(await select("One record").getAttribute("aria-pressed"), "false");
     await select("One record").click();
@@ -223,6 +263,7 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
         await page.locator("main").innerText(), { cause: error });
     });
     await page.getByRole("button", { name: "Checking answers…" }).waitFor();
+    assert.equal(answerReplays, 1);
     assert.deepEqual(commands.at(-1).answers, [
       { question_id: "context-question", custom_answer: "A sales manager." },
       { question_id: "scope", selected_answers: ["All related records"] },
@@ -237,6 +278,26 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     runs = [{ ...runs[0], status: "completed", current_stage: "context_package" }];
     artifacts.context_package = saved("context-v1", "pending");
     await page.reload();
+    const register = page.getByRole("region", { name: "Sources", exact: true });
+    const ownerLabel = "Q1 · Owner assignment";
+    const scopeLabel = "Q2 · Record scope";
+    await register.getByRole("button", { name: ownerLabel }).waitFor();
+    await register.getByRole("button", { name: scopeLabel }).waitFor();
+    assert.equal(await register.getByText("Clarification answer", { exact: true }).count(), 0);
+    const answerDrawer = page.getByRole("dialog", { name: "Clarification answer" });
+    const scope = page.getByRole("region", { name: "Project Scope" });
+    await scope.getByRole("button", { name: ownerLabel }).press("Enter");
+    await answerDrawer.getByText(question.body, { exact: true }).waitFor();
+    await answerDrawer.getByText("A sales manager.", { exact: true }).waitFor();
+    await answerDrawer.getByRole("button", { name: /requirements\.txt/ }).waitFor();
+    await page.keyboard.press("Escape");
+    await answerDrawer.waitFor({ state: "hidden" });
+    await register.getByRole("button", { name: scopeLabel }).click();
+    await answerDrawer.getByText(choices[0].body, { exact: true }).waitFor();
+    await answerDrawer.getByText("All related records", { exact: true }).waitFor();
+    assert.equal(await answerDrawer.getByText("A sales manager.", { exact: true }).count(), 0);
+    await answerDrawer.getByRole("button", { name: "Close" }).click();
+    await answerDrawer.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Approve Context package" }).click();
     await page.waitForURL("**/requirements/review");
 

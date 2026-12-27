@@ -219,6 +219,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         for statuses, expected in (
             ([503, 200], "success"),
             ([503, 503], "provider_unavailable"),
+            ([503], "provider_unavailable"),
             ([403], "provider_authentication"),
         ):
             with self.subTest(statuses=statuses):
@@ -251,6 +252,12 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                         self.config, client_factory=FakeClientFactory(client)
                     )
                     journal = WorkflowObservations()
+                    request = self.request()
+                    if statuses == [503]:
+                        from tests.test_lifecycle_budget import FakeBudget
+
+                        journal.budget = FakeBudget()
+                        request = replace(request, sources=request.sources[:1])
                     observed = ObservedProvider(provider, journal)
                     try:
                         if expected == "success":
@@ -258,7 +265,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(result.output.answer, "Recovered")
                         else:
                             with self.assertRaises(ProviderUnavailableError) as caught:
-                                await observed.generate(self.request())
+                                await observed.generate(request)
                             self.assertEqual(caught.exception.error_code, expected)
                     finally:
                         await provider.aclose()
@@ -371,6 +378,22 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.parsed.evidence_basis, "out_of_scope")
         self.assertEqual(emitted, [])
 
+    async def test_chunk_deadline_never_extends_the_provider_limit(self):
+        provider = GeminiAIProvider(self.config)
+        limit = self.config.GEMINI_REQUEST_TIMEOUT_SECONDS
+        for deadline in (None, limit / 2, limit * 2):
+            with (
+                patch.object(provider, "_generate", AsyncMock()),
+                patch(
+                    "core.v1.integrations.gemini.provider.asyncio.timeout",
+                    wraps=asyncio.timeout,
+                ) as timeout,
+            ):
+                await provider.generate(
+                    replace(self.request(), timeout_seconds=deadline)
+                )
+                timeout.assert_called_once_with(min(limit, deadline or limit))
+
     async def test_deadline_cancels_request_instead_of_waiting_on_sdk_retries(self):
         provider = GeminiAIProvider(self.config)
         cancelled = asyncio.Event()
@@ -422,6 +445,36 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(row["reasoning_tokens"], 60)
             self.assertEqual(row["provider_total_tokens"], 1480)
             self.assertNotIn("private rejected model output", str(row))
+
+    async def test_only_identical_walkthroughs_are_compacted_in_prompt_copies(self):
+        output = GroundedChatOutput(answer="Ready.", evidence_basis="documents")
+        models = FakeModels(response=FakeResponse(parsed=output))
+        provider = GeminiAIProvider(
+            self.config, client_factory=FakeClientFactory(FakeClient(models))
+        )
+        raw = (
+            "## TC-001 · 保存\n\n- **Audience:** business\n"
+            "- **Business workflow:** Edit\n"
+            '- **Business UAT:** {"scenario":"保存","steps":["Edit.","Save."],'
+            '"expected_result":"Changed."}\n- **Preconditions:**\n- Allowed.\n'
+            "- **Steps:**\n1. Edit.\n2. Save.\n- **Expected result:** Changed.\n"
+        )
+        distinct = raw.replace("TC-001", "TC-002").replace("2. Save.", "2. Cancel.")
+        malformed = raw.replace("TC-001", "TC-003").replace('{"scenario"', '{"other"')
+        original = raw + distinct + malformed
+        request = self.request()
+        source = replace(
+            request.sources[0], content=original, category="test_case_baseline"
+        )
+        inputs = (source, replace(source, category="source_document"))
+        await provider.generate(replace(request, sources=inputs))
+        sent, document = models.calls[0].contents[:2]
+        compact = sent.parts[-1].text
+        self.assertEqual(compact.count("Same title, steps and expected result."), 1)
+        self.assertIn("1. Edit.\n2. Save.\n- **Expected result:** Changed.", compact)
+        self.assertTrue(compact.endswith(distinct + malformed))
+        self.assertEqual(document.parts[-1].text, original)
+        self.assertEqual(source.content, original)
 
     async def test_provider_uses_vertex_v1_and_structured_output(self) -> None:
         output = GroundedChatOutput(
@@ -515,6 +568,8 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         await provider.generate(self.request())
 
         self.assertIsNone(models.calls[0].config.max_output_tokens)
+        await provider.generate(replace(self.request(), max_output_tokens=200))
+        self.assertEqual(models.calls[1].config.max_output_tokens, 200)
 
     async def test_neutral_role_rejects_model_and_translates_assistant(self) -> None:
         with self.assertRaisesRegex(ValueError, "role"):

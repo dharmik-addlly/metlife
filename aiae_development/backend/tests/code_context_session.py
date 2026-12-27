@@ -54,6 +54,8 @@ class CodeContextSession:
 
     async def read_scalar(self, statement):
         sql = str(statement)
+        if "pg_try_advisory_xact_lock" in sql:
+            return True
         if "systems.working_version_id" in sql:
             return self.current_version or self.fixture.run.system_version_id
         if "FROM approvals" in sql and len(statement.selected_columns) == 1:

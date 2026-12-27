@@ -1,7 +1,9 @@
 """Check field-only ER fixes, catalog boundaries and repeat review scope."""
 
+import asyncio
 import json
 import unittest
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -19,13 +21,18 @@ from core.v1.services.data_design.generation import (
     DataDesignGenerationService,
     _apply_design_revision,
 )
+from core.v1.services.data_design.model_draft import QuestionDraft
+from core.v1.services.data_design.model_integrity import creation_gaps, deletion_gaps
 from core.v1.services.data_design.model_repair import (
     ModelRepair,
+    blocked_model_key,
+    blocked_model_reference,
     model_patch_view,
     require_local_edit,
     restore_bindings,
     structural_sources,
 )
+from core.v1.services.data_design.model_review import review_model
 from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
     DataDesignValidationError,
@@ -35,6 +42,9 @@ from core.v1.services.data_design.rendering import (
 from core.v1.services.data_design.schemas import (
     DataModelRevision,
     EntityRelationshipDesign,
+    MappingBlocker,
+    RecordWrite,
+    Relationship,
 )
 from core.v1.services.data_design.specs import MODEL_SPEC
 from tests.agent_stream_results import _agent_result
@@ -72,6 +82,242 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
             field_edits=[{"entity_id": "ENT-001", "field": field}],
         )
         self.changed = _apply_design_revision(self.model, self.patch)
+
+    def test_required_fields_and_dependent_deletion_must_be_explicit(self):
+        entity = self.changed.entities[0]
+        field = entity.fields[-1]
+        field.required = True
+        step = self.flow.steps[0]
+        step.record_writes = [
+            RecordWrite(
+                entity_id=entity.entity_id,
+                operation="create",
+                fields=[entity.fields[0].name],
+            )
+        ]
+        gaps = creation_gaps(self.changed, self.flow, {})
+        self.assertIn(field.name, gaps[0])
+        step.record_writes[0].fields.append(field.name)
+        self.assertEqual(creation_gaps(self.changed, self.flow, {}), [])
+        step.record_writes = [
+            RecordWrite(entity_id=entity.entity_id, operation="delete")
+        ]
+        self.changed.relationships = [
+            Relationship(
+                relationship_id="REL-001",
+                from_entity_id=entity.entity_id,
+                to_entity_id=entity.entity_id,
+                from_field=entity.fields[0].name,
+                to_field=field.name,
+                cardinality="one_to_many",
+                from_minimum=1,
+                to_minimum=0,
+            )
+        ]
+        self.assertEqual(len(deletion_gaps(self.changed, self.flow)), 1)
+        link = self.changed.relationships[0]
+        link.on_delete = "set_null"
+        with self.assertRaises(ModelValidationError):
+            deletion_gaps(self.changed, self.flow)
+        link.on_delete = "retain_parent"
+        self.assertEqual(deletion_gaps(self.changed, self.flow), [])
+        link.on_delete = "cascade"
+        self.assertEqual(len(deletion_gaps(self.changed, self.flow)), 1)
+        link.source_references = ["  "]
+        self.assertEqual(len(deletion_gaps(self.changed, self.flow)), 1)
+        link.source_references = ["REQ-001-SC-02: remove dependent copies on deletion."]
+        self.assertEqual(deletion_gaps(self.changed, self.flow), [])
+
+    async def test_parallel_entity_reviews_cannot_override_a_failed_global_check(self):
+        model = self.model
+        model.entities = [
+            model.entities[0].model_copy(update={"entity_id": f"ENT-{i:03}"})
+            for i in range(1, 6)
+        ]
+        request = AIRequest(
+            "ER", (), (), EntityRelationshipDesign, "model", "v1", "medium"
+        )
+        entered = asyncio.Event()
+        groups = []
+
+        async def check(provider, request, output, **kwargs):
+            if "review_rows" in kwargs:
+                groups.append(kwargs["review_rows"]["entities"])
+                self.assertEqual(len(output.entities), max(groups[-1]) + 1)
+                self.assertEqual(output.relationships, [])
+                self.assertIn("ENT-005", kwargs["review_instruction"])
+                self.assertIn("mapping_ids", kwargs["review_instruction"])
+                if len(groups) == 2:
+                    entered.set()
+                verdict = ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="ENT-001",
+                            status="covered",
+                            candidate_location="entities",
+                            explanation="Checked",
+                        )
+                    ],
+                    findings=[],
+                    decision_checks=[],
+                )
+                return _agent_result(verdict, "g")
+            self.assertIs(output, model)
+            await asyncio.wait_for(entered.wait(), 1)
+            raise QualityReviewError(
+                ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence="REQ-001",
+                            status="conflict",
+                            candidate_location="relationships",
+                            explanation="Missing dependent behavior",
+                        )
+                    ],
+                    findings=[],
+                    decision_checks=[],
+                )
+            )
+
+        with (
+            patch(
+                "core.v1.services.data_design.model_review.review_artifact",
+                side_effect=check,
+            ),
+            self.assertRaises(QualityReviewError),
+        ):
+            await review_model(
+                SimpleNamespace(),
+                request,
+                model,
+                mapping=self.mapping,
+                required_coverage_ids={"REQ-001"},
+                focus="Review",
+            )
+        self.assertEqual(groups, [{0, 1, 2, 3}, {4}])
+
+    async def test_unreviewed_questions_are_saved_before_full_review(self):
+        self.model.unresolved_questions.append("Which fields can the owner change?")
+        sources = tuple(
+            AISource(uuid4(), kind, kind, "application/json", json.dumps(data))
+            for kind, data in (
+                ("data_source_catalog", self.catalog),
+                ("data_mapping_feasibility", self.mapping.model_dump(mode="json")),
+                ("data_flow_design", self.flow.model_dump(mode="json")),
+            )
+        )
+        evidence = SimpleNamespace(
+            inputs=[SimpleNamespace(source=s) for s in sources],
+            prior=None,
+            raw_context=None,
+            generation_messages=(),
+            decision_messages=(),
+            review_messages=(),
+            catalog_answers=(),
+        )
+        request = AIRequest(
+            "ER", (), sources, EntityRelationshipDesign, "model", "v1", "medium"
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(self.model, "q"))
+        )
+        result, _ = await DataDesignGenerationService._draft(
+            provider,
+            request,
+            evidence,
+            MODEL_SPEC,
+            {"REQ-001"},
+            (),
+            None,
+            None,
+            allow_question_draft=True,
+        )
+        self.assertIsInstance(result, QuestionDraft)
+        provider.generate.assert_awaited_once()
+
+    async def test_mapping_update_patches_blocked_model_but_rechecks_all_entities(self):
+        sources = tuple(
+            AISource(uuid4(), kind, kind, "application/json", json.dumps(data))
+            for kind, data in (
+                ("data_source_catalog", self.catalog),
+                ("data_mapping_feasibility", self.mapping.model_dump(mode="json")),
+                ("data_flow_design", self.flow.model_dump(mode="json")),
+            )
+        )
+        request = AIRequest(
+            "generate", (), sources, EntityRelationshipDesign, "model", "v1", "high"
+        )
+        key = f"data-design/review/{uuid4()}/model/{'b' * 64}.json"
+        reference = blocked_model_reference(request, "v1", key)
+        updated = replace(
+            request,
+            sources=(
+                sources[0],
+                replace(sources[1], artifact_id=uuid4()),
+                replace(sources[2], artifact_id=uuid4()),
+            ),
+        )
+        self.assertEqual(blocked_model_key(updated, "v1", reference), key)
+        self.assertIsNone(blocked_model_key(updated, "v2", reference))
+        self.assertIsNone(blocked_model_key(updated, "v1", reference + "../"))
+        self.flow.steps[0].rules.append("Require consent")
+        changed = replace(
+            updated,
+            sources=(
+                *sources[:2],
+                replace(sources[2], content=self.flow.model_dump_json()),
+            ),
+        )
+        self.assertIsNone(blocked_model_key(changed, "v1", reference))
+        blocked = self.model.model_copy(
+            update={
+                "mapping_blockers": [
+                    MappingBlocker(flow_step_id="STEP-001", reason="Missing time")
+                ]
+            }
+        )
+        saved = asdict(_agent_result(blocked, "a"))
+        saved["output"] = blocked.model_dump(mode="json")
+        self.patch.mapping_blockers = []
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(self.patch, "b"))
+        )
+        evidence = SimpleNamespace(
+            inputs=[SimpleNamespace(source=s) for s in updated.sources],
+            prior=None,
+            raw_context=None,
+            generation_messages=(),
+            decision_messages=(),
+            review_messages=(),
+        )
+        with (
+            patch(
+                "core.v1.services.data_design.generation.read_json", return_value=saved
+            ),
+            patch(
+                "core.v1.services.data_design.generation.review_artifact",
+                return_value=_agent_result(self.changed, "c"),
+            ) as review,
+        ):
+            result, _ = await DataDesignGenerationService._draft(
+                provider,
+                updated,
+                evidence,
+                MODEL_SPEC,
+                {"REQ-001"},
+                (),
+                None,
+                None,
+                storage=AsyncMock(),
+                blocked_checkpoint=key,
+            )
+        provider.generate.assert_awaited_once()
+        self.assertIs(
+            provider.generate.await_args.args[0].response_schema, DataModelRevision
+        )
+        self.assertEqual(result.output, self.changed)
+        review.assert_awaited_once()
+        self.assertEqual(review.await_args.args[2], self.changed)
 
     def test_mapping_reference_must_resolve_to_an_offered_field_of_the_owner(self):
         from core.v1.services.agents.runtime.quality_review_models import CoverageCheck

@@ -1,6 +1,49 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acceptanceRepairHistory, buildActivity, buildRunStatus, buildTaskPercent, buildTaskProgress, logSeverity, reviewForCheck, taskPresentation } from "../src/Components/System/Build/buildPresentation.js";
+import { acceptanceRepairHistory, buildActivity, buildRunStatus, buildTaskPercent, buildTaskProgress, buildTaskTimings, logSeverity, reviewForCheck, taskPresentation, taskStageDurations } from "../src/Components/System/Build/buildPresentation.js";
+
+test("measure each repair separately and exclude interrupted waiting time", () => {
+  const logs = ["repair", "ProjectRepair", "checks", "repair", "checks", "review"]
+    .map((step, i) => ({ step, at: new Date(i * 1000).toISOString(), run_id: "run" }));
+  logs[5].earlier_attempt = true;
+  const elapsed = taskStageDurations(logs);
+  assert.equal(elapsed.get(logs[0]), 2000);
+  assert.equal(elapsed.get(logs[3]), 1000);
+  assert.equal(elapsed.has(logs[4]), false);
+});
+
+test("task timings retain measured work and pair delivery with its own run", () => {
+  const evidence = { stage_timings_ms: { coding: 1500, coding_tools: 2000, checks: 12000, review: 3000 } };
+  const logs = [
+    { run_id: "first", sequence: 1, step: "task_delivery", at: "2026-12-25T10:00:00Z" },
+    { run_id: "next", sequence: 2, step: "task_completed", at: "2026-12-25T10:05:00Z" },
+  ];
+  const stages = [["Code generation", 3500], ["Checks", 12000], ["Review", 3000]];
+  assert.deepEqual(buildTaskTimings(evidence, logs), stages);
+  logs[0].run_id = "next";
+  assert.deepEqual(buildTaskTimings(evidence, logs), [...stages, ["Delivery", 300000]]);
+});
+
+test("elapsed time includes recovery and setup without adding overlapping timers", () => {
+  const evidence = { stage_timings_ms: {
+    readiness: 56, image: 211, verification: 1230, coding: 10797, coding_tools: 13169,
+    recovery: 60505, checks: 348613, diagnosis: 34942, verification_revision: 101876, review: 188396,
+  } };
+  const logs = [
+    ["task_implementation", "19:48:25.736"],
+    ["task_delivery", "20:01:06.187"],
+    ["task_completed", "20:01:21.869"],
+  ].map(([step, time], sequence) => ({
+    step, sequence, run_id: "run", at: `2026-12-25T${time}+05:30`,
+  }));
+  const rows = new Map(buildTaskTimings(evidence, logs));
+  assert.equal(rows.get("Elapsed"), 776133);
+  assert.equal(rows.get("Setup"), 1497);
+  assert.equal(rows.get("Recovery"), 60505);
+  assert.equal(rows.get("Delivery"), 15682);
+  logs[0].earlier_attempt = true;
+  assert.equal(new Map(buildTaskTimings(evidence, logs)).has("Elapsed"), false);
+});
 
 test("fixture repair history connects each correction to its matching native rerun", () => {
   const value = {
@@ -123,6 +166,14 @@ test("automatic repair keeps a prior check visible while the new source is being
   assert.equal(taskPresentation(task).checks.label, "Passed");
   task.logs.push({ step: "repair", message: "Repairing application: attempt 2" });
   assert.equal(taskPresentation(task).checks.label, "Repairing");
+});
+
+test("an unassigned revision stays open without hiding existing blockers", () => {
+  const run = { status: "completed", current_step: "no_applicable_revision" };
+  assert.equal(buildRunStatus(run, { status: "checks_passed" }, null, false, true).label, "Revision needs clarification");
+  assert.equal(buildRunStatus(run, { status: "checks_failed" }, null, false, true).label, "Build checks failed");
+  assert.equal(buildRunStatus(run, null, null, true, true).label, "Delivery blocked");
+  assert.equal(buildRunStatus({ status: "completed" }, null, null, false, true).label, "Build complete");
 });
 
 test("a queued retry, a blocked build and a failed check have distinct statuses", () => {

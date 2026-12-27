@@ -12,6 +12,8 @@ from core.v1.services.code_change.repository import LocalRepository
 
 
 class RepositoryFixture(unittest.IsolatedAsyncioTestCase):
+    include_unsafe_examples = True
+
     async def asyncSetUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -25,9 +27,10 @@ class RepositoryFixture(unittest.IsolatedAsyncioTestCase):
         self.write("tests/service.test.ts", "assert.equal(needle, 1);\n")
         self.write("package.json", '{"scripts":{"test":"vitest"}}\n')
         self.write("AGENTS.md", "Follow existing interfaces.\n")
-        self.write(".env", "PRIVATE_CONTEXT=needle\n")
-        self.write(".npmrc", "PRIVATE_TOKEN=needle\n")
-        (self.repo / "link.ts").symlink_to("src/service.ts")
+        if self.include_unsafe_examples:
+            self.write(".env", "PRIVATE_CONTEXT=needle\n")
+            self.write(".npmrc", "PRIVATE_TOKEN=needle\n")
+            (self.repo / "link.ts").symlink_to("src/service.ts")
         self.git("add", ".")
         self.git("commit", "-qm", "base")
         self.sha = self.git("rev-parse", "HEAD").decode().strip()

@@ -10,12 +10,11 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parents[1]
 # Lower the corresponding limit when splitting one of these functions.
 LIMITS = {
-    "agents/runtime/quality_review.py:review_artifact": 93,
-    "build/drafting.py:_draft_build": 136,
-    "build/task_generation.py:draft_task_series": 51,
+    "agents/runtime/quality_review.py:review_artifact": 85,
+    "build/drafting.py:_draft_build": 135,
     "context/context_chat_service.py:respond": 65,
-    "data_design/generation.py:_draft": 75,
-    "prototype/draft_cache.py:reviewed_draft": 98,
+    "data_design/generation.py:_draft": 72,
+    "prototype/draft_cache.py:reviewed_draft": 93,
 }
 
 

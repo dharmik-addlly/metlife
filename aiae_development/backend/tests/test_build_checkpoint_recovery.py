@@ -95,7 +95,12 @@ class BuildCheckpointRecoveryTests(unittest.TestCase):
                     else value
                 )
 
+            from core.v1.services.build import validation
+
             with patch.object(Path, "read_bytes", changed_reviewer):
+                self.assertEqual(recover()[0], old_path)
+                refreshed = {k: validation._generation_policy(k) for k in (False, True)}
+            with patch.object(validation, "_GENERATION_POLICIES", refreshed):
                 new_path, resumed, current_authority = recover()
                 self.assertNotEqual(new_path, old_path)
                 self.assertEqual(current_authority, authority)
@@ -456,6 +461,22 @@ class BuildCheckpointRecoveryTests(unittest.TestCase):
             self.assertIsNone(state.verification_policy_sha256)
             self.assertIsNone(state.native_receipt_origin)
             self.assertTrue(prior.exists())
+            original.verification_policy_sha256 = verification_policy(
+                request, revised, runtime
+            )
+            save_snapshot(prior, original)
+            _, same, _ = lookup("updated policy", owner)
+            self.assertEqual(
+                same.verification_policy_sha256, original.verification_policy_sha256
+            )
+            self.assertTrue(same.requires_fresh_check)
+            self.assertEqual((same.checks, same.reviews), ([], []))
+            original.verification_policy_sha256 = verification_policy(
+                request, baseline, runtime
+            )
+            save_snapshot(prior, original)
+            _, stale, _ = lookup("updated policy", owner)
+            self.assertIsNone(stale.verification_policy_sha256)
             other, missing, _ = lookup("updated policy", uuid4())
             self.assertNotEqual(current, other)
             self.assertIsNone(missing)

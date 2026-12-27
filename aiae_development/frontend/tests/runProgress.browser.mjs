@@ -119,6 +119,8 @@ test("Requirements hand off to review while the previous running snapshot is sti
       };
     });
     const run = { id: "requirements-run", action: "decide_context_package", status: "running",
+      started_at: new Date(Date.now() - 1800000).toISOString(),
+      stage_started_at: new Date(Date.now() - 75000).toISOString(), event_sequence: 44,
       current_stage: "requirements", message: "Saving the completed user stories", conversation_id: "requirements-thread" };
     const saved = { artifact_id: "requirements-v1", revision: 1, conversation_id: run.conversation_id,
       approvals: [{ role: "business_owner", assigned_user_id: "reviewer", status: "pending" }] };
@@ -154,6 +156,11 @@ test("Requirements hand off to review while the previous running snapshot is sti
     await page.goto(`${origin}${base}/requirements/review`);
     const progress = page.locator("[data-run-progress]");
     await progress.getByText("AIAE working", { exact: true }).waitFor();
+    assert.match(await progress.getByRole("timer").textContent(), /^Elapsed 1m /);
+    await page.evaluate(() => window.workflowStream.dispatchEvent(new MessageEvent("workflow_progress", {
+      data: JSON.stringify({ sequence: 12, payload: { stage: "context", message: "Creating the package" } }),
+    })));
+    await progress.locator("header").getByText(run.message, { exact: true }).waitFor();
     await page.getByRole("button", { name: "Expand navigation" }).click();
     await page.waitForFunction(() => {
       const sidebar = document.querySelector("#app-system-sidebar").getBoundingClientRect();
@@ -165,7 +172,7 @@ test("Requirements hand off to review while the previous running snapshot is sti
     const refetch = page.waitForRequest((request) => request.url().endsWith(`${base}/lifecycle`));
     terminalSent = true;
     await page.evaluate(() => window.workflowStream.dispatchEvent(new MessageEvent("agent_run_waiting", {
-      data: JSON.stringify({ sequence: 1, payload: { message: "Ready for your approval" } }),
+      data: JSON.stringify({ sequence: 45, payload: { message: "Ready for your approval" } }),
     })));
     await refetch;
     await page.getByRole("status").filter({ hasText: "Ready for your approval" }).waitFor();

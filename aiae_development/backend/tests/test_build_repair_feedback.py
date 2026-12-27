@@ -20,6 +20,61 @@ from utils.v1.errors import ProviderUnavailableError, SavedBuildRepairError
 
 
 class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
+    async def test_prior_suite_is_a_draft_and_must_pass_new_checks_and_review(self):
+        from tests.test_build import verification
+
+        candidate = verification()
+        request = replace(
+            initial_request(build_evidence()), response_schema=type(candidate)
+        )
+        provider = SimpleNamespace(generate=AsyncMock())
+        check = AsyncMock()
+        review = AsyncMock()
+        with self.assertRaisesRegex(ValueError, "independent review"):
+            await generate_checked(
+                provider, request, check, initial_candidate=candidate
+            )
+        review.side_effect = ProviderUnavailableError("provider_timeout")
+        with self.assertRaises(ProviderUnavailableError):
+            await generate_checked(
+                provider, request, check, review=review, initial_candidate=candidate
+            )
+        check.assert_awaited_once_with(candidate)
+        review.assert_awaited_once_with(candidate, request)
+        provider.generate.assert_not_awaited()
+
+    def test_verification_repair_budget_follows_exact_case_group(self):
+        from core.v1.services.agents.runtime.quality_review import candidate_contract_id
+        from core.v1.services.build.schemas import VerificationSuite
+        from core.v1.services.build.structured_generation import _recovery_task
+
+        task = "TASK-001"
+        draft = replace(
+            initial_request(build_evidence(cases={"TC-001": "REQ-001: login"})),
+            response_schema=VerificationSuite,
+        )
+        other = replace(
+            initial_request(build_evidence(cases={"TC-002": "REQ-001: logout"})),
+            response_schema=VerificationSuite,
+        )
+        contract = replace(
+            draft.sources[0],
+            category="candidate_contract",
+            artifact_id=candidate_contract_id(VerificationSuite),
+        )
+        review = replace(
+            draft,
+            sources=(*draft.sources, contract),
+            response_schema=ArtifactQualityReview,
+            recovery=True,
+        )
+        scope = _recovery_task(task, draft)
+        self.assertNotEqual(scope, task)
+        self.assertEqual(scope, _recovery_task(task, review))
+        self.assertNotEqual(scope, _recovery_task(task, other))
+        unrelated = replace(draft, response_schema=ArtifactQualityReview)
+        self.assertEqual(task, _recovery_task(task, unrelated))
+
     async def test_wrong_schema_response_retries_without_losing_original_error(self):
         from pydantic import BaseModel
 
@@ -72,7 +127,15 @@ class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
         )
         await generate_checked(provider, request, validate, max_attempts=4)
         final = provider.generate.call_args.args[0]
-        self.assertIn("Preserve the exact approved scope", final.system_instruction)
+        self.assertNotIn("Preserve the exact approved scope", final.system_instruction)
+        self.assertEqual(
+            sum(
+                m.text.count("Preserve the exact approved scope")
+                for m in final.messages
+                if m.role == "user"
+            ),
+            1,
+        )
         self.assertEqual(
             sum("The provider rejected" in msg.text for msg in final.messages), 1
         )
@@ -100,7 +163,8 @@ class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
                 provider, request, lambda _: None, repair_checkpoint=checkpoint
             )
             resumed = provider.generate.call_args.args[0]
-            self.assertIn("focus assertion", resumed.system_instruction)
+            self.assertNotIn("focus assertion", resumed.system_instruction)
+            self.assertIn("focus assertion", resumed.messages[-1].text)
             self.assertEqual(
                 json.loads(resumed.messages[-2].text), project().model_dump()
             )
@@ -242,7 +306,7 @@ class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(checkpoint.exists())
             resumed = provider.generate.call_args.args[0]
             self.assertEqual(
-                resumed.system_instruction.count("Check approved scope"), 1
+                sum(m.text.count("Check approved scope") for m in resumed.messages), 1
             )
             self.assertIn("requested response format", resumed.messages[-1].text)
             provider.generate.assert_awaited_once()
@@ -280,10 +344,11 @@ class RepairFeedbackTests(unittest.IsolatedAsyncioTestCase):
         await generate_checked(provider, request, validate)
         requests = [call.args[0] for call in provider.generate.call_args_list]
         self.assertEqual([len(r.messages) for r in requests], [1, 3, 3])
-        self.assertIn("defect-2", requests[-1].messages[-1].text)
-        self.assertNotIn("defect-1", requests[-1].messages[-1].text)
-        self.assertIn("defect-1", requests[-1].system_instruction)
-        self.assertIn("defect-2", requests[-1].system_instruction)
+        last = requests[-1]
+        self.assertEqual(last.messages[-1].role, "user")
+        for defect in ("defect-1", "defect-2"):
+            self.assertNotIn(defect, last.system_instruction)
+            self.assertEqual(last.messages[-1].text.count(defect), 1)
 
     def test_xml_is_retained_once_and_runtime_failure_is_not_lost(self):
         result = BuildCheck(
@@ -534,8 +599,9 @@ class BuildLoopContextTests(unittest.IsolatedAsyncioTestCase):
 
 
 class RepeatedFailureTests(unittest.TestCase):
-    def test_same_case_triggers_diagnosis_but_new_or_invalid_evidence_does_not(self):
-        from core.v1.services.build.model_generation import repeated_failures
+    def test_repeated_assertion_rejects_changed_or_invalid_evidence(self):
+        from core.v1.services.build.diagnosis import repeated_verification_failure
+        from core.v1.services.build.schemas import VerificationRevision
 
         value = dict(
             runtime_id="python-stdlib",
@@ -552,25 +618,46 @@ class RepeatedFailureTests(unittest.TestCase):
             log="failed",
             latency_ms=1,
             test_reports={
-                "developer/report.xml": (
+                "acceptance/report.xml": (
                     '<testsuite><testcase name="race">'
-                    "<failure>lock</failure></testcase></testsuite>"
+                    '<failure message="lock"/></testcase></testsuite>'
                 )
             },
         )
         first = BuildCheck(**value)
-        same = first.model_copy(update={"attempt": 1, "project_sha256": "changed"})
-        self.assertTrue(repeated_failures(first, same))
+        second = first.model_copy(update={"attempt": 1, "verification_sha256": "v2"})
+        same = first.model_copy(update={"attempt": 2, "verification_sha256": "v3"})
+        revisions = [
+            VerificationRevision(
+                previous_sha256=before,
+                revised_sha256=after,
+                changed_paths=["test_race.py"],
+                explanation="Correct setup",
+            )
+            for before, after in (("frozen", "v2"), ("v2", "v3"))
+        ]
+
+        def repeated(latest):
+            return repeated_verification_failure(
+                [first, second, latest], revisions, None
+            )
+
+        self.assertTrue(repeated(same))
         changed = same.model_copy(
             update={
                 "test_reports": {
-                    "developer/report.xml": (
+                    "acceptance/report.xml": (
                         '<testsuite><testcase name="different">'
-                        "<failure/></testcase></testsuite>"
+                        '<failure message="lock"/></testcase></testsuite>'
                     )
                 }
             }
         )
-        self.assertFalse(repeated_failures(first, changed))
-        invalid = same.model_copy(update={"test_reports": {"bad": "<invalid"}})
-        self.assertFalse(repeated_failures(first, invalid))
+        self.assertFalse(repeated(changed))
+        invalid = same.model_copy(
+            update={"test_reports": {"acceptance/report.xml": "<invalid"}}
+        )
+        self.assertFalse(repeated(invalid))
+        self.assertFalse(
+            repeated(same.model_copy(update={"project_sha256": "changed"}))
+        )

@@ -122,6 +122,37 @@ class AgentPromptTests(unittest.TestCase):
         self.assertIn("review TEST CODE ONLY", verification)
         self.assertNotIn("business UAT projection", verification)
 
+    def test_parallel_flow_prompts_keep_their_own_checks(self) -> None:
+        # Large flows replace the single consistency prompt with independent
+        # reviewers. A check in the fallback alone never reaches those calls.
+        checks = {
+            "flow_part": ("assigned record", "before saving", "calculation"),
+            "flow_permission_review": (
+                "another assignee",
+                "current identity and permission check before its effect",
+                "execution separately",
+            ),
+            "flow_links_review": ("every specified measure", "rounding"),
+            "flow_scenario_review": (
+                "success result",
+                "check at approval",
+                "rank and rounding",
+                "material conflict",
+            ),
+        }
+        for section, clauses in checks.items():
+            with self.subTest(section=section):
+                values = (
+                    dict(steps="[]", cases="[]", graph="{}")
+                    if section == "flow_part"
+                    else {}
+                )
+                text = render_prompt(
+                    "data_design/generation_messages", section, **values
+                )
+                for clause in clauses:
+                    self.assertIn(clause, " ".join(text.split()))
+
     def test_product_design_survives_generation_review_and_repair(self) -> None:
         design = load_agent_prompt(AgentPromptName.PRODUCT_DESIGN)
         for role in (

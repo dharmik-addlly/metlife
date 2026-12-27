@@ -17,7 +17,10 @@ from core.v1.services.prototype.browser_review import (
     verify_rendered_navigation,
     verify_shared_revision,
 )
+from core.v1.services.prototype.schemas import PrototypePlan
+from core.v1.services.prototype.validation import bind_screen_coverage
 from tests.agent_stream_fakes import MemoryArtifactStorage
+from tests.prototype_fixture import prototype_plan
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 _HTML = """<!doctype html><html><head><title>Work items</title></head><body>
@@ -90,26 +93,130 @@ _PASSWORD_HTML = (
 
 
 class BrowserProbeStartupTests(TestCase):
+    def test_repair_identifies_actions_trapped_inside_another_action(self):
+        from core.v1.services.prototype.application_revision import nested_action_hint
+
+        def hint(body):
+            return nested_action_hint(
+                '<script>const action = el.getAttribute("data-action");'
+                + body
+                + "</script>"
+            )
+
+        nested = 'if (ok) save(); else if (action==="reject") reject();'
+        outer = 'if (action==="accept")'
+        self.assertIn('action==="reject"', hint(outer + "{" + nested + "}"))
+        self.assertEqual(hint(outer + ' save(); else if(action==="x") cancel();'), "")
+        self.assertEqual(hint(outer + "{const action = next();" + nested + "}"), "")
+        self.assertEqual(hint(outer + "{later(()=>{" + nested + "})}"), "")
+        self.assertEqual(hint(outer + "{"), "")
+
+    def test_shared_link_keeps_actor_who_visited_target_before_origin(self):
+        api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
+        with patch.dict(sys.modules, {"playwright.sync_api": api}):
+            options = runpy.run_module("core.v1.services.prototype.browser_probe")[
+                "route_options"
+            ]
+        journeys = [
+            ("Manager", ["Login", "Home", "Tasks", "Edit", "Tasks"]),
+            ("Employee", ["Login", "Home", "Tasks", "Edit"]),
+            ("Manager", ["Tasks", "Archive", "Tasks"]),
+            ("Administrator", ["Login", "Home", "Users", "Tasks"]),
+        ]
+        routes = options(journeys, "Tasks", "Users", shared=True)
+        self.assertEqual(routes[0], ("Administrator", journeys[-1][1]))
+        self.assertLessEqual(len(routes), 3)
+        local = options(journeys, "Tasks", "Edit")
+        self.assertIn(local[0][0], {"Employee", "Manager"})
+        revisit = ["Tasks", "Edit", "Tasks", "Archive"]
+        self.assertEqual(
+            options([("Manager", revisit)], "Tasks", "Archive"),
+            [("Manager", revisit[:-1])],
+        )
+
+    def test_screen_links_are_derived_without_dropping_browser_contracts(self):
+        fields = PrototypePlan.model_json_schema()["$defs"]
+        self.assertNotIn("screen_ids", fields["PrototypeCoverage"]["properties"])
+        self.assertIn("screen_ids", fields["PrototypeCriterion"]["properties"])
+        plan = prototype_plan()
+        original = plan.model_dump_json()
+        wire = plan.model_dump_json(
+            exclude={"coverage": {"__all__": {"screen_ids"}}}, exclude_defaults=True
+        )
+        restored = PrototypePlan.model_validate_json(wire)
+        bind_screen_coverage(restored)
+        self.assertEqual(restored, plan)
+        self.assertLess(len(wire), len(original))
+
     def test_capture_limits_exclude_sign_in_and_oversize_views(self):
         api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
         with patch.dict(sys.modules, {"playwright.sync_api": api}):
             capture = runpy.run_module("core.v1.services.prototype.browser_probe")[
                 "capture_view"
             ]
-        page, frame, views = MagicMock(), MagicMock(), {}
+        page, views = MagicMock(), {}
         page.screenshot.return_value = b"\xff\xd8\xfftest\xff\xd9"
         for screen in (None, "SCR-002", "SCR-002", "SCR-003", "SCR-004"):
-            frame.evaluate.return_value = screen
             for width in (1440, 768, 390):
-                capture(page, frame, views, width)
+                capture(page, screen, views, width)
         self.assertEqual(list(views), ["SCR-002-1440", "SCR-002-390", "SCR-003-1440"])
         self.assertEqual(page.screenshot.call_count, 3)
         page.screenshot.return_value = b"x" * 84_001
         views.clear()
-        capture(page, frame, views, 1440)
+        capture(page, "SCR-001", views, 1440)
         self.assertFalse(views)
         self.assertFalse(_review_images('{"SCR-001-390":"??"}'))
         self.assertFalse(_review_images('{"SCR-001-390":"dGVzdA=="}'))
+
+    def test_layout_hints_are_bounded_and_exclude_arbitrary_page_text(self):
+        hints = {
+            f"SCR-{i:03}-390": ["small_target", "small_target", "private"]
+            for i in range(12)
+        }
+        hints.update(
+            {"untrusted": ["field_name"], "SCR-123-390": [{"field_name": "value"}]}
+        )
+        (source,) = _review_images(json.dumps({"_layout": hints}))
+        self.assertEqual(source.category, "prototype_layout")
+        self.assertFalse(source.cacheable)
+        self.assertEqual(json.loads(source.content), {"small_target": list(hints)[:8]})
+        self.assertFalse(_review_images('{"_layout":{"SCR-001-390":["unknown"]}}'))
+
+    def test_fold_measurements_accept_only_bounded_geometry_for_flagged_screens(self):
+        good = {"primary_tag": "BUTTON", "top_px": 957, "viewport_px": 850}
+        bad = [
+            dict(good, primary_tag="private"),
+            dict(good, top_px=True),
+            dict(good, top_px=100001),
+            dict(good, top_px=150),
+            dict(good, metrics_top_px=2),
+            dict(good, metrics_top_px=99, metrics_bottom_px=12),
+            dict(good, text="private"),
+            dict(good, viewport_px="850"),
+        ]
+        hints = {
+            "SCR-001-390": ["primary_below_fold", *bad, good],
+            "SCR-002-390": ["primary_below_fold", *bad],
+            "SCR-003-390": [good],
+        }
+        (item,) = _review_images(json.dumps({"_layout": hints}))
+        self.assertEqual(
+            json.loads(item.content)["primary_bounds"], {"SCR-001-390": good}
+        )
+
+    def test_layout_slot_is_explicit_and_idempotent(self):
+        from core.v1.services.prototype.controls import assemble_controls
+        from core.v1.services.prototype.schemas import PrototypeApplication
+
+        original = PrototypeApplication(html=_HTML)
+        self.assertIs(assemble_controls(original), original)
+        template = _HTML.replace("</head>", "<!--aiae:layout-->" * 2 + "</head>")
+        result = assemble_controls(PrototypeApplication(html=template))
+        self.assertEqual(result.html.count('data-aiae-control="layout"'), 1)
+        self.assertIn("prefers-reduced-motion", result.html)
+        self.assertIn('hidden="until-found"', result.html)
+        self.assertNotIn("<script", result.html.partition("</head>")[0])
+        self.assertEqual(assemble_controls(result), result)
 
     def test_wrong_total_reports_the_value_without_prescribing_a_layout_fix(self):
         api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
@@ -129,6 +236,39 @@ class BrowserProbeStartupTests(TestCase):
         message = str(caught.exception)
         self.assertIn("Expected exact text '1'. Observed '0'.", message)
         self.assertNotIn("Separate status", message)
+
+        # Keep the assertion and expose a separate, bounded denial diagnostic.
+        target.evaluate_all.return_value = "Missing approval.\n" + "A" * 120
+        with self.assertRaises(RuntimeError) as caught:
+            probe["verify_business_check"](frame, check, [])
+        message = str(caught.exception)
+        self.assertIn("Expected exact text '1'. Observed '0'.", message)
+        self.assertIn("Untrusted alert: 'Missing approval. A", message)
+        self.assertNotIn("\n", message)
+        self.assertNotIn("A" * 97, message)
+        target.evaluate_all.side_effect = RuntimeError("Frame detached")
+        with self.assertRaisesRegex(RuntimeError, "Expected exact text"):
+            probe["verify_business_check"](frame, check, [])
+
+    def test_item_mismatch_reports_visible_list_text_but_requires_exact_match(self):
+        api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
+        with patch.dict(sys.modules, {"playwright.sync_api": api}):
+            probe = runpy.run_module("core.v1.services.prototype.browser_probe")
+        frame = MagicMock()
+        target = frame.locator.return_value.filter.return_value
+        target.count.return_value = 1
+        target.inner_text.return_value = "ID-1 Quarterly review"
+        matched = target.get_by_text.return_value.filter.return_value
+        matched.count.return_value = 0
+        api.expect.return_value.to_have_count.side_effect = AssertionError()
+        check = {
+            "title": "Archived records",
+            "steps": [{"selector": "#list", "action": "item_text", "value": "ID-1"}],
+        }
+        with self.assertRaisesRegex(RuntimeError, "Matches: 0.*ID-1 Quarterly review"):
+            probe["verify_business_check"](frame, check, [])
+        target.get_by_text.assert_called_once_with("ID-1", exact=True)
+        api.expect.return_value.to_have_count.assert_called_once_with(1, timeout=2500)
 
     def test_script_feedback_identifies_syntax_and_blocked_evaluation(self):
         api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
@@ -256,6 +396,46 @@ class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
         self.assertEqual(last, "business check 5")
         self.assertEqual(passed, {0})
 
+    async def test_many_routes_keep_primary_tour_and_offload_remaining_checks(self):
+        routes = [("SCR-001", f"SCR-{i:03}") for i in range(2, 16)]
+        checks = [
+            {"title": str(i), "steps": [{}] * steps}
+            for i, steps in enumerate((10, 9, 8, 6, 7, 9, 6, 12))
+        ]
+        options = dict(
+            checks=checks,
+            journeys=[("Manager", ["SCR-001", "SCR-002"])],
+            storage=MemoryArtifactStorage(),
+            cache_scope="route-heavy",
+            browser_image="sha256:test",
+        )
+        payloads = []
+
+        async def capture(*args, stdin):
+            payloads.append(json.load(stdin))
+            return 0, False, ""
+
+        with patch("core.v1.services.prototype.browser_review.run_container", capture):
+            await verify_rendered_navigation(_HTML, routes, **options)
+            await verify_rendered_navigation(_HTML, routes, **options)
+            first, second = payloads
+            self.assertEqual(first["transitions"], list(map(list, routes)))
+            self.assertEqual(first["journeys"], list(map(list, options["journeys"])))
+            self.assertEqual(first["checks"], checks[:1])
+            self.assertTrue(second["business_only"])
+            self.assertEqual(second["transitions"], [])
+            self.assertEqual(second["checks"], checks[1:])
+            passed = set()
+            _, last = _read_progress("t check_ok 6 0", "t", second, passed, set())
+            self.assertEqual(last, "business check 8")
+            self.assertEqual(passed, {6})
+
+            # Only the second batch lost its exact-input receipt.
+            checks[-1]["title"] = "Changed assertion"
+            await verify_rendered_navigation(_HTML, routes, **options)
+            self.assertEqual(len(payloads), 3)
+            self.assertEqual(payloads[-1]["checks"], checks[1:])
+
     async def test_browser_unavailability_is_not_a_navigation_defect(self):
         unavailable = ConflictError("The isolated browser is unavailable.")
         with (
@@ -274,6 +454,191 @@ class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
     "Set AIAE_RUN_CONTAINER_TESTS=1 to run offline Chromium.",
 )
 class PrototypeNavigationTests(IsolatedAsyncioTestCase):
+    async def test_ninth_independent_journey_is_executed_and_reported(self):
+        html = _HTML.replace(
+            '<div id="rows"></div>',
+            '<div id="rows"></div><select id="role">'
+            + "".join(f'<option value="{i}">Role {i}</option>' for i in range(9))
+            + "</select>",
+        )
+        checks = [
+            {
+                "title": f"Choose role {i}",
+                "steps": [
+                    {"action": "click", "selector": "[data-demo-account]:first-child"},
+                    {"action": "click", "selector": "#sign-in"},
+                    {"action": "select", "selector": "#role", "value": f"Role {i}"},
+                    {"action": "value", "selector": "#role", "value": str(i)},
+                ],
+            }
+            for i in range(9)
+        ]
+        await verify_rendered_navigation(html, [], checks=checks)
+        checks[8]["steps"][-1]["value"] = "0"
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(html, [], checks=checks)
+        self.assertIn("Check 9", caught.exception.detail)
+        self.assertIn("step 4", caught.exception.detail)
+
+    async def test_hidden_phone_column_must_preserve_a_way_to_act(self):
+        html = """<!doctype html><html><head><title>Queue</title><style>
+        @media (max-width: 600px) {td:nth-child(2){display:none}}
+        </style></head><body><section data-screen-id="SCR-001">
+        <table><tr><td>Request</td><td><button data-action="restore">Restore</button>
+        </td></tr></table></section>
+        <script>window.prototypePreview={navigate(){}}</script></body></html>"""
+        with self.assertRaises(ProviderUnavailableError) as error:
+            await verify_rendered_navigation(html, [])
+        self.assertIn("loses all actions", error.exception.detail)
+        alternative = html.replace(
+            "</table>", '</table><button data-action="restore">Restore</button>'
+        )
+        await verify_rendered_navigation(alternative, [])
+
+    async def test_layout_signals_use_existing_visit_without_returning_field_data(self):
+        html = """<!doctype html><html><head><title>Inbox</title>
+        <style>button{height:30px;color:white;background:white}</style>
+        </head><body>
+        <nav data-primary-nav hidden style="display:flex!important">Private links</nav>
+        <section data-screen-id="SCR-001"><input value="private field">
+        <button>Open</button></section>
+        <script>window.prototypePreview={navigate(){}}</script></body></html>"""
+        evidence = await verify_rendered_navigation(html, [])
+        (item,) = [s for s in evidence if s.category == "prototype_layout"]
+        self.assertNotIn("private", item.content)
+        self.assertNotIn("Open", item.content)
+        hints = json.loads(item.content)
+        self.assertEqual(hints["field_name"], ["SCR-001-1440"])
+        self.assertEqual(hints["text_contrast"], ["SCR-001-1440"])
+        self.assertEqual(hints["small_target"], ["SCR-001-390"])
+        self.assertIn("SCR-001-1440", hints["hidden_nav"])
+
+    async def test_primary_work_is_checked_on_the_active_screen_by_width(self):
+        from core.v1.services.prototype.controls import assemble_controls
+        from core.v1.services.prototype.schemas import PrototypeApplication
+
+        html = """<!doctype html><html><head><title>Service request</title>
+        <!--aiae:layout--><style>
+        @media (max-width: 600px) { #work {padding-top: 950px} }
+        </style></head><body><section data-screen-id="SCR-001">
+        <div data-aiae-detail>
+          <div data-aiae-metrics>Private metrics</div>
+          <div id="work"><button data-aiae-primary>Confirm request</button></div>
+          <ol data-aiae-steps><li aria-current="step">Stage one</li></ol>
+        </div>
+        <button hidden data-aiae-primary>Other</button></section>
+        <script>window.prototypePreview={navigate(){}}</script></body></html>"""
+        candidate = assemble_controls(PrototypeApplication(html=html))
+        evidence = await verify_rendered_navigation(candidate.html, [])
+        (item,) = [s for s in evidence if s.category == "prototype_layout"]
+        self.assertEqual(
+            json.loads(item.content)["primary_below_fold"], ["SCR-001-390"]
+        )
+        bounds = json.loads(item.content)["primary_bounds"]["SCR-001-390"]
+        self.assertEqual(bounds["primary_tag"], "BUTTON")
+        self.assertLess(bounds["metrics_bottom_px"], bounds["viewport_px"])
+        self.assertGreaterEqual(bounds["top_px"], bounds["viewport_px"])
+        self.assertNotIn("Confirm request", item.content)
+        self.assertNotIn("Private metrics", item.content)
+
+    async def test_layout_slot_protects_badges_and_grouped_phone_controls(self):
+        from core.v1.services.prototype.controls import assemble_controls
+        from core.v1.services.prototype.schemas import PrototypeApplication
+
+        html = """<!doctype html><html><head><title>Inbox</title>
+        <!--aiae:layout--><style>
+        .switcher button {min-height:32px}
+        .badge[data-tone="warning"] {color:#d97706;background:#fffbeb}
+        .badge[data-tone="danger"] {color:#dc2626;background:#fef2f2}
+        </style></head><body><section data-screen-id="SCR-001">
+        <div class="switcher"><button>List</button><button>Grid</button></div>
+        <span class="badge" data-tone="warning">Due soon</span>
+        <span class="badge" data-tone="danger">Overdue</span></section>
+        <script>window.prototypePreview={navigate(){}}</script></body></html>"""
+        candidate = assemble_controls(PrototypeApplication(html=html))
+        evidence = await verify_rendered_navigation(candidate.html, [])
+        self.assertFalse([s for s in evidence if s.category == "prototype_layout"])
+
+    async def test_layout_pairs_only_unambiguous_adjacent_fields(self):
+        from core.v1.services.prototype.controls import assemble_controls
+        from core.v1.services.prototype.schemas import PrototypeApplication
+
+        html = """<!doctype html><html><head><title>Review</title>
+        <!--aiae:layout--></head><body><section data-screen-id="SCR-001">
+        <label>Decision</label><select id="choice"><option>Hold</option></select>
+        <label>Reason</label><input aria-label="Existing reason">
+        <label for="aiae-field-1">Owner</label><input id="aiae-field-1">
+        <div id="rows"></div><button id="add">Add</button></section>
+        <script>window.prototypePreview={navigate(){}};
+        document.querySelector('#add').onclick=()=>{
+          document.querySelector('#rows').innerHTML='<label>Notes</label><textarea></textarea>';
+        };</script></body></html>"""
+        candidate = assemble_controls(PrototypeApplication(html=html))
+        self.assertEqual(candidate.html.count('data-aiae-control="labels"'), 1)
+        checks = [
+            {
+                "title": "Associate new labels while preserving existing names",
+                "steps": [
+                    {"action": "click", "selector": "#add"},
+                    {"action": "visible", "selector": "label[for=choice]"},
+                    {"action": "visible", "selector": "label[for=aiae-field-1]"},
+                    {"action": "visible", "selector": "#rows label[for=aiae-field-2]"},
+                    {"action": "visible", "selector": "textarea#aiae-field-2"},
+                    {
+                        "action": "visible",
+                        "selector": "label:not([for]) + input:not([id])",
+                    },
+                ],
+            }
+        ]
+        await verify_rendered_navigation(candidate.html, [], checks=checks)
+
+    async def test_dropdown_text_checks_one_available_label_without_selecting_it(self):
+        html = _HTML.replace(
+            '<div id="rows"></div>',
+            '<div id="rows"></div><select id="assignee"><option>Unassigned</option>'
+            '<option value="42">Taylor Morgan</option>'
+            "<option disabled>Inactive</option></select>",
+        )
+        check = {
+            "title": "Available assignees",
+            "steps": [
+                {"action": "click", "selector": "[data-demo-account]:first-child"},
+                {"action": "click", "selector": "#sign-in"},
+                {"action": "text", "selector": "#assignee", "value": "Taylor Morgan"},
+                {"action": "value", "selector": "#assignee", "value": "Unassigned"},
+            ],
+        }
+        await verify_rendered_navigation(html, [], checks=[check])
+        for name in ("Taylor", "Inactive"):
+            check["steps"][2]["value"] = name
+            with self.assertRaises(ProviderUnavailableError):
+                await verify_rendered_navigation(html, [], checks=[check])
+
+    async def test_shared_link_uses_destination_role_outside_its_journey(self):
+        html = _HTML.replace(
+            "<body>",
+            '<body><nav data-primary-nav><button data-screen-target="SCR-004" '
+            'id="shared">Archive</button></nav>',
+        ).replace(
+            "function navigate(id) {",
+            """document.querySelector('#shared').onclick = () => navigate('SCR-004');
+            function navigate(id) {
+              document.querySelector('#shared').hidden = role !== 'Manager';""",
+        )
+        html = html.replace("&& !selected", "&& !selected && role !== 'Manager'")
+        routes = [("SCR-003", "SCR-004")]
+        await verify_rendered_navigation(
+            html,
+            routes,
+            shared_transitions=routes,
+            entry_transitions=[("SCR-001", "SCR-002")],
+            journeys=[
+                _JOURNEYS[0],
+                ("Manager", ["SCR-001", "SCR-002", "SCR-004"]),
+            ],
+        )
+
     async def test_role_variants_require_a_unique_matching_demo_account(self):
         html = _HTML.replace(
             '<button data-demo-account data-demo-role="Manager">',
@@ -310,12 +675,42 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
         with self.assertRaises(ProviderUnavailableError) as error:
             await verify_rendered_navigation(html, [])
         self.assertIn("closed navigation", error.exception.detail)
-        images = await verify_rendered_navigation(
+        evidence = await verify_rendered_navigation(
             html.replace("visibility:hidden", "display:none"), []
         )
+        images = [s for s in evidence if s.category == "prototype_viewport"]
         self.assertEqual(
             [s.display_name for s in images], ["SCR-001-1440.jpg", "SCR-001-390.jpg"]
         )
+        (layout,) = [s for s in evidence if s.category == "prototype_layout"]
+        self.assertEqual(json.loads(layout.content), {"small_target": ["SCR-001-390"]})
+
+    async def test_passwordless_demo_selector_respects_the_planned_role(self):
+        html = (
+            _HTML.replace(
+                "<button data-demo-account>Employee</button>",
+                '<select name="account_id"><option>Employee</option>'
+                '<option value="Manager">Project Manager</option></select>',
+            )
+            .replace('data-demo-role="Manager">Manager', ">Fill default")
+            .replace(
+                "account = button.textContent;",
+                "document.querySelector('select').value = 'Employee';",
+            )
+            .replace(
+                "if (account)",
+                "account = document.querySelector('select').value; if (account)",
+            )
+        )
+        options = dict(
+            entry_transitions=[("SCR-001", "SCR-002"), ("SCR-002", "SCR-003")],
+            journeys=[_JOURNEYS[1]],
+        )
+        await verify_rendered_navigation(html, [("SCR-003", "SCR-004")], **options)
+        with self.assertRaises(ProviderUnavailableError):
+            await verify_rendered_navigation(
+                html.replace("Manager", "Guest"), [], **options
+            )
 
     async def test_role_picker_selects_planned_role_before_login(self):
         html = (
@@ -413,10 +808,21 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
         with self.assertRaises(ProviderUnavailableError) as caught:
             await verify_rendered_navigation(html, [], entry_transitions=entry)
         self.assertIn("Phone layout", caught.exception.detail)
+        self.assertIn("after selecting SCR-004", caught.exception.detail)
         fixed = html.replace(
             'navigate("SCR-004");', 'navigate("SCR-004"); showMenu(false);'
         )
         await verify_rendered_navigation(fixed, [], entry_transitions=entry)
+        blocked = fixed.replace(
+            "</aside>",
+            '<header style="position:fixed;inset:0;z-index:99">'
+            "Private banner</header></aside>",
+        )
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(blocked, [], entry_transitions=entry)
+        self.assertIn("SCR-004", caught.exception.detail)
+        self.assertIn("<header> intercepts pointer events", caught.exception.detail)
+        self.assertNotIn("Private banner", caught.exception.detail)
 
     async def test_horizontal_navigation_requires_working_destination(self):
         link = '<button id="shared" data-screen-target="SCR-004">Archive</button>'
@@ -611,6 +1017,35 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
         self.assertIn("missing element", caught.exception.detail)
         self.assertNotIn("private detail", caught.exception.detail)
 
+    async def test_click_reports_ancestor_collision_without_returning_record_values(
+        self,
+    ):
+        html = (
+            _HTML.replace(
+                '<section data-screen-id="SCR-001"',
+                '<section data-row-id="private-id" data-screen-id="SCR-001"',
+            )
+            .replace('id="sign-in"', 'id="sign-in" data-row-id="private-id"')
+            .replace(
+                "if (account) {",
+                "document.querySelector('#sign-in').closest('[data-row-id]')"
+                ".querySelector('input').value; if (account) {",
+            )
+        )
+        checks = [
+            dict(
+                title="Open",
+                steps=[
+                    dict(action="click", selector="#sign-in"),
+                    dict(action="visible", selector="#rows"),
+                ],
+            )
+        ]
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(html, [], checks=checks)
+        self.assertIn("parentElement.closest()", caught.exception.detail)
+        self.assertNotIn("private-id", caught.exception.detail)
+
     async def test_native_option_value_with_a_decorated_label(self):
         html = _HTML.replace(
             "<button data-demo-account>Employee",
@@ -639,6 +1074,19 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
         )
         with self.assertRaises(ProviderUnavailableError):
             await verify_rendered_navigation(duplicate, [], checks=checks[1:])
+
+    async def test_phone_button_detects_clipping_but_allows_ellipsis(self):
+        html = _HTML.replace(
+            "</head>",
+            "<style>@media(max-width:420px){#sign-in{white-space:nowrap;"
+            "overflow:hidden;width:24px}}</style></head>",
+        )
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(html, [])
+        self.assertIn("label is clipped at 390px on SCR-001", caught.exception.detail)
+        await verify_rendered_navigation(
+            html.replace("width:24px", "width:24px;text-overflow:ellipsis"), []
+        )
 
     async def test_tablet_only_overflow_is_reported_with_the_screen(self):
         html = _HTML.replace(
@@ -773,11 +1221,46 @@ class PrototypeNavigationTests(IsolatedAsyncioTestCase):
                     )
                 self.assertIn(message, caught.exception.detail)
 
+    async def test_entry_defect_and_independent_assertion_share_one_repair(self):
+        html = _PASSWORD_HTML.replace(
+            "account && document.querySelector('#password').value === 'demo'",
+            "account",
+        )
+        check = {
+            "title": "Check available accounts",
+            "steps": [
+                {"action": "count", "selector": "[data-demo-account]", "value": "99"}
+            ],
+        }
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            await verify_rendered_navigation(
+                html,
+                [],
+                entry_transitions=[("SCR-001", "SCR-002")],
+                journeys=_JOURNEYS,
+                checks=[check],
+            )
+        self.assertIn("accepted an incorrect demo password", caught.exception.detail)
+        self.assertIn("Business interaction failed. Check 1", caught.exception.detail)
+
     async def test_logged_in_rows_and_record_actions_work_from_real_journey(self):
         await verify_rendered_navigation(
             _HTML,
             [("SCR-002", "SCR-003"), ("SCR-003", "SCR-003"), ("SCR-003", "SCR-004")],
             entry_transitions=[("SCR-001", "SCR-002"), ("SCR-002", "SCR-003")],
+            journeys=_JOURNEYS,
+        )
+
+    async def test_setup_uses_navigation_before_a_blank_form_for_the_same_route(self):
+        html = _HTML.replace(
+            '<button data-screen-target="SCR-003" id="row">',
+            '<form><input required><button data-screen-target="SCR-003">'
+            'Create</button></form><button data-screen-target="SCR-003" id="row">',
+        )
+        await verify_rendered_navigation(
+            html,
+            [("SCR-003", "SCR-004")],
+            entry_transitions=[("SCR-001", "SCR-002")],
             journeys=_JOURNEYS,
         )
 

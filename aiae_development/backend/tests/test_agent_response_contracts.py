@@ -169,6 +169,7 @@ class AgentResponseContractTests(unittest.TestCase):
             & PrototypePlan.model_fields.keys(),
             AgentPromptName.BUILD_CODING_TOOLS: {
                 "assert_developer_result",
+                "inspection_only_turns_remaining",
                 "next_offset",
                 "project_memory",
                 "required_finish_commands",

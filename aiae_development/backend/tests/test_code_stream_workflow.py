@@ -1,7 +1,6 @@
-"""Unified governed agent workflow service tests."""
+"""Code builds use their own event stream without a context graph."""
 
 import unittest
-from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, patch
@@ -9,6 +8,7 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.graph import AgentGraphManager
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -19,39 +19,9 @@ from model.api.v1.context import (
 from utils.v1.enum import RoleKey
 
 
-async def _updates() -> AsyncIterator[dict[str, object]]:
-    if False:
-        yield {}
-
-
-class RecordingGraph:
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, dict[str, object], object | None]] = []
-
-    async def prepare_stream(self, state, runtime):
-        self.calls.append(("start", state, None))
-        return _updates()
-
-    async def prepare_answers_stream(self, state, payload, runtime):
-        self.calls.append(("answers", state, payload))
-        return _updates()
-
-    async def prepare_decision_stream(self, state, payload, runtime):
-        self.calls.append(("decision", state, payload))
-        return _updates()
-
-    async def prepare_retry_stream(
-        self, state, runtime, *, recovery_checkpoint_id=None
-    ):
-        self.calls.append(("retry", state, None))
-        return _updates()
-
-
 class CodeStreamWorkflowTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.system_id = uuid4()
-        self.version_id = uuid4()
-        self.conversation_id = uuid4()
         self.correlation_id = uuid4()
         self.principal = CurrentPrincipal(
             user_id=uuid4(),
@@ -65,10 +35,6 @@ class CodeStreamWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.session = cast(AsyncSession, object())
         self.provider = cast(AIProvider, object())
         self.storage = cast(ArtifactStorage, object())
-        self.graph = RecordingGraph()
-        self.scope = SimpleNamespace(
-            conversation=SimpleNamespace(system_version_id=self.version_id)
-        )
 
     async def test_build_action_streams_without_context_conversation(self) -> None:
         run_id = uuid4()
@@ -104,7 +70,7 @@ class CodeStreamWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 payload=BuildCodeAction(action="build_code", run_id=run_id),
                 provider=self.provider,
                 storage=self.storage,
-                graph=cast(object, self.graph),
+                graph=cast(AgentGraphManager, object()),
                 correlation_id=self.correlation_id,
             )
             events = [event async for event in prepared.events]

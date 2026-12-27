@@ -15,16 +15,68 @@ from core.v1.services.prototype.schemas import (
     PrototypePlan,
 )
 from core.v1.services.prototype.validation import (
-    validate_application,
     validate_navigation,
     validate_plan,
-    validate_screen,
 )
 from tests.prototype_fixture import application_output, prototype_plan, screen_output
 from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeValidationTests(unittest.TestCase):
+    def test_plan_returns_multiple_independent_repairs_in_one_pass(self):
+        plan = prototype_plan()
+        plan.screens[0].states = []
+        plan.screens[0].interactions[0].target_screen_id = "SCR-999"
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_plan(plan, {item.requirement_id for item in plan.coverage})
+        self.assertIn("normal and unique", caught.exception.detail)
+        self.assertIn("unknown screen", caught.exception.detail)
+
+    def test_row_action_uses_the_record_instead_of_the_button_position(self):
+        from core.v1.services.prototype.drafting import _check_fresh_entry
+
+        plan = prototype_plan()
+        click = PrototypeBrowserStep(
+            action="click", selector='[data-action="restore"]:first-child'
+        )
+        plan.browser_checks = [
+            PrototypeBrowserCheck(
+                title="Restore record",
+                steps=[click, PrototypeBrowserStep(action="visible", selector="#done")],
+            )
+        ]
+        for selector in (click.selector, '[data-task-row] [data-action="restore"]'):
+            click.selector = selector
+            with self.assertRaises(ProviderUnavailableError):
+                _check_fresh_entry(plan)
+        click.selector = '[data-id="record-1"] [data-action="restore"]'
+        _check_fresh_entry(plan)
+
+    def test_private_first_click_requires_its_own_sign_in_setup(self):
+        from core.v1.services.prototype.drafting import _check_fresh_entry
+
+        plan = prototype_plan()
+        first = PrototypeBrowserStep(action="click", selector="#private-menu")
+        result = PrototypeBrowserStep(action="visible", selector="#record")
+        plan.browser_checks = [
+            PrototypeBrowserCheck(title="Open record", steps=[first, result])
+        ]
+        _check_fresh_entry(plan)
+        plan.screens[0].fields[0].name = "password"
+        with self.assertRaises(ProviderUnavailableError):
+            _check_fresh_entry(plan)
+        for selector in ("[data-demo-account]", '[data-screen-id="SCR-001"] #help'):
+            first.selector = selector
+            _check_fresh_entry(plan)
+        first.selector = "#private-menu"
+        plan.browser_checks[0].steps.insert(
+            0,
+            PrototypeBrowserStep(
+                action="fill", selector="#email", value="user@example.test"
+            ),
+        )
+        _check_fresh_entry(plan)
+
     def test_login_uses_entry_markup_even_with_an_unknown_password_alias(self):
         plan = prototype_plan()
         app = application_output()
@@ -41,6 +93,22 @@ class PrototypeValidationTests(unittest.TestCase):
         self.assertTrue(login())
         app.html = app.html.replace("current-password", "new-password")
         self.assertFalse(login())
+
+    def test_passwordless_demo_entry_requires_a_real_account_picker(self):
+        plan = prototype_plan()
+        app = application_output()
+        app.html = app.html.replace(
+            '<input name="draft">',
+            '<select name="account_id"><option>Employee</option></select>'
+            "<button data-demo-account>Fill</button>",
+        )
+        self.assertTrue(
+            validate_navigation(app, plan, defer_rendered_navigation=True)[1]
+        )
+        app.html = app.html.replace("account_id", "item_id")
+        self.assertFalse(
+            validate_navigation(app, plan, defer_rendered_navigation=True)[1]
+        )
 
     def test_clock_is_bounded_and_field_assertion_accepts_empty_drafts(self):
         for value in ["", "0", "-1", "86401", "1.2", "1e3", "later"]:
@@ -89,12 +157,43 @@ class PrototypeValidationTests(unittest.TestCase):
             "<body>", f"<body><nav data-primary-nav>{link}</nav>"
         )
         with self.assertRaises(ProviderUnavailableError):
-            validate_application(app, plan, defer_rendered_navigation=True)
+            validate_navigation(app, plan, defer_rendered_navigation=True)
         plan.screens[0].interactions[0].shared_navigation = True
         self.assertEqual(
-            validate_application(app, plan, defer_rendered_navigation=True),
+            validate_navigation(app, plan, defer_rendered_navigation=True)[0],
             [("SCR-001", "SCR-002")],
         )
+
+    def test_independent_role_checks_share_a_fixed_execution_budget(self):
+        data = prototype_plan().model_dump()
+        checks = [
+            dict(
+                title=f"Approval as role {i}",
+                steps=[
+                    dict(action="click", selector=f"#role-{i}"),
+                    dict(action="visible", selector="#decision"),
+                ],
+            )
+            for i in range(9)
+        ]
+        data["browser_checks"] = checks
+        plan = PrototypePlan.model_validate(data)
+        validate_plan(plan, {"REQ-001"})
+        self.assertEqual(len(plan.browser_checks), 9)
+        plan.browser_checks[8].steps = plan.browser_checks[0].steps
+        self.assertIn(
+            "duplicates browser_checks[0]", " ".join(plan.browser_check_issues())
+        )
+        with self.assertRaises(ValueError):
+            PrototypeBundle(plan=plan, inputs=[], prompt_version="test")
+        for check in checks:
+            check["steps"] = check["steps"][:1] * 21 + check["steps"][1:]
+        plan = PrototypePlan.model_validate(data)
+        with self.assertRaises(ProviderUnavailableError) as caught:
+            validate_plan(plan, {"REQ-001"})
+        self.assertIn("198 total steps (maximum 192)", caught.exception.detail)
+        with self.assertRaises(ValueError):
+            PrototypePlan.model_validate(dict(data, browser_checks=checks * 2))
 
     def test_overlong_browser_checks_remain_editable_but_cannot_be_published(self):
         data = prototype_plan().model_dump()
@@ -129,7 +228,7 @@ class PrototypeValidationTests(unittest.TestCase):
             '<button onclick="notice()">Review</button>',
         ).replace("</body>", '<script>alert("Notice")</script></body>')
         with self.assertRaises(ProviderUnavailableError) as caught:
-            validate_application(app, prototype_plan())
+            validate_navigation(app, prototype_plan(), defer_rendered_navigation=False)
         detail = caught.exception.detail
         self.assertIn("inline event attributes", detail)
         self.assertIn("Browser alert/confirm/prompt", detail)
@@ -144,12 +243,12 @@ class PrototypeValidationTests(unittest.TestCase):
         });</script>"""
         app.html = app.html.replace("</body>", form + router + "</body>")
         with self.assertRaises(ProviderUnavailableError) as caught:
-            validate_application(app, prototype_plan())
+            validate_navigation(app, prototype_plan(), defer_rendered_navigation=False)
         self.assertIn("cancels form submissions", caught.exception.detail)
         app.html = app.html.replace(
             "if (link)", "if (link && !(link.form && link.type === 'submit'))"
         )
-        validate_application(app, prototype_plan())
+        validate_navigation(app, prototype_plan(), defer_rendered_navigation=False)
 
     def test_tour_uses_saved_inventory_and_escapes_screen_text(self):
         plan = prototype_plan()
@@ -190,7 +289,7 @@ class PrototypeValidationTests(unittest.TestCase):
                 self.subTest(script=script),
                 self.assertRaises(ProviderUnavailableError),
             ):
-                validate_application(changed, plan)
+                validate_navigation(changed, plan, defer_rendered_navigation=False)
         text_only = original.model_copy(
             update={
                 "html": original.html.replace(
@@ -198,11 +297,13 @@ class PrototypeValidationTests(unittest.TestCase):
                 )
             }
         )
-        validate_application(text_only, plan)
+        validate_navigation(text_only, plan, defer_rendered_navigation=False)
 
     def test_connected_application_requires_exact_views_while_host_owns_tools(self):
         application = application_output()
-        validate_application(application, prototype_plan())
+        validate_navigation(
+            application, prototype_plan(), defer_rendered_navigation=False
+        )
         for before, after in [
             ('data-screen-id="SCR-002"', 'data-screen-id="SCR-999"'),
             ('data-screen-id="SCR-002"', 'data-screen-id="SCR-001"'),
@@ -215,7 +316,9 @@ class PrototypeValidationTests(unittest.TestCase):
                 self.subTest(before=before, after=after),
                 self.assertRaises(ProviderUnavailableError),
             ):
-                validate_application(changed, prototype_plan())
+                validate_navigation(
+                    changed, prototype_plan(), defer_rendered_navigation=False
+                )
 
     def test_connected_preview_rejects_css_only_initial_hiding(self):
         """The validator and prompt require a literal hidden attribute."""
@@ -225,7 +328,7 @@ class PrototypeValidationTests(unittest.TestCase):
             'data-screen-id="SCR-002" style="display:none"',
         )
         with self.assertRaises(ProviderUnavailableError) as caught:
-            validate_application(app, prototype_plan())
+            validate_navigation(app, prototype_plan(), defer_rendered_navigation=False)
         self.assertIn("Use the hidden attribute", caught.exception.detail)
 
     def test_connected_export_keeps_one_document_and_shared_state(self):
@@ -261,7 +364,9 @@ class PrototypeValidationTests(unittest.TestCase):
             f'data-screen-id="SCR-002" hidden><h1>Confirmation</h1>{review}',
         )
         with self.assertRaises(ProviderUnavailableError) as caught:
-            validate_application(application, prototype_plan())
+            validate_navigation(
+                application, prototype_plan(), defer_rendered_navigation=False
+            )
         self.assertIn(
             "SCR-001 (Contact review), action 'Review'", caught.exception.detail
         )
@@ -273,21 +378,25 @@ class PrototypeValidationTests(unittest.TestCase):
         button = '<button data-screen-target="SCR-002">Review</button>'
         application.html = application.html.replace(button, "")
         with self.assertRaises(ProviderUnavailableError):
-            validate_application(application, plan, defer_rendered_navigation=True)
+            validate_navigation(application, plan, defer_rendered_navigation=True)
         application.html = application.html.replace(
             "</body>", f"<script>const rowButton = '{button}';</script></body>"
         )
         with self.assertRaises(ProviderUnavailableError):
-            validate_application(application, plan)
+            validate_navigation(application, plan, defer_rendered_navigation=False)
         self.assertEqual(
-            validate_application(application, plan, defer_rendered_navigation=True),
+            validate_navigation(application, plan, defer_rendered_navigation=True)[0],
             [("SCR-001", "SCR-002")],
         )
 
     def test_complete_project_specific_inventory_and_documents_pass(self):
         plan = prototype_plan("Different project journey")
         validate_plan(plan, {"REQ-001"})
-        validate_screen(screen_output(), plan)
+        validate_navigation(
+            application_output(plan.screens[0].title),
+            plan,
+            defer_rendered_navigation=False,
+        )
         self.assertEqual(plan.screens[0].title, "Different project journey")
 
     def test_journeys_must_connect_supported_actors_and_planned_screens(self):
@@ -328,16 +437,18 @@ class PrototypeValidationTests(unittest.TestCase):
     def test_preview_opens_on_primary_entry_and_old_plans_can_still_be_read(self):
         plan = prototype_plan()
         application = application_output()
-        validate_application(application, plan)
+        validate_navigation(application, plan, defer_rendered_navigation=False)
         application.html = application.html.replace(
             'data-screen-id="SCR-002" hidden', 'data-screen-id="SCR-002"'
         )
         with self.assertRaises(ProviderUnavailableError) as caught:
-            validate_application(application, plan)
+            validate_navigation(application, plan, defer_rendered_navigation=False)
         self.assertIn("primary journey's entry screen SCR-001", caught.exception.detail)
         legacy = PrototypePlan.model_validate(plan.model_dump(exclude={"journeys"}))
         self.assertEqual(legacy.journeys, [])
-        validate_application(application_output(), legacy)
+        validate_navigation(
+            application_output(), legacy, defer_rendered_navigation=False
+        )
 
     def test_missing_requirement_and_inconsistent_screen_coverage_are_rejected(self):
         with self.assertRaises(ProviderUnavailableError):
@@ -347,7 +458,7 @@ class PrototypeValidationTests(unittest.TestCase):
         with self.assertRaises(ProviderUnavailableError):
             validate_plan(plan, {"REQ-001"})
 
-    def test_remote_content_embeds_missing_states_and_unknown_links_are_rejected(self):
+    def test_remote_content_embeds_and_unknown_links_are_rejected(self):
         for markup in [
             '<script src="https://example.com/x.js"></script>',
             '<iframe srcdoc="anything"></iframe>',
@@ -361,59 +472,68 @@ class PrototypeValidationTests(unittest.TestCase):
             '<button data-screen-target="SCR-999">Bad target</button>',
             '<a data-screen-target="SCR-002">Unfocusable link</a>',
         ]:
-            screen = screen_output()
-            screen.html = screen.html.replace("</body>", markup + "</body>")
+            app = application_output()
+            app.html = app.html.replace("</body>", markup + "</body>")
             with (
                 self.subTest(markup=markup),
                 self.assertRaises(ProviderUnavailableError),
             ):
-                validate_screen(screen, prototype_plan())
-        screen = screen_output()
-        screen.html = screen.html.replace(
-            'data-preview-state="denied"', 'data-preview-state="normal"'
-        )
-        with self.assertRaises(ProviderUnavailableError):
-            validate_screen(screen, prototype_plan())
+                validate_navigation(
+                    app, prototype_plan(), defer_rendered_navigation=False
+                )
+
+    def test_applicable_screen_states_require_normal_and_unique_values(self):
+        for states in (["denied"], ["normal", "normal"]):
+            plan = prototype_plan()
+            plan.screens[0].states = states
+            with (
+                self.subTest(states=states),
+                self.assertRaises(ProviderUnavailableError) as caught,
+            ):
+                validate_plan(plan, {"REQ-001"})
+            self.assertIn(
+                "include normal and unique applicable states", caught.exception.detail
+            )
 
     def test_invalid_navigation_feedback_names_the_offending_form(self):
-        screen = screen_output()
-        screen.html = screen.html.replace(
+        app = application_output()
+        app.html = app.html.replace(
             "</body>", '<form data-screen-target="SCR-002"></form></body>'
         )
         with self.assertRaises(ProviderUnavailableError) as raised:
-            validate_screen(screen, prototype_plan())
+            validate_navigation(app, prototype_plan(), defer_rendered_navigation=False)
         self.assertIn("on <form>", raised.exception.detail)
         self.assertIn("SCR-002", raised.exception.detail)
 
-    def test_standalone_state_feedback_names_unexpected_values(self):
-        """An unexpected-only state still has an actionable diagnostic."""
-        screen = screen_output()
-        screen.html = screen.html.replace(
-            "</body>", '<button data-preview-state="not-supported">View</button></body>'
-        )
-        with self.assertRaises(ProviderUnavailableError) as raised:
-            validate_screen(screen, prototype_plan())
-        self.assertIn("Unexpected values: ['not-supported']", raised.exception.detail)
+    def test_plan_rejects_unexpected_screen_states(self):
+        data = prototype_plan().model_dump()
+        data["screens"][0]["states"] = ["normal", "not-supported"]
+        with self.assertRaises(ValueError) as caught:
+            PrototypePlan.model_validate(data)
+        self.assertIn("not-supported", str(caught.exception))
+        self.assertIn("screens.0.states", str(caught.exception))
 
-    def test_standalone_navigation_feedback_names_origin_and_missing_action(self):
-        """A missing standalone control identifies the exact intended transition."""
-        screen = screen_output()
-        screen.html = screen.html.replace('data-screen-target="SCR-002"', "")
+    def test_navigation_feedback_names_origin_and_missing_action(self):
+        """A missing control identifies the exact intended transition."""
+        app = application_output()
+        app.html = app.html.replace('data-screen-target="SCR-002"', "")
         with self.assertRaises(ProviderUnavailableError) as raised:
-            validate_screen(screen, prototype_plan())
+            validate_navigation(app, prototype_plan(), defer_rendered_navigation=False)
         self.assertIn("SCR-001", raised.exception.detail)
         self.assertIn("Review", raised.exception.detail)
         self.assertIn('data-screen-target="SCR-002"', raised.exception.detail)
 
     def test_markup_and_commentary_outside_the_document_are_rejected(self):
         for prefix, suffix in [("<", ""), ("", " model reasoning")]:
-            screen = screen_output()
-            screen.html = prefix + screen.html + suffix
+            app = application_output()
+            app.html = prefix + app.html + suffix
             with (
                 self.subTest(prefix=prefix, suffix=suffix),
                 self.assertRaises(ProviderUnavailableError),
             ):
-                validate_screen(screen, prototype_plan())
+                validate_navigation(
+                    app, prototype_plan(), defer_rendered_navigation=False
+                )
 
     def test_export_escapes_script_payload_and_keeps_generated_documents_isolated(self):
         bundle = PrototypeBundle(

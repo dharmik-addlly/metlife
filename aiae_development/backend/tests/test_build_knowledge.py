@@ -2,11 +2,22 @@
 
 import json
 import unittest
+from dataclasses import replace
 from unittest.mock import AsyncMock
 
 from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
+from core.v1.services.agents.runtime.budget import (
+    input_allowance,
+    request_payload_bytes,
+)
 from core.v1.services.agents.runtime.contracts import request_digest
-from core.v1.services.build.coding_agent import history_budget
+from core.v1.services.build.coding_agent import (
+    _coding_source,
+    _inspected_lines,
+    _pack_coding_plan,
+    _turn_message,
+    history_budget,
+)
 from core.v1.services.build.coding_contracts import CodingTurn
 from core.v1.services.build.coding_memory import integrated_memory, relevant_notes
 from core.v1.services.build.coding_tools import tool_context
@@ -21,6 +32,72 @@ from tests.test_build_resilience import check
 
 
 class KnowledgeTests(unittest.TestCase):
+    def test_turn_budget_counts_schema_envelope_and_shown_lines(self):
+        req = replace(initial_request(build_evidence()), response_schema=CodingTurn)
+        prefix = request_payload_bytes(req)
+        self.assertEqual(prefix, input_allowance(req))
+        self.assertGreater(
+            prefix, len(json.dumps(CodingTurn.model_json_schema()).encode())
+        )
+
+        def read(i):
+            page = {
+                "path": f"{i}.py",
+                "sha256": str(i),
+                "start_line": 7,
+                "text": "東京\n" * 200,
+            }
+            return {"sequence": i, "observations": {"reads": [page]}}
+
+        context = {
+            "memory": "Never drop the approval",
+            "recent_tool_results": [read(1), read(2)],
+        }
+        target = prefix + 2250
+        message = _turn_message(
+            context, prefix_bytes=prefix, target_bytes=target, show_lines=True
+        )
+        final = replace(req, messages=(*req.messages, message))
+        self.assertLessEqual(request_payload_bytes(final), target)
+        self.assertEqual(json.loads(message.text), context)
+        self.assertEqual(context["recent_tool_results"], [read(2)])
+        self.assertEqual(context["inspected_lines"], {"2.py": [[7, 206]]})
+        self.assertEqual(context["memory"], "Never drop the approval")
+        self.assertLess(
+            history_budget(18000, 21000, {}, output_tokens=7000),
+            history_budget(18000, 21000, {}),
+        )
+        # Mandatory inputs survive even when the working target cannot fit them.
+        overflow = _turn_message(
+            context, prefix_bytes=prefix, target_bytes=100, show_lines=True
+        )
+        self.assertEqual(overflow.text, message.text)
+
+    def test_large_coding_plan_packs_only_repeated_keys_and_preserves_references(self):
+        req = initial_request(build_evidence())
+        rows = [
+            {"screen_id": f"SCR-{i:03}", "allowed_roles": ["Reviewer"], "title": "東京"}
+            for i in range(20)
+        ]
+        data = {"plan": {"screens": rows}, "sha256": "immutable", "sections": ["css"]}
+        source = replace(
+            req.sources[0],
+            category="html_prototype",
+            content=json.dumps(data, separators=(",", ":")),
+        )
+        req = replace(req, sources=(source, *req.sources))
+        self.assertIs(_pack_coding_plan(req, 10**8), req)
+        packed = _pack_coding_plan(req, 100)
+        self.assertLess(request_payload_bytes(packed), request_payload_bytes(req))
+        self.assertEqual(packed.sources[1:], req.sources[1:])
+        result = json.loads(packed.sources[0].content)
+        table = result["plan"]["screens"]
+        result["plan"]["screens"] = [
+            dict(zip(table["columns"], r, strict=True)) for r in table["rows"]
+        ]
+        self.assertEqual(result, data)
+        self.assertEqual(json.loads(source.content), data)
+
     def test_provider_meter_preserves_identity_without_cross_provider_hits(self):
         request = initial_request(build_evidence())
         first, second = AsyncMock(), object()
@@ -92,6 +169,52 @@ class KnowledgeTests(unittest.TestCase):
         loaded.status = "checks_failed"
         self.assertFalse(integrated_memory(None, loaded))
 
+    def test_oversized_evidence_leaves_current_source_visible(self):
+        budget = history_budget(32000, 300000, {})
+        body = "condition = True\n" * 200
+        pages = [
+            dict(path=f"{i}.py", sha256="abc", start_line=1, text=body)
+            for i in range(12)
+        ]
+        data = json.loads(tool_context(json.dumps({"reads": pages}), limit=budget))
+        shown = _inspected_lines([{"observations": data}])
+        self.assertEqual(len(shown), len(pages))
+        for page in data["reads"]:
+            last = shown[page["path"]][0][-1]
+            self.assertGreater(last, 40)
+            self.assertEqual(last + 1, page["next_start_line"])
+
+    def test_other_screen_details_retrievable_and_decisions_remain_inline(self):
+        source = initial_request(build_evidence()).sources[0]
+        plan = {
+            "browser_checks": ["check"],
+            "screens": [
+                {
+                    "screen_id": key,
+                    "requirement_ids": owners,
+                    "open_decisions": ["confirm"],
+                    "fields": ["x" * 2500],
+                }
+                for key, owners in [("A", ["REQ-001"]), ("B", ["REQ-002"]), ("C", [])]
+            ],
+        }
+        original = replace(
+            source, category="html_prototype", content=json.dumps({"plan": plan})
+        )
+        evidence = {}
+        result = _coding_source(
+            original, evidence, scoped_task=True, requirements=frozenset({"REQ-001"})
+        )
+        first, other, unknown = json.loads(result.content)["plan"]["screens"]
+        self.assertIn("fields", first)
+        self.assertIn("fields", unknown)
+        self.assertNotIn("fields", other)
+        self.assertEqual(other["open_decisions"], ["confirm"])
+        self.assertEqual(
+            evidence[str(original.artifact_id)][other["details_section"]]["fields"],
+            ["x" * 2500],
+        )
+
     def test_large_prefix_reduces_history_without_losing_evidence_position(self):
         small = history_budget(10000, 200, {})
         large = history_budget(10000, 22000, {"memory": "x" * 3000})
@@ -138,6 +261,10 @@ class KnowledgeTests(unittest.TestCase):
         suite.cases.append(other)
         snapshot = suite.model_dump_json()
         active = {case.test_id, other.test_id}
+        self.assertEqual(
+            affected_cases(project(), None, suite, set(), {case.test_id}),
+            (case.test_name,),
+        )
         names = affected_cases(project(404), project(), suite, {"TC-002"}, active)
         self.assertEqual(names, ("test_new", case.test_name))
         self.assertEqual(suite.model_dump_json(), snapshot)
@@ -172,8 +299,17 @@ class DeveloperCheckTests(unittest.IsolatedAsyncioTestCase):
             )
 
         workspace = AsyncMock()
-        workspace.execute.side_effect = execute
+        failed = execute(source, commands, 30)
+        failed["exit_code"] = 1
+        failed["commands"][0]["exit_code"] = 1
+        failed["commands"][:0] = [
+            {"index": i, "exit_code": 0}
+            for i, cmd in enumerate(profile.commands)
+            if cmd.stage in {"setup", "install"}
+        ]
+        workspace.execute.return_value = failed
         await checks.run(workspace, source, turn, 30, 0)
+        workspace.execute.side_effect = execute
         source.files[0].content += "\n"
         changed = await checks.run(workspace, source, turn, 30, 1)
         omitted = {
