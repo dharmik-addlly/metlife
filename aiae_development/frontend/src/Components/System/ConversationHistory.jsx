@@ -4,7 +4,7 @@ import ChatLogo from "../../util/ChatLogo";
 import Drawer from "../../util/Drawer";
 import Dropdown from "../../util/Dropdown";
 import { useGetConversationsQuery, useGetProjectChangeRequestsQuery } from "../../features/context/contextApi";
-import { isProjectConversation } from "../../features/context/projectConversation";
+import { isProjectConversation, isProjectWideConversation, projectConversation, separateConversation } from "../../features/context/projectConversation";
 import { stageLabel } from "../../features/systems/systemMappers";
 
 export default function ConversationHistory({ system, stages, onClose, onStartNew, onSelect, onSelectRequest }) {
@@ -12,9 +12,9 @@ export default function ConversationHistory({ system, stages, onClose, onStartNe
   const conversations = useGetConversationsQuery({ systemId: system.id }, { refetchOnMountOrArgChange: true });
   const feedback = useGetProjectChangeRequestsQuery(system.id, { refetchOnMountOrArgChange: true });
   const records = [
-    ...(conversations.currentData?.items ?? []),
+    ...(conversations.currentData?.items ?? []).filter((item) => isProjectConversation(item.view_key)),
     ...(feedback.currentData ?? []),
-  ].filter((item) => !stage || item.stage_key === stage)
+  ].filter((item) => !stage || item.stage_key === stage || isProjectWideConversation(item.view_key))
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
   const loading = (conversations.isFetching && !conversations.currentData) || (feedback.isFetching && !feedback.currentData);
   const error = conversations.isError || feedback.isError;
@@ -53,13 +53,14 @@ export default function ConversationHistory({ system, stages, onClose, onStartNe
             <button type="button" onClick={() => item.artifact_id ? onSelectRequest(item) : onSelect(item)}
               className="w-full rounded-ctl border border-line px-3 py-2.5 text-left hover:border-line-strong hover:bg-n-25">
               <span className="block text-xs text-ink-3">
-                {stageLabel(item.stage_key)} · {item.artifact_id ? `Change request · Version ${item.revision}`
-                  : isProjectConversation(item.view_key) ? "Conversation"
-                    : item.view_key?.startsWith("build-decisions-") ? "Build decision answers"
-                      : item.view_key?.startsWith("cr-") ? "Revision conversation" : "Stage activity"}
+                {item.view_key === projectConversation ? "Project conversation"
+                  : item.view_key === separateConversation ? "Separate conversation"
+                    : `${stageLabel(item.stage_key)} · ${item.artifact_id
+                      ? `Change request · Version ${item.revision}` : "Conversation"}`}
               </span>
               <span className="my-1 line-clamp-2 break-words text-sm font-semibold text-ink">
-                {item.comment ?? item.resolution_summary ?? `${stageLabel(item.stage_key)} conversation`}
+                {item.comment ?? item.resolution_summary ?? (isProjectWideConversation(item.view_key)
+                  ? system.name : `${stageLabel(item.stage_key)} conversation`)}
               </span>
               <span className="block text-xs text-ink-3">
                 {new Date(item.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}

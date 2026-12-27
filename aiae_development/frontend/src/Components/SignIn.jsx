@@ -19,7 +19,7 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { useDispatch, useSelector } from "react-redux";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import metlifeLogo from "../assets/metlife-logo.svg";
 import { baseApi } from "../app/api/baseApi";
 import axiosClient from "../app/api/axiosClient";
@@ -246,7 +246,6 @@ function SignInGuide({ dialogRef, topic }) {
 
 function SignIn() {
   const navigate = useNavigate();
-  const location = useLocation();
   const dispatch = useDispatch();
   const authStatus = useSelector(selectAuthStatus);
   const { isDark, toggle } = useTheme();
@@ -258,17 +257,13 @@ function SignIn() {
   const [error, setError] = useState("");
   const [guide, setGuide] = useState("workflow");
   const guideRef = useRef(null);
-  const from = location.state?.from;
   const checkingSession = authStatus === "idle" || authStatus === "loading";
-  const redirectAfterSignIn = from?.pathname
-    ? `${from.pathname}${from.search ?? ""}${from.hash ?? ""}`
-    : "/systems";
 
   useEffect(() => {
     if (authStatus === "authenticated") {
-      navigate(redirectAfterSignIn, { replace: true });
+      navigate("/systems", { replace: true });
     }
-  }, [authStatus, navigate, redirectAfterSignIn]);
+  }, [authStatus, navigate]);
 
   async function handleSignIn(event) {
     event.preventDefault();

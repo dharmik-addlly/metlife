@@ -23,10 +23,10 @@ import metlifeLogo from "../../assets/metlife-logo.svg";
 import { useExit } from "../../util/useExit";
 import {
   gettingStarted,
-  glossarySections,
+  glossaryFor,
   keyboardShortcuts,
   shortcutsNote,
-} from "../../data/mockData";
+} from "../../data/help";
 import { useSystems, useWorkspaceInfo } from "../../features/systems/useSystems";
 import { useDispatch, useSelector } from "react-redux";
 import { selectAuthUser, clearAuth } from "../../features/auth/authSlice";
@@ -205,6 +205,7 @@ function GettingStarted() {
 }
 
 function Glossary() {
+  const glossarySections = glossaryFor(useLocation().pathname);
   return (
     <div className="flex flex-col">
       {glossarySections.map((section) => (

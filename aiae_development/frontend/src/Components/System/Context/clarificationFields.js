@@ -40,6 +40,42 @@ function normalizeAnswer(draft) {
   return text.toLowerCase() === "not sure" ? "Not sure" : text;
 }
 
+export function answerOptions(message) {
+  const mode = message.question_answer_mode ?? message.answer_mode;
+  const values = readClarificationList(message.suggested_answers_text, message.suggested_answers);
+  const options = ["single_choice", "multiple_choice"].includes(mode) && values.length >= 2 ? values : [];
+  const recommendation = message.recommended_answer?.trim();
+  const recommended = recommendation && (mode === "free_text" ||
+    (mode === "single_choice" && options.includes(recommendation))) ? recommendation : "";
+  return { options, multiple: mode === "multiple_choice", recommended };
+}
+
+export function fillRecommendations(questions, drafts) {
+  const next = { ...drafts };
+  for (const question of questions) {
+    if (question.recommended && !next[question.id]?.trim()) {
+      next[question.id] = question.recommended;
+    }
+  }
+  return next;
+}
+
+export function selectedOptions(question, draft) {
+  if (!question.options?.length || !draft?.trim()) return [];
+  const lines = draft.trim().split(/\r?\n/);
+  if (!question.multiple && lines.length !== 1) return [];
+  if (new Set(lines).size !== lines.length || !lines.every((line) => question.options.includes(line))) return [];
+  return lines;
+}
+
+export function toggleOption(question, draft, option) {
+  const selected = new Set(selectedOptions(question, draft));
+  if (selected.has(option)) selected.delete(option);
+  else if (!question.multiple) return option;
+  else selected.add(option);
+  return question.options.filter((value) => selected.has(value)).join("\n");
+}
+
 export function updatedAnswer(question, draft, savedDraft) {
   return normalizeAnswer(draft) === normalizeAnswer(savedDraft) ? null : answerFromDraft(question, draft);
 }
@@ -47,7 +83,9 @@ export function updatedAnswer(question, draft, savedDraft) {
 export function answerFromDraft(question, draft) {
   const text = normalizeAnswer(draft);
   if (!text) return null;
-  return text === "Not sure"
-    ? { question_id: question.id, not_sure: true }
+  if (text === "Not sure") return { question_id: question.id, not_sure: true };
+  const selected = selectedOptions(question, text);
+  return selected.length
+    ? { question_id: question.id, selected_answers: selected }
     : { question_id: question.id, custom_answer: text };
 }

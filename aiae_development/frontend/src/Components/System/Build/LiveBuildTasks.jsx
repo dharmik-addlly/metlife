@@ -1,3 +1,5 @@
+import { runInterval } from "../../../features/context/streamHealth.js";
+import useConnectedRun from "../../../features/context/useConnectedRun";
 import PreviewButton from "../../../util/PreviewButton";
 import EmptyState from "../../../util/EmptyState";
 import NumberedTable from "../../../util/NumberedTable";
@@ -5,7 +7,7 @@ import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircleIcon, ClockIcon, CodeBracketIcon, ExclamationCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
-import { acceptanceRepairHistory, buildActivity, isTechnicalBuildPause, buildRunStatus, buildTaskProgress, checkOutcome, latestBaseline, logSeverity, reviewForCheck, taskPresentation } from "./buildPresentation";
+import { acceptanceRepairHistory, buildActivity, isTechnicalBuildPause, buildRunStatus, buildTaskProgress, buildTaskTimings, checkOutcome, duration, latestBaseline, logSeverity, reviewForCheck, taskPresentation, taskStageDurations } from "./buildPresentation";
 import "./LiveBuildTasks.css";
 import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../../../features/context/contextApi";
 import Drawer from "../../../util/Drawer";
@@ -37,15 +39,17 @@ function LogLabel({ severity }) {
 }
 
 function ActivityLog({ logs, empty }) {
+  const durations = taskStageDurations(logs);
   return logs.length ? <ol className="divide-y divide-line">
-    {logs.map(({ at, message, sequence, run_id: runId, earlier_attempt: earlierAttempt }) => {
+    {logs.map(event => {
+      const { at, message, sequence, run_id: runId, earlier_attempt: earlierAttempt } = event;
       const severity = logSeverity(message, { earlierAttempt });
       return <li key={`${runId ?? at}:${sequence}`} className="flex items-baseline gap-3 py-2 text-sm">
         <time className="shrink-0 text-xs tabular-nums text-ink-3" dateTime={at}>{timeFormat.format(new Date(at))}</time>
         <div className="min-w-0 break-words build-log-message" data-severity={severity}>
           {earlierAttempt && <span className="text-xs text-ink-3">Earlier build attempt</span>}
           <LogLabel severity={severity} />
-          <p>{message}</p>
+          <p>{message}{durations.has(event) && <span className="ml-2 text-xs text-ink-3 tabular-nums">{duration(durations.get(event))}</span>}</p>
         </div>
       </li>;
     })}
@@ -54,13 +58,22 @@ function ActivityLog({ logs, empty }) {
 
 export function CheckLogOutput({ check }) {
   const lines = (check.log || "No output was recorded.").split("\n");
+  const phases = Object.entries(check.phase_timings_ms ?? {});
   const expectedFailure = check.purpose === "negative_control" && check.exit_code === 1 && check.failures > 0 && !check.errors && !check.timed_out;
-  return <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-ctl bg-n-50 p-3 text-xs">
+  return <>
+    {phases.length > 0 && <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+      {phases.map(([name, ms]) => <div key={name}>
+        <dt className="capitalize text-ink-3">{name === "checks" ? "Developer checks" : name}</dt>
+        <dd className="tabular-nums">{duration(ms)}</dd>
+      </div>)}
+    </dl>}
+    <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-ctl bg-n-50 p-3 text-xs">
     {lines.map((line, index) => {
       const severity = logSeverity(line, { expectedFailure });
       return <span className="build-check-line" data-severity={severity} title={severityLabels[severity] || undefined} key={index}>{line}{index < lines.length - 1 ? "\n" : ""}</span>;
     })}
-  </pre>;
+    </pre>
+  </>;
 }
 
 const diagnosisLabels = {
@@ -107,6 +120,9 @@ function BuildTaskDetail({ systemId, task, artifactId = task.artifact_id, onClos
     skip: !artifactId,
   });
   const checks = evidence.currentData?.checks ?? [];
+  const timings = evidence.currentData && buildTaskTimings(
+    evidence.currentData, artifactId === task.artifact_id ? task.logs : []
+  );
   const review = reviewForCheck(evidence.currentData?.reviews, latestBaseline(checks));
   const openCorrections = review?.correction_checks?.filter((item) => item.status === "open") ?? [];
   const state = statuses[task.status];
@@ -114,6 +130,12 @@ function BuildTaskDetail({ systemId, task, artifactId = task.artifact_id, onClos
     (task.status !== "completed" || !task.revision_selected);
   return <Drawer title={task.title} description={`${task.task_id} · ${state.label}`} onClose={onClose}>
     <p className="type-paragraph whitespace-pre-wrap">{task.description}</p>
+    {timings?.length > 0 && <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+      {timings.map(([label, ms]) => <div key={label} className={label === "Elapsed" ? "col-span-2" : undefined}>
+        <dt className="text-ink-3">{label}</dt>
+        <dd className="font-semibold tabular-nums">{duration(ms)}</dd>
+      </div>)}
+    </dl>}
     <BuildDiagnosisSummary value={evidence.currentData} />
     {review && <details className="mt-4 rounded-ctl border border-line p-3 text-sm">
       <summary className="cursor-pointer font-semibold">
@@ -143,6 +165,7 @@ function BuildTaskDetail({ systemId, task, artifactId = task.artifact_id, onClos
           <span className="build-check-summary__status">
             <Icon aria-hidden="true" />{outcome.label}
           </span> · Attempt {check.attempt + 1} · {check.tests_run} {check.tests_run === 1 ? "test" : "tests"}
+          {Number.isFinite(check.latency_ms) && ` · ${duration(check.latency_ms)}`}
           {check.project_sha256 && <span className="ml-2 font-mono text-xs text-ink-3" title={check.project_sha256}>Source {check.project_sha256.slice(0, 8)}</span>}
         </summary>
         <CheckLogOutput check={check} />
@@ -228,8 +251,9 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   const runStatus = run?.status;
   const running = Boolean(run && isActiveRun(run));
   const technicalPause = isTechnicalBuildPause(run);
+  const connectedId = useConnectedRun(systemId);
   const activity = useGetBuildTaskActivityQuery(systemId, {
-    pollingInterval: running ? 2500 : 0,
+    pollingInterval: running ? runInterval(connectedId, run, 2500) : 0,
     skipPollingIfUnfocused: true,
     refetchOnFocus: true,
     refetchOnReconnect: true,

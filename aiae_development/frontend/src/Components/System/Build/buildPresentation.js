@@ -2,6 +2,60 @@ export const isTechnicalBuildPause = (run) => run?.status === "failed" && (
   run.technical_pause ?? (run.error_code === "build_checks_failed")
 );
 
+export function duration(milliseconds) {
+  if (!Number.isFinite(milliseconds)) return "Not recorded";
+  const seconds = Math.round(milliseconds / 1000);
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+export function buildTaskTimings({ stage_timings_ms: timings = {} }, logs = []) {
+  const stages = [
+    ["Setup", ["readiness", "environment", "image", "verification"]],
+    ["Code generation", ["coding", "coding_tools", "generating"]],
+    ["Recovery", ["recovery"]],
+    ["Checks", ["checks"]],
+    ["Diagnosis", ["diagnosis"]],
+    ["Repairs", ["repair", "verification_revision", "verification_repair"]],
+    ["Review", ["review", "sensitivity", "verification_review"]],
+  ];
+  const rows = stages.map(([label, keys]) => [
+    label, keys.reduce((total, key) => total + (timings[key] ?? 0), 0),
+  ]);
+  const completed = logs.findLast(event => event.step === "task_completed");
+  if (completed) {
+    const sameAttempt = event => event.run_id === completed.run_id &&
+      event.earlier_attempt === completed.earlier_attempt && event.sequence < completed.sequence;
+    const start = logs.findLast(event => event.step === "task_implementation" && sameAttempt(event));
+    const delivery = logs.findLast(event => event.step === "task_delivery" && sameAttempt(event));
+    const endTime = Date.parse(completed.at);
+    if (delivery) rows.push(["Delivery", endTime - Date.parse(delivery.at)]);
+    // Stage timers can span retries. Only the task events establish wall time.
+    if (start) rows.unshift(["Elapsed", endTime - Date.parse(start.at)]);
+  }
+  return rows.filter(([, ms]) => ms > 0);
+}
+
+const measuredSteps = new Set([
+  "coding", "coding_tools", "generating", "checks", "diagnosis", "recovery",
+  "repair", "verification_revision", "verification_repair", "verification_review",
+  "review", "sensitivity", "task_delivery", "task_completed",
+]);
+
+export function taskStageDurations(logs) {
+  const durations = new Map();
+  let start;
+  for (const event of logs) {
+    if (!measuredSteps.has(event.step)) continue;
+    if (start && start.run_id === event.run_id && start.earlier_attempt === event.earlier_attempt) {
+      if (start.step === event.step && event.step !== "repair") continue;
+      const elapsed = Date.parse(event.at) - Date.parse(start.at);
+      if (elapsed > 0) durations.set(start, elapsed);
+    }
+    start = event.step === "task_completed" ? undefined : event;
+  }
+  return durations;
+}
+
 export function buildTaskProgress(tasks) {
   const selected = tasks.filter((task) => task.revision_selected === true);
   const measured = selected.length ? selected : tasks;

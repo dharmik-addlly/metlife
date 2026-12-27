@@ -37,6 +37,11 @@ export function savedRevisionLink(systemId, label) {
   return systemId && path ? `/systems/${systemId}/${path}?version=${match[2]}` : null;
 }
 
+export function runStageTitle(run, workingPath) {
+  if (run.stage_run_type === "data_source_catalog") return "Data sources";
+  return lifecycleViews[workingPath]?.title ?? "Clarification questions";
+}
+
 export const moduleBackendStages = {
   context: "context",
   requirements: "requirements",

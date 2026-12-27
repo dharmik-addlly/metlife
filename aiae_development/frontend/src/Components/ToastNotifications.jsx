@@ -6,8 +6,6 @@ import {
   XCircleIcon, XMarkIcon, ArrowRightIcon, BellIcon,
 } from "@heroicons/react/24/outline";
 
-import { NOTIFICATION_SCENARIOS } from "../features/notifications/toastScenarios";
-export { NOTIFICATION_SCENARIOS };
 
 const ToastContext = createContext(null);
 const ICONS = {
@@ -75,15 +73,6 @@ export function ToastProvider({ children, position = "top-right", maxVisible = 4
     return id;
   }, [dismiss, maxVisible, ownEpoch]);
 
-  const notifyScenario = useCallback((scenarioKey, overrides = {}) => {
-    const scenario = NOTIFICATION_SCENARIOS.find((s) => s.scenario === scenarioKey);
-    if (!scenario) {
-      console.warn(`Unknown toast scenario: ${scenarioKey}`);
-      return null;
-    }
-    return notify({ ...scenario, ...overrides });
-  }, [notify]);
-
   useEffect(() => () => {
     timers.current.forEach((timer) => clearTimeout(timer));
     timers.current.clear();
@@ -124,7 +113,7 @@ export function ToastProvider({ children, position = "top-right", maxVisible = 4
   };
 
   return (
-    <ToastContext.Provider value={{ notify, notifyScenario, dismiss }}>
+    <ToastContext.Provider value={{ notify, dismiss }}>
       {children}
       {typeof document !== "undefined" && createPortal(
         <div
@@ -208,21 +197,3 @@ export function useToast() {
   if (!ctx) throw new Error("useToast must be used within <ToastProvider>.");
   return ctx;
 }
-
-/** Optional preview: one press cycles through all available scenario templates. */
-export function DemoToastButton({ label = "Test toast", className = "btn btn--secondary btn--sm" }) {
-  const { notifyScenario } = useToast();
-  const index = useRef(0);
-  return (
-    <button type="button" className={className} onClick={() => {
-      const scenario = NOTIFICATION_SCENARIOS[index.current % NOTIFICATION_SCENARIOS.length];
-      notifyScenario(scenario.scenario, { detail: `Demo ${index.current % NOTIFICATION_SCENARIOS.length + 1}/${NOTIFICATION_SCENARIOS.length}: ${scenario.detail}` });
-      index.current += 1;
-    }}>
-      {label}
-    </button>
-  );
-}
-
-/** Notification templates are UI examples; call notifyScenario only after a real app event. */
-export const TOAST_SCENARIO_KEYS = NOTIFICATION_SCENARIOS.map((item) => item.scenario);

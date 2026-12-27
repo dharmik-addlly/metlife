@@ -1,3 +1,5 @@
+import useConnectedRun from "../../../features/context/useConnectedRun";
+import { streamInterval } from "../../../features/context/streamHealth.js";
 import { stageReview, reviewStatus } from "./stageReviewState";
 import useStageDocument from "./useStageDocument";
 import { formatElapsed } from "../../../util/useElapsed";
@@ -243,9 +245,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const reviewContent = isRequirements && showWorkingDraft && workingDraft.currentData?.content
     ? workingDraft.currentData.content : saved?.data;
 
+  const connectedId = useConnectedRun(system.id);
   const reviewAnswers = useGetReviewAnswersQuery({ systemId: system.id, artifactId }, {
     skip: !artifactId || !supportsReviewNotes(view.kind),
-    pollingInterval: state.runs.some(isActiveRun) ? 1800 : 0,
+    pollingInterval: streamInterval(state.runs.filter(isActiveRun), connectedId, 1800),
     refetchOnMountOrArgChange: true,
   });
   const reviewRevision = artifact?.revision;
@@ -606,7 +609,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           tabIndex={-1} className={`min-w-0 ${["activity", "checks"].includes(buildDetail) ? "flex min-h-0 flex-1 flex-col" : ""}`}>
           {buildDetail === "checks" ? <div className="flex min-h-0 flex-1 flex-col">
             <BuildValidationResults key={artifactId ?? "pending"} systemId={system.id} value={saved?.data} loading={Boolean(artifact && !saved)}
-              error={saved?.error} historical={historical} revision={artifact?.revision} running={workingHere} />
+              error={saved?.error} historical={historical} revision={artifact?.revision} runId={state.runs.find(isBuildExecution)?.id} running={workingHere} />
           </div> : showBuildTasks ? <LiveBuildTasks systemId={system.id} run={state.runs.find(isBuildExecution)} candidate={saved?.data}
             showActivity={buildDetail === "activity"} failureMessage={buildFailureMessage}
             mayInspectBuild={mayInspectBuild} retryAction={retryBuildAction} onViewChange={changeBuildTab} /> : output}

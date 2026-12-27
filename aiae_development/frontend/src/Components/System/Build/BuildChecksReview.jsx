@@ -1,3 +1,5 @@
+import { runInterval } from "../../../features/context/streamHealth.js";
+import useConnectedRun from "../../../features/context/useConnectedRun";
 import { ClipboardDocumentCheckIcon } from "@heroicons/react/24/outline";
 import EmptyState from "../../../util/EmptyState";
 import Drawer from "../../../util/Drawer";
@@ -10,15 +12,9 @@ import { useState } from "react";
 import StatusIndicator from "../../../util/StatusIndicator";
 import { LoaderStatus } from "../../../util/Loader";
 import { BuildDiagnosisSummary, CheckLogOutput } from "./LiveBuildTasks";
-import { checkOutcome, latestBaseline, reviewForCheck } from "./buildPresentation";
+import { checkOutcome, duration, latestBaseline, reviewForCheck } from "./buildPresentation";
 import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../../../features/context/contextApi";
 import "./LiveBuildTasks.css";
-
-function duration(milliseconds) {
-  if (!Number.isFinite(milliseconds)) return "Not recorded";
-  const seconds = Math.round(milliseconds / 1000);
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
 
 function TechnicalDetails({ check }) {
   const values = [
@@ -50,11 +46,12 @@ function CheckMetrics({ check }) {
       </dl>;
 }
 
-export function BuildValidationResults({ systemId, value, loading, error, historical, revision, running }) {
+export function BuildValidationResults({ systemId, value, loading, error, historical, revision, running, runId }) {
   const [selection, setSelection] = useState(null);
+  const connectedId = useConnectedRun(systemId);
   const activity = useGetBuildTaskActivityQuery(systemId, {
     skip: historical,
-    pollingInterval: running ? 2500 : 0,
+    pollingInterval: running ? runInterval(connectedId, { id: runId }, 2500) : 0,
     skipPollingIfUnfocused: true,
     refetchOnFocus: true,
     refetchOnReconnect: true,
@@ -90,7 +87,7 @@ export function BuildValidationResults({ systemId, value, loading, error, histor
   </div>;
 }
 
-export default function BuildChecksReview({ value, loading, error, historical = false, revision, running = false }) {
+function BuildChecksReview({ value, loading, error, historical = false, revision, running = false }) {
   const [selected, setSelected] = useState(null);
   if (error) return <p className="card p-5 text-sm text-danger-700" role="alert">{error}</p>;
   if (loading) return <LoaderStatus title="Loading saved build checks…" />;

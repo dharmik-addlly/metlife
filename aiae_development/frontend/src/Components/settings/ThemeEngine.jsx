@@ -22,14 +22,14 @@ const fromHex = (hex) =>
   [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const H = (h, s, l) => toHex(hslToRgb(h, s, l));
 
-export function luminance(hex) {
+function luminance(hex) {
   const [r, g, b] = fromHex(hex).map((v) => {
     v /= 255;
     return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
-export function contrast(a, b) {
+function contrast(a, b) {
   const la = luminance(a);
   const lb = luminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
@@ -121,7 +121,7 @@ const SEMANTIC = {
      than the card in dark mode, never darker.
    - AI controls share the primary palette rather than a separate accent hue.
    - Primary fills hold 4.7:1+ against white text in both modes. */
-export function buildTokens(t, mode) {
+function buildTokens(t, mode) {
   const dark = mode === "dark";
   const { h, s } = t;
   /* A theme whose light neutrals are warm paper can give dark mode its own tint

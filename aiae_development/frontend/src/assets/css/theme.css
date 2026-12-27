@@ -1171,6 +1171,12 @@
       left var(--duration-slow) var(--ease-standard);
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .sidebar-toggle {
+      transition: none;
+    }
+  }
+
   .sidebar-toggle:hover {
     color: var(--primary);
     background: var(--blue-50);

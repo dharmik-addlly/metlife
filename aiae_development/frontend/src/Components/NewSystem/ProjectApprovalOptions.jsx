@@ -1,6 +1,5 @@
 import { useId } from "react";
 import PersonPicker from "../../util/PersonPicker";
-import { reviewStages } from "../System/reviewPolicyStages";
 
 export function SetupChoice({ name, value, selected, onChange, label, description, disabled }) {
   return <label className={`flex min-w-0 cursor-pointer items-start gap-2.5 rounded-ctl border px-3 py-3 has-[:disabled]:cursor-default ${selected
@@ -32,14 +31,4 @@ export function DefaultReviewer({ reviewerId, people, onChange, disabled, childr
       placeholder="Choose a reviewer" labelledBy="Default reviewer" />
     {children}
   </div>;
-}
-
-export function RequiredApprovals({ children }) {
-  return <section className="rounded-ctl border border-line">
-    <div className="border-b border-line px-4 py-2.5">
-      <h3 className="text-ui font-semibold text-ink">Required approvals</h3>
-      <p className="type-caption mt-1">All {reviewStages.length} stages wait for reviewer approval before continuing.</p>
-    </div>
-    <div className="px-4">{children}</div>
-  </section>;
 }

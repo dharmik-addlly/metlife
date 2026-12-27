@@ -6,7 +6,7 @@ const COLLAPSE_KEY = "aiae-sidebar-collapsed";
 
 const readCollapsed = () => {
   try {
-    return localStorage.getItem(COLLAPSE_KEY) === "1";
+    return localStorage.getItem(COLLAPSE_KEY) !== "0";
   } catch {
     return false;
   }

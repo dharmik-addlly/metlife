@@ -6,7 +6,7 @@ const actions = {
   check: "Check",
 };
 
-export function flowStepLabel(name) {
+function flowStepLabel(name) {
   return name.replace(/\s+Outcome$/i, "").replace(
     /^(.+) (Validation|Verification|Processing|Persistence|Check)$/i,
     (_, subject, action) => `${actions[action.toLowerCase()]} ${subject.replace(/\b[A-Z][a-z]+\b/g, (word) => word.toLowerCase())}`,
@@ -50,7 +50,7 @@ export function conditionDetailForDisplay(link, source) {
   return link.detail;
 }
 
-export const isUnconditional = (condition) => /^(always|then|continue|next)\.?$/i.test(condition.trim());
+const isUnconditional = (condition) => /^(always|then|continue|next)\.?$/i.test(condition.trim());
 
 export function flowCondition(condition) {
   const text = condition.trim();
@@ -111,8 +111,63 @@ function userEntry(condition) {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+// Older views sometimes stop at a prerequisite. Only follow a saved sequence
+// of direct, unambiguous transitions. Never infer a shortcut between landmarks.
+function handoffContinuation(steps, view, path) {
+  const chain = [path.trigger_step_id, ...(path.required_step_ids ?? [])];
+  const stop = chain.findIndex((id) => view.handoff_step_ids.includes(id));
+  if (stop < 1 || new Set(chain).size !== chain.length || !path.result_step_ids?.length) return [];
+  const extra = [];
+  for (const [index, from] of chain.entries()) {
+    const destinations = index + 1 < chain.length ? [chain[index + 1]] : path.result_step_ids;
+    for (const to of destinations) {
+      const matches = steps.get(from)?.transitions.filter((edge) => edge.to_step_id === to);
+      if (matches?.length !== 1 || !steps.has(to)) return [];
+      const { condition } = matches[0];
+      if (index < stop) {
+        if (!view.branches.some((b) => b.from_step_id === from && b.condition === condition)) return [];
+      } else {
+        extra.push({ from_step_id: from, condition });
+      }
+    }
+  }
+  return extra;
+}
+
+const branchKey = ({ from_step_id, condition }) => JSON.stringify([from_step_id, condition]);
+
+function namedWorkflows(steps, workflows, paths, targets) {
+  const journeys = targets.filter((target) => target.kind === "journey");
+  const runs = paths.flatMap((item) => [item, ...(item.additional_runs ?? [])]);
+  const authentication = new Set(targets.filter((t) => t.kind === "authentication").map((t) => t.label));
+  const covered = new Set();
+  const entries = workflows.filter((view) => !view.scenario_ids?.length).map((view) => {
+    const entry = { ...view, to_step_id: view.entry_step_id };
+    if (!journeys.some((t) => t.label === view.label)) return entry;
+    const branches = new Map(view.branches.map((b) => [branchKey(b), b]));
+    if (view.handoff_step_ids?.length) {
+      for (const path of runs) {
+        const owners = journeys.filter((t) => t.required_step_ids.includes(path.trigger_step_id));
+        if (owners.length !== 1 || owners[0].label !== view.label || steps.get(path.trigger_step_id)?.kind === "router") continue;
+        for (const branch of handoffContinuation(steps, view, path)) branches.set(branchKey(branch), branch);
+      }
+    }
+    for (const key of branches.keys()) covered.add(key);
+    return { ...entry, branches: [...branches.values()] };
+  });
+  // Keep the combined view if it contains even one additional route.
+  return entries.filter((v) => !authentication.has(v.label) || !v.branches?.length
+    || v.branches.some((b) => !covered.has(branchKey(b))));
+}
+
 /** Offer independent starts and named user actions from existing navigation points. */
-export function workflowCatalog(start, stepsById) {
+export function workflowCatalog(start, stepsById, workflows, paths = [], targets = []) {
+  if (workflows?.length) {
+    return {
+      entries: namedWorkflows(stepsById, workflows, paths, targets),
+      boundaries: new Set(),
+    };
+  }
   if (!start) return { entries: [], boundaries: new Set() };
   const boundaries = new Set();
   const roots = workflowOptions(start, stepsById);
@@ -133,6 +188,21 @@ export function workflowCatalog(start, stepsById) {
     }
   }
   return { entries, boundaries };
+}
+
+/** Select the model's branches without changing the canonical graph. */
+export function workflowSteps(stepsById, branches) {
+  const conditions = new Map();
+  for (const branch of branches) {
+    if (!conditions.has(branch.from_step_id)) conditions.set(branch.from_step_id, new Set());
+    conditions.get(branch.from_step_id).add(branch.condition);
+  }
+  return new Map([...stepsById].map(([id, step]) => {
+    const transitions = step.transitions.filter((edge) => conditions.get(id)?.has(edge.condition));
+    return [id, {
+      ...step, transitions, continues: !transitions.length && step.transitions.length > 0,
+    }];
+  }));
 }
 
 export const FLOW_NODE_WIDTH = 224;
@@ -191,24 +261,22 @@ export function layoutFlow(stepsById, firstId, { complete = false, boundaries = 
   };
 }
 
-/** Reserve each rank's full measured height and route non-adjacent edges outside the cards. */
-export function positionFlow(graph, heights, horizontal = false) {
-  const spans = [];
-  const gap = horizontal ? 80 : 48;
-  const branchGap = 24;
-  const nodesById = new Map(graph.nodes.map((node) => [node.step.step_id, {
-    ...node, height: heights.get(node.step.step_id) ?? FLOW_NODE_HEIGHT,
-  }]));
-  for (const { depth, height } of nodesById.values()) {
-    const size = horizontal ? FLOW_NODE_WIDTH : height;
-    spans[depth] = Math.max(spans[depth] ?? 0, size);
+// At wide forks a full subtree can leave its parent many screens away.
+// Pack each column in branch order, retaining every card's measured height.
+function packColumns(columns, ranks, gap) {
+  const sizes = ranks.map((_, depth) => columns.get(depth).reduce((sum, node) => sum + node.height + gap, -gap));
+  const height = Math.max(...sizes);
+  for (const [depth, column] of columns) {
+    let y = (height - sizes[depth]) / 2;
+    for (const node of column) {
+      node.position = { x: ranks[depth].start, y };
+      y += node.height + gap;
+    }
   }
-  let distance = 0;
-  const ranks = spans.map((size) => {
-    const start = distance;
-    distance += size + gap;
-    return { start, end: start + size };
-  });
+  return height;
+}
+
+function placeBranches(roots, nodesById, ranks, horizontal, branchGap) {
   // Center a step over its own branch band, so one tall note doesn't space out every workflow.
   const measure = (id) => {
     const node = nodesById.get(id);
@@ -230,22 +298,53 @@ export function positionFlow(graph, heights, horizontal = false) {
     }
   };
   let nextBand = 0;
-  for (const root of graph.roots) {
+  for (const root of roots) {
     const band = measure(root);
     place(root, nextBand);
     nextBand += band + branchGap;
   }
+  return Math.max(0, nextBand - branchGap);
+}
+
+/** Reserve each rank's full measured height and route non-adjacent edges outside the cards. */
+export function positionFlow(graph, heights, horizontal = false, reverse = false) {
+  const spans = [];
+  const gap = horizontal ? 104 : 48;
+  const branchGap = 24;
+  const nodesById = new Map(graph.nodes.map((node) => [node.step.step_id, {
+    ...node, height: heights.get(node.step.step_id) ?? FLOW_NODE_HEIGHT,
+  }]));
+  for (const { depth, height } of nodesById.values()) {
+    const size = horizontal ? FLOW_NODE_WIDTH : height;
+    spans[depth] = Math.max(spans[depth] ?? 0, size);
+  }
+  let distance = 0;
+  const ranks = spans.map((size) => {
+    const start = distance;
+    distance += size + gap;
+    return { start, end: start + size };
+  });
   const nodes = [...nodesById.values()];
-  let outerLane = Math.max(0, nextBand - branchGap);
+  const columns = horizontal && Map.groupBy(nodes, (node) => node.depth);
+  const compact = columns && [...columns.values()].some((column) => column.length > 8);
+  let outerLane = compact
+    ? packColumns(columns, ranks, branchGap)
+    : placeBranches(graph.roots, nodesById, ranks, horizontal, branchGap);
+  // Within a column gap, separate the trunks of independent branches.
+  const lanes = new Map();
   let firstRank = 0;
   let lastRank = ranks.at(-1)?.end ?? 0;
   const links = graph.links.map((link) => {
     const source = nodesById.get(link.source).depth;
     const target = nodesById.get(link.target).depth;
     const bypass = target !== source + 1;
-    const offset = gap * (bypass ? 0.72 : 0.5);
+    let offset = bypass ? Math.round(gap * 0.8) : gap / 2;
+    if (horizontal && !bypass) {
+      if (!lanes.has(link.source)) lanes.set(link.source, lanes.size % 7);
+      offset += (lanes.get(link.source) - 3) * 8;
+    }
     const exit = ranks[source].end + offset;
-    const entry = ranks[target].start - offset;
+    const entry = bypass ? ranks[target].start - offset : exit;
     firstRank = Math.min(firstRank, entry);
     lastRank = Math.max(lastRank, exit);
     return { ...link, route: {
@@ -259,5 +358,14 @@ export function positionFlow(graph, heights, horizontal = false) {
   const bounds = horizontal
     ? { x: firstRank, y: 0, width: length, height: outerLane }
     : { x: 0, y: firstRank, width: outerLane, height: length };
+  if (horizontal && reverse) {
+    // Mirror geometry only. Keep transition identity, business order and arrow targets.
+    const mirror = firstRank + lastRank;
+    for (const { position } of nodes) position.x = mirror - position.x - FLOW_NODE_WIDTH;
+    for (const { route } of links) {
+      route.exit = mirror - route.exit;
+      route.entry = mirror - route.entry;
+    }
+  }
   return { nodes, links, bounds };
 }

@@ -72,7 +72,7 @@ const systemsApi = baseApi.injectEndpoints({
 
     getSystem: builder.query({
       query: (systemId) => ({ url: `/systems/${systemId}`, method: "GET" }),
-      providesTags: (result, error, systemId) => [
+      providesTags: (_result, _error, systemId) => [
         { type: "System", id: systemId },
       ],
     }),
@@ -103,7 +103,7 @@ const systemsApi = baseApi.injectEndpoints({
         const { data } = await queryFulfilled.catch(() => ({}));
         if (data) dispatch(systemsApi.util.updateQueryData("getSystem", systemId, () => data));
       },
-      invalidatesTags: (result, error, { systemId, review_gate_approvers }) => [
+      invalidatesTags: (_result, error, { systemId, review_gate_approvers }) => [
         { type: "System", id: systemId },
         { type: "System", id: "LIST" },
         ...(!error && review_gate_approvers ? [{ type: "Lifecycle", id: systemId }, "ApprovalInbox"] : []),
@@ -112,7 +112,7 @@ const systemsApi = baseApi.injectEndpoints({
 
     deleteSystem: builder.mutation({
       query: (systemId) => ({ url: `/systems/${systemId}`, method: "DELETE" }),
-      invalidatesTags: (result, error, systemId) => error ? [] : [
+      invalidatesTags: (_result, error, systemId) => error ? [] : [
         { type: "System", id: systemId }, { type: "System", id: "LIST" }, { type: "Workspace" },
       ],
     }),
@@ -149,7 +149,7 @@ const systemsApi = baseApi.injectEndpoints({
         method: "PATCH",
         data: body,
       }),
-      invalidatesTags: (result, error, { assignmentId }) => [
+      invalidatesTags: (_result, _error, { assignmentId }) => [
         { type: "WorkspaceMember", id: assignmentId },
         { type: "WorkspaceMember", id: "LIST" },
         { type: "Workspace" },
@@ -162,7 +162,7 @@ const systemsApi = baseApi.injectEndpoints({
         url: `/workspace/members/${assignmentId}/revoke`,
         method: "POST",
       }),
-      invalidatesTags: (result, error, { assignmentId }) => [
+      invalidatesTags: (_result, _error, { assignmentId }) => [
         { type: "WorkspaceMember", id: assignmentId },
         { type: "WorkspaceMember", id: "LIST" },
         { type: "Workspace" },
@@ -185,7 +185,7 @@ const systemsApi = baseApi.injectEndpoints({
           `/systems/${systemId}/artifacts`,
           arg,
         ),
-      providesTags: (result, error, { systemId }) => [
+      providesTags: (result, _error, { systemId }) => [
         { type: "Artifact", id: `LIST:${systemId}` },
         ...(result?.items ?? []).map((artifact) => ({
           type: "Artifact",
@@ -220,7 +220,7 @@ const systemsApi = baseApi.injectEndpoints({
           data: form,
         };
       },
-      invalidatesTags: (result, error, { systemId }) => [
+      invalidatesTags: (_result, _error, { systemId }) => [
         { type: "Artifact", id: `LIST:${systemId}` },
         { type: "System", id: systemId },
         { type: "Lifecycle", id: systemId },

@@ -109,7 +109,7 @@ function NavItem({ icon, label, to, active, onClick, rail }) {
 }
 
 export default function Sidebar({ open = false, collapsed = false, onClose }) {
-  const rail = collapsed;
+  const rail = collapsed && !open;
   const { systems } = useSystems();
 
   return (
@@ -125,7 +125,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
       <aside
         id="app-sidebar"
         aria-label="Workspace"
-        className={`fixed top-14 bottom-0 left-0 z-50 flex shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-line bg-sidebar pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 ${
+        className={`fixed top-14 bottom-0 left-0 z-50 flex shrink-0 flex-col overflow-y-auto overflow-x-hidden border-r border-line bg-sidebar pt-3 pr-2 pb-3 pl-2 transition-[width,transform] duration-200 ease-out motion-reduce:transition-none lg:sticky lg:bottom-auto lg:z-10 lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 lg:self-start ${
           rail ? "w-16" : "w-[264px] max-w-[85vw] lg:max-w-none"
         } ${open ? "translate-x-0" : "-translate-x-full"}`}
       >

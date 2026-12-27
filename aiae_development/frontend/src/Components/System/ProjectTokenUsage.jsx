@@ -78,6 +78,7 @@ function StageRows({ phase, usage, fields, projectTotal }) {
 export default function ProjectTokenUsage({ systemId }) {
   const { currentData: data, isError, isFetching, refetch } = useGetProjectTokenUsageQuery(systemId, {
     pollingInterval: 30000, refetchOnMountOrArgChange: true,
+    skipPollingIfUnfocused: true, refetchOnFocus: true, refetchOnReconnect: true,
   });
   const totals = data?.totals;
   const hasCacheCount = totals?.cached_input_tokens != null;

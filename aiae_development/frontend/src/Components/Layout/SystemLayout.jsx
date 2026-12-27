@@ -1,7 +1,10 @@
+import { runInterval } from "../../features/context/streamHealth.js";
+import useConnectedRun from "../../features/context/useConnectedRun";
 import { useSelector } from "react-redux";
 import { canEditSection } from "../../features/context/reviewAuthority";
 import { RunProgressPanel } from "../../util/ContentLoader";
 import useRunProgress from "../../features/context/useRunProgress";
+import { currentRunSteps } from "../../features/context/runProgress";
 import { selectAuthUser } from "../../features/auth/authSlice";
 import { projectSearchEntries } from "../../util/projectSearch";
 import { attachChangeRequest, combineChangeRequests, removeChangeRequest } from "../../util/reviewWorkspace";
@@ -17,10 +20,10 @@ import ClarificationQuestions from "../System/Context/ClarificationQuestions";
 import ProjectInputs from "../System/ProjectInputs";
 import { contextReviewState } from "../System/Context/contextReviewState";
 import LifecycleStage from "../System/Lifecycle/LifecycleStage";
-import { backendStages, isActiveRun, isApproved, isBuildExecution, lifecycleNavigation, openLifecycleModules, lifecycleViews, moduleBackendStages, nextConversationStep, workingRoute } from "../System/Lifecycle/stages";
+import { backendStages, isActiveRun, isApproved, isBuildExecution, lifecycleNavigation, openLifecycleModules, lifecycleViews, moduleBackendStages, nextConversationStep, runStageTitle, workingRoute } from "../System/Lifecycle/stages";
 import { useCancelAgentRunMutation, useGetBuildTaskActivityQuery } from "../../features/context/contextApi";
 import useLifecycle from "../../features/context/useLifecycle";
-import { buildTaskPercent } from "../System/Build/buildPresentation";
+import { lifecycleProgress, reachedProgress } from "../System/Lifecycle/lifecycleProgress";
 import SystemOverview from "../System/SystemOverview";
 import SystemSettings from "../System/SystemSettings";
 import FilesPanel from "../System/FilesPanel";
@@ -29,7 +32,7 @@ import ConversationPanel from "../System/ConversationPanel";
 import ConversationHistory from "../System/ConversationHistory";
 
 import PageLoader from "../../util/PageLoader";
-import { contextProgress } from "../System/Context/contextProgress";
+import { finishContextView, reopenClarification } from "../System/Context/contextProgress";
 import {
   ClockIcon,
   Cog6ToothIcon,
@@ -48,12 +51,11 @@ const Boards = lazy(() => import("../AzureBoards/Boards"));
 
 const COLLAPSE_KEY = "aiae-system-sidebar-collapsed";
 const ICON = { strokeWidth: 1.75 };
-const CONTEXT_VIEWS = ["clarification", "understanding", "package"];
 const AZURE_VIEWS = AZURE_BOARDS_ENABLED ? ["boards"] : [];
 
 const readCollapsed = () => {
   try {
-    return localStorage.getItem(COLLAPSE_KEY) === "1";
+    return localStorage.getItem(COLLAPSE_KEY) !== "0";
   } catch {
     return false;
   }
@@ -64,6 +66,17 @@ export default function SystemLayout() {
   return <SystemLayoutContent key={systemId} />;
 }
 
+function legacyRoute(moduleId, viewId, search) {
+  if (moduleId === "planning") return "plan/plan";
+  if (moduleId === "prototype") return "interactive-prototype/prototype";
+  if (moduleId === "test" && !["final", "handover"].includes(viewId)) return "test/final" + search;
+  if (moduleId === "build" && viewId !== "tasks") return "build/tasks";
+  if (moduleId === "plan" && viewId === "tests") return "cases/cases";
+  if (moduleId === "data" && viewId === "cases") return "cases/cases" + search;
+  if (moduleId === "data" && viewId === "synthetic") return "synthetic-data/data";
+  return null;
+}
+
 function SystemLayoutContent() {
   const { systemId, moduleId, viewId } = useParams();
   const principal = useSelector(selectAuthUser);
@@ -72,10 +85,7 @@ function SystemLayoutContent() {
   const liveState = workflow.currentData;
   const activeWorkflow = liveState?.runs.find((run) => run.action !== "chat" && isActiveRun(run));
   const { steps: progressEvents, terminal } = useRunProgress(systemId, activeWorkflow?.id);
-  const { refetch: refetchLifecycle } = workflow;
-  useEffect(() => {
-    if (terminal) void refetchLifecycle();
-  }, [terminal, refetchLifecycle]);
+  const connectedId = useConnectedRun(systemId);
   const [cancelWorkflow, cancelState] = useCancelAgentRunMutation();
   const [stopError, setStopError] = useState("");
   const workingPath = workingRoute(liveState);
@@ -83,7 +93,7 @@ function SystemLayoutContent() {
   const buildReached = Boolean(liveState && backendStages.indexOf(liveState.current_stage) >= backendStages.indexOf("build"));
   const taskActivity = useGetBuildTaskActivityQuery(systemId, {
     skip: !systemId || !buildReached,
-    pollingInterval: latestBuildRun && isActiveRun(latestBuildRun) ? 2500 : 0,
+    pollingInterval: latestBuildRun && isActiveRun(latestBuildRun) ? runInterval(connectedId, latestBuildRun, 2500) : 0,
     skipPollingIfUnfocused: true,
     refetchOnFocus: true,
     refetchOnReconnect: true,
@@ -144,34 +154,6 @@ function SystemLayoutContent() {
     setNavOpen(true);
   };
 
-  const finishView = useCallback(
-    (finishedViewId) =>
-      contextProgress.write(systemId, (current) =>
-        current.finished.includes(finishedViewId)
-          ? current
-          : { ...current, finished: [...current.finished, finishedViewId] },
-      ),
-    [systemId],
-  );
-
-  const reopenView = useCallback(
-    (reopenedViewId) =>
-      contextProgress.write(systemId, (current) => ({
-        ...current,
-        ...(reopenedViewId === "clarification"
-          ? { analysisDone: false, approved: false, signoffs: [] }
-          : {}),
-        finished: current.finished.filter(
-          (finishedId) =>
-            finishedId !== reopenedViewId &&
-            !CONTEXT_VIEWS.slice(
-              CONTEXT_VIEWS.indexOf(reopenedViewId) + 1,
-            ).includes(finishedId),
-        ),
-      })),
-    [systemId],
-  );
-
   const toggleCollapsed = useCallback(() => {
     setCollapsed((prev) => {
       const next = !prev;
@@ -228,61 +210,12 @@ function SystemLayoutContent() {
   const intakeReady = workingInputs.some(isUsable);
   const analysisStarted = (liveState?.current_stage ?? system.currentStage) !== "intake" || Boolean(latestContextRun);
 
-  const doneViewsByModule = {};
-  const moduleProgressById = {};
-  if (liveState) {
-    const index = Math.max(backendStages.indexOf(liveState.current_stage), 1);
-    for (const item of lifecycleModules) {
-      const target = backendStages.indexOf(moduleBackendStages[item.id]);
-      if (target < 0) continue;
-      const savedViews = item.views.filter(({ id }) => {
-        const details = lifecycleViews[`${item.id}/${id}`];
-        const artifact = liveState.artifacts[details?.kind];
-        return id === "inputs" ? intakeReady || analysisStarted : id === "clarification"
-          ? Boolean(contextDraft || (liveState.clarification?.required > 0 &&
-              liveState.clarification.answered === liveState.clarification.required))
-          : isApproved(artifact) || (id === "sources" && Boolean(artifact || activeWorkflow?.action === "start_data_design"));
-      });
-      doneViewsByModule[item.id] = savedViews.map(({ id }) => id);
-      const handoverReady = item.id === "test" && isApproved(liveState.artifacts.final_test_report);
-      moduleProgressById[item.id] = target < index || handoverReady ? 100
-        : target === index ? Math.min(99, Math.round(savedViews.length / item.views.length * 100))
-          : 0;
-    }
-    if (buildReached && taskActivity.currentData) {
-      moduleProgressById.build = Math.max(moduleProgressById.build, buildTaskPercent(taskActivity.currentData.tasks));
-    }
-  }
-
-  /* Where the system really is: the stages and how far each one has got, so
-     the overview can show the work as it stands rather than where the reader
-     happens to be standing. */
-  const rawStageProgress = countedLifecycleModules.map((stage) => ({
-    id: stage.id,
-    label: stage.label,
-    percent: moduleProgressById[stage.id] ?? 0,
-  }));
-
-  /* The stage being worked on: the first one that is not finished yet. */
-  const unfinishedIndex = rawStageProgress.findIndex(
-    (stage) => stage.percent < 100,
-  );
-  /**
-   * A stage the system has not reached yet has not been worked on, so the
-   * progress sitting in it is not part of the story yet. It is held back until
-   * the stage before it is done — otherwise a locked stage would show work
-   * that cannot have happened.
-   */
-  const reachedStageIds = new Set(rawStageProgress.slice(
-    0, unfinishedIndex === -1 ? rawStageProgress.length : unfinishedIndex + 1,
-  ).map((stage) => stage.id));
-
-  const effectiveProgressById = Object.fromEntries(
-    Object.entries(moduleProgressById).map(([id, percent]) => [
-      id,
-      reachedStageIds.has(id) ? percent : 0,
-    ]),
-  );
+  const { doneViewsByModule, moduleProgressById } = lifecycleProgress(liveState, {
+    inputsComplete: intakeReady || analysisStarted,
+    contextDraft,
+    startingDesign: activeWorkflow?.action === "start_data_design",
+    buildTasks: buildReached ? taskActivity.currentData?.tasks : undefined,
+  });
 
   const openModuleIds = openLifecycleModules(moduleProgressById, buildAwaitingApproval);
 
@@ -297,36 +230,15 @@ function SystemLayoutContent() {
   const overallPercent = Math.round(navigation.reduce((sum, section) => sum + section.percent, 0) / navigation.length);
   const completedStages = navigation.filter((section) => section.percent === 100).length;
 
-  const routeAccess = navigation.flatMap((section) => section.steps).find((step) => step.path === currentRoute);
-  if (moduleId && !onSettings && routeAccess && !routeAccess.open) {
-    const available = navigation.flatMap((section) => section.steps).find((step) => step.open);
+  const steps = navigation.flatMap((section) => section.steps);
+  const routeAccess = steps.find((step) => step.path === currentRoute);
+  if (liveState && routeAccess && !routeAccess.open) {
+    const available = steps.find((step) => step.open);
     return <Navigate to={available ? `/systems/${system.id}/${available.href}` : `/systems/${system.id}`} replace />;
   }
 
-  if (moduleId === "planning" || moduleId === "prototype") {
-    const destination = moduleId === "planning" ? "plan/plan" : "interactive-prototype/prototype";
-    return <Navigate to={`/systems/${system.id}/${destination}`} replace />;
-  }
-
-  if (moduleId === "test" && !["final", "handover"].includes(viewId)) {
-    return <Navigate to={`/systems/${system.id}/test/final${search}`} replace />;
-  }
-
-  if (moduleId === "build" && viewId !== "tasks") {
-    return <Navigate to={`/systems/${system.id}/build/tasks`} replace />;
-  }
-
-  if (moduleId === "plan" && viewId === "tests") {
-    return <Navigate to={`/systems/${system.id}/cases/cases`} replace />;
-  }
-
-  if (moduleId === "data" && viewId === "cases") {
-    return <Navigate to={`/systems/${system.id}/cases/cases${window.location.search}`} replace />;
-  }
-
-  if (moduleId === "data" && viewId === "synthetic") {
-    return <Navigate to={`/systems/${system.id}/synthetic-data/data`} replace />;
-  }
+  const redirect = legacyRoute(moduleId, viewId, search);
+  if (redirect) return <Navigate to={`/systems/${system.id}/${redirect}`} replace />;
 
   if (moduleId === "azure") {
     // Azure Boards is switched off for now (see config/features.js): the route
@@ -383,11 +295,14 @@ function SystemLayoutContent() {
   const panelStageIndex = lifecycleSections.indexOf(panelSection) + 1;
 
   const panelStageOpen = openModuleIds[panelModule.id] !== undefined;
-  const linkedPath = panelStageOpen
+  const attachedKind = panel?.request?.kind;
+  const questionPath = attachedKind && Object.entries(lifecycleViews)
+    .find(([, view]) => view.kind === attachedKind)?.[0];
+  const linkedPath = questionPath ?? (panelStageOpen
     ? (module?.id === panelModule.id && hasView
       ? currentRoute
       : nextConversationStep(liveState, panelModule.id)?.path ?? `${panelModule.id}/${panelModule.views[0].id}`)
-    : null;
+    : null);
   const linkedView = linkedPath && lifecycleViews[linkedPath];
   const linkedArtifact = linkedView && liveState?.artifacts[linkedView.kind];
   const linkedContext = {
@@ -471,7 +386,7 @@ function SystemLayoutContent() {
     },
   ];
 
-  const isLifecyclePage = Boolean(liveView || onInputs || (module?.id === "context" && viewId === "clarification"));
+  const isLifecyclePage = Boolean(onInputs || liveView || (module?.id === "context" && viewId === "clarification"));
   const fillsViewport = isLifecyclePage || onSettings || !moduleId;
 
   const body =
@@ -527,9 +442,9 @@ function SystemLayoutContent() {
           canStart={canInteract("context_package") && ["intake", "context"].includes(liveState?.current_stage ?? system.currentStage)}
           filesLoading={filesLoading}
           filesError={filesError}
-          onReopen={() => reopenView("clarification")}
+          onReopen={() => reopenClarification(systemId)}
           onContinue={() => {
-            finishView(viewId);
+            finishContextView(systemId, viewId);
             navigate(`/systems/${system.id}/context/${contextReview.target}`);
           }}
         />
@@ -537,7 +452,7 @@ function SystemLayoutContent() {
         <StagePlaceholder module={module} viewId={viewId} />
       ) : onAzure ? (
         <Suspense fallback={<PageLoader />}>
-          <Boards moduleProgress={effectiveProgressById} systemId={system.id} />
+          <Boards moduleProgress={reachedProgress(moduleProgressById)} systemId={system.id} />
         </Suspense>
       ) : onSettings ? (
         <SystemSettings system={system} />
@@ -554,7 +469,7 @@ function SystemLayoutContent() {
       );
 
   return (
-    <TabHeaderContext.Provider value={onInputs || liveView || (module?.id === "context" && viewId === "clarification") ? tabHeaderTargets : null}>
+    <TabHeaderContext.Provider value={isLifecyclePage ? tabHeaderTargets : null}>
     <div className="chat-layout min-h-dvh bg-page">
       <TopNav navOpen={drawerOpen} onMenuClick={openNav} projectSearch={{
         systemId: system.id, name: system.name,
@@ -577,7 +492,7 @@ function SystemLayoutContent() {
         <aside
           id="app-system-sidebar"
           aria-label="System"
-          className={`fixed top-14 bottom-0 left-0 z-50 flex min-h-0 flex-col shrink-0 overflow-hidden border-r border-line bg-sidebar pt-2 pr-2 pb-2 pl-2 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-14 lg:z-auto lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 ${rail ? "w-16" : "w-[264px] max-w-[85vw] lg:max-w-none"
+          className={`fixed top-14 bottom-0 left-0 z-50 flex min-h-0 flex-col shrink-0 overflow-hidden border-r border-line bg-sidebar pt-2 pr-2 pb-2 pl-2 transition-[width,transform] duration-200 ease-out motion-reduce:transition-none lg:sticky lg:bottom-auto lg:z-10 lg:h-[calc(100dvh-3.5rem)] lg:translate-x-0 lg:self-start ${rail ? "w-16" : "w-[264px] max-w-[85vw] lg:max-w-none"
             } ${drawerOpen ? "translate-x-0" : "-translate-x-full"}`}
         >
           {drawerOpen && (
@@ -641,7 +556,10 @@ function SystemLayoutContent() {
               </p>}
               {body}
             </div>
-            {showRunProgress && <RunProgressPanel title={lifecycleViews[workingPath]?.title ?? "Clarification questions"} steps={progressEvents} message={activeWorkflow.message} terminal={terminal}
+            {showRunProgress && <RunProgressPanel
+              title={runStageTitle(activeWorkflow, workingPath)}
+              steps={currentRunSteps(activeWorkflow, progressEvents)} message={activeWorkflow.message} terminal={terminal}
+              startedAt={activeWorkflow.stage_started_at ?? activeWorkflow.started_at} queuedAt={activeWorkflow.created_at}
               onStop={canInteract(lifecycleViews[workingPath]?.kind ?? "context_package") ? async () => {
                 setStopError("");
                 try { await cancelWorkflow({ systemId, runId: activeWorkflow.id }).unwrap(); }
@@ -659,6 +577,7 @@ function SystemLayoutContent() {
           files={inputFiles}
           loading={filesLoading}
           error={filesError}
+          onRetry={refetchFiles}
           onClose={() => setPanel(null)}
           onPreview={(file) => setPanel({ kind: "preview", file })}
         />
@@ -666,7 +585,7 @@ function SystemLayoutContent() {
 
       {panel?.kind === "chat" && (
         <ConversationPanel
-          key={`${system.id}:${system.workingVersionId}:${panelStage}:${panel.conversationId ?? ""}:${linkedContext.kind ?? "general"}`}
+          key={`${system.id}:${system.workingVersionId}:${panel.conversationId ?? ""}:${Boolean(panel.startNew)}`}
           system={system}
           stageKey={panelStage}
           moduleName={panelSection?.label ?? panelModule.label}
