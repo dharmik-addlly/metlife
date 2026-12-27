@@ -40,6 +40,7 @@ from core.v1.services.agents.runtime.schemas import StructuredOutput
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.data_design.evidence import (
     FLOW_SCENARIO_SECTIONS,
+    compact_review_mapping,
     flow_prompt_sources,
 )
 from core.v1.services.data_design.rendering import (
@@ -251,7 +252,9 @@ async def draft_graph(
     graph_request = replace(
         request,
         response_schema=FlowGraph,
-        sources=flow_prompt_sources(request.sources),
+        sources=tuple(
+            map(compact_review_mapping, flow_prompt_sources(request.sources))
+        ),
         messages=(
             *request.messages,
             AIMessage(
@@ -269,9 +272,9 @@ async def draft_graph(
         saved = await read_json(storage, key, DEFAULT_MAX_ARTIFACT_SIZE_BYTES)
         if saved:
             try:
-                graph = FlowGraph.model_validate(saved)
+                graph = DataFlowDesign.model_validate(saved)
                 return AIResult(
-                    DataFlowDesign(**graph.model_dump()),
+                    graph,
                     "saved-draft",
                     request.model,
                     0,
@@ -301,9 +304,15 @@ async def draft_graph(
                 ),
             )
         )
-    graph = result.output.model_dump(mode="json")
-    await _save(storage, key, graph)
-    return replace(result, output=DataFlowDesign(**graph))
+    graph = (
+        result.output.expand()
+        if isinstance(result.output, FlowGraph)
+        else DataFlowDesign.model_validate(
+            result.output.model_dump(exclude={"workflows"})
+        )
+    )
+    await _save(storage, key, graph.model_dump(mode="json", exclude={"workflows"}))
+    return replace(result, output=graph)
 
 
 def _workflow(
@@ -710,6 +719,70 @@ def _router_view(
     return view
 
 
+def _router_regions(
+    router: DataFlowStep, steps: dict[str, DataFlowStep]
+) -> dict[str, set[str]]:
+    """Find steps reachable from each entry without returning to the menu."""
+    outgoing = {
+        key: [e.to_step_id for e in step.transitions] for key, step in steps.items()
+    }
+    if any(dest not in outgoing for row in outgoing.values() for dest in row):
+        return {}
+    regions = {
+        e.condition: DataDesignRenderer._reachable([e.to_step_id], outgoing)
+        for e in router.transitions
+    }
+    if len(regions) != len(router.transitions) or any(
+        router.step_id in r for r in regions.values()
+    ):
+        return {}
+    return regions
+
+
+def complete_router_journey(graph: DataFlowDesign) -> DataFlowDesign:
+    """Bind only menu choices that every route to a required landmark needs."""
+    missing = [
+        v
+        for v in graph.required_views
+        if v.kind == "journey" and not v.required_branches
+    ]
+    if graph.workflows or len(missing) != 1:
+        return graph
+    target = missing[0]
+    steps = {step.step_id: step for step in graph.steps}
+    router = steps.get(graph.start_step_id)
+    if (
+        not router
+        or router.kind != "router"
+        or router.step_id not in target.required_step_ids
+        or len(steps) != len(graph.steps)
+    ):
+        return graph
+    regions = _router_regions(router, steps)
+    required = set(target.required_step_ids) - {router.step_id}
+    counts = Counter(key for nodes in regions.values() for key in nodes & required)
+    # A shared landmark alone cannot justify picking one entry over another.
+    # It may already be covered by an entry forced by a different landmark.
+    forced = [
+        label
+        for label, nodes in regions.items()
+        if any(counts[key] == 1 for key in nodes & required)
+    ]
+    if not forced or not required <= set().union(*(regions[key] for key in forced)):
+        return graph
+    branches = [
+        DataFlowBranchReference(from_step_id=router.step_id, condition=label)
+        for label in forced
+    ]
+    views = [
+        v.model_copy(update={"required_branches": branches}) if v is target else v
+        for v in graph.required_views
+    ]
+    if DataDesignRenderer.ambiguous_journeys(views):
+        return graph
+    return graph.model_copy(update={"required_views": views})
+
+
 def _project_router_views(graph: DataFlowDesign) -> list[DataFlowWorkflow] | None:
     """Project complete router branches when each entry has a declared owner."""
     steps = {step.step_id: step for step in graph.steps}
@@ -718,16 +791,8 @@ def _project_router_views(graph: DataFlowDesign) -> list[DataFlowWorkflow] | Non
         return None
     if any(v.scenario_ids for v in graph.workflows or ()):
         return None
-    outgoing = {
-        key: [e.to_step_id for e in step.transitions] for key, step in steps.items()
-    }
-    regions = {
-        e.condition: DataDesignRenderer._reachable([e.to_step_id], outgoing)
-        for e in router.transitions
-    }
-    if len(regions) != len(router.transitions) or any(
-        router.step_id in r for r in regions.values()
-    ):
+    regions = _router_regions(router, steps)
+    if not regions:
         return None
     entries = {
         target.label: {
@@ -756,7 +821,7 @@ def _project_router_views(graph: DataFlowDesign) -> list[DataFlowWorkflow] | Non
             if len(choices) > 1:
                 # A shared terminal can be reached from multiple journeys. Use
                 # the unique smallest complete addition, never an arbitrary tie.
-                if outgoing.get(step_id):
+                if steps[step_id].transitions:
                     return None
                 smallest = min(len(regions[key] - visible) for key in choices)
                 choices = [
@@ -782,7 +847,7 @@ def _project_router_views(graph: DataFlowDesign) -> list[DataFlowWorkflow] | Non
             return None
         views.append(view)
     if {b.from_step_id for v in views for b in v.branches} != {
-        k for k in steps if outgoing[k]
+        key for key, step in steps.items() if step.transitions
     }:
         return None
     return views

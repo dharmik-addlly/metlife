@@ -531,6 +531,43 @@ def case_on_hold(case: TestCaseOutput) -> bool:
     )
 
 
+def _missing_owner_status_checks(
+    active: list[TestCaseOutput], approved: str
+) -> set[str]:
+    """Find an untested operation under an explicit owner-only management rule."""
+    sections = _sections(approved)
+    covered = set()
+    missing = {}
+    for case in active:
+        if case.category != "permission" or len(case.requirement_ids) != 1:
+            continue
+        owner = case.requirement_ids[0]
+        story = sections.get(owner, ("", ""))[1]
+        if not re.search(
+            r"\bmanage only [^.\n]+\b(?:own|owned by)\b", story, re.I
+        ) or not re.search(
+            r"\b(?:change|toggle|update) (?:its |the )?status\b", story, re.I
+        ):
+            continue
+        steps = " ".join(case.steps)
+        if not re.search(
+            r"\b(?:another user|other user|user [A-Z]'s|another owner)\b",
+            " ".join([case.title, *case.preconditions, steps]),
+            re.I,
+        ):
+            continue
+        if re.search(
+            r"\b(?:change|set|update|toggle|modify|patch)\b[^.\n]*"
+            r"\bstatus\b(?!\s+code\b)|\bmark\b[^.\n]*\bas\b",
+            steps,
+            re.I,
+        ):
+            covered.add(owner)
+        elif re.search(r"\b(?:update|edit|modify)\b", steps, re.I):
+            missing.setdefault(owner, case.case_id)
+    return {case_id for owner, case_id in missing.items() if owner not in covered}
+
+
 def enforce_case_policy(
     baseline: TestCaseBaselineOutput,
     approved: str,
@@ -555,8 +592,16 @@ def enforce_case_policy(
     if pending - {k for case in baseline.cases for k in case.scenario_ids}:
         _invalid("Supply test cases for every approved scenario.")
     errors = {}
+    missing_status = _missing_owner_status_checks(active, approved)
     for case in active:
         issue = _reminder_window_issue(case)
+        correction = "Use a consistent reminder time and retry key."
+        if case.case_id in missing_status:
+            issue = "The owner-only management rule also covers status changes."
+            correction = (
+                "Attempt the status change as the other user, assert the denial, "
+                "and confirm the original status as the owner. Keep existing checks."
+            )
         if issue:
             errors[case.case_id] = ScopedRepairReview(
                 coverage=[],
@@ -567,7 +612,7 @@ def enforce_case_policy(
                         location=case.case_id,
                         issue=issue,
                         evidence="Due and lead times conflict with the fixed clock.",
-                        correction="Use a consistent reminder time and retry key.",
+                        correction=correction,
                         confidence="high",
                         severity="material",
                         repair_source_ids=[],

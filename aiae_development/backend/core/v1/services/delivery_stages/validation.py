@@ -20,6 +20,7 @@ from core.v1.services.delivery_stages.architecture_profile import (
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
+    ArchitectureReferenceIssues,
     ArchitectureView,
     CaseFixture,
     FixtureCount,
@@ -44,6 +45,7 @@ def validate_architecture(
     if {v.kind for v in output.views} != {"infrastructure", "ai"}:
         invalid("Supply infrastructure and AI views exactly once.")
     issues = defaultdict(list)
+    references = ArchitectureReferenceIssues(edges={}, requirements=[])
     all_ids = set()
     for view in output.views:
         if view.not_applicable is not None:
@@ -101,7 +103,9 @@ def validate_architecture(
                 errors.append(
                     f"{label} needs an approved, proposed or unresolved status."
                 )
-        _check_connections(view, ids, requirement_ids, artifact_text, issues)
+        _check_connections(
+            view, ids, requirement_ids, artifact_text, issues, references
+        )
     stack_keys = set()
     for item in output.technology_stack:
         key = (item.layer, item.name.strip().casefold())
@@ -112,6 +116,8 @@ def validate_architecture(
             )
         stack_keys.add(key)
     coverage = {r.requirement_id for r in output.coverage}
+    coverage_structure_only = True
+    references.requirements.extend(sorted(requirement_ids - coverage))
     if len(coverage) != len(output.coverage) or coverage != requirement_ids:
         issues["coverage"].append(
             "Account for every approved requirement exactly once. "
@@ -122,10 +128,12 @@ def validate_architecture(
     for row in output.coverage:
         if row.representation == "design_note":
             if row.node_ids or not row.rationale.strip():
+                coverage_structure_only = False
                 issues["coverage"].append(
                     f"{row.requirement_id} needs a design note without node IDs."
                 )
         elif not row.node_ids or not set(row.node_ids) <= all_ids:
+            references.requirements.append(row.requirement_id)
             issues["coverage"].append(
                 f"{row.requirement_id} must reference real architecture nodes."
             )
@@ -133,7 +141,16 @@ def validate_architecture(
         issues["deployment"].extend(_deployment_issues(output, artifact_text))
     problems = {key: values for key, values in issues.items() if values}
     if problems:
-        invalid(json.dumps({"architecture_errors": problems}, ensure_ascii=False))
+        report = {"architecture_errors": problems}
+        if (
+            (references.edges or references.requirements)
+            and coverage_structure_only
+            and len(coverage) == len(output.coverage)
+            and coverage <= requirement_ids
+            and problems.keys() <= {"coverage", *references.edges}
+        ):
+            report["reference_repairs"] = references.model_dump()
+        invalid(json.dumps(report, ensure_ascii=False))
 
 
 def _check_connections(
@@ -142,6 +159,7 @@ def _check_connections(
     requirement_ids: set[str],
     artifact_text: Mapping[str, str],
     issues: defaultdict[str, list[str]],
+    references: ArchitectureReferenceIssues,
 ) -> None:
     """Report every broken connection while walking only known endpoints."""
     neighbors = defaultdict(set)
@@ -155,6 +173,7 @@ def _check_connections(
             )
         seen.add(key)
         if edge.source not in ids or edge.target not in ids:
+            references.edges.setdefault(view.kind, []).append(index)
             issues[view.kind].append(f"Edge {index} must reference existing nodes.")
         else:
             neighbors[edge.source].add(edge.target)

@@ -20,6 +20,15 @@ the hash. For other credentials require concrete application setup. A global
 limitation alone cannot establish a working sign-in. Check session freshness
 against the specified test clock or fresh-session setup.
 
+For a sign-in prerequisite with no explicit approved password, require runtime
+registration of the exact identity through the application with a fresh disposable
+password before the first tested action. Cite that case's execution_input. The
+account must exist at sign-in, even when the initial seed is empty. Registration
+must establish the required persisted account and verifier. Reject duplicate
+accounts in the loaded seed, guessed credentials, missing setup or setup that
+performs the action under test. Records explicitly required in the seed, named
+record inventories, historical links and fixed credentials still need stored proof.
+
 - Check each approved case with data prerequisites. Compare the actual rows with
   the case's required roles, states, distinct values and boundaries. A coverage
   note alone is not evidence of a stored fixture. Reject a row that already records

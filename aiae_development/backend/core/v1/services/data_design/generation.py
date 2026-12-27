@@ -4,19 +4,22 @@ This service prepares approved and raw evidence, invokes the configured provider
 strict schema, validates cross references, and delegates atomic JSON persistence.
 """
 
+import asyncio
 import hashlib
 import json
 import logging
 import re
 from collections import Counter
+from collections.abc import Awaitable
 from contextlib import suppress
 from dataclasses import asdict, replace
 from time import perf_counter
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
@@ -32,12 +35,15 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
     ProviderMeter,
     request_digest,
+    source_identity,
 )
 from core.v1.services.agents.runtime.decision_evidence import (
     question_key,
     substantive_answer,
 )
+from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
 from core.v1.services.agents.runtime.evidence_scope import draft_sources
+from core.v1.services.agents.runtime.model_work import preparation_scope
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
@@ -82,6 +88,7 @@ from core.v1.services.data_design.flow_views import (
     RoutePlanRevision,
     check_route_plan,
     complete_required_decisions,
+    complete_router_journey,
     draft_graph,
     retain_valid_views,
     select_views,
@@ -149,7 +156,7 @@ from core.v1.services.data_design.source_reconciliation import (
     qualify_catalog_evidence,
     reconcile_database_references,
 )
-from core.v1.services.data_design.specs import SPECS, DataDesignSpec
+from core.v1.services.data_design.specs import MODEL_SPEC, SPECS, DataDesignSpec
 from core.v1.services.data_design.tabular_evidence import prepare_workbooks
 from core.v1.services.lifecycle.evidence_queries import approved_requirement_items
 from core.v1.services.lifecycle.execution_service import (
@@ -163,7 +170,10 @@ from core.v1.services.lifecycle.generation_failures import (
     fail_provider,
     fail_staging,
 )
-from core.v1.services.requirements.baseline_contract import scenario_heading_ids
+from core.v1.services.requirements.baseline_contract import (
+    compact_scenario_rows,
+    scenario_heading_ids,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from model.api.v1.auth import CurrentPrincipal
@@ -1462,6 +1472,11 @@ class _DesignInputs:
                 originals=self.generation_sources,
                 require_context_citation=True,
             )
+            # Keep scenario headings for ownership and route selection. The
+            # independent review and local validation use the original text.
+            initial_sources = tuple(
+                compact_scenario_rows(s, keep_headings=True) for s in initial_sources
+            )
         if initial_sources != request.sources:
             request = replace(request, sources=initial_sources)
         return request
@@ -1659,9 +1674,128 @@ class _DesignInputs:
                     ),
                 )
             )
+        elif (
+            self.split_flow
+            and storage is not None
+            and attempt == 0
+            and not recovery
+            and validation_error is None
+            and self.evidence.output_artifact_id is not None
+            and self.evidence.prior is None
+            and not self.evidence.review_messages
+            and not output.unresolved_questions
+            and gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY >= 4
+            and agent_run_config.AIAE_AGENT_TOKEN_LIMIT is None
+            and self.evidence.system_version_id
+            not in agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS
+        ):
+            review_result = await _review_with_model(
+                pending_review, provider, self, output, storage
+            )
         else:
             review_result = await pending_review
         return review_result
+
+
+def _design_request(
+    spec: DataDesignSpec,
+    evidence: DataDesignEvidence,
+    raw_sources: tuple[AISource, ...],
+    source_inventory: AISource | None,
+) -> AIRequest:
+    return AIRequest(
+        system_instruction=load_agent_prompt(spec.prompt),
+        messages=(
+            AIMessage(
+                role="user",
+                text=render_prompt(
+                    "data_design/generation_messages",
+                    "create_the_governed",
+                    progress_name=spec.progress_name,
+                    optional_detail=(
+                        render_prompt(
+                            "data_design/generation_messages",
+                            "optional_detail_when",
+                        )
+                        if source_inventory is not None
+                        else ""
+                    ),
+                ),
+            ),
+            *evidence.generation_messages,
+        ),
+        sources=(
+            *(item.source for item in evidence.inputs),
+            *((evidence.prior.source,) if evidence.prior is not None else ()),
+            *raw_sources,
+            *((source_inventory,) if source_inventory is not None else ()),
+        ),
+        response_schema=spec.schema,
+        model=gemini_config.GEMINI_MODEL,
+        prompt_version=spec.prompt_version,
+        thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+    )
+
+
+def _model_key(provider: AIProvider, inputs: _DesignInputs, request: AIRequest) -> str:
+    """Bind a provisional model to the complete evidence and exact draft prompt."""
+    digest = request_digest(
+        request,
+        provider,
+        version=str(inputs.evidence.system_version_id),
+        requirements=sorted(inputs.requirement_ids),
+        approved_sources=[source_identity(s) for s in inputs.original_sources],
+    )
+    return f"data-design/model-preparation/{digest}.json"
+
+
+async def _prepare_model(
+    provider: _DesignUsage,
+    inputs: _DesignInputs,
+    output: DataFlowDesign,
+    storage: ArtifactStorage,
+) -> None:
+    """Prepare one private ER candidate. The model stage owns all validation."""
+    evidence = inputs.evidence
+    flow_id = evidence.output_artifact_id
+    assert flow_id is not None
+    flow = AISource(
+        flow_id,
+        inputs.spec.filename,
+        inputs.spec.kind,
+        "application/json",
+        output.model_dump_json(indent=2),
+    )
+    by_kind = {item.source.category: item.source for item in evidence.inputs}
+    by_kind[flow.category] = flow
+    approved = tuple(by_kind[kind] for kind in MODEL_SPEC.input_kinds)
+    raw = inputs.original_sources[len(evidence.inputs) :]
+    request = _design_request(MODEL_SPEC, evidence, raw, None)
+    request = replace(request, sources=(*approved, *raw))
+    model = _DesignInputs(request, MODEL_SPEC, evidence, inputs.requirement_ids, None)
+    initial = model.initial_request()
+    key = _model_key(provider, model, initial)
+    with preparation_scope.set("prepare_data_model"):
+        result = await generate_design(provider, initial, model.approved_mapping)
+    await save_draft(storage, key, result.output)
+
+
+async def _review_with_model(
+    review: Awaitable[AIResult],
+    provider: _DesignUsage,
+    inputs: _DesignInputs,
+    output: DataFlowDesign,
+    storage: ArtifactStorage,
+) -> AIResult:
+    """Drain optional work before returning control to the flow owner."""
+    task = asyncio.create_task(_prepare_model(provider, inputs, output, storage))
+    try:
+        return await review
+    finally:
+        task.cancel()
+        (outcome,) = await asyncio.gather(task, return_exceptions=True)
+        if isinstance(outcome, Exception):
+            logger.warning("ER preparation deferred: %s", type(outcome).__name__)
 
 
 class DataDesignGenerationService:
@@ -1706,6 +1840,9 @@ class DataDesignGenerationService:
             source_artifact_ids=source_artifact_ids,
         )
         claim = session.info.get("agent_run_claim")
+        if step is DataDesignStep.FLOW and evidence.prior is None:
+            # Reserve the real identity so a draft can cite the exact flow.
+            evidence = replace(evidence, output_artifact_id=uuid4())
         if (
             claim
             and claim[2] > 1
@@ -1841,37 +1978,8 @@ class DataDesignGenerationService:
                 await session.scalars(items.with_only_columns(WorkItem.item_key))
             )
         await session.commit()
-        request = AIRequest(
-            system_instruction=load_agent_prompt(spec.prompt),
-            messages=(
-                AIMessage(
-                    role="user",
-                    text=render_prompt(
-                        "data_design/generation_messages",
-                        "create_the_governed",
-                        progress_name=spec.progress_name,
-                        optional_detail=(
-                            render_prompt(
-                                "data_design/generation_messages",
-                                "optional_detail_when",
-                            )
-                            if source_inventory is not None
-                            else ""
-                        ),
-                    ),
-                ),
-                *evidence.generation_messages,
-            ),
-            sources=(
-                *(item.source for item in evidence.inputs),
-                *((evidence.prior.source,) if evidence.prior is not None else ()),
-                *((raw_context.sources) if raw_context is not None else ()),
-                *((source_inventory,) if source_inventory is not None else ()),
-            ),
-            response_schema=spec.schema,
-            model=gemini_config.GEMINI_MODEL,
-            prompt_version=spec.prompt_version,
-            thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+        request = _design_request(
+            spec, evidence, raw_context.sources if raw_context else (), source_inventory
         )
         allow_question_draft = False
         if step is DataDesignStep.MODEL:
@@ -2038,6 +2146,24 @@ class DataDesignGenerationService:
             request, revision_base = await _resume_blocked_model(
                 request, evidence, storage, spec, blocked_checkpoint
             )
+        elif (
+            step is DataDesignStep.MODEL
+            and storage is not None
+            and resume is None
+            and prior is None
+            and not evidence.review_messages
+            and not request.recovery
+        ):
+            resume = await read_draft(
+                storage, _model_key(provider, inputs, request), request
+            )
+            if resume is not None:
+                report_progress(
+                    progress,
+                    stage=stage,
+                    step="drafting",
+                    message="Checking the ER draft prepared during data flow review",
+                )
         revision_feedback = ""
         retried_patch = False
         rejected = set()
@@ -2192,6 +2318,8 @@ class DataDesignGenerationService:
                             )
                     if split_flow:
                         completed = complete_required_decisions(result.output)
+                        if attempt == 0 and prior is None and not saved:
+                            completed = complete_router_journey(completed)
                         if completed is not result.output:
                             saved = None
                             result = replace(

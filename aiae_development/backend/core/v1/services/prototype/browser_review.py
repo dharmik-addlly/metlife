@@ -96,6 +96,10 @@ async def precheck_failed_journeys(
         for line in finding.splitlines()
     ):
         return
+    # For a bounded suite the normal two batches already cover the failure.
+    # Avoid a third Chromium startup and replaying the same action on success.
+    if len(checks) >= 4 and sum(len(c.get("steps", ())) for c in checks) <= 64:
+        return
     payload = {
         "current": application_document(html, "", {}),
         "transitions": [],

@@ -199,8 +199,9 @@ For each covered case, read its selected records and setup. If its own
 execution_input or reason proves the claim, copy the complete key from this
 index directly into candidate_location and leave both candidate_reference
 and candidate_quote null. Otherwise use the exact JSON pointer and a verbatim
-quote from an eligible field. A prerequisite about an existing record needs
-proof from the stored data. For gaps use the expected JSON pointer.
+quote from an eligible field. Require stored proof for explicitly seeded rows.
+For a sign-in account provisioned by runtime registration before the test, use
+its own execution_input reference. For gaps use the expected JSON pointer.
 Candidate field references: {references}
 <!-- /prompt -->
 

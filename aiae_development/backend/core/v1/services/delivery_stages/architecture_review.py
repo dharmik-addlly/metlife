@@ -49,6 +49,7 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureEdge,
     ArchitectureEvidenceRevision,
     ArchitectureNode,
+    ArchitectureReferenceIssues,
     ArchitectureRevision,
     ArchitectureView,
     ArchitectureViewPatch,
@@ -503,6 +504,58 @@ async def review_control_edit(
     )
 
 
+def _reference_context(draft: ArchitectureDesign, feedback: str) -> str | None:
+    """Show original edge indices and affected requirements with the node inventory."""
+    try:
+        report = json.loads(feedback)
+        if not isinstance(report, dict) or set(report) != {
+            "architecture_errors",
+            "reference_repairs",
+        }:
+            return None
+        repairs = ArchitectureReferenceIssues.model_validate(
+            report["reference_repairs"]
+        )
+    except TypeError, ValueError:
+        return None
+    views = {view.kind: view for view in draft.views}
+    if not repairs.edges.keys() <= views.keys():
+        return None
+    affected = set(repairs.requirements)
+    rows = [row for row in draft.coverage if row.requirement_id in affected]
+    related = {node for row in rows for node in row.node_ids}
+    edits = []
+    for kind, indices in repairs.edges.items():
+        view = views[kind]
+        for index in indices:
+            if index >= len(view.edges):
+                return None
+            edge = view.edges[index]
+            related.update((edge.source, edge.target))
+            edits.append({"view": kind, "index": index, "edge": edge.model_dump()})
+    if not edits and not affected:
+        return None
+    context = {
+        "nodes": {v.kind: {n.node_id: n.label for n in v.nodes} for v in draft.views},
+        "affected_edges": edits,
+        "connections": {
+            v.kind: [[i, e.source, e.target] for i, e in enumerate(v.edges)]
+            for v in draft.views
+        },
+        "coverage": [
+            row.model_dump()
+            for row in draft.coverage
+            if row.requirement_id in affected or related.intersection(row.node_ids)
+        ],
+        "stack_links": {
+            item.name: item.component_ids
+            for item in draft.technology_stack
+            if related.intersection(item.component_ids)
+        },
+    }
+    return json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+
+
 def architecture_repair_request(
     request: AIRequest, draft: ArchitectureDesign, history: list[str]
 ) -> AIRequest:
@@ -513,6 +566,18 @@ def architecture_repair_request(
     notes = history
     candidate = draft.model_dump_json()
     thinking = "high"
+    if (
+        len(history) == 1
+        and (context := _reference_context(draft, history[0]))
+        and len(context) < len(candidate)
+    ):
+        candidate = context
+        notes = [
+            *history,
+            "This excerpt lists the original edge indices. Correct only the indicated "
+            "references using patches and coverage_updates. Preserve all other fields.",
+        ]
+        thinking = gemini_config.GEMINI_THINKING_LEVEL
     sources = tuple(
         s for s in request.sources if s.category != "prior_architecture_design"
     )

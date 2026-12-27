@@ -8,8 +8,9 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from hashlib import sha256
 from time import perf_counter
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,7 +21,10 @@ from core.v1.services.agents.runtime.decision_evidence import (
     question_key,
     substantive_answer,
 )
-from core.v1.services.agents.runtime.model_work import preparation_scope
+from core.v1.services.agents.runtime.model_work import (
+    defer_preparation,
+    preparation_scope,
+)
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.lifecycle.approved_source_documents import (
     approved_source_documents,
@@ -30,6 +34,7 @@ from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
 from core.v1.services.lifecycle.evidence_service import (
     ApprovedEvidence,
     ArtifactEvidenceService,
+    PriorEvidence,
 )
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.lifecycle.generated_artifact_service import (
@@ -42,6 +47,7 @@ from core.v1.services.lifecycle.generation_failures import (
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
 from core.v1.services.lifecycle.recovery import saved_deliverable
 from core.v1.services.prototype.drafting import draft_prototype
+from core.v1.services.prototype.schemas import PrototypeBundle, PrototypePlan
 from core.v1.services.requirements.case_baseline import (
     case_sections,
     optional_case_holds,
@@ -105,14 +111,17 @@ async def _draft_in_parallel(
 ) -> AIResult:
     """Use only the prototype's available time and already approved evidence."""
     usage: list[AIResult] = []
-    tasks: list[asyncio.Task[None]] = []
+    tasks: list[asyncio.Task[object | None]] = []
+    planning_calls: list[AIResult] = []
+    inventory: PrototypePlan | None = None
+    deferred = False
 
     async def prepare(
         step: str, label: str, draft: Callable[..., Awaitable[object]]
-    ) -> None:
+    ) -> object | None:
         """Track progress and usage for a downstream draft during prototyping."""
         # Each draft owns its result list, including its last repair response.
-        calls: list[AIResult] = []
+        calls = planning_calls if step == "prepare_planning_tasks" else []
         started = perf_counter()
         report_progress(
             progress,
@@ -123,21 +132,75 @@ async def _draft_in_parallel(
         message = f"Preparation of {label} paused"
         try:
             with preparation_scope.set(step):
-                await draft(evidence, provider, storage, documents, calls)
+                result = await draft(evidence, provider, storage, documents, calls)
         except Exception as error:
             logger.warning("%s deferred: %s", step, type(error).__name__)
             message = f"Preparation of {label} deferred"
         else:
-            message = f"Checked and cached {label}"
+            message = f"Finished preparing {label}"
+            return result
         finally:
-            usage.extend(calls)
-            report_progress(
-                progress,
-                stage="prototype",
-                step=step,
-                status="completed",
-                message=f"{message} ({perf_counter() - started:.1f}s)",
+            if not deferred:
+                usage.extend(calls)
+                report_progress(
+                    progress,
+                    stage="prototype",
+                    step=step,
+                    status="completed",
+                    message=f"{message} ({perf_counter() - started:.1f}s)",
+                )
+        return None
+
+    def on_inventory(plan: PrototypePlan) -> None:
+        """Use the reviewed inventory while HTML and browser checks run."""
+        from core.v1.services.planning.drafting import prepare_planning_tasks
+
+        nonlocal inventory
+        inventory = plan
+
+        async def prepare_tasks(evidence, provider, storage, documents, calls):
+            fixtures, outcomes = await asyncio.gather(*inputs)
+            if fixtures is None or outcomes is None:
+                return
+            preview = PrototypeBundle(
+                prompt_version=gemini_config.GEMINI_PROTOTYPE_PROMPT_VERSION,
+                inputs=[],
+                plan=plan,
             )
+            additional = list(evidence.additional)
+            for kind, name, value in (
+                ("html_prototype", "html-prototype.json", preview),
+                ("synthetic_dataset", "synthetic_dataset.json", fixtures),
+            ):
+                content = value.model_dump_json()
+                digest = sha256(content.encode()).hexdigest()
+                identity = uuid5(NAMESPACE_URL, digest)
+                additional.append(
+                    PriorEvidence(
+                        identity,
+                        identity,
+                        digest,
+                        evidence.classification,
+                        AISource(identity, name, kind, "application/json", content),
+                    )
+                )
+            return await prepare_planning_tasks(
+                provider,
+                replace(evidence, additional=tuple(additional)),
+                storage,
+                documents,
+                calls,
+                outcomes,
+            )
+
+        tasks.append(
+            asyncio.create_task(
+                prepare(
+                    "prepare_planning_tasks", "implementation tasks", prepare_tasks
+                ),
+                name="prepare_planning_tasks",
+            )
+        )
 
     count = _settled_case_count(evidence)
     try:
@@ -156,11 +219,11 @@ async def _draft_in_parallel(
             and 1 + len(tasks) < gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
         ):
             from core.v1.services.planning.drafting import (
-                LIGHT_REVIEW_CASE_LIMIT,
+                can_prepare_outcomes,
                 draft_planning_outcomes,
             )
 
-            if count > LIGHT_REVIEW_CASE_LIMIT:
+            if can_prepare_outcomes(str(evidence.source.content), count):
                 tasks.append(
                     asyncio.create_task(
                         prepare(
@@ -170,9 +233,37 @@ async def _draft_in_parallel(
                         )
                     )
                 )
+        inputs = tuple(tasks)
         result = await draft_prototype(
-            provider, evidence, progress, storage=storage, source_documents=documents
+            provider,
+            evidence,
+            progress,
+            storage=storage,
+            source_documents=documents,
+            on_inventory=on_inventory if len(inputs) == 2 and count < 64 else None,
         )
+        # A late browser repair can change the contract. Only the matching task
+        # audit may outlive this stage, and only with a worker to own its lifetime.
+        if (
+            inventory is not None
+            and isinstance(result.output, PrototypeBundle)
+            and result.output.plan == inventory
+            and all(task.done() for task in inputs)
+            and not tasks[-1].done()
+            and defer_preparation(tasks[-1])
+        ):
+            deferred = True
+            tasks.pop()
+            # The execution summary includes work completed up to handoff.
+            # The worker records later observations separately.
+            usage.extend(planning_calls)
+            report_progress(
+                progress,
+                stage="prototype",
+                step="prepare_planning_tasks",
+                status="completed",
+                message="Continuing unpublished task preparation in the background",
+            )
     finally:
         for task in tasks:
             task.cancel()

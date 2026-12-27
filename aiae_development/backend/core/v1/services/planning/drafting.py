@@ -30,7 +30,9 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    request_digest,
 )
+from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
     COVERAGE_ID,
@@ -57,6 +59,7 @@ from core.v1.services.planning.schemas import (
 )
 from core.v1.services.planning.task_reviews import finish_review, group_review_jobs
 from core.v1.services.planning.test_dependencies import (
+    AUDIT_BATCH_SIZE,
     TEST_PLACEMENT_FEEDBACK,
     UNMAPPED_TEST_NOTE,
     affected_test_dependencies,
@@ -361,8 +364,25 @@ def _planning_fixtures(
     return tuple(_fixture_index(s, dataset) if s is source else s for s in sources), ()
 
 
-# For smaller baselines the reasoning level can depend on the approved fixtures.
-LIGHT_REVIEW_CASE_LIMIT = 32
+LIGHT_REVIEW_REQUIREMENT_LIMIT = 5
+
+
+def _fixture_sensitive_budget(requirements: int, cases: int) -> bool:
+    """Can fixture checks change the reasoning budget for these outcomes?"""
+    return (
+        gemini_config.GEMINI_THINKING_LEVEL == "medium"
+        and gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "high"
+        and requirements <= LIGHT_REVIEW_REQUIREMENT_LIMIT
+        and 0 < cases <= 32
+    )
+
+
+def can_prepare_outcomes(baseline: str, cases: int) -> bool:
+    """Prepare substantial settled work only when the review budget is known."""
+    requirements = len(requirement_sections(baseline))
+    if not requirements or _fixture_sensitive_budget(requirements, cases):
+        return False
+    return cases > AUDIT_BATCH_SIZE or requirements > LIGHT_REVIEW_REQUIREMENT_LIMIT
 
 
 async def draft_planning_outcomes(
@@ -431,6 +451,43 @@ async def draft_implementation_plan(
     source_documents: tuple[AISource, ...] = (),
 ) -> AIResult:
     """Return a reviewed many-to-many task plan bound to approved input identities."""
+    result = await _draft_tasks(
+        provider, evidence, progress, storage=storage, source_documents=source_documents
+    )
+    assert result is not None
+    return result
+
+
+async def prepare_planning_tasks(
+    provider: AIProvider,
+    evidence: ApprovedEvidence,
+    storage: ArtifactStorage,
+    source_documents: tuple[AISource, ...],
+    usage: list[AIResult],
+    outcomes: PlanningObligations,
+) -> None:
+    """Checkpoint a draft and prerequisite audit before final plan review."""
+    await _draft_tasks(
+        provider,
+        evidence,
+        None,
+        storage=storage,
+        source_documents=source_documents,
+        preparation_usage=usage,
+        prepared_outcomes=outcomes,
+    )
+
+
+async def _draft_tasks(
+    provider: AIProvider,
+    evidence: ApprovedEvidence,
+    progress: ProgressReporter | None,
+    *,
+    storage: ArtifactStorage | None,
+    source_documents: tuple[AISource, ...],
+    preparation_usage: list[AIResult] | None = None,
+    prepared_outcomes: PlanningObligations | None = None,
+) -> AIResult | None:
     started = perf_counter()
     sources = (evidence.source, *(item.source for item in evidence.additional))
     requirement_ids = set(requirement_sections(str(evidence.source.content)))
@@ -447,17 +504,14 @@ async def draft_implementation_plan(
     # Limit the lower reasoning budget to small first passes. Revisions and
     # unresolved fixture conflicts need the configured review budget.
     small = (
-        gemini_config.GEMINI_THINKING_LEVEL == "medium"
-        and gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "high"
+        _fixture_sensitive_budget(len(requirement_ids), len(test_ids))
         and not fixture_checks
         and not holds
-        and len(requirement_ids) <= 5
-        and 0 < len(test_ids) <= LIGHT_REVIEW_CASE_LIMIT
         and len(test_text) <= 64_000
         and len(evidence.source.content) + sum(len(s.content) for s in source_documents)
         <= 64_000
     )
-    usage: list[AIResult] = []
+    usage = preparation_usage if preparation_usage is not None else []
     controls = execution_controls(cases) - holds.keys()
     control_messages = ()
     if controls:
@@ -525,7 +579,8 @@ async def draft_implementation_plan(
         )
 
     parallel = (
-        len(test_ids) >= 64
+        preparation_usage is None
+        and len(test_ids) >= 64
         and evidence.prior is None
         and not fixture_checks
         and gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY >= 2
@@ -552,7 +607,7 @@ async def draft_implementation_plan(
             step="obligations",
             message="Extracting requirement outcomes before task decomposition",
         )
-        obligations = await draft_planning_outcomes(
+        obligations = prepared_outcomes or await draft_planning_outcomes(
             evidence,
             provider,
             storage,
@@ -609,6 +664,33 @@ async def draft_implementation_plan(
         len(test_ids) >= 64 and gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY >= 2
     )
 
+    # The two unpublished inputs receive real artifact IDs only after approval.
+    # Bind their exact prompt bytes, the full fixture hash and all upstream IDs.
+    draft_key = None
+    if (
+        storage is not None
+        and screens
+        and not holds
+        and not fixture_checks
+        and not evidence.prior
+        and not evidence.review_messages
+        and not split_reviews
+        and any(s.category == "planning_fixture_index" for s in approved)
+    ):
+        provisional_sources = tuple(
+            replace(s, artifact_id=uuid5(NAMESPACE_URL, s.content))
+            if s.category in {"html_prototype", "planning_fixture_index"}
+            else s
+            for s in request.sources
+        )
+        key = request_digest(
+            replace(request, sources=provisional_sources),
+            provider,
+            version=str(evidence.system_version_id),
+            small=small,
+        )
+        draft_key = f"prototype-cache/{key}.tasks.json"
+
     def review_subset(value: TaskPlan, subjects: dict) -> dict:
         """Consume a placement review once for the very next merged candidate."""
         nonlocal placement_review
@@ -625,7 +707,9 @@ async def draft_implementation_plan(
             cases=[revisions.get(case.test_id, case) for case in test_dependencies]
         )
 
-    async def validate_plan(value: TaskPlan) -> None:
+    async def validate_plan(
+        value: TaskPlan, *, checkpoint: TaskPlan | None = None
+    ) -> None:
         """Check executable prerequisites before accepting candidate test links."""
         nonlocal test_dependencies, repaired_audit, audited_plan
         nonlocal task_reviews, reviewed_tasks
@@ -660,6 +744,11 @@ async def draft_implementation_plan(
             requirement_text=str(evidence.source.content),
             obligations=obligations.criteria,
         )
+        # The prerequisite audit can be cancelled when the prototype finishes.
+        # Keep the original references, before placement mutates the private copy.
+        # A resumed draft still goes through validation, placement and review.
+        if checkpoint is not None and storage is not None and draft_key:
+            await save_draft(storage, draft_key, checkpoint)
         report_progress(
             progress,
             stage="planning",
@@ -865,6 +954,33 @@ async def draft_implementation_plan(
                 reviewed_tasks = current
         await finish_review(task_reviews, shared, subjects, usage, pending=pending)
 
+    if preparation_usage is not None:
+        if draft_key and storage is not None:
+            saved = await read_draft(storage, draft_key, request)
+            if saved is None:
+                draft = await provider.generate(
+                    _first_implementation_pass(request, source_documents)
+                )
+                usage.append(draft)
+                candidate = TaskPlan.model_validate(draft.output)
+            else:
+                candidate = TaskPlan.model_validate(saved.output)
+            await validate_plan(
+                candidate.model_copy(deep=True),
+                checkpoint=candidate if saved is None else None,
+            )
+        return None
+    if draft_key and storage is not None and first_plan is None:
+        saved = await read_draft(storage, draft_key, request)
+        if saved is not None:
+            first_plan = TaskPlan.model_validate(saved.output)
+            frozen = outcomes
+            report_progress(
+                progress,
+                stage="planning",
+                step="tasks",
+                message="Rechecking prepared tasks against approved inputs",
+            )
     plan = await reviewed_draft(
         provider,
         request,

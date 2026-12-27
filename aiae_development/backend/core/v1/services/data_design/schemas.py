@@ -4,11 +4,13 @@ These schemas retain machine readable source, mapping, feasibility, flow and ent
 relationships so the frontend can visualize approved designs without parsing prose.
 """
 
+from __future__ import annotations
+
 import json
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from core.v1.services.agents.runtime.schemas import StructuredOutput
@@ -193,7 +195,7 @@ class RecordWrite(StructuredOutput):
     fields: list[str] = Field(default_factory=list)
 
 
-class DataFlowStep(StructuredOutput):
+class _StepFields(StructuredOutput):
     """Describe one ordered operation in the end to end data flow."""
 
     step_id: str = Field(pattern=r"^STEP-[0-9]{3}$")
@@ -210,7 +212,16 @@ class DataFlowStep(StructuredOutput):
     failure_handling: list[str]
     transitions: list[DataFlowTransition]
     requirement_ids: list[str]
+
+
+class DataFlowStep(_StepFields):
     evidence: list[DataFlowCitation] = Field(min_length=1)
+
+
+class IndexedStep(_StepFields):
+    """One-based positions in the graph's shared citation list."""
+
+    evidence: list[Annotated[int, Field(strict=True, ge=1)]] = Field(min_length=1)
 
 
 class DataFlowBranchReference(StructuredOutput):
@@ -303,11 +314,11 @@ class ScenarioPath(StructuredOutput):
         )
 
 
-class FlowGraph(StructuredOutput):
+class _GraphFields[Step: _StepFields](StructuredOutput):
     """Define operations and transitions before selecting views of them."""
 
     start_step_id: str | None = Field(pattern=r"^STEP-[0-9]{3}$")
-    steps: list[DataFlowStep]
+    steps: list[Step]
     non_flow_scenarios: list[DataFlowScenarioExclusion] = Field(default_factory=list)
     non_data_requirements: list[NonDataRequirement] = Field(default_factory=list)
     unresolved_questions: list[str]
@@ -319,7 +330,31 @@ class FlowGraph(StructuredOutput):
     )
 
 
-class DataFlowDesign(FlowGraph):
+class FlowGraph(_GraphFields[IndexedStep]):
+    """Provider response with a shared citation list for all steps."""
+
+    citations: list[DataFlowCitation]
+
+    @model_validator(mode="after")
+    def check_citations(self) -> FlowGraph:
+        used = {ref for step in self.steps for ref in step.evidence}
+        if used != set(range(1, len(self.citations) + 1)):
+            raise ValueError(
+                "Use only listed citations and reference each at least once."
+            )
+        return self
+
+    def expand(self) -> DataFlowDesign:
+        """Restore each step's ordered evidence before validation or persistence."""
+        data = self.model_dump(exclude={"citations"})
+        for step in data["steps"]:
+            step["evidence"] = [
+                self.citations[i - 1].model_copy() for i in step["evidence"]
+            ]
+        return DataFlowDesign.model_validate(data)
+
+
+class DataFlowDesign(_GraphFields[DataFlowStep]):
     """Persist the complete graph and the selectable views of that graph."""
 
     workflows: list[DataFlowWorkflow] | None = None

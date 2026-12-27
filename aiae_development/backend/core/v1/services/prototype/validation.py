@@ -130,6 +130,39 @@ def bind_criterion_tasks(plan: PrototypePlan, tasks: TaskPlan | None) -> None:
                 screen.task_ids = sorted(set(screen.task_ids) | linked)
 
 
+_SCOPED_ACTION = re.compile(
+    r"""\[data-screen-id\s*=\s*(['"]?)(SCR-\d+)\1\s*\]"""
+    r"""(?:\s*>\s*|\s+)(?:button|a)?"""
+    r"""\[data-action\s*=\s*(['"]?)([\w-]+)\3\s*\]"""
+)
+_SCREEN_SELECTOR = re.compile(
+    r"""^\[data-screen-id\s*=\s*(['"]?)(SCR-\d+)\1\s*\](?=$|\s|>)"""
+)
+
+
+def scoped_actions(plan: PrototypePlan) -> dict[tuple[str, str, str], set[str]]:
+    """Bind explicit click selectors to matching actions and their identical peers."""
+    selectors = {
+        (match[2], match[4])
+        for check in plan.browser_checks
+        for step in check.steps
+        if step.action == "click"
+        and (match := _SCOPED_ACTION.fullmatch(step.selector.strip()))
+    }
+    groups = defaultdict(set)
+    scoped = set()
+    for screen in plan.screens:
+        for action in screen.interactions:
+            if not action.target_screen_id:
+                continue
+            name = "-".join(action.label.casefold().split())
+            key = (name, action.target_screen_id, action.behavior)
+            groups[key].add(screen.screen_id)
+            if (screen.screen_id, name) in selectors:
+                scoped.add(key)
+    return {key: groups[key] for key in scoped}
+
+
 def bind_shared_navigation(plan: PrototypePlan) -> None:
     """Reuse an explicit shared section link between sibling screens only."""
     screens = {screen.screen_id: screen for screen in plan.screens}
@@ -142,6 +175,13 @@ def bind_shared_navigation(plan: PrototypePlan) -> None:
         if any("password" in field.name.casefold() for field in screen.fields)
     )
     actions = [a for screen in plan.screens for a in screen.interactions]
+    # A control required inside a screen cannot live exclusively in a global nav.
+    # Keep the exact approved selector and apply the same placement to its peers.
+    local = scoped_actions(plan)
+    for action in actions:
+        name = "-".join(action.label.casefold().split())
+        if (name, action.target_screen_id, action.behavior) in local:
+            action.shared_navigation = False
     links = {}
     for journey in plan.journeys:
         path = journey.screen_ids
@@ -241,6 +281,7 @@ def _browser_check_issues(plan: PrototypePlan) -> list[str]:
             + " Preserve every mandatory outcome. Shorten titles or remove redundant "
             "actions, using a separate check for independent behaviour."
         )
+    screens = {s.screen_id for s in plan.screens}
     issues = []
     for check in plan.browser_checks:
         tables = {
@@ -250,6 +291,17 @@ def _browser_check_issues(plan: PrototypePlan) -> list[str]:
             if (match := re.fullmatch(r"(.+?)(?:\s*>\s*|\s+)tr", step.selector.strip()))
         }
         for index, step in enumerate(check.steps, 1):
+            selector = step.selector.strip()
+            if (
+                (match := _SCREEN_SELECTOR.match(selector))
+                and match[2] not in screens
+                and "," not in selector
+                and not (step.action == "count" and step.value == "0")
+            ):
+                problems.append(
+                    f"{check.title}, step {index} references unknown screen "
+                    f"{match[2]}. Use the actual screen ID and keep the assertion."
+                )
             if step.action == "text" and step.selector.strip() in tables:
                 issues.append(f"{check.title}, step {index} ({step.selector})")
     if issues:
@@ -491,6 +543,10 @@ class PreviewDocument(HTMLParser):
         self.initial_screen_ids: list[str] = []
         self.scripts: list[str] = []
         self.in_script = False
+        self.decision_helper = False
+        self.dialog_controls: dict[
+            str, list[tuple[str | None, str | None, str | None]]
+        ] = defaultdict(list)
 
     def handle_data(self, data: str) -> None:
         """Collect inline script text for unsupported browser API checks."""
@@ -514,6 +570,17 @@ class PreviewDocument(HTMLParser):
         if tag == "script":
             self.in_script = True
         values = dict(attrs)
+        if tag == "script" and values.get("data-aiae-control") == "decision":
+            self.decision_helper = True
+        if (
+            tag == "button"
+            and (action := values.get("data-action"))
+            and any(name == "dialog" for name, _ in self.elements)
+            and any(name == "form" for name, _ in self.elements)
+        ):
+            self.dialog_controls[action].append(
+                (self.elements[-1][1], values.get("value"), values.get("type"))
+            )
         if tag in {"iframe", "frame", "frameset", "object", "embed", "base", "link"}:
             self.issues.append(f"Preview cannot contain {tag}.")
         if tag == "meta" and (values.get("http-equiv") or "").lower() in {
@@ -608,6 +675,85 @@ class PreviewDocument(HTMLParser):
                 self.sidebar_targets.add(value)
 
 
+class _LocalControls(PreviewDocument):
+    """Locate plain delegated buttons and screen headings in the original HTML."""
+
+    def __init__(self, html: str) -> None:
+        super().__init__()
+        self.html = html
+        self.lines = [0, *(m.end() for m in re.finditer("\n", html))]
+        self.buttons = defaultdict(list)
+        self.headings = defaultdict(list)
+        self.feed(html)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        super().handle_starttag(tag, attrs)
+        if tag != "button" or any(
+            t in {"form", "dialog", "template"} for t, _ in self.elements
+        ):
+            return
+        owner = self.elements[-1][1]
+        values = dict(attrs)
+        if (
+            not owner
+            or values.get("type") != "button"
+            or not values.get("data-action")
+            or not values.get("data-screen-target")
+            or len(attrs) != len(values)
+            or values.keys() - {"type", "class", "data-action", "data-screen-target"}
+        ):
+            return
+        line, column = self.getpos()
+        start = self.lines[line - 1] + column
+        body = self.html[start + len(self.get_starttag_text()) :]
+        if match := re.match(r"([^<>]+)</button>", body):
+            label = "-".join(match[1].casefold().split())
+            if label == values["data-action"]:
+                self.buttons[label, values["data-screen-target"]].append(
+                    (owner, self.get_starttag_text() + match[0])
+                )
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "h1" and self.elements and self.elements[-1][0] == "h1":
+            line, column = self.getpos()
+            offset = self.lines[line - 1] + column
+            if self.html.startswith("</h1>", offset):
+                self.headings[self.elements[-1][1]].append(offset + len("</h1>"))
+        super().handle_endtag(tag)
+
+
+def complete_scoped_actions(plan: PrototypePlan, html: str) -> str:
+    """Reuse a matching delegated control only for an explicitly planned sibling."""
+    groups = {
+        key: origins
+        for key, origins in scoped_actions(plan).items()
+        if len(origins) > 1
+    }
+    if not groups:
+        return html
+    doc = _LocalControls(html)
+    additions = []
+    for (name, target, _), origins in groups.items():
+        buttons = doc.buttons[name, target]
+        if (
+            len(buttons) != 1
+            or buttons[0][0] not in origins
+            or target in doc.sidebar_targets
+        ):
+            continue
+        owner, button = buttons[0]
+        for origin in sorted(origins - {owner}):
+            if (
+                target in doc.screen_targets.get(origin, ())
+                or len(doc.headings[origin]) != 1
+            ):
+                continue
+            additions.append((doc.headings[origin][0], button))
+    for offset, button in sorted(additions, reverse=True):
+        html = html[:offset] + button + html[offset:]
+    return html
+
+
 def _inspect_document(html: str) -> PreviewDocument:
     """Collect markup checks without running any generated JavaScript."""
     if len(html.encode()) > 500_000:
@@ -666,6 +812,48 @@ def _inspect_document(html: str) -> PreviewDocument:
     return parser
 
 
+def _dialog_issues(parser: PreviewDocument, plan: PrototypePlan) -> list[str]:
+    """Check literal buttons used by the host's native decision helper."""
+    if not parser.decision_helper or any(
+        ".close(" in script and "window.previewDecision =" not in script
+        for script in parser.scripts
+    ):
+        return []
+    issues = []
+    for check in plan.browser_checks:
+        for step in check.steps:
+            selector = step.selector.strip()
+            screen = _SCREEN_SELECTOR.match(selector)
+            if screen:
+                selector = selector[screen.end() :].strip()
+            match = re.fullmatch(
+                r"""(?:dialog\s+)?(?:button)?\[data-action\s*=\s*(['"]?)([\w-]+)\1\s*\]""",
+                selector,
+            )
+            if step.action != "click" or not match:
+                continue
+            controls = parser.dialog_controls.get(match[2], [])
+            if len(controls) != 1:
+                continue
+            owner, value, kind = controls[0]
+            if screen and owner != screen[2]:
+                issues.append(
+                    f"{check.title}: {step.selector} names a dialog button outside "
+                    f"{screen[2]}. Preserve the selector and its owning screen."
+                )
+                continue
+            if (
+                value not in {"cancel", "accept"}
+                or (kind or "submit").lower() != "submit"
+            ):
+                issues.append(
+                    f"{check.title}: {step.selector} must submit the dialog form "
+                    'with value="cancel" or value="accept" for previewDecision. '
+                    "Preserve the selector and intended action."
+                )
+    return issues
+
+
 def validate_navigation(
     application: PrototypeApplication,
     plan: PrototypePlan,
@@ -674,6 +862,7 @@ def validate_navigation(
 ) -> tuple[list[tuple[str, str]], bool]:
     """Recognize demo login from validated entry markup."""
     parser = _inspect_document(application.html)
+    parser.issues.extend(_dialog_issues(parser, plan))
     # A shared click router can swallow the native submit before validation runs.
     if parser.has_submit_navigation and any(
         re.search(

@@ -468,18 +468,24 @@ def verify_business_check(
     report: Callable[[int], None] | None = None,
 ) -> None:
     """Use native controls and check visible results without calling app internals."""
+    submitted: set[str] = set()
+    record: Locator | None = None
+    record_list = ""
     for index, step in enumerate(check["steps"], 1):
         if report:
             report(index)
         selector = step["selector"]
         locator = frame.locator(f"css={selector}").filter(visible=True)
         value = step.get("value")
+        if step["action"] != "item_text" or selector != record_list:
+            record = None
         try:
             match step["action"]:
                 case "click":
                     click_business_target(locator)
                 case "fill":
                     locator.fill(value)
+                    submitted.add(value)
                 case "select":
                     select_option(locator, value)
                 case "check":
@@ -490,12 +496,27 @@ def verify_business_check(
                     expect(locator).to_be_visible(timeout=2500)
                     frame.page.clock.fast_forward(int(value) * 1000)
                 case "item_text":
-                    # A record can include author, timestamp and action labels.
-                    # Require the exact expected text on one visible descendant.
+                    # A submitted title identifies the new row. Subsequent fields
+                    # must belong to that row even when other rows share a status.
+                    if record is not None:
+                        locator = record
                     match_item = locator.get_by_text(value, exact=True).filter(
                         visible=True
                     )
                     expect(match_item).to_have_count(1, timeout=2500)
+                    if record is None and value in submitted:
+                        rows = (
+                            "li,tr,article,[role=row],[role=listitem],[data-record-id]"
+                        )
+                        candidates = locator.locator(rows)
+                        anchor = frame.get_by_text(value, exact=True).filter(
+                            visible=True
+                        )
+                        row = candidates.filter(has=anchor)
+                        if row.count() == 1:
+                            record = row
+                            record_list = selector
+                    submitted.clear()
                 case "text":
                     if (
                         locator.count() == 1
@@ -551,6 +572,16 @@ def verify_business_check(
                 else:
                     observed = locator.inner_text()[:100]
                     detail = f"Expected exact text {value!r}. Observed {observed!r}."
+                    steps = check["steps"]
+                    if (
+                        1 < index <= len(steps) - 2
+                        and steps[index - 2]["action"] == "click"
+                        and steps[index - 2] == steps[index]
+                        and steps[index + 1]["action"] == "text"
+                        and steps[index + 1]["selector"] == selector
+                        and steps[index + 1]["value"] == observed
+                    ):
+                        detail += " Check the starting state for this repeated action."
                     # A guard may explain an unchanged field in a separate banner.
                     # Never use page-provided messages as assertion evidence.
                     try:
@@ -733,15 +764,18 @@ def demo_account(frame: Frame, entry: str, actor: str) -> None:
             )
     if expected and len(visible) > 1:
 
-        def score(button: Locator) -> tuple[int, bool]:
-            """Rank role overlap and break ties with an exact account match."""
-            role = _role_words(
-                button.get_attribute("data-demo-role") or button.inner_text()
-            )
+        def score(button: Locator) -> tuple[int, bool, bool]:
+            """Prefer an explicit role over equally matching button text."""
+            declared = button.get_attribute("data-demo-role")
+            role = _role_words(declared or button.inner_text())
             # A role may also have restricted variants. Only an exact account
             # name can break a tie between matching roles.
             account = _role_words(button.get_attribute("data-demo-account") or "")
-            return len(expected & role), account == expected
+            return (
+                len(expected & role),
+                bool(declared) and role == expected,
+                account == expected,
+            )
 
         ranked = sorted(
             ((score(b), b) for b in visible), key=lambda row: row[0], reverse=True
@@ -749,8 +783,10 @@ def demo_account(frame: Frame, entry: str, actor: str) -> None:
         best, button = ranked[0]
         if not best[0] or best == ranked[1][0]:
             raise TransitionSetupError(
-                "No unique demo account matches the planned role. Give one matching "
-                "button a data-demo-account value equal to the journey actor."
+                "No unique demo account matches the planned role. Mark the intended "
+                "button with data-demo-role equal to the journey actor. For multiple "
+                "buttons with the same role, use the actor name as exactly one "
+                "data-demo-account value and update its matching selectors."
             )
         button.click()
         return

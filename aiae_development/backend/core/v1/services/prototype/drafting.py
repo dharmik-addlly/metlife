@@ -51,6 +51,7 @@ from core.v1.services.prototype.check_repair import (
     check_revision_request,
     plan_check_targets,
 )
+from core.v1.services.prototype.controls import refresh_decision_control
 from core.v1.services.prototype.draft_cache import _simple_screen_plan, reviewed_draft
 from core.v1.services.prototype.revision_scope import (
     affected_screens,
@@ -68,6 +69,7 @@ from core.v1.services.prototype.validation import (
     bind_criterion_tasks,
     bind_screen_coverage,
     bind_shared_navigation,
+    complete_scoped_actions,
     criterion_catalog,
     invalid,
     validate_navigation,
@@ -144,6 +146,7 @@ async def draft_prototype(
     *,
     storage: ArtifactStorage | None = None,
     source_documents: tuple[AISource, ...] = (),
+    on_inventory: Callable[[PrototypePlan], None] | None = None,
 ) -> AIResult:
     """Return a reviewed prototype bound to the exact approved input identities."""
     sources = (
@@ -407,6 +410,8 @@ async def draft_prototype(
             covered_requirements=requirement_ids,
         )
         assert isinstance(plan, PrototypePlan)
+        if on_inventory and plan.screens and plan.journeys:
+            on_inventory(plan.model_copy(deep=True))
         planned_entry = _planned_entry(plan)
         browser_image = None
         if plan.browser_checks or planned_entry:
@@ -458,6 +463,10 @@ async def draft_prototype(
             """Validate generated markup against the approved prototype plan."""
             nonlocal browser_evidence, browser_image, warned_assignment
             browser_evidence = ()
+            if previous_plan is None and not evidence.review_messages:
+                value.html = complete_scoped_actions(
+                    plan, refresh_decision_control(value.html)
+                )
             transitions, demo_login = validate_navigation(
                 value, plan, defer_rendered_navigation=True
             )

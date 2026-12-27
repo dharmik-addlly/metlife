@@ -121,6 +121,13 @@ class ArchitectureDesign(StructuredOutput):
     unresolved_inputs: list[str]
 
 
+class ArchitectureReferenceIssues(StructuredOutput):
+    """Stable repair coordinates for invalid edges and requirement coverage."""
+
+    edges: dict[str, list[Annotated[int, Field(ge=0, strict=True)]]]
+    requirements: list[str]
+
+
 class ArchitectureViewPatch(StructuredOutput):
     """Change only listed components and connections in one existing view."""
 

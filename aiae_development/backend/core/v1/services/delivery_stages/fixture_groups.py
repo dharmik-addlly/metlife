@@ -16,6 +16,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
+    AISource,
     request_digest,
 )
 from core.v1.services.agents.runtime.draft_groups import (
@@ -24,7 +25,11 @@ from core.v1.services.agents.runtime.draft_groups import (
     save_draft,
 )
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
-from core.v1.services.agents.runtime.schemas import StructuredOutput
+from core.v1.services.agents.runtime.schemas import (
+    StructuredOutput,
+    TestCaseBaselineOutput,
+)
+from core.v1.services.data_design.evidence import packed_evidence
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.fixture_repair import (
     FixtureCatalogDraft,
@@ -43,8 +48,14 @@ from core.v1.services.delivery_stages.fixture_review import (
     _balanced_groups,
 )
 from core.v1.services.delivery_stages.schemas import CaseFixture, SyntheticDataset
+from core.v1.services.requirements.baseline_contract import (
+    compact_scenario_rows,
+    saved_cases,
+)
 from core.v1.services.requirements.case_baseline import case_sections
+from core.v1.services.requirements.rendering import RequirementsRenderer
 from core.v1.storage.artifact_storage import ArtifactStorage
+from utils.v1.errors import ProviderUnavailableError
 
 
 class FixtureSetups(StructuredOutput):
@@ -171,6 +182,35 @@ async def draft_catalog_groups(
     )
 
 
+def _setup_evidence(source: AISource) -> AISource:
+    """Pack canonical executable cases only after selecting each writer's scope."""
+    if source.category != "test_case_baseline" or not isinstance(source.content, str):
+        return compact_scenario_rows(source, keep_headings=True)
+    cases = list(saved_cases(source.content).values())
+    if len(cases) < 2 or any(case.business_uat for case in cases):
+        return source
+    try:
+        rendered = RequirementsRenderer.test_cases(
+            TestCaseBaselineOutput(cases=cases),
+            {key for case in cases for key in case.requirement_ids},
+            {key for case in cases for key in case.scenario_ids},
+        )
+    except ValueError, ProviderUnavailableError:
+        return source
+    # The selected baseline can omit its document title. Preserve every
+    # other character, including any nonstandard controls or annotations.
+    text = rendered.markdown
+    if source.content.rstrip("\n") not in (
+        text,
+        text.removeprefix("# Acceptance Test Case Baseline\n\n"),
+    ):
+        return source
+    compact = packed_evidence([case.model_dump(mode="json") for case in cases])
+    if len(compact.encode()) >= len(source.content.encode()):
+        return source
+    return replace(source, content=compact, media_type="application/json")
+
+
 async def draft_case_setups(
     provider: AIProvider,
     request: AIRequest,
@@ -235,7 +275,7 @@ async def draft_case_setups(
             replace(
                 request,
                 sources=tuple(
-                    s
+                    _setup_evidence(s)
                     for s in sources
                     if s.category
                     in {

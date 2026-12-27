@@ -1200,9 +1200,13 @@ async def review_flow(
         update={"scenario_paths": [], "non_flow_scenarios": []}
     )
     split_checks = len(cases) > 32 and len(required_coverage_ids - cases) > 1
+    # A long graph can have few scenarios. Pack the same evidence without
+    # changing the number or scope of independent reviews.
+    pack_tables = split_checks or len(graph.steps) > _BATCH_SIZE
     dimensions_by_name = {}
-    if split_checks:
+    if pack_tables:
         consistency_sources = tuple(map(compact_review_mapping, consistency_sources))
+    if split_checks:
         consistency_focus = render_prompt(
             "data_design/generation_messages", "flow_links_review"
         )
@@ -1420,7 +1424,7 @@ async def review_flow(
             replace(request, sources=(source, *permissions)),
             excerpt,
             keys,
-            _scenario_fields(excerpt, tables=split_checks),
+            _scenario_fields(excerpt, tables=pack_tables),
             review_instruction=instructions + shared_route_focus(excerpt),
             **guidance,
         )
@@ -1458,7 +1462,7 @@ async def review_flow(
             replace(
                 flow_fields(consistency_graph, for_prompt=False),
                 prompt_content=indexed_flow_prompt(
-                    consistency_graph, tables=split_checks
+                    consistency_graph, tables=pack_tables
                 ),
             ),
             focus=consistency_focus,

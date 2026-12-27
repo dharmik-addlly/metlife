@@ -43,7 +43,10 @@ from core.v1.services.agents.runtime.structured_response import (
     StructuredResponseError,
     schema_error,
 )
-from core.v1.services.data_design.evidence import flow_prompt_sources
+from core.v1.services.data_design.evidence import (
+    compact_review_mapping,
+    flow_prompt_sources,
+)
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.architecture_review import (
     apply_architecture_revision,
@@ -127,6 +130,7 @@ from core.v1.services.prototype.patch_review import (
     ApplicationRejection,
     _prototype_patch_scope,
     application_fixes,
+    browser_repair_context,
     combine_patch_findings,
     omitted_screen_fixes,
     patch_review_options,
@@ -143,7 +147,10 @@ from core.v1.services.prototype.screen_review import (
     review_screens,
     review_source,
 )
-from core.v1.services.requirements.baseline_contract import executable_cases
+from core.v1.services.requirements.baseline_contract import (
+    compact_scenario_rows,
+    executable_cases,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import ConflictError, ProviderUnavailableError
@@ -244,10 +251,19 @@ def _first_prototype_request(request: AIRequest) -> AIRequest:
     )
     # Keep executable steps, outcomes and decisions. The presentation-only
     # walkthrough stays available to the independent reviewer.
+    sources = []
+    for source in request.sources:
+        if source.category == "requirement_baseline":
+            source = compact_scenario_rows(source, keep_headings=True)
+        elif source.category == "data_mapping_feasibility":
+            source = compact_review_mapping(source)
+        else:
+            source = executable_cases(source)
+        sources.append(source)
     return replace(
         request,
         messages=(*request.messages, AIMessage(role="user", text=hint)),
-        sources=tuple(executable_cases(source) for source in request.sources),
+        sources=tuple(sources),
     )
 
 
@@ -497,6 +513,17 @@ def _related_browser_failure(notes: list[str]) -> str | None:
     return None
 
 
+def _business_failure_steps(detail: str) -> set[tuple[str, str]]:
+    """Identify repeated check steps even when the observed value changes."""
+    return set(
+        re.findall(
+            r"^Business interaction failed\. Check (\d+): [^\n]*?, step (\d+) \(",
+            detail,
+            re.M,
+        )
+    )
+
+
 def _application_repair(
     request: AIRequest,
     candidate: PrototypeApplication,
@@ -554,6 +581,39 @@ def _application_repair(
         )
         if plans:
             repair_input = replace(request, sources=plans)
+            if browser_finding and all(
+                line.startswith("Business interaction failed. Check ")
+                for line in browser_finding.splitlines()
+            ):
+                repair_input = replace(
+                    repair_input,
+                    system_instruction=render_prompt(
+                        "interactive_prototype/draft_cache_messages", "browser_repair"
+                    ),
+                    prompt_version=request.prompt_version + "-business-check-v1",
+                )
+                steps = _business_failure_steps(browser_finding)
+                if steps and any(
+                    steps & _business_failure_steps(note) for note in notes[:-1]
+                ):
+                    repair_input = replace(
+                        repair_input,
+                        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+                        messages=(
+                            *request.messages,
+                            AIMessage(
+                                role="user",
+                                text=render_prompt(
+                                    "interactive_prototype/draft_cache_messages",
+                                    "repeated_browser_failure",
+                                ),
+                            ),
+                        ),
+                    )
+                elif len(notes) == 1 and notes[-1] == browser_finding:
+                    repair_input, excerpt = browser_repair_context(
+                        repair_input, candidate.html, steps
+                    )
             # Correct the observed regression first. The prior semantic
             # findings stay in feedback_history for independent review.
             related = _related_browser_failure(notes)
@@ -2227,6 +2287,12 @@ async def reviewed_draft(
                     feedback_history = (
                         [refresh_feedback] if refresh_feedback is not None else []
                     )
+                elif browser_finding and _business_failure_steps(detail):
+                    # Keep one previous occurrence across saved repair attempts.
+                    # The request builder needs it to switch strategies.
+                    matches = [note for note in feedback_history if note == detail]
+                    if len(matches) > 1:
+                        feedback_history.remove(detail)
                 else:
                     feedback_history = [
                         note for note in feedback_history if note != detail

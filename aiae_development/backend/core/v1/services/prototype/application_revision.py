@@ -109,6 +109,7 @@ class PrototypePlanRevision(PrototypeModel):
     remove_screen_ids: list[str] = Field(default_factory=list)
     journeys: list[PrototypeJourney] | None = None
     update_checks: BrowserChecks = Field(default_factory=list)
+    add_checks: BrowserChecks = Field(default_factory=list)
     browser_checks: BrowserChecks | None = None
     coverage: list[PrototypeCoverage] | None = Field(default=None, min_length=1)
     criterion_coverage: list[PrototypeCriterion] | None = None
@@ -264,22 +265,27 @@ def apply_plan_revision(
             "update_behaviors",
             "routes",
             "update_checks",
+            "add_checks",
         },
     )
-    if patch.update_checks:
+    if patch.update_checks or patch.add_checks:
         updates = {check.title: check for check in patch.update_checks}
         titles = Counter(check.title for check in plan.browser_checks)
+        additions = {check.title.strip().casefold() for check in patch.add_checks}
         if (
             patch.browser_checks is not None
             or len(updates) != len(patch.update_checks)
             or any(titles[title] != 1 for title in updates)
+            or len(additions) != len(patch.add_checks)
+            or additions.intersection(title.strip().casefold() for title in titles)
         ):
             raise InvalidApplicationRevisionError(
-                "Use update_checks alone with one edit per unique existing title."
+                "Use update_checks for unique existing titles and add_checks for new "
+                "titles. Omit browser_checks for these edits."
             )
         changes["browser_checks"] = [
             updates.get(check.title, check) for check in plan.browser_checks
-        ]
+        ] + patch.add_checks
     return PrototypePlan.model_validate(
         {
             **plan.model_dump(),

@@ -32,7 +32,13 @@ from core.v1.services.agents.prompts.loader import (
     artifact_review_prompt,
 )
 from core.v1.services.agents.runtime.concurrency import run_independent
-from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AISource,
+    request_digest,
+)
 from core.v1.services.agents.runtime.evidence_scope import compact_context_citations
 from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
@@ -85,6 +91,7 @@ from core.v1.services.build.verification_integrity import (
 )
 from core.v1.services.data_design.evidence import compact_flow_sources, pack_rows
 from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.prototype.schemas import PrototypePlan
 from core.v1.services.requirements.baseline_contract import (
     compact_scenario_rows,
     executable_cases,
@@ -217,6 +224,7 @@ def _verification_policy() -> str:
         "task_scope.py",
         "prompt_context.py",
         "verification_integrity.py",
+        "client_preflight.py",
         "native_contract.py",
         "../agents/runtime/quality_review.py",
         "../agents/runtime/quality_review_models.py",
@@ -314,6 +322,45 @@ def verification_draft_context(request: AIRequest) -> AIRequest:
     """Pack shared QA evidence once, keeping original inputs for policy checks."""
     request = verification_context(request)
     return pack_build_sources(request)
+
+
+def _compact_qa_preview(source: AISource) -> AISource:
+    """Share repeated browser-step and screen field names in QA prompts only."""
+    if source.category != "html_prototype" or not isinstance(source.content, str):
+        return source
+    try:
+        document = json.loads(source.content)
+        plan = PrototypePlan.model_validate(document["plan"])
+    except KeyError, TypeError, ValueError, RecursionError:
+        return source
+    # Preserve legacy plans and any fields normalized on read. Only pack a
+    # canonical projection with all original values and no extra keys.
+    original = plan.model_dump(mode="json", exclude={"criterion_coverage"})
+    if document != {"plan": original}:
+        return source
+    compact = json.dumps(
+        {
+            "format": "Read each row in the order of the listed columns.",
+            "plan": pack_rows(original),
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return (
+        replace(source, content=compact)
+        if len(compact.encode()) < len(source.content.encode())
+        else source
+    )
+
+
+def _compact_qa_rows(request: AIRequest) -> AIRequest:
+    """Keep scenario headings and all five fields after case ownership is resolved."""
+    return replace(
+        request,
+        sources=tuple(
+            compact_scenario_rows(s, keep_headings=True) for s in request.sources
+        ),
+    )
 
 
 def _contract_group_context(
@@ -611,22 +658,10 @@ def _apply_partition_edits(
     return rejected.model_copy(update={"files": files})
 
 
-async def _draft_verification(
-    provider: AIProvider,
-    request: AIRequest,
-    cases: set[str],
-    requirements: set[str],
-    profile: BuildRuntimeProfile | None,
-    checkpoint: Path | None = None,
-    *,
-    priority_cases: frozenset[str] = frozenset(),
-    on_priority_ready: Callable[[VerificationSuite], None] | None = None,
-    on_repair: Callable[[], None] | None = None,
-) -> VerificationSuite:
-    """Use optional operator-enabled batching for recursive native test runners."""
-    # The full implementation plan is intentionally excluded from QA prompts.
-    # Retain the small part that defines which features exist when a case runs.
-    assignments = _case_features(request, profile)
+def _qa_request(
+    request: AIRequest, profile: BuildRuntimeProfile | None
+) -> tuple[AIRequest, list[str]]:
+    """Apply the same runtime and browser guidance during planning and build."""
     request = verification_draft_context(request)
     guidance = []
     if profile and profile.acceptance_server:
@@ -646,6 +681,7 @@ async def _draft_verification(
                 "approved_browser_verification",
             )
         )
+    request = replace(request, sources=tuple(map(_compact_qa_preview, request.sources)))
     if guidance:
         request = replace(
             request,
@@ -656,33 +692,17 @@ async def _draft_verification(
                 )
             ),
         )
-    size = profile.verification_batch_size if profile else 0
-    if not size or len(cases) <= size:
+    return request, guidance
 
-        def check_candidate(suite: VerificationSuite) -> None:
-            """Verify the candidate fixtures and their coverage before review."""
-            _validate_draft_fixtures(suite, request, profile)
-            validate_suite(suite, cases, requirements, profile)
 
-        return await generate_checked(
-            provider,
-            request,
-            check_candidate,
-            repair_checkpoint=checkpoint.with_suffix(".repair.json")
-            if checkpoint
-            else None,
-            regenerate_on_repeat=True,
-            review=lambda suite, current: check_verification(
-                provider,
-                current,
-                suite,
-                cases,
-                requirements,
-                profile,
-                review_checkpoint=checkpoint,
-            ),
-        )
-    contract_path = checkpoint.with_suffix(".contract.json") if checkpoint else None
+async def _draft_contract(
+    provider: AIProvider,
+    request: AIRequest,
+    cases: set[str],
+    profile: BuildRuntimeProfile | None,
+    contract_path: Path | None,
+) -> VerificationContract:
+    """Reuse a reviewed contract after repeating structural checks."""
     capabilities = set(profile.platform_verification_capabilities) if profile else set()
     contract_schema = VerificationContract
     if capabilities:
@@ -871,6 +891,73 @@ async def _draft_verification(
         )
         if contract_path:
             save_snapshot(contract_path, contract)
+    return contract
+
+
+async def _draft_verification(
+    provider: AIProvider,
+    request: AIRequest,
+    cases: set[str],
+    requirements: set[str],
+    profile: BuildRuntimeProfile | None,
+    checkpoint: Path | None = None,
+    *,
+    prepared: Path | None = None,
+    priority_cases: frozenset[str] = frozenset(),
+    on_priority_ready: Callable[[VerificationSuite], None] | None = None,
+    on_repair: Callable[[], None] | None = None,
+) -> VerificationSuite:
+    """Use optional operator-enabled batching for recursive native test runners."""
+    # The full implementation plan is intentionally excluded from QA prompts.
+    # Retain the small part that defines which features exist when a case runs.
+    assignments = _case_features(request, profile)
+    request, guidance = _qa_request(request, profile)
+    size = profile.verification_batch_size if profile else 0
+    if not size or len(cases) <= size:
+
+        def check_candidate(suite: VerificationSuite) -> None:
+            """Verify the candidate fixtures and their coverage before review."""
+            _validate_draft_fixtures(suite, request, profile)
+            validate_suite(suite, cases, requirements, profile)
+
+        return await generate_checked(
+            provider,
+            request,
+            check_candidate,
+            repair_checkpoint=checkpoint.with_suffix(".repair.json")
+            if checkpoint
+            else None,
+            regenerate_on_repeat=True,
+            review=lambda suite, current: check_verification(
+                provider,
+                current,
+                suite,
+                cases,
+                requirements,
+                profile,
+                review_checkpoint=checkpoint,
+            ),
+        )
+    contract_path = checkpoint.with_suffix(".contract.json") if checkpoint else None
+    if (
+        prepared
+        and contract_path
+        and not contract_path.exists()
+        and not contract_path.with_suffix(".repair.json").exists()
+        and (prepared.exists() or prepared.with_suffix(".repair.json").exists())
+    ):
+        # Resume the independent review if planning finished mid-call. Only a
+        # fully reviewed contract may be copied into the build-specific cache.
+        contract = await _draft_contract(provider, request, cases, profile, prepared)
+        save_snapshot(contract_path, contract)
+    else:
+        contract = await _draft_contract(
+            provider, request, cases, profile, contract_path
+        )
+    suite_instruction = render_prompt(
+        "build/runtime_selection_messages",
+        "specify_executable_checks_for_every_original_test",
+    )
     shared_contract = "\n\n".join(
         [
             contract.contract,
@@ -931,7 +1018,7 @@ async def _draft_verification(
             ),
         )
         current = replace(
-            verification_partition(request, selected),
+            _compact_qa_rows(verification_partition(request, selected)),
             system_instruction=render_prompt(
                 "build/verification_generation_messages",
                 "protected_file_paths_are_relative_to_the",
@@ -1237,6 +1324,39 @@ def read_reviewed_suite(
         return None
 
 
+def _prepared_contract_path(
+    request: AIRequest,
+    profile: BuildRuntimeProfile,
+    root: Path,
+    image_id: str,
+    cases: set[str],
+) -> Path:
+    """Only the executable partitions depend on approved task assignments."""
+    scoped = replace(
+        request,
+        sources=tuple(
+            s for s in request.sources if s.category != "implementation_plan"
+        ),
+    )
+    identity = verification_checkpoint(scoped, profile, root, image_id)
+    digest = request_digest(scoped, None, policy=identity.name, cases=sorted(cases))
+    return root / f"prepared-contract-{digest}.json"
+
+
+async def prepare_verification_contract(
+    provider: AIProvider,
+    request: AIRequest,
+    cases: set[str],
+    profile: BuildRuntimeProfile,
+    root: Path,
+    image_id: str,
+) -> None:
+    """Publish only the reviewed contract, isolating all partial work from Build."""
+    path = _prepared_contract_path(request, profile, root, image_id, cases)
+    current, _ = _qa_request(request, profile)
+    await _draft_contract(provider, current, cases, profile, path)
+
+
 async def draft_verification(
     provider: AIProvider,
     request: AIRequest,
@@ -1262,6 +1382,13 @@ async def draft_verification(
             requirements,
             profile,
             path,
+            prepared=_prepared_contract_path(
+                request, profile, path.parent, image_id, cases
+            )
+            if cache_root
+            and profile
+            and 0 < profile.verification_batch_size < len(cases)
+            else None,
             priority_cases=priority_cases,
             on_priority_ready=on_priority_ready,
             on_repair=on_repair,

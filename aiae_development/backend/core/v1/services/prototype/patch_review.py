@@ -27,6 +27,7 @@ from core.v1.services.planning.validation import requirement_sections
 from core.v1.services.prototype.application_revision import PrototypeApplicationRevision
 from core.v1.services.prototype.revision_scope import _ScreenMarkup
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
+from core.v1.services.prototype.validation import _SCREEN_SELECTOR
 from core.v1.services.requirements.baseline_contract import executable_cases
 
 
@@ -245,6 +246,71 @@ def _one_source(request: AIRequest, category: str) -> str | None:
     """Select the single source matching the required category."""
     sources = [s.content for s in request.sources if s.category == category]
     return sources[0] if len(sources) == 1 and isinstance(sources[0], str) else None
+
+
+def browser_repair_context(
+    request: AIRequest, html: str, failed: set[tuple[str, str]]
+) -> tuple[AIRequest, str | None]:
+    """Project browser-only failures onto exact check paths and their screen markup."""
+    inventory = _one_source(request, "prototype_screen_plan")
+    if not inventory or not failed or request.messages:
+        return request, None
+    try:
+        plan = PrototypePlan.model_validate_json(inventory)
+        markup = _ScreenMarkup(html)
+    except ValueError, AssertionError:
+        return request, None
+    if (
+        plan.open_decisions
+        or any(s.open_decisions for s in plan.screens)
+        or markup.screens.keys() != {s.screen_id for s in plan.screens}
+    ):
+        return request, None
+    checks = plan.browser_checks
+    selected = set()
+    for check, step in failed:
+        index = int(check) - 1
+        if not 0 <= index < len(checks) or not 0 < int(step) <= len(
+            checks[index].steps
+        ):
+            return request, None
+        selected.add(index)
+    # Repeated controls may belong to several tests. Keep all of their checks
+    # and the entire shared script, even when their screen markup is omitted.
+    targets = {checks[int(c) - 1].steps[int(s) - 1].selector for c, s in failed}
+    selected.update(
+        index
+        for index, item in enumerate(checks)
+        if any(step.selector in targets for step in item.steps)
+    )
+    keep = {
+        match[2]
+        for index in selected
+        for step in checks[index].steps
+        if (match := _SCREEN_SELECTOR.match(step.selector.strip()))
+    }
+    if not keep:
+        return request, None
+    excerpt = screen_excerpt(markup, keep)
+    if not excerpt:
+        return request, None
+    data = plan.model_dump(mode="json", exclude_defaults=True)
+    data["browser_checks"] = [
+        {"check_number": index + 1, **data["browser_checks"][index]}
+        for index in sorted(selected)
+    ]
+    compact = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    if len(compact) >= len(inventory):
+        return request, excerpt
+    return replace(
+        request,
+        sources=tuple(
+            replace(source, content=compact)
+            if source.category == "prototype_screen_plan"
+            else source
+            for source in request.sources
+        ),
+    ), excerpt
 
 
 def repair_markup(original: AIRequest, scoped: AIRequest, html: str) -> str | None:

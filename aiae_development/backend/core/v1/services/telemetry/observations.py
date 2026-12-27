@@ -34,7 +34,11 @@ from core.v1.services.agents.runtime.contracts import (
     request_digest,
     request_metrics,
 )
-from core.v1.services.agents.runtime.model_work import ModelWork, preparation_scope
+from core.v1.services.agents.runtime.model_work import (
+    ModelWork,
+    pending_preparations,
+    preparation_scope,
+)
 from core.v1.services.agents.runtime.quality_review_models import (
     ArchitectureSubjectReview,
     ArtifactQualityReview,
@@ -514,6 +518,11 @@ class ObservedProvider:
             if request.recovery_task
             else preparation_scope.get() or stage
         )
+        pending = pending_preparations.get()
+        preparation = preparation_scope.get()
+        if pending and preparation in pending.tasks:
+            # Only finish work already admitted by the live step.
+            raise asyncio.CancelledError
         stage = canonical_stage(stage)
         digest = request_digest(request, self.provider)
         repeated = (scope, digest) in self.journal.seen_requests
@@ -629,6 +638,8 @@ class ObservedProvider:
                 "message": "Model request started",
                 "observation": dict(row),
             }
+            if pending and preparation in pending.tasks:
+                raise asyncio.CancelledError
             if active and active.publish:
                 await active.publish(start_event)
             else:
@@ -716,16 +727,18 @@ class ObservedProvider:
                 row["token_warning"] = (
                     self.journal.tokens + self.journal.unconfirmed_tokens
                 ) >= 0.8 * ceiling
-            writer(
-                {
-                    "kind": "workflow_observation",
-                    "stage": stage,
-                    "step": row["step"],
-                    "status": row["status"],
-                    "message": "Model request measured",
-                    "observation": row,
-                }
-            )
+            event = {
+                "kind": "workflow_observation",
+                "stage": stage,
+                "step": row["step"],
+                "status": row["status"],
+                "message": "Model request measured",
+                "observation": row,
+            }
+            if pending and preparation in pending.tasks:
+                pending.events.append(event)
+            else:
+                writer(event)
 
     async def aclose(self) -> None:
         """The request-scoped provider factory remains responsible for closing."""

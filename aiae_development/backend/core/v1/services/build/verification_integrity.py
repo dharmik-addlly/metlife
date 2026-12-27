@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from pathlib import PurePosixPath
 
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.build.client_preflight import client_issues
 from core.v1.services.build.schemas import ProjectFile, VerificationSuite
 from core.v1.services.requirements.case_baseline import (
     case_requirement_links as case_requirement_links,
@@ -632,6 +633,8 @@ def validate_fixture_literals(files: list[ProjectFile]) -> None:
         if not file.path.endswith(".py"):
             continue
         tree = ast.parse(file.content, filename=file.path)
+        if issues := client_issues(file):
+            raise ValueError("\n".join(issues))
         if "assert_http_setup" in file.content and (
             step := next(_unbound_setup_reads(tree), None)
         ):

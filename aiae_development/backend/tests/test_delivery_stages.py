@@ -1018,6 +1018,49 @@ class DeliveryStageTests(unittest.TestCase):
 
 
 class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_review_accepts_runtime_registration_without_seed_password(self):
+        from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+
+        self.source = replace(
+            self.source,
+            content=(
+                "## TC-006 · Sign in\n- **Preconditions:**\n"
+                "- A registered account exists for user@example.test "
+                "with a known valid password.\n"
+                "- **Steps:**\n1. Sign in with the registered email and password.\n"
+            ),
+        )
+        self.ids = ["TC-006"]
+        self.data.scenario_coverage = [
+            CaseFixture(
+                test_id="TC-006",
+                seed_mode="isolated",
+                rows=[],
+                execution_input=(
+                    "Register user@example.test with a fresh disposable password "
+                    "before sign-in."
+                ),
+            )
+        ]
+        self.request = replace(
+            self.request,
+            sources=(self.source,),
+            system_instruction=load_agent_prompt(
+                AgentPromptName.SYNTHETIC_DATA_REVIEWER
+            ),
+        )
+        await self.run_review()
+        sent = self.provider.generate.await_args.args[0]
+        self.assertIn(
+            "runtime registration", " ".join(sent.system_instruction.lower().split())
+        )
+        self.assertIn("explicitly required in the seed", sent.system_instruction)
+        self.assertNotIn(
+            "A prerequisite about an existing record needs proof from the stored data.",
+            "\n".join(m.text for m in sent.messages),
+        )
+        self.assertIn("execution_input", "\n".join(m.text for m in sent.messages))
+
     def test_setup_payload_keeps_exact_case_fields_and_unknown_text(self):
         from core.v1.services.agents.runtime.schemas import TestCaseBaselineOutput
         from core.v1.services.delivery_stages.fixture_groups import _setup_evidence

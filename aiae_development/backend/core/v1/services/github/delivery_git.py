@@ -166,16 +166,30 @@ async def publish_snapshot(
                 + ", ".join(sorted(untested))
             )
         await git("read-tree", "--empty" if replace_base else base)
-        for file in project.files:
-            blob = await git("hash-object", "-w", "--stdin", data=file.content.encode())
+        # Use private numbered inputs so project paths never become filesystem
+        # destinations or command arguments. Git hashes the exact bytes in order.
+        blobs = root / "blobs"
+        blobs.mkdir()
+        names = []
+        for index, file in enumerate(project.files):
+            (blobs / str(index)).write_bytes(file.content.encode())
+            names.append(f"../blobs/{index}\n")
+        hashes = (
             await git(
-                "update-index",
-                "--add",
-                "--cacheinfo",
-                "100755" if file.executable else "100644",
-                blob,
-                file.path,
+                "hash-object",
+                "-w",
+                "--no-filters",
+                "--stdin-paths",
+                data="".join(names).encode(),
             )
+        ).splitlines()
+        if len(hashes) != len(project.files):
+            raise ConflictError("Git did not return a blob for every tested file.")
+        entries = bytearray()
+        for file, blob in zip(project.files, hashes, strict=True):
+            mode = "100755" if file.executable else "100644"
+            entries.extend(f"{mode} {blob}\t{file.path}\0".encode())
+        await git("update-index", "--add", "-z", "--index-info", data=bytes(entries))
         tree = await git("write-tree")
         message = commit_text or "AIAE source " + source_hash + "\n"
         if branch in heads:

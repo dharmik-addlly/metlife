@@ -3,6 +3,7 @@
 Only explicit slots may select the fixed control scripts shipped with AIAE.
 """
 
+import hashlib
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -25,6 +26,23 @@ def label_support(html: str) -> str:
     ):
         return ""
     return f'<script data-aiae-control="labels">{_script("labels")}</script>'
+
+
+def refresh_decision_control(html: str) -> str:
+    """Upgrade only the exact previous bundled helper in a resumed draft."""
+
+    def upgrade(match: re.Match[str]) -> str:
+        digest = hashlib.sha256(match[1].encode()).hexdigest()
+        if digest != "a55fe1c15b3e975a97b04ce207f894f660c5c6753d0d8947238705713ce4b6a4":
+            return match[0]
+        return f'<script data-aiae-control="decision">{_script("decision")}</script>'
+
+    return re.sub(
+        r'<script data-aiae-control="decision">(.*?)</script>',
+        upgrade,
+        html,
+        flags=re.DOTALL,
+    )
 
 
 def assemble_controls(application: PrototypeApplication) -> PrototypeApplication:
