@@ -13,11 +13,12 @@ from core.v1.services.build.model_generation import review_candidate
 from core.v1.services.build.outcome_review import (
     compact_review_json,
     delta_sources,
+    open_repair_outcomes,
     review_build_outcomes,
     validate_outcome_review,
 )
 from core.v1.services.build.runtime_selection import initial_request
-from core.v1.services.build.schemas import BuildBundle, TaskBuildExecution
+from core.v1.services.build.schemas import BuildBundle, BuildReview, TaskBuildExecution
 from core.v1.services.build.source_evidence import INLINE_SOURCE_BUDGET, SourceEvidence
 from core.v1.services.build.validation import files_hash
 from model.api.v1.code_change import CodeReviewAssessment
@@ -28,6 +29,71 @@ from tests.test_build_resilience import check
 
 
 class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_test_finding_requires_test_source_and_business_requires_app(self):
+        candidate = project()
+        path = candidate.files[1].path
+        candidate.tasks[0].paths.append(path)
+        prior = BuildReview(
+            attempt=0,
+            project_sha256=files_hash(candidate.files),
+            assessment=CodeReviewAssessment(
+                summary="Missing coverage",
+                verdict="needs_attention",
+                findings=[
+                    dict(
+                        path=path,
+                        severity="medium",
+                        evidence="Missing assertion",
+                        recommendation="Assert the returned status",
+                    )
+                ],
+            ),
+        )
+        repairs = open_repair_outcomes((prior,), candidate)
+        key = next(iter(repairs))
+        self.assertEqual(repairs[key]["paths"], [path])
+        app = reviewed_outcome()
+        test = app.model_copy(
+            update={
+                "outcome_id": key,
+                "path": path,
+                "quote": "self.assertEqual(status[0],'200 OK')",
+            }
+        )
+        wrong = app.model_copy(update={"outcome_id": key})
+        wrong_business = test.model_copy(update={"outcome_id": app.outcome_id})
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(
+                CodeReviewAssessment(
+                    summary="Reviewed", verdict="ready", outcome_checks=rows
+                ),
+                "review",
+            )
+            for rows in ([wrong_business, wrong], [app, wrong], [test])
+        ]
+        review, ready = await review_candidate(
+            provider,
+            initial_request(build_evidence()),
+            candidate,
+            check().model_copy(update={"project_sha256": prior.project_sha256}),
+            verification(),
+            repair_reviews=(prior,),
+        )
+        self.assertTrue(ready)
+        self.assertEqual(review.assessment.outcome_checks, [test, app])
+        business_retry = provider.generate.await_args_list[1].args[0]
+        self.assertIn("def application", business_retry.messages[0].text)
+        self.assertIn("self.assertEqual", business_retry.messages[0].text)
+        retry = provider.generate.await_args.args[0]
+        self.assertFalse(retry.sources)
+        self.assertIn("self.assertEqual", retry.messages[0].text)
+        self.assertNotIn("def application", retry.messages[0].text)
+        self.assertFalse(open_repair_outcomes((prior, review), candidate))
+        invalid = review.model_copy(deep=True)
+        invalid.assessment.outcome_checks = [wrong]
+        self.assertEqual(open_repair_outcomes((prior, invalid), candidate), repairs)
+
     async def test_review_links_named_developer_evidence_without_test_source(self):
         suite = verification(
             "def test_home(assert_developer_result):\n"
@@ -1193,7 +1259,9 @@ class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
                     )
                 requests = [call.args[0] for call in provider.generate.await_args_list]
                 self.assertEqual(len(requests), 3)
-                self.assertEqual(requests[0].messages[:-1], requests[1].messages[:-1])
+                self.assertFalse(requests[1].sources)
+                self.assertFalse(requests[2].sources)
+                self.assertNotIn("test_endpoint", requests[1].messages[0].text)
                 for request, wanted in zip(
                     requests,
                     ([first, second, third], [second, third], [third]),

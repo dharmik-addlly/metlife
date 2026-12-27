@@ -94,7 +94,7 @@ class VerifierGroupsTests(unittest.IsolatedAsyncioTestCase):
             report("acceptance", filename, records, self.failures),
         )
 
-    async def check(self, run=None, on_verification=None, remove=None):
+    async def check(self, run=None, on_verification=None, remove=None, durations=None):
         with (
             TemporaryDirectory() as directory,
             patch.object(profile_runner, "run_container", run or self.run_container),
@@ -108,10 +108,47 @@ class VerifierGroupsTests(unittest.IsolatedAsyncioTestCase):
                 Path(directory),
                 0,
                 priority_cases=self.priority,
+                case_durations=durations,
                 on_verification=on_verification,
             )
         self.assertEqual(cleanup.await_count, 2)
         return outcome
+
+    async def test_slow_eleven_cases_split_on_their_own_timings(self):
+        self.suite.cases = self.suite.cases[:11]
+        self.priority = tuple(self.names[:11])
+        durations = {name: 2.5 for name in self.priority}
+        order = []
+        secondary_ready = asyncio.Event()
+
+        async def run(command, name, timeout, **kwargs):
+            if command[-1] == "checks":
+                await asyncio.wait_for(secondary_ready.wait(), 2)
+            if command[-1] == "start_acceptance":
+                if name.endswith("-secondary"):
+                    secondary_ready.set()
+                else:
+                    order.append("primary")
+            return await self.run_container(command, name, timeout, **kwargs)
+
+        result = await self.check(
+            run, lambda: order.append("review"), durations=durations
+        )
+        self.assertTrue(result.passed, result.log)
+        self.assertEqual(order, ["review", "primary"])
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(len(result.executed_test_ids), 11)
+
+    def test_short_or_unrepresentative_history_keeps_small_suites_serial(self):
+        names = self.names[:11]
+        self.assertFalse(profile_runner.parallel_acceptance(names, {}))
+        self.assertFalse(profile_runner.parallel_acceptance(names, {names[0]: 60}))
+        self.assertFalse(
+            profile_runner.parallel_acceptance(names, {name: 0.1 for name in names})
+        )
+        self.assertTrue(
+            profile_runner.parallel_acceptance(names, {name: 2.5 for name in names[:6]})
+        )
 
     async def test_offline_setups_overlap_once_after_import_preflight(self):
         imports_done = False

@@ -13,7 +13,7 @@ from core.v1.services.build import drafting
 from core.v1.services.build.checkpoint import BuildCheckpoint
 from core.v1.services.build.coding_agent import CodingStalled
 from core.v1.services.build.editing import FeaturePatch, apply_repair
-from core.v1.services.build.schemas import BuildBundle
+from core.v1.services.build.schemas import BuildBundle, ProjectFile
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.validation import (
     input_manifest,
@@ -109,6 +109,70 @@ class FeatureRecoveryTests(unittest.IsolatedAsyncioTestCase):
                     explanation="List records",
                 )
             ],
+        )
+
+    async def test_feature_patch_corrects_missing_route_before_native_check(self):
+        profile = build_test_profile().model_copy(update={"id": "react-fastapi"})
+        self.previous.runtime = profile
+        base = self.previous.project
+        base.runtime_id = profile.id
+        base.files.append(
+            ProjectFile(
+                path="backend/api.py",
+                content='@router.get("/api/home")\ndef home(): pass\n',
+            )
+        )
+        suite = self.previous.verification
+        suite.contract = "GET /api/records"
+        suite.files[0].content = (
+            "def test_home(): pass\n"
+            "def test_records():\n"
+            "    assert client.get('/api/records').status_code == 200\n"
+        )
+        fixed = self.feature.model_copy(deep=True)
+        fixed.new_files.append(
+            ProjectFile(
+                path="backend/records.py",
+                content='@router.get("/api/records")\ndef records(): return []\n',
+            )
+        )
+        fixed.tasks[0].paths.append("backend/records.py")
+        provider = ProfiledBuildProvider(
+            [_agent_result(p, "patch") for p in (self.feature, fixed)]
+        )
+        with (
+            TemporaryDirectory() as temp,
+            patch.object(drafting, "select_runtime", return_value=profile),
+            patch.object(drafting, "image_identity", return_value="sha256:t"),
+            patch.object(drafting, "runtime_seeds", return_value=[]),
+            patch.object(drafting, "format_project", side_effect=lambda app, *_: app),
+            patch.object(drafting, "validate_project"),
+            patch.object(drafting, "_prepare_verification", return_value=(suite, [])),
+            patch.object(
+                drafting.DockerBuildRunner, "check", return_value=check()
+            ) as native,
+            patch.object(drafting, "_review_build_attempt", return_value=True),
+        ):
+            await drafting.draft_build(
+                provider,
+                self.evidence,
+                BuildConfig(
+                    _env_file=None,
+                    AIAE_BUILD_PROFILES=[profile],
+                    AIAE_BUILD_ROOT=Path(temp),
+                    AIAE_BUILD_AGENT_ENABLED=True,
+                    AIAE_BUILD_VERIFICATION_PROBES=0,
+                ),
+                task_scope=self.scope,
+            )
+        first, retry = [
+            r for r in provider.requests if r.response_schema is FeaturePatch
+        ]
+        self.assertIn("GET /api/records", str(first.messages))
+        self.assertIn("static route scan", str(retry.messages))
+        native.assert_awaited_once()
+        self.assertIn(
+            "backend/records.py", [f.path for f in native.await_args.args[0].files]
         )
 
     async def exercise(self, *, resume=False, saved=False):

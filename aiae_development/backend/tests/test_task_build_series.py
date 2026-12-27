@@ -1390,6 +1390,13 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             blocked = False
             result = await draft_task_series(*args)
             self.assertEqual(generated.await_count, 2)
+            next_scope = generated.await_args.kwargs["task_scope"]
+            prepared = next_scope.prepared_contract
+            self.assertIsNotNone(prepared)
+            self.assertTrue(prepared.matches(suite, {"TC-001", "TC-002"}))
+            self.assertFalse(prepared.matches(suite, {"TC-001"}))
+            changed = suite.model_copy(update={"contract": "Updated contract"})
+            self.assertFalse(prepared.matches(changed, {"TC-001", "TC-002"}))
             original_order = list(order)
             original = result
             feedback = replace(

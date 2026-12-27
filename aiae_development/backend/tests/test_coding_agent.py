@@ -89,6 +89,18 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
+    def test_long_plan_step_preserves_paths_and_action_within_limits(self):
+        paths = [f"src/{n}.py" for n in range(11)]
+        step = {"action": "edit", "objective": "Update callers", "paths": paths}
+        turn = CodingTurn(decision="continue", plan=[step], commands=[3])
+        self.assertEqual([s.paths for s in turn.plan], [paths[:8], paths[8:]])
+        self.assertEqual(turn.commands, [3])
+        self.assertEqual(step["paths"], paths)
+        with self.assertRaises(ValueError):
+            CodingTurn(decision="continue", plan=[step] * 5)
+        with self.assertRaises(ValueError):
+            CodingTurn(decision="continue", plan=[step], reads=[{"path": "a"}] * 13)
+
     def test_normal_tool_turns_can_omit_narration_but_blockers_need_a_reason(self):
         for decision in ("continue", "finish"):
             self.assertEqual(CodingTurn(decision=decision).rationale, "")
