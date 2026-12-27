@@ -241,7 +241,10 @@ The `/api/v1` foundation includes:
   replayable progress, idempotent submission, and crash recovery; and
 - prompt-generated implementation tasks with requirement links, prerequisites and exact-version reviews; and
 - prompt-generated HTML prototypes with complete requirement accounting, detailed
-  screens, isolated previews, saved revisions and exact-version role reviews.
+  screens, isolated previews, saved revisions and exact-version role reviews; and
+- a local code-change pilot with version-bound planning, Technical Owner plan
+  approval, isolated Git worktrees, hash-checked edits, local checks, events,
+  and diff review through `agent-stream` and code-run read endpoints.
 
 The API has no public workspace creation, registration, OTP or refresh-token endpoint.
 GitHub PAT connection is available under each system's `/github/pat` route. The

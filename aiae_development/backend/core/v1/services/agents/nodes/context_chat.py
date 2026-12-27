@@ -9,7 +9,11 @@ from uuid import UUID
 
 from langgraph.runtime import Runtime
 
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    ContextAgentState,
+    require_agent_context,
+)
 from core.v1.services.context.context_chat_service import ContextChatService
 from model.api.v1.context import ContextResponseGenerateRequest
 
@@ -20,9 +24,7 @@ async def context_chat_agent(
 ) -> dict[str, object]:
     """Answer from governed evidence without changing lifecycle state."""
 
-    context = runtime.context
-    if context is None:
-        raise RuntimeError("Agent runtime context is required.")
+    context = require_agent_context(runtime.context)
     request_message_id = state.get("request_message_id")
     if request_message_id is None:
         raise RuntimeError("Context chat requires the accepted message ID.")

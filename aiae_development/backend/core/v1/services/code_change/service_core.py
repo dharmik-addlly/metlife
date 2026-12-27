@@ -113,15 +113,12 @@ class _CodeChangeCore:
         lock: bool = False,
     ) -> CodeRun:
         """Load and return code change core."""
-        run = await session.scalar(
+        query = (
             select(CodeRun)
             .where(CodeRun.id == run_id, CodeRun.system_id == system_id)
-            .with_for_update()
-            if lock
-            else select(CodeRun).where(
-                CodeRun.id == run_id, CodeRun.system_id == system_id
-            )
+            .execution_options(populate_existing=True)
         )
+        run = await session.scalar(query.with_for_update() if lock else query)
         if run is None:
             raise NotFoundError("Code run not found.")
         await ConversationScopeService.load_visible(

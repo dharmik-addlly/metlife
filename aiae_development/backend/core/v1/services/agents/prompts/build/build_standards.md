@@ -2,37 +2,29 @@
 
 # Project development standards
 
-The approved evidence defines behavior and the runtime profile defines the stack,
-provisioned tools and commands. Existing repositories keep their conventions and
-public contracts. For new code, use cohesive modules, thin entry points and typed
-boundaries. Follow the profile's layout and keep UI, application logic, configuration
-and persistence in their appropriate layers. Use the selected package manager,
-declare dependencies and retain reproducible lockfiles when the selected runtime requires or supports them. Do not add a lockfile where the profile forbids one. Install only in the
-disposable workspace under the profile's network policy.
+Follow the approved behavior, runtime tools and repository conventions.
+Preserve public contracts. Keep modules cohesive, entry points thin and
+boundaries typed. Reuse maintained libraries. Declare dependencies and use
+the selected package manager. Keep reproducible lockfiles where supported
+and omit them where prohibited. Install only inside the
+disposable workspace under its network policy.
 
-Implement evidenced operations through their real callers. Preserve required
-automation, roles, durable state, recovery and configurable integrations. Missing
-external prerequisites require an honest unavailable state or capability gap. Use
-only evidenced fallbacks. When the project requires scheduled work, run it
-independently of read requests and make its effects safe to replay. Connect
-approved user controls to the state and behavior they govern.
-For hosted model integrations, read the deployed model ID from configuration.
-Document the setting and exercise its absence and a provider outage. Return the
-approved unavailable or pending outcome when generation cannot run.
-Reuse existing patterns and maintained libraries. Keep
-shared code small and avoid scaffolding unrelated to delivery.
+Connect UI and API actions to real behavior, roles, durable state, recovery and
+integrations as required. Run scheduled work independently of reads and make
+it safe to replay. Resume only from durable state. Advance once an effect is
+verified. Keep unresolved human decisions pending across retries and restarts.
+Use only approved fallbacks for missing prerequisites.
+For hosted models configure and document the deployed ID. Exercise missing
+configuration and provider outages against the required unavailable or pending state.
 
-Maintain the root README alongside the code that changes its instructions. Start
-with the operator workflow. Give copyable commands from a fresh checkout for
-installing dependencies, configuring local secrets, starting each entry point,
-checking a real response and running tests against disposable data. Explain the
-frontend API connection, initial data and storage when applicable. Identify which
-integrations were simulated and which deployment tasks belong to the receiving
-team. Use actual paths and scripts from this repository.
+Keep the root README current. Give copyable commands from a fresh checkout
+through setup, secrets configuration, startup, a real response and disposable
+tests. Use consistent paths and environments. Cover frontend API wiring,
+initial data, storage, simulations and remaining deployment work where relevant.
 
 Validate real receiving boundaries with the same units across languages, including
-Unicode when length matters. Use safe queries, transactions, narrow exception
-handling and appropriate output escaping. Avoid handwritten auth or cryptography
+Unicode when length matters. Use parameterized queries, transactions,
+specific exceptions and appropriate output escaping. Avoid handwritten auth or cryptography
 where provisioned libraries cover the requirement. Keep secrets and personal data
 out of errors, logs and source. For required signing keys, use validated operator
 configuration and fail startup when it is absent. Developer tests supply their own
@@ -40,46 +32,52 @@ isolated values. When revocable sessions are required, validate the
 corresponding active session. A protected decision requires a verified identity
 and an allowed role. Validate the requested action against the current gate and
 item state before recording a decision. Show only applicable actions in the UI.
+Apply the same authorization to a privileged field on every write path.
+For example, permission to create a record may exclude assigning it to another
+user. Check the actor before resolving the recipient. Test a direct request
+from a restricted role and verify that denial leaves no partial write.
 Configure and close shared resources at the owning lifecycle boundary.
-For FastAPI, use a single backend package import root throughout application and
-developer tests. Add package markers for imported project directories and use
-qualified imports from that root. Annotate helper return types at strict type-check boundaries.
-For a route returning multiple concrete Starlette response classes directly,
-declare `response_model=None` or annotate the common `Response` base class. Verify
-the application factory can start before treating a candidate as complete.
+For Python, follow PEP 8 and project conventions. Use a consistent package root,
+qualified imports, package markers where needed and explicit boundary types.
+Use the configured formatter, linter and type checker. Keep tests isolated.
 Serve compiled browser assets through the framework's bounded static-file handler.
 Any custom file response must resolve its path inside the designated public
 directory before opening it. Keep application code, configuration and data
 outside that directory.
 
-For browser work, follow the approved layout and visual system. Use addressable
-navigation where supported, accessible forms, visible focus and feedback that reflects
-actual pending, error and success states. Preserve valid draft inputs on invalid
-submission. Check narrow and wide views, long content and isolated scrolling for
-wide tables. Keep motion brief and honor reduced motion.
-Use the approved shared shell on every applicable route, including signed-out
-screens. Compare the signed-out and signed-in views separately to the prototype.
-In TypeScript, decode JSON as unknown and narrow it before use. Use the selected
-React runtime's event types and void event callbacks with explicit error handling
-for asynchronous work. Keep loading state out of synchronous effects. Use only
-test matchers provisioned by the installed runner and its configured setup.
-In a browser app with approved routes, initialize navigation from the current URL
-and exercise direct entry and refresh through the same session and role checks.
-Apply the required access-denied feedback at the requested route.
+For browser work, use semantic controls, accessible labels, visible focus,
+reduced motion and accurate pending, success and error feedback. Keep drafts on
+failure and align submit validation with aria-invalid. Test long content and
+narrow and wide layouts. Apply the approved design to signed-in and signed-out
+screens according to their purpose. For approved routes, exercise direct entry
+and refresh with the same session, role and access-denied behavior.
+Bind each row to that record's actual data. Derive elapsed time from its own
+timestamp. Show each required report measure and breakdown in the approved
+view, preserving the difference between zero and unavailable.
 
-For a new React application, keep the root responsible for shell, session and
-navigation. Give each independently changing screen or workflow a feature module.
-Keep form state with its owner, move HTTP and response decoding to a shared client
-and feature endpoints, and reuse controls when screens share behavior. Use focused
-components with typed props. Extract hooks for shared stateful behavior when real
-callers need them. Follow the established structure in an existing repository.
+For React, compose focused components with typed props. Keep state near its
+owner, derive values during render and use stable identity keys. Call Hooks
+unconditionally at component or custom Hook top level. Keep rendering pure.
+Handle user actions in events. Use Effects to synchronize external systems,
+with complete dependencies, cleanup and protection against stale responses.
+Clear previous feedback on submit. Render the saved record from the response
+or await its refresh before announcing success. Preserve refresh failures.
+Keep loading, failure and confirmed zero distinct. Test delayed responses.
+Use supported React event types and void handlers that handle async errors.
+In TypeScript, narrow unknown JSON at the API boundary. Share transport,
+controls and hooks where behavior repeats. Choose modules by responsibility.
+Test user interactions and observable results using available matchers.
 
-For FastAPI, compose feature routers centrally and use injected, request-scoped
-sessions and role guards. Bind shared resources to the application lifecycle.
-Put workflow rules, transactions and expected domain failures in capability
-services. Translate domain errors at the HTTP boundary using the existing public
-error contract. Reuse helpers with real callers, including identity lookup and
-shared validation. Avoid pass-through layers that add no responsibility.
+For FastAPI, keep handlers thin. Compose routers, inject request-scoped sessions
+and authorization dependencies, and own shared resources in lifespan. Validate
+inputs with typed Pydantic models where appropriate. Define public response
+models that exclude private fields. For mixed direct Starlette responses use
+`response_model=None` or the common `Response` type. Use async handlers with
+awaitable I/O and keep blocking work off the event loop. Own transactions in
+the operation that changes state, roll back failures and translate domain
+errors to the agreed HTTP status and safe body. Register mapped models for
+migrations. Test startup, valid requests, rejected inputs, permissions and
+failure paths as applicable. Avoid layers that only forward calls.
 
 For durable relational profiles, deliver versioned
 schema migrations and enforce evidenced references and business uniqueness in the
@@ -106,12 +104,14 @@ For an approved isolated HTTP fixture, enable it only in the disposable acceptan
 runtime with the explicit `AIAE_ISOLATED_ACCEPTANCE=1` flag and loopback requests.
 Limit effects to its disposable datastore. Verify fixture routes are unavailable
 during ordinary startup. The flag leaves authorization and secret validation intact.
+For a contracted AIAE_ACCEPTANCE_HISTORY in isolated React/FastAPI only,
+map each allowed name to fixed approved prior records on fresh startup. Reject
+unknown names. Keep this loading separate from domain logic. Never interpolate
+names into paths or SQL, alter permissions, seed outcomes or expose a route.
+Prove that normal startup ignores the selector and restart preserves changes.
 
-Keep independent acceptance tests and runtime metadata frozen. Run the declared
-checks against the real files and execute real developer tests for the changed
-behavior. Preserve exact acceptance names and emit runner-produced JUnit reports
-when required. Report executed results, failures, omissions and limitations
-accurately. A successful command or AI review supports only the checks it covers.
-Create developer test identities and records explicitly in disposable storage.
-Derive ordinary future or overdue fixture dates from the test clock, retaining
-calendar literals only when a scenario depends on the exact historical date.
+Keep independent acceptance tests and runtime metadata frozen. Run the
+declared checks and real developer tests. Preserve exact acceptance names
+and runner-produced JUnit reports where required. Report outcomes and gaps
+accurately. Create isolated test records and identities. Derive relative dates
+from the test clock unless a scenario requires a historical date.

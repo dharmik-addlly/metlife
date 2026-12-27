@@ -49,6 +49,9 @@ def progress_event(
         "conversation_id": str(conversation_id),
     }
     data.update({key: progress[key] for key in _SAFE_PROGRESS_KEYS if key in progress})
+    if progress.get("step") == "draft_ready" and "draft_checkpoint" in progress:
+        # Internal handle for durable replay. Direct streams discard it.
+        data["draft_checkpoint"] = progress["draft_checkpoint"]
     return AgentStreamEvent(
         name="workflow_observation"
         if progress.get("kind") == "workflow_observation"

@@ -152,8 +152,6 @@ class GeneratedDocumentResponse(StrictResponse):
 class ContextPackageGenerateRequest(SourceSelectionRequest):
     """Validate the API input for context package generate."""
 
-    pass
-
 
 class ContextPackageResponse(GeneratedDocumentResponse):
     """Return context package data through the API."""

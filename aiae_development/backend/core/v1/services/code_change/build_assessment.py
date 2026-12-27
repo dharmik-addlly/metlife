@@ -21,7 +21,7 @@ from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.code_change import (
     CodeBuildAssessment,
 )
-from model.database.v1 import CodeRunEvent
+from model.database.v1 import CodeCheckResult, CodeRunEvent
 from utils.v1.errors import ConflictError
 
 
@@ -35,6 +35,37 @@ async def _latest_event(
         .order_by(CodeRunEvent.sequence.desc())
         .limit(1)
     )
+
+
+def _recorded_status(state: str, checks: list[CodeCheckResult]) -> str | None:
+    """Send failed checks with complete logs directly to the repair turn."""
+    if state == "review_ready" and all(row.status == "passed" for row in checks):
+        return f"All {len(checks)} approved checks passed."
+    if state != "repair_ready":
+        return None
+    failures = []
+    for row in checks:
+        if row.status == "passed":
+            continue
+        details = row.details or {}
+        if (
+            row.status != "failed"
+            or not row.exit_code
+            or details.get("output_truncated")
+            or not any(
+                str(details.get(stream) or "").strip()
+                for stream in ("stdout", "stderr")
+            )
+        ):
+            return None
+        failures.append(f"#{row.sequence} (exit {row.exit_code})")
+    if failures:
+        return (
+            "Failed checks "
+            + ", ".join(failures)
+            + ". Diagnose from the recorded output before editing."
+        )
+    return None
 
 
 class _BuildAssessment:
@@ -66,7 +97,27 @@ class _BuildAssessment:
         last_check = checks[-1]
         previous = await _latest_event(session, run.id, "BuildAssessed")
         if previous and previous.payload["last_check_sequence"] == last_check.sequence:
-            return CodeBuildAssessment.model_validate(previous.payload["assessment"])
+            cached = CodeBuildAssessment.model_validate(previous.payload["assessment"])
+            await session.commit()
+            return cached
+        if summary := _recorded_status(run.state, checks):
+            # Repair receives every check via repair_evidence. Independent review
+            # still requires passing behavioral checks on the final patch.
+            assessment = CodeBuildAssessment(summary=summary)
+            CodeChangeService._event(
+                session,
+                run,
+                "BuildAssessed",
+                {
+                    "assessment": assessment.model_dump(mode="json"),
+                    "last_check_sequence": last_check.sequence,
+                    "basis": "recorded_check_status",
+                },
+                principal.user_id,
+                correlation_id,
+            )
+            await session.commit()
+            return assessment
         facts = {"plan": run.plan, "checks": [check_payload(row) for row in checks]}
         instruction = load_agent_prompt(AgentPromptName.CODE_BUILD)
         result = await provider.generate(

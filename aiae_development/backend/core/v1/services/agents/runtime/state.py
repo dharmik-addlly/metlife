@@ -11,6 +11,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.runtime.budget import ProjectBudget
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -67,13 +68,16 @@ AgentPhase = Literal[
     "test_cases_started",
     "waiting_for_test_case_approval",
     "test_cases_revision",
+    "data_design_revising",
     "data_sources_check",
+    "data_sources_started",
     "waiting_for_data_sources",
     "data_sources_revision",
     "data_mapping_started",
     "waiting_for_data_mapping_approval",
     "data_mapping_revision",
     "data_mapping_repair",
+    "data_flow_repair",
     "data_flow_started",
     "waiting_for_data_flow_approval",
     "data_flow_revision",
@@ -103,9 +107,14 @@ class ContextAgentState(TypedDict, total=False):
     correlation_id: str
     artifact_ids: list[str]
     data_design_source_ids: list[str] | None
+    flow_write_blocker: str | None
+    flow_write_repair_sha256: str
     data_mapping_blocker: str | None
     data_mapping_repair_sha256: str
+    mapping_repair_steps: list[str]
+    blocked_model_reference: str | None
     question_batch_id: str
+    single_optional_question: bool
     context_package_artifact_id: str
     replaces_context_package_id: str | None
     refresh_base_artifact_id: str | None
@@ -157,6 +166,14 @@ class AgentResultSink:
         """Set agent result sink for the current operation."""
         self._values[key] = value
 
+    def take(self, key: str, result_type: type[ResultT]) -> ResultT | None:
+        """Consume an optional handoff between nodes in the same invocation."""
+        if key not in self._values:
+            return None
+        value = self.require(key, result_type)
+        del self._values[key]
+        return value
+
     def require(self, key: str, result_type: type[ResultT]) -> ResultT:
         """Return the required value for agent result sink or raise an error."""
         try:
@@ -180,6 +197,15 @@ class AgentRuntimeContext:
     results: AgentResultSink
     approved_plan_id: UUID | None = None
     agent_run_id: UUID | None = None
+    data_review_origin: tuple[str, UUID] | None = None
+    budget: ProjectBudget | None = None
+
+
+def require_agent_context(context: AgentRuntimeContext | None) -> AgentRuntimeContext:
+    """Return the request dependencies required by a running graph node."""
+    if context is None:
+        raise RuntimeError("Agent runtime context is required.")
+    return context
 
 
 def create_context_state(

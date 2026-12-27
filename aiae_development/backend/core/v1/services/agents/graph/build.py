@@ -10,15 +10,19 @@ from uuid import UUID
 import httpx
 from langgraph.graph import END, StateGraph
 from langgraph.runtime import Runtime
-from langgraph.types import interrupt
 from sqlalchemy import select
 
 from config.v1.build_config import BuildConfig
 from config.v1.github_config import GitHubConfig
 from core.v1.integrations.github.client import GitHubClient
+from core.v1.services.agents.graph.gates import interrupt
 from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.nodes.build import build_agent
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    ContextAgentState,
+    require_agent_context,
+)
 from core.v1.services.github.delivery import deliver_build
 from core.v1.services.lifecycle import ArtifactDecisionService
 from model.api.v1.requirements import RequirementsDecisionRequest
@@ -32,9 +36,7 @@ async def build_decision_gate(
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Record each authorized review on the exact candidate and its inputs."""
-    context = runtime.context
-    if context is None:
-        raise RuntimeError("Agent runtime context is required.")
+    context = require_agent_context(runtime.context)
     by_policy = await optional_review(context, state, state["build_artifact_id"])
     payload = (
         {"artifact_id": state["build_artifact_id"], "decision": "approve"}
@@ -103,7 +105,7 @@ def attach_build_workflow(builder: StateGraph) -> None:
             if state.get("github_delivery_status") == "merged"
             or (
                 state.get("github_delivery_status") in {"disabled", "not_connected"}
-                and not BuildConfig().AIAE_BUILD_TASK_DELIVERY_REQUIRED
+                and not BuildConfig().requires_delivery(UUID(state["system_id"]))
             )
             else "end"
         ),
@@ -121,6 +123,8 @@ async def build_delivery(
     if not settings.GITHUB_AUTO_DELIVERY:
         return {"github_delivery_status": "disabled"}
     sid = UUID(state["system_id"])
+    if sid in BuildConfig().AIAE_BUILD_LOCAL_SYSTEM_IDS:
+        return {"github_delivery_status": "disabled"}
     connected = await context.session.scalar(
         select(GitHubConnection).where(
             GitHubConnection.system_id == sid,

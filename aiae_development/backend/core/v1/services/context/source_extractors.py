@@ -17,6 +17,7 @@ from pathlib import PurePath
 import xlrd
 from defusedxml import ElementTree
 from docx import Document
+from docx.text.paragraph import Paragraph
 from openpyxl import load_workbook
 from pptx import Presentation
 from pypdf import PdfReader
@@ -365,11 +366,14 @@ def _docx(data: bytes, max_characters: int) -> str:
     """Extract bounded paragraphs and tables from a DOCX document."""
     document = Document(BytesIO(data))
     output = _BoundedTextBuilder(max_characters)
-    for paragraph in document.paragraphs:
-        output.append(paragraph.text.strip(), separator="\n\n")
-    for table_no, table in enumerate(document.tables, start=1):
+    table_no = 0
+    for block in document.iter_inner_content():
+        if isinstance(block, Paragraph):
+            output.append(block.text.strip(), separator="\n\n")
+            continue
+        table_no += 1
         table_output = _BoundedTextBuilder(max_characters)
-        for row in table.rows:
+        for row in block.rows:
             table_output.append("\t".join(cell.text.strip() for cell in row.cells))
         try:
             body = table_output.build()

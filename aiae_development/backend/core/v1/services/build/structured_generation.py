@@ -6,14 +6,14 @@ criteria extractor, and both review paths without importing those workflows.
 
 import hashlib
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
 from dataclasses import asdict, replace
 from inspect import isawaitable
 from pathlib import Path
 from time import perf_counter
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import (
@@ -21,42 +21,32 @@ from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
+    ProviderMeter,
 )
-from core.v1.services.agents.runtime.quality_review import QualityReviewError
+from core.v1.services.agents.runtime.contracts import (
+    request_digest as request_digest,
+)
+from core.v1.services.agents.runtime.quality_review import (
+    QualityReviewError,
+    candidate_contract_id,
+)
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.build.checkpoint import save_snapshot
-from core.v1.services.build.schemas import GenerationFeedback, ModelCall
+from core.v1.services.build.schemas import (
+    GenerationFeedback,
+    ModelCall,
+    VerificationFileRepair,
+    VerificationSuite,
+)
 from core.v1.services.requirements.case_baseline import case_sections
 from utils.v1.atomic_files import write_text_atomic
 from utils.v1.errors import ProviderUnavailableError, SavedBuildRepairError
 
 
-def request_digest(request: AIRequest, provider: AIProvider, **scope: object) -> str:
-    """Bind scratch reuse to exact request evidence without storing raw inputs."""
-    identity = {
-        "scope": scope,
-        "provider": type(provider).__module__ + "." + type(provider).__qualname__,
-        "model": request.model,
-        "thinking": request.thinking_level,
-        "version": request.prompt_version,
-        "schema": request.response_schema.model_json_schema(),
-        "instruction": request.system_instruction,
-        "messages": [asdict(message) for message in request.messages],
-        "sources": [
-            (
-                str(source.artifact_id),
-                source.category,
-                source.display_name,
-                source.media_type,
-                hashlib.sha256(
-                    source.content.encode()
-                    if isinstance(source.content, str)
-                    else source.content
-                ).hexdigest(),
-            )
-            for source in request.sources
-        ],
-    }
-    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+def reported_total(values: Iterable[int | None]) -> int | None:
+    """Keep missing telemetry distinct from a measured zero."""
+    counts = [value for value in values if value is not None]
+    return sum(counts) if counts else None
 
 
 def checkpoint_rejection_identity(
@@ -80,7 +70,12 @@ async def generate_checked(
     max_attempts: int = 3,
     resume_source_repair: bool = False,
     source_observation: Callable[[BaseModel], AIMessage | None] | None = None,
+    source_invocation: Callable[[AIRequest], AIRequest] | None = None,
     regenerate_on_repeat: bool = False,
+    initial_candidate: BaseModel | None = None,
+    patchable_review: Callable[[QualityReviewError], bool] | None = None,
+    repair_reviewed: Callable[[BaseModel, tuple[str, ...]], Awaitable[BaseModel]]
+    | None = None,
 ) -> BaseModel:
     """Keep model output, validation and usage accounting consistent across roles."""
     current = request
@@ -88,23 +83,65 @@ async def generate_checked(
     rejected = set()
     saved = None
     regenerate = False
+    # A draft from a previous policy may save generation, never validation
+    # or review. An interrupted attempt on the current policy takes precedence.
+    pending = None
+    repair_base = None
+    attempted_repair = False
+    review_identity = (
+        request_digest(request, provider) if review and repair_checkpoint else None
+    )
 
-    def fresh_request() -> AIRequest:
-        """Preserve approved inputs and findings without anchoring a new draft."""
+    def repair_request(candidate: str | None = None) -> AIRequest:
+        """Send one copy of each diagnostic, always as untrusted data."""
+        messages = request.messages
+        if candidate is not None:
+            messages = (*messages, AIMessage(role="assistant", text=candidate))
+        feedback = render_prompt(
+            "build/structured_generation_messages",
+            "validation_history",
+            diagnostics=json.dumps(
+                list(dict.fromkeys(corrections)), ensure_ascii=False
+            ),
+        )
         return replace(
             request,
             system_instruction=render_prompt(
                 "build/structured_generation_messages",
-                "regenerate_after_repeated_rejection",
+                "controller_validation_corrections_all_still_apply"
+                if candidate is not None
+                else "regenerate_after_repeated_rejection",
                 request_system_instruction=request.system_instruction,
-                join_corrections="\n".join(dict.fromkeys(corrections)),
             ),
+            messages=(*messages, AIMessage(role="user", text=feedback)),
         )
 
     if repair_checkpoint:
         # Older workers could leave a partial scratch file on interruption.
         with suppress(FileNotFoundError, json.JSONDecodeError):
             saved = json.loads(repair_checkpoint.read_text())
+    if initial_candidate is not None and not saved:
+        if review is None:
+            raise ValueError("An imported draft requires independent review.")
+        pending = request.response_schema.model_validate(initial_candidate.model_dump())
+    if saved and saved.get("pending_review"):
+        if review_identity and saved["pending_review"] == review_identity:
+            with suppress(KeyError, TypeError, ValidationError):
+                pending = request.response_schema.model_validate(saved["candidate"])
+                corrections = saved.get("corrections", [])
+                current = replace(
+                    request,
+                    system_instruction=saved["instruction"],
+                    messages=tuple(
+                        AIMessage(
+                            message["role"],
+                            message["text"],
+                            tuple(message.get("questions_with_replies", ())),
+                        )
+                        for message in saved["messages"]
+                    ),
+                )
+        saved = None
     if saved:
         corrections = saved["corrections"]
         if corrections:
@@ -112,30 +149,10 @@ async def generate_checked(
                 (json.dumps(saved["candidate"], sort_keys=True), corrections[-1])
             )
         regenerate = regenerate_on_repeat and saved.get("regenerate") is True
-        current = (
-            fresh_request()
-            if regenerate
-            else replace(
-                request,
-                system_instruction=render_prompt(
-                    "build/structured_generation_messages",
-                    "controller_validation_corrections_all_still_apply",
-                    request_system_instruction=request.system_instruction,
-                    join_corrections="\n".join(dict.fromkeys(corrections)),
-                ),
-                messages=(
-                    *request.messages,
-                    AIMessage(role="assistant", text=json.dumps(saved["candidate"])),
-                    AIMessage(
-                        role="user",
-                        text=render_prompt(
-                            "build/structured_generation_messages",
-                            "resume_the_unfinished_draft_return_a_complete",
-                        ),
-                    ),
-                ),
-            )
-        )
+        if repair_reviewed and saved.get("repair_reviewed") and not regenerate:
+            with suppress(ValidationError):
+                repair_base = request.response_schema.model_validate(saved["candidate"])
+        current = repair_request(None if regenerate else json.dumps(saved["candidate"]))
     if saved and saved.get("provider_feedback"):
         current = replace(
             current,
@@ -149,12 +166,29 @@ async def generate_checked(
     observations: tuple[AIMessage, ...] = ()
     attempt = 0
     while attempt < max_attempts:
+        edit_error = None
         try:
-            result = await provider.generate(
-                replace(current, messages=(*current.messages, *observations))
-                if observations
-                else current
+            invocation = replace(
+                current,
+                messages=(*current.messages, *observations),
+                recovery=current.recovery or bool(corrections) or attempt > 0,
             )
+            if pending is not None:
+                raw_output, pending = pending, None
+            elif repair_base is not None and repair_reviewed is not None:
+                # Keep the complete reviewed candidate on disk until edits have
+                # assembled successfully. A bad edit spends one normal attempt
+                # and retains the complete draft with all prior findings.
+                attempted_repair = True
+                raw_output, repair_base = repair_base, None
+                try:
+                    raw_output = await repair_reviewed(raw_output, tuple(corrections))
+                except ValueError as error:
+                    edit_error = error
+            else:
+                if source_invocation:
+                    invocation = source_invocation(invocation)
+                raw_output = (await provider.generate(invocation)).output
         except ProviderUnavailableError as error:
             if isinstance(provider, BuildProvider):
                 provider.record_feedback(request, attempt, None, error)
@@ -185,8 +219,10 @@ async def generate_checked(
             continue
         output = None
         try:
+            if edit_error is not None:
+                raise edit_error
             output = current.response_schema.model_validate(
-                result.output.model_dump() if source_observation else result.output
+                raw_output.model_dump() if source_observation else raw_output
             )
             if source_observation and (observation := source_observation(output)):
                 observations = (*observations, observation)
@@ -195,7 +231,22 @@ async def generate_checked(
             if isawaitable(checked):
                 await checked
             if review is not None:
-                reviewed = review(output, current)
+                if repair_checkpoint:
+                    write_text_atomic(
+                        repair_checkpoint,
+                        json.dumps(
+                            {
+                                "candidate": output.model_dump(mode="json"),
+                                "pending_review": review_identity,
+                                "corrections": corrections,
+                                "instruction": current.system_instruction,
+                                "messages": [
+                                    asdict(message) for message in invocation.messages
+                                ],
+                            }
+                        ),
+                    )
+                reviewed = review(output, invocation)
                 if isawaitable(reviewed):
                     await reviewed
             if isinstance(provider, BuildProvider):
@@ -206,11 +257,13 @@ async def generate_checked(
         except (ValueError, SyntaxError, QualityReviewError) as error:
             if isinstance(provider, BuildProvider):
                 provider.record_feedback(request, attempt, output, error)
-            detail = getattr(error, "detail", str(error))
-            identity = (
-                json.dumps(result.output.model_dump(mode="json"), sort_keys=True),
-                detail,
+            detail = (
+                error.repair_detail
+                if isinstance(error, QualityReviewError)
+                else getattr(error, "detail", str(error))
             )
+            candidate = (output or raw_output).model_dump(mode="json")
+            identity = (json.dumps(candidate, sort_keys=True), detail)
             unchanged_rejection = identity in rejected
             rejected.add(identity)
             # Keep the last two occurrences for the line-anchor fallback. A
@@ -227,15 +280,33 @@ async def generate_checked(
                 and attempt + 1 < max_attempts
             )
             regenerate = regenerate or switch_strategy
+            if (
+                repair_reviewed
+                and isinstance(error, QualityReviewError)
+                and not regenerate
+            ):
+                # Default edits reserve a complete fallback. Callers that
+                # recognize repairable fields can instead opt into one patch
+                # even after a late first review, within the same attempt cap.
+                if patchable_review is None:
+                    if attempt + 2 < max_attempts:
+                        repair_base = output
+                elif (
+                    not attempted_repair
+                    and attempt + 1 < max_attempts
+                    and patchable_review(error)
+                ):
+                    repair_base = output
             if repair_checkpoint:
                 saved = {
-                    "candidate": result.output.model_dump(mode="json"),
+                    "candidate": candidate,
                     "corrections": corrections,
                     **({"regenerate": True} if regenerate else {}),
+                    **({"repair_reviewed": True} if repair_base is not None else {}),
                 }
                 write_text_atomic(repair_checkpoint, json.dumps(saved))
             if switch_strategy:
-                current = fresh_request()
+                current = repair_request()
                 observations = ()
                 attempt += 1
                 continue
@@ -263,38 +334,55 @@ async def generate_checked(
                 raise failure from error
             attempt += 1
             if regenerate:
-                current = fresh_request()
+                current = repair_request()
                 continue
             if (
                 retry_request is not None
                 and (scoped := retry_request(error)) is not None
             ):
+                # A scoped replacement owns its evidence and resets the read
+                # cursor. Replaying earlier observations can append the entire
+                # source snapshot to a small citation correction.
                 current = scoped
+                observations = ()
                 continue
-            current = replace(
-                current,
-                system_instruction=render_prompt(
-                    "build/structured_generation_messages",
-                    "controller_validation_corrections_all_still_apply",
-                    request_system_instruction=request.system_instruction,
-                    join_corrections="\n".join(dict.fromkeys(corrections)),
-                ),
-                messages=(
-                    *request.messages,
-                    AIMessage(role="assistant", text=result.output.model_dump_json()),
-                    AIMessage(
-                        role="user",
-                        text=render_prompt(
-                            "build/structured_generation_messages",
-                            "return_a_complete_corrected_response_for_the",
-                            str_error=getattr(error, "detail", str(error)),
-                        ),
-                    ),
-                ),
-            )
+            current = repair_request(raw_output.model_dump_json())
 
 
-class BuildProvider:
+def _case_ids(request: AIRequest) -> list[str]:
+    """Identify the verification partition by its sorted baseline case IDs."""
+    return sorted(
+        {
+            key
+            for source in request.sources
+            if source.category == "test_case_baseline"
+            for key in case_sections(str(source.content))
+        }
+    )
+
+
+def _recovery_task(task_id: str, request: AIRequest) -> str:
+    """A frozen QA partition and its review share one bounded repair budget."""
+    draft_edit = (
+        request.response_schema is VerificationFileRepair
+        and request.prompt_version.endswith("-qa-patch")
+    )
+    verification = (
+        draft_edit
+        or request.response_schema is VerificationSuite
+        or any(
+            source.category == "candidate_contract"
+            and source.artifact_id == candidate_contract_id(VerificationSuite)
+            for source in request.sources
+        )
+    )
+    if verification and (ids := _case_ids(request)):
+        digest = hashlib.sha256(",".join(ids).encode()).hexdigest()[:16]
+        return f"{task_id}/qa-{digest}"
+    return task_id
+
+
+class BuildProvider(ProviderMeter):
     """Count every real model response, including rejected verifier reviews."""
 
     def __init__(
@@ -302,6 +390,7 @@ class BuildProvider:
         provider: AIProvider,
         usage: list[AIResult],
         trace_path: Path | None = None,
+        task_id: str | None = None,
     ) -> None:
         """Scope metering to this build without changing provider behaviour."""
         self.provider = provider
@@ -309,6 +398,7 @@ class BuildProvider:
         self.calls: list[ModelCall] = []
         self.feedback: list[GenerationFeedback] = []
         self.trace_path = trace_path
+        self.task_id = task_id
         self.started = perf_counter()
 
     def save_trace(self) -> None:
@@ -340,18 +430,11 @@ class BuildProvider:
         error: BaseException | None,
     ) -> None:
         """Count improvements only when comparable review findings decrease."""
-        ids = sorted(
-            {
-                key
-                for source in request.sources
-                if source.category == "test_case_baseline"
-                for key in case_sections(str(source.content))
-            }
-        )
+        ids = _case_ids(request)
         count = 0 if error is None else None
         detail = getattr(error, "detail", str(error)) if error else ""
         if isinstance(error, QualityReviewError):
-            count = len(json.loads(error.detail)["findings"])
+            count = len(error.review.findings)
         record = GenerationFeedback(
             schema_name=request.response_schema.__name__,
             case_ids=ids,
@@ -384,13 +467,20 @@ class BuildProvider:
     async def generate(self, request: AIRequest) -> AIResult:
         """Record each returned response exactly once before any validation."""
         started = perf_counter()
-        result = None
+        usage = None
         error_code = None
         try:
+            if self.task_id:
+                request = replace(
+                    request, recovery_task=_recovery_task(self.task_id, request)
+                )
             result = await self.provider.generate(request)
+            usage = result
             self.usage.append(result)
             return result
         except BaseException as error:
+            if isinstance(error, StructuredResponseError):
+                usage = error
             error_code = getattr(error, "error_code", type(error).__name__)
             raise
         finally:
@@ -399,10 +489,13 @@ class BuildProvider:
                     schema_name=request.response_schema.__name__,
                     model=request.model,
                     prompt_version=request.prompt_version,
-                    status="returned" if result else "failed",
+                    status="failed" if error_code is not None else "returned",
                     latency_ms=int((perf_counter() - started) * 1000),
-                    input_tokens=result.input_token_count if result else None,
-                    output_tokens=result.output_token_count if result else None,
+                    input_tokens=usage.input_token_count if usage else None,
+                    output_tokens=usage.output_token_count if usage else None,
+                    cached_input_tokens=usage.cached_input_token_count
+                    if usage
+                    else None,
                     error_code=error_code,
                 )
             )

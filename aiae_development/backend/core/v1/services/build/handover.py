@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import json
 import re
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID
@@ -21,8 +22,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.build_config import BuildConfig
+from core.v1.services.agents.runtime.concurrency import gather_ordered, run_independent
 from core.v1.services.build.acceptance_reporting import (
     acceptance_results as acceptance_results,
+)
+from core.v1.services.build.acceptance_reporting import (
+    automated_coverage,
 )
 from core.v1.services.build.acceptance_reporting import (
     case_csv as case_csv,
@@ -36,9 +41,12 @@ from core.v1.services.build.business_uat import (
     read_business_uat_scope,
 )
 from core.v1.services.build.final_testing import FinalTestReport
-from core.v1.services.build.handover_sources import source_document_refs
+from core.v1.services.build.handover_sources import (
+    read_source_documents,
+    source_document_refs,
+)
 from core.v1.services.build.reader import BuildReader
-from core.v1.services.build.schemas import BuildBundle
+from core.v1.services.build.schemas import BuildBundle, TaskBuildResult
 from core.v1.services.build.validation import files_hash
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
@@ -48,6 +56,8 @@ from core.v1.services.delivery_stages.schemas import (
 )
 from core.v1.services.github.delivery import approved_build, delivery_status
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.prototype.preview import standalone_html
+from core.v1.services.prototype.schemas import PrototypeBundle
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import Artifact, ArtifactObject
@@ -328,6 +338,7 @@ async def _assemble_package(
         "final_regression": final.model_dump(mode="json"),
         "source_sha256": source_hash,
         "acceptance_cases": cases,
+        "automated_coverage": automated_coverage(bundle, cases),
         "acceptance_pass_percentage": 100 * passed / len(cases),
         "acceptance_boundary": final.check.acceptance_boundary,
         "business_uat": "not_run",
@@ -355,9 +366,12 @@ async def _assemble_package(
         ("qa/" + name, content, executable)
         for name, content, executable in BuildReader.qa_files(bundle)
     )
-    for task in bundle.task_results:
-        if task.source_sha256 == source_hash:
-            continue  # Final QA already contains this exact source evidence.
+
+    async def historical_qa(
+        task: TaskBuildResult,
+    ) -> list[tuple[str, str | bytes, bool]]:
+        """Verify one historical source before adding its QA evidence."""
+
         historical = BuildBundle.model_validate_json(
             await ArtifactEvidenceService.read_verified(
                 storage, task_objects[UUID(task.artifact_id)]
@@ -365,27 +379,45 @@ async def _assemble_package(
         )
         if files_hash(historical.project.files) != task.source_sha256:
             raise ConflictError("Task handover source differs from its receipt.")
-        files.extend(
+        return [
             (
                 "qa/tasks/" + task.task_id + "/" + task.artifact_id + "/" + name,
                 content,
                 executable,
             )
             for name, content, executable in BuildReader.qa_files(historical)
-        )
+        ]
+
+    # The final QA archive already covers tasks on this exact source.
+    groups = await run_independent(
+        (
+            partial(historical_qa, t)
+            for t in bundle.task_results
+            if t.source_sha256 != source_hash
+        ),
+        limit=4,
+    )
+    for group in groups:
+        files.extend(group)
     await session.commit()
     dataset_content = None
     entity_names = {}
     azure_deployment = False
+    documents = await ArtifactEvidenceService.read_texts(
+        storage,
+        [
+            input_objects[item.object_id]
+            for item in bundle.inputs
+            if item.kind != "test_case_baseline"
+        ],
+    )
+    pending = iter(documents)
     for item in bundle.inputs:
-        payload = (
-            content
-            if item.kind == "test_case_baseline"
-            else await ArtifactEvidenceService.read_verified(
-                storage, input_objects[item.object_id]
-            )
-        )
-        text = payload.decode("utf-8") if isinstance(payload, bytes) else payload
+        text = content if item.kind == "test_case_baseline" else next(pending)
+        if item.kind == "html_prototype":
+            prototype = PrototypeBundle.model_validate_json(text)
+            files.append(("prototype/index.html", standalone_html(prototype), False))
+            continue
         extension = "json" if text.lstrip().startswith(("{", "[")) else "md"
         files.append(("documents/" + item.kind + "." + extension, text, False))
         if item.kind == "synthetic_dataset":
@@ -406,33 +438,25 @@ async def _assemble_package(
                 }
             except ValidationError:
                 pass  # Older packages may lack a structured data design.
-        if item.kind == "html_prototype":
-            from core.v1.services.prototype.preview import (
-                render_preview,
-                render_screen_tour,
-                runnable_application_html,
-            )
-            from core.v1.services.prototype.schemas import PrototypeBundle
-
-            prototype = PrototypeBundle.model_validate_json(text)
-            html = (
-                runnable_application_html(prototype.application.html)
-                if prototype.application
-                else render_preview(prototype)
-            )
-            files.append(("prototype/index.html", html, False))
-            if prototype.plan.screens:
-                files.append(
-                    ("prototype/tour.html", render_screen_tour(prototype), False)
-                )
-    if dataset_content is not None:
-        workbook = dataset_workbook(dataset_content, entity_names)
-        if workbook:
-            files.append(("dataset/test-data.xlsx", workbook, False))
-    for name, obj in sources:
-        files.append(
-            (name, await ArtifactEvidenceService.read_verified(storage, obj), False)
+    if dataset_content is not None and sources:
+        # Packaging the verified data and reading original inputs share no
+        # mutable state. Append in archive order after both have completed.
+        workbook, originals = await gather_ordered(
+            [
+                asyncio.to_thread(dataset_workbook, dataset_content, entity_names),
+                read_source_documents(storage, sources),
+            ]
         )
+    else:
+        workbook = (
+            await asyncio.to_thread(dataset_workbook, dataset_content, entity_names)
+            if dataset_content is not None
+            else None
+        )
+        originals = await read_source_documents(storage, sources)
+    if workbook:
+        files.append(("dataset/test-data.xlsx", workbook, False))
+    files.extend(originals)
     from core.v1.services.telemetry.metrics import workflow_metrics
 
     metrics = await workflow_metrics(system_id, principal, session)
@@ -464,7 +488,7 @@ async def _assemble_package(
                 + azure_reference
                 + "The architecture document records the deployment decisions. "
                 "For interactive prototypes, "
-                "open prototype/tour.html to walk through the approved screens.\n\n"
+                "open prototype/index.html in a browser.\n\n"
                 "uat-sheet.csv contains only business user journeys. "
                 "Complete automated results are in qa/automated-test-results.csv. "
                 "Business UAT is not executed; "

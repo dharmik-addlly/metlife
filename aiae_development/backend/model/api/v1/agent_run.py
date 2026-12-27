@@ -161,6 +161,8 @@ class AgentRunEventResponse(StrictResponse):
         cls, value: dict[str, object], info: ValidationInfo
     ) -> dict[str, object]:
         """Apply the same public message during durable event replay."""
+        if "draft_checkpoint" in value:
+            value = {k: v for k, v in value.items() if k != "draft_checkpoint"}
         code = value.get("error_code")
         if (
             info.data.get("event_type") == "workflow_failed"

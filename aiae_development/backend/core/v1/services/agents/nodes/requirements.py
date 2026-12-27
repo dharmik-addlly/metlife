@@ -10,7 +10,11 @@ from uuid import UUID
 from langgraph.runtime import Runtime
 from sqlalchemy import select
 
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    ContextAgentState,
+    require_agent_context,
+)
 from core.v1.services.requirements import RequirementsGenerationService
 from core.v1.services.requirements.approved_revision import generate_requirement_change
 from core.v1.services.requirements.working_draft import publish_working_draft
@@ -26,9 +30,7 @@ async def requirements_agent(
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Build the governed requirements for agent."""
-    context = runtime.context
-    if context is None:
-        raise RuntimeError("Agent runtime context is required.")
+    context = require_agent_context(runtime.context)
     conversation_id = UUID(state["conversation_id"])
     view_key = await context.session.scalar(
         select(Conversation.view_key).where(Conversation.id == conversation_id)
@@ -59,6 +61,8 @@ async def requirements_agent(
             context.correlation_id,
             progress=runtime.stream_writer,
         )
+        if response is None:
+            return {"phase": "completed"}
     else:
         response = await RequirementsGenerationService.generate_requirements(
             *args,
@@ -80,9 +84,7 @@ async def test_cases_agent(
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Build the governed test cases for cases agent."""
-    context = runtime.context
-    if context is None:
-        raise RuntimeError("Agent runtime context is required.")
+    context = require_agent_context(runtime.context)
     response = await RequirementsGenerationService.generate_test_cases(
         context.session,
         context.principal,

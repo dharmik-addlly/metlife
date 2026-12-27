@@ -5,6 +5,38 @@
 Return only the ER schema. Use approved mapping for entity and field identity, and
 approved flow and requirements for how data is used.
 
+## Output for the ER screen
+
+- Return the logical tables, their fields and links once. Do not generate a second
+  diagram, field dictionary, example records, SQL, screen layout or traceability report.
+- The field tooltip uses the existing `rationale`. Write one short sentence in plain
+  language explaining what the value means. For example, “When the customer last
+  opened an email.” Keep any important scope or uncertainty, such as “Identifies a
+  row within one uploaded file.” Do not repeat the field name, type, key icon,
+  required flag, classification or evidence IDs in prose.
+- Use approved `mapping_ids` as field evidence. Omit `source_references` when they
+  only duplicate those mappings. Keep references that support a different claim
+  or a field without an approved mapping.
+- Keep each entity purpose and relationship reason brief. In Model notes, explain
+  only decisions the diagram cannot show. Record each applicable control once.
+  In Workflow recovery, include only evidenced recovery records. Leave unrelated
+  lists empty. Do not repeat the business workflow in notes or field descriptions.
+
+## Application-generated fields
+
+An existing application-created store may generate a new value during an
+approved action. Bind the field locally using generated_by.source_id for the
+store already mapped to this entity and generated_by.step_ids for the approved
+writes. Set evidence_status to proposed, leave mapping_ids empty and explain
+initialization and updates once in data_controls. For example, when an idle
+timeout is approved, initialize last activity on sign-in. Preserve the approved
+duration, units, activity definition and comparison operator in data_controls.
+If equality is ambiguous, keep the behavior below and above the threshold and
+record equality in unresolved_questions. Check expiry before refreshing for
+valid activity. Never refresh or revive an expired or ended session.
+This local extension needs no upstream mapping blocker. Omit generated_by for existing fields, imported
+values and independent records. Never invent a source column or mapping ID.
+
 ## Entities and scope
 
 - Keep every approved entity ID and field name unchanged. Keep each mapping ID on
@@ -18,9 +50,20 @@ approved flow and requirements for how data is used.
   Model the unaffected scope. Do not hide history in a current-value field or include
   example record values. Use `unresolved_questions` for decisions that do not block mapping.
   Write one answerable question per decision and omit duplicates.
+- Check whether Field Mapping can actually solve the gap. A missing sample,
+  undocumented external column or undecided export format already recorded in
+  feasibility remains unresolved. Keep its limitation visible. If the logical
+  model can represent the documented behavior, do not reopen Field Mapping
+  for that uncertainty. Never invent a column, grant permission, or claim
+  verified input. If the approved design prevents a required write or lacks
+  a record, give the precise structural change and affected step.
 - Give an evidence-backed `design_rationale`. If the model is empty, explain whether
   no entities are needed or Field Mapping is missing an entity. Keep approved stateless
-  contracts without presenting them as stored tables. Do not choose physical storage.
+  contracts without presenting them as stored tables. Set `entity_kind` to
+  `record`, `request` or `export` according to the approved lifecycle.
+  For a synthetic-only pilot, put future production dependencies in data controls.
+  Ask only questions whose answers change this model or its current use.
+  Keep unresolved permission or safety blockers visible. Do not choose physical storage.
 - Resolve inherited questions against the approved flow and recorded answers. If the
   approved flow already resolves a rule, model that rule and carry forward only a
   specific design detail that still needs a decision. A prototype defect or an open
@@ -32,6 +75,31 @@ approved flow and requirements for how data is used.
   change, name the affected flow step and what needs to be corrected. Keep audit display
   and export record sets distinct. If generated inputs disagree with original evidence,
   use an explicitly approved resolution or record the specific remaining conflict.
+
+## Check that each write is possible
+
+- For each creation path (including a first run with no history), identify when
+  every required parent and value exists. Check the first pause before approval
+  and any exception recorded outside file imports. Never fabricate an earlier
+  run, file, row number or decision to satisfy a required field.
+- Trace a correction or override to every record the requirement says must change,
+  including confidence and history where applicable. Link each separately evidenced
+  actor role to the correct identity, including assignment and completion.
+- When assignment governs access, identify the pending assignee before a decision
+  exists. Keep the eventual actor distinct. Resolve individual overrides at save
+  time and compare stable actor identities for self-approval checks. For timed
+  waits preserve the required owner and start even after later updates.
+- For each editable setting trace both the effective value and its required audit
+  history. Identify how the next operation reads the saved value. Preserve inputs
+  to historical calculations when later changes would overwrite them.
+- Follow alternative permission inputs through retention and the final decision.
+  Explain derivations where the input is transient. For arbitrary time windows,
+  identify timestamped observations or an evidenced measurement service capable
+  of the calculation. Snapshot percentiles alone cannot supply a new percentile.
+- Preserve approved types and requiredness. Keep mapping status separate from
+  field approval. Identify any proposed binding that still needs confirmation.
+  Repair omissions in existing records as proposed fields. If approved contracts
+  prevent a valid write, cite the exact step and required change in mapping_blockers.
 
 ## Fields and relationships
 
@@ -46,10 +114,16 @@ approved flow and requirements for how data is used.
 - For replayable decisions or imports, identify the business key that distinguishes a
   retry from another valid record. Explain scoped uniqueness, nullable or ambiguous
   source identifiers and any history that must survive updates. Describe composite
-  keys in the rationale where a single field cannot express them.
-- Where approval gates an effect, link the decision and effect to the approved record
-  revision, payload or action. Explain what a return and resubmission do to the prior
-  decision. For each task or update that must happen once, distinguish its stable
+  keys in `unique_rules` with the exact field names. Add a condition for scoped
+  uniqueness, such as one active workflow per owner or one successful effect per
+  operation key. Preserve failed attempts. Specify how to claim the key atomically
+  before execution, including concurrent retries. Use the single field flag for
+  unconditional uniqueness. Check each override and restriction removal for a
+  link to the authorised actor when the identity is established.
+- Where approval gates an effect, bind the accepted decision to the exact target,
+  revision and payload. In data_controls state when an optional draft link becomes
+  mandatory and which changes invalidate it. A record created only on approval
+  must always have that authority. For each once-only effect, distinguish its stable
   operation key from the identity of an attempt. Explain how duplicate resume reuses
   the prior outcome and how a valid later approval can create a new action. Distinguish
   the workflow instance identity from the key for each checkpoint if history is kept.
@@ -80,3 +154,15 @@ For a supported parent-to-child foreign key, `from_minimum` is the minimum
 number of parents per child. Set it to zero if an imported record may exist
 before workflow enrollment assigns its thread. Record the reverse minimum
 separately using evidence about ownership of the parent's record.
+
+For each required child link affected by permanent deletion, specify on_delete.
+Use cascade only when dependent removal is authorized. Cite the specific
+child deletion rule in relationship source_references. Permanent deletion of
+the parent alone does not authorize destroying related history. If a decision
+is missing, leave on_delete unset and ask about the dependent records.
+For evidenced alternatives use restrict,
+retain_parent for an approved minimal retained identity, or retain_identifier for
+a historical identifier that survives independently. Use set_null only on an
+optional child field. If the policy is unknown, ask one question for the affected
+records. Do not infer a deletion rule from cardinality. Check every creation
+against all required fields, including any newly approved application fields.

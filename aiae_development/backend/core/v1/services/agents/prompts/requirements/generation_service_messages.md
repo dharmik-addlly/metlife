@@ -47,3 +47,12 @@ case, each pointing to that same new case. Keep all approved scenario links cove
 
 Use an unused ID above the supplied allocation floor for any newly introduced case, including a case without a predecessor.
 <!-- /prompt -->
+
+<!-- Purpose: Preserve untouched stories and their stable scenario identities. -->
+<!-- prompt: story_revision_delta -->
+Apply the review feedback and recorded decisions to the supplied baseline.
+Return only complete changed or new requirements. Retain the existing story
+and scenario IDs. Remove an ID only for an explicit deletion and reconcile
+its dependencies. Omit untouched assumptions and open questions. Supply the
+complete revised list when either changes, including an empty list to clear it.
+<!-- /prompt -->

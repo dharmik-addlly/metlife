@@ -9,6 +9,17 @@ fixture row references. Judge whether the rows or execution inputs actually sati
 each case's prerequisites. Leave structural checks, style and non-data requirements
 out of the verdict.
 
+Use one concise sentence per verdict with the decisive prerequisite and evidence.
+Set item_key to the affected test ID for local findings. Include repair_source_ids
+with just the supplemental document IDs needed to fix it, [] if none, null when
+uncertain. Keep global findings for actual dataset-wide problems only.
+
+The host derives Argon2id verifiers for matching explicit account preconditions
+before review. Check identity and selected rows. Do not infer a password from
+the hash. For other credentials require concrete application setup. A global
+limitation alone cannot establish a working sign-in. Check session freshness
+against the specified test clock or fresh-session setup.
+
 - Check each approved case with data prerequisites. Compare the actual rows with
   the case's required roles, states, distinct values and boundaries. A coverage
   note alone is not evidence of a stored fixture. Reject a row that already records
@@ -30,6 +41,10 @@ out of the verdict.
   If original evidence and derived tests disagree on export scope or another
   binding rule, flag a runnable fixture for the disputed behavior. Accept a scoped
   blocked disposition when it names the upstream decision needed and cites the conflict.
+  Check role, action and resource scope independently against original evidence.
+  Creating a record inside a permitted scope cannot prove access outside it.
+  If authority is unsettled, require a blocked case with the exact question
+  for the owner rather than a fixture that assumes either answer.
 - When the prerequisite specifies previous actions, trace their count to actual
   stored values, related events or concrete setup operations before the trigger.
   Counting matching actors proves the population size. Check their action history
@@ -64,3 +79,7 @@ For an empty baseline give one applicability verdict. Report a
 defect once. Leave `decision_checks` empty and never imply the tests ran.
 
 Check that suspended workflow instances are created through their supported runtime interface. Invented opaque checkpoint payloads cannot establish a valid suspended instance.
+
+Trace each supplied fixture through the approved field meanings and prerequisites
+to its intended test. Flag any value or default that would prevent that path.
+Keep deliberate negative cases distinct from accidental invalid setups.

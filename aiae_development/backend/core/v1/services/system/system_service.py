@@ -96,36 +96,21 @@ class SystemService:
     """Coordinate system business operations."""
 
     @staticmethod
-    async def start_context(
+    def start_context(
         session: AsyncSession,
         principal: CurrentPrincipal,
-        system_id: UUID,
+        system: System,
+        system_roles: frozenset[RoleKey],
         correlation_id: UUID,
     ) -> None:
-        """Advance Intake to Context as part of the start-context transaction."""
-        system = await session.scalar(
-            select(System)
-            .where(
-                System.id == system_id,
-                System.workspace_id == principal.workspace_id,
-                System.status != SystemStatus.DELETED,
-            )
-            .with_for_update()
-        )
-        if system is None:
-            raise NotFoundError("System not found.")
+        """Advance the locked project in the conversation creation transaction."""
         current_stage = LifecycleStage(system.current_stage)
         if current_stage is LifecycleStage.CONTEXT:
             return
         if current_stage is not LifecycleStage.INTAKE:
             raise BadRequestError("Context can start only from Intake.")
-        from core.v1.services.conversation.scope_service import ConversationScopeService
-
-        scope = await ConversationScopeService.load_visible(
-            session, principal, system_id
-        )
         if not can_edit_section(
-            system, principal.user_id, scope.system_roles, "context_package"
+            system, principal.user_id, system_roles, "context_package"
         ):
             raise AuthorizationError(
                 "Only an assigned Context reviewer can start this operation."
@@ -134,9 +119,9 @@ class SystemService:
         SystemService._add_audit(
             session,
             principal,
-            system_id,
+            system.id,
             "system",
-            system_id,
+            system.id,
             EVENT_SYSTEM_UPDATED,
             correlation_id,
         )

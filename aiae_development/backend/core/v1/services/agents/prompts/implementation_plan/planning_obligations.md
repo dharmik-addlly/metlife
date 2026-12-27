@@ -16,9 +16,18 @@ required reasons, unchanged state and side-effect limits. Extract an exclusion
 only when it specifies an observable prohibition or constraint. Metadata and
 priority labels do not create product behavior.
 
+For permissions, preserve the actor, action, object and constraints of the
+quoted clause. Only grant additional roles when an approved rule explicitly
+establishes that grant or inheritance for this action. A timing or configuration
+permission does not imply permission to initiate the operation it configures.
+Keep an explicit denial separate from silence about other roles.
+
 For each criterion, give its owning requirement_id, a short contiguous source_quote
 and the acceptance_criteria that passage supports. Copy the original words and punctuation in source_quote. Only line wrapping may differ. In acceptance_criteria, state the distinct observable outcome supported by that quote without adding policy. Express each distinct condition and
 outcome once, including multiple outcomes supported by the same passage.
+Use a separate acceptance_criteria entry for a default action and its conditional
+alternative if each can be tested independently. Keep pending choices separate
+from outcomes that are already implementable, even when they share a quote.
 
 When a recorded project answer resolves a decision in the baseline, keep the
 original baseline quote and express the recorded answer in the corresponding

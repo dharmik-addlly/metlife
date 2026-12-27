@@ -5,14 +5,21 @@ Persist real checks before delivery and resume only matching source and feedback
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import hashlib
 import json
+import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from time import perf_counter
 from typing import Literal
 from uuid import UUID
+from xml.etree.ElementTree import ParseError
 
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,14 +29,19 @@ from config.v1.metiq_config import gemini_config
 from core.v1.integrations.github.client import GitHubClient
 from core.v1.services.agents.runtime.contracts import AIProvider, AIResult, AISource
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.agents.runtime.recovery import blocked_dependants
+from core.v1.services.agents.runtime.recovery import progress as repair_progress
+from core.v1.services.agents.runtime.transitions import current_step
 from core.v1.services.build.checkpoint import retire_workspace
 from core.v1.services.build.drafting import can_repair_saved_verification, draft_build
 from core.v1.services.build.parallel_tasks import IndependentTasks
 from core.v1.services.build.schemas import (
     BuildBundle,
+    BuildCheck,
     RevisionReviewScope,
     TaskBuildResult,
 )
+from core.v1.services.build.structured_generation import reported_total
 from core.v1.services.build.task_handoff import retire_task_handoff
 from core.v1.services.build.task_revision import (
     retains_reviewed_qa,
@@ -74,6 +86,7 @@ from core.v1.services.lifecycle.generation_failures import (
     record_provider_failure,
 )
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.planning.schemas import ImplementationTask, PlanningBundle
 from core.v1.storage.artifact_storage import ArtifactStorage, StoredArtifactObject
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
@@ -280,11 +293,152 @@ async def _load_task_history(
     return prior, records, at_head
 
 
+async def _checkpoint_task(task_id: str, artifact_id: UUID) -> None:
+    """Keep durable task receipts separate from speculative source changes."""
+    step = current_step.get()
+    if step and (budget := getattr(step.context, "budget", None)):
+        await budget.checkpoint(task_id, str(artifact_id))
+
+
+def _blocked_build(
+    scheduled: list[ImplementationTask],
+    deferred: dict[str, tuple[int, DomainError]],
+    delivered: list[str],
+    previous_id: str | None,
+) -> DomainError:
+    """Report an exhausted dependency frontier without approving a reduced build."""
+    failure = next(iter(deferred.values()))[1]
+    dependants = blocked_dependants(
+        {task.task_id: task.depends_on for task in scheduled}, set(deferred)
+    )
+    failure.build_gaps = {
+        "outcome": "blocked",
+        "checked_tasks": list(delivered),
+        "failed_tasks": sorted(deferred),
+        "blocked_tasks": sorted(dependants),
+        "last_checked_artifact_id": previous_id if delivered else None,
+    }
+    return failure
+
+
+def _failed_statements(check: BuildCheck) -> dict[str, tuple[str, int]]:
+    """Read exact test call sites from complete isolated pytest evidence."""
+    if (
+        check.purpose != "baseline"
+        or check.acceptance_boundary != "isolated_http"
+        or check.exit_code != 1
+        or check.timed_out
+        or check.errors
+        or check.skipped
+        or not check.executed_test_ids
+        or check.tests_run < len(check.executed_test_ids)
+        or check.failures != len(check.failed_test_names)
+    ):
+        return {}
+    sites = {}
+    for path, raw in check.test_reports.items():
+        if not path.startswith("acceptance/"):
+            continue
+        for case in fromstring(raw).iter("testcase"):
+            for failure in case.findall("failure"):
+                name = case.get("name", "")
+                match = re.fullmatch(
+                    r"([\w./-]+\.py):([1-9]\d{0,6}): in (test_\w+)",
+                    (failure.text or "").partition("\n")[0],
+                )
+                if not match or match[3] != name or name in sites:
+                    return {}
+                sites[name] = (match[1], int(match[2]))
+    return sites if sites.keys() == set(check.failed_test_names) else {}
+
+
+def _passed_assertion(source: str, name: str, first: int, later: int) -> bool:
+    """Only a later statement in the same straight-line test block counts."""
+    if first >= later:
+        return False
+    functions = [
+        node
+        for node in ast.parse(source).body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == name
+    ]
+    if len(functions) != 1:
+        return False
+    body = functions[0].body
+    while True:
+        prior = next(
+            (s for s in body if s.lineno <= first <= (s.end_lineno or s.lineno)), None
+        )
+        if isinstance(prior, (ast.With, ast.AsyncWith, ast.Try)):
+            body = prior.body
+            continue
+        return (
+            isinstance(prior, ast.Assert)
+            and prior.lineno == first
+            and any(stmt.lineno == later for stmt in body)
+        )
+
+
+def _same_cases_advanced(bundle: BuildBundle) -> bool:
+    """Require proof that every unchanged failing case passed its old assertion."""
+    before, after = bundle.checks[-2:]
+    if (
+        not before.runtime_sha256
+        or not before.executor_sha256
+        or before.image_id != after.image_id
+        or before.runtime_id != after.runtime_id
+        or before.runtime_sha256 != after.runtime_sha256
+        or before.executor_sha256 != after.executor_sha256
+        or before.executed_test_ids != after.executed_test_ids
+    ):
+        return False
+    try:
+        old, new = _failed_statements(before), _failed_statements(after)
+        if not old or old.keys() != new.keys():
+            return False
+        executed = {
+            case.test_name
+            for case in bundle.verification.cases
+            if case.test_id in (after.executed_test_ids or ())
+        }
+        if not old.keys() <= executed:
+            return False
+        files = bundle.verification.files
+        sources = {file.path: file.content for file in files}
+        return files_hash(files) == after.verification_sha256 and all(
+            path == new[name][0]
+            and _passed_assertion(sources.get(path, ""), name, line, new[name][1])
+            for name, (path, line) in old.items()
+        )
+    except ParseError, DefusedXmlException, SyntaxError, ValueError, RecursionError:
+        return False
+
+
 def _can_retry_source_failure(bundle: BuildBundle) -> bool:
     """Retry an application defect revealed by changed source or reviewed tests."""
+    if len(bundle.checks) < 2:
+        return False
+    before, after = bundle.checks[-2:]
+    if (
+        before.verification_sha256 == after.verification_sha256
+        and before.failed_test_names
+    ):
+        progress = repair_progress(
+            set(before.failed_test_names), set(after.failed_test_names)
+        )
+        # Missing assertions and new failures invalidate apparent progress.
+        if (
+            not after.failed_test_names
+            or progress == "regressed"
+            or after.tests_run < before.tests_run
+            or after.skipped > before.skipped
+            or after.errors > before.errors
+            or set(before.executed_test_ids or ()) - set(after.executed_test_ids or ())
+            or (progress == "stalled" and not _same_cases_advanced(bundle))
+        ):
+            return False
     return (
-        len(bundle.checks) >= 2
-        and not bundle.checks[-1].passed
+        not bundle.checks[-1].passed
         and (
             bundle.checks[-1].project_sha256 != bundle.checks[-2].project_sha256
             or any(
@@ -385,6 +539,22 @@ def saved_build_failure(
     return failure
 
 
+def _first_review_repair(bundle: BuildBundle, failure: BuildChecksFailedError) -> bool:
+    """Allow one bound review repair when tests passed after earlier failures."""
+    # saved_build_failure validates the hashes, attempt, enabled repair policy
+    # and actionable targets. A repeated review stays subject to worker backoff.
+    return (
+        failure.repair_key is not None
+        and bundle.checks[-1].passed
+        and len(bundle.reviews) == 1
+        and bundle.reviews[0].assessment.verdict == "needs_attention"
+        and any(
+            check.purpose == "baseline" and not check.passed
+            for check in bundle.checks[:-1]
+        )
+    )
+
+
 def _reviewed_revision(bundle: BuildBundle, scope: RevisionReviewScope) -> bool:
     """Require assigned results on the current checked source before delivery."""
     check = bundle.checks[-1]
@@ -412,6 +582,32 @@ def _reviewed_revision(bundle: BuildBundle, scope: RevisionReviewScope) -> bool:
     )
 
 
+@asynccontextmanager
+async def _active_executions(
+    session: AsyncSession,
+) -> AsyncIterator[dict[str, ExecutionHandle]]:
+    """Close unpublished sibling receipts after their workers have stopped."""
+    handles: dict[str, ExecutionHandle] = {}
+    try:
+        yield handles
+    finally:
+        for handle in handles.values():
+            await ExecutionService.fail(
+                session,
+                handle,
+                error_code="execution_blocked",
+                result_summary="Build stopped before this task could be integrated.",
+            )
+
+
+def _approved_task_plan(evidence: ApprovedEvidence) -> PlanningBundle:
+    """Require unambiguous task ownership before scheduling or revising work."""
+    plan, _ = source_contract(evidence, open_build_decisions(evidence))
+    if len({task.task_id for task in plan.plan.tasks}) != len(plan.plan.tasks):
+        raise ConflictError("Approved task IDs must be unique.")
+    return plan
+
+
 async def draft_task_series(
     session: AsyncSession,
     principal: CurrentPrincipal,
@@ -426,15 +622,12 @@ async def draft_task_series(
     *,
     after_plan_approval: bool = False,
     agent_run_id: UUID | None = None,
-) -> AIResult[BuildBundle]:
+) -> AIResult[BuildBundle] | None:
     """Integrate checked tasks and resume independent work around failed checks."""
     started = perf_counter()
     import httpx
 
-    plan, _ = source_contract(evidence, open_build_decisions(evidence))
-    tasks = {task.task_id: task for task in plan.plan.tasks}
-    if len(tasks) != len(plan.plan.tasks):
-        raise ConflictError("Approved task IDs must be unique.")
+    plan = _approved_task_plan(evidence)
     git_settings = GitHubConfig()
     bound = await session.scalar(
         select(GitHubConnection).where(
@@ -442,8 +635,10 @@ async def draft_task_series(
             GitHubConnection.status == "connected",
         )
     )
+    if bound is not None and system_id in settings.AIAE_BUILD_LOCAL_SYSTEM_IDS:
+        raise ConflictError("Local-only builds require a disconnected repository.")
     use_git = git_settings.GITHUB_AUTO_DELIVERY and bound is not None
-    if settings.AIAE_BUILD_TASK_DELIVERY_REQUIRED and not use_git:
+    if settings.requires_delivery(system_id) and not use_git:
         raise ConflictError(
             "Task-wise PR delivery requires a connected development repository "
             "and GITHUB_AUTO_DELIVERY=true. For explicit Git-free evaluation set "
@@ -508,9 +703,12 @@ async def draft_task_series(
     source_changes = {}
     if full_prior and evidence.review_messages and full_prior.task_results:
         revision = True
-        selection, catalog = await revision_selection(
+        routing = await revision_selection(
             provider, evidence, full_prior, plan, settings.AIAE_BUILD_ROOT
         )
+        if routing is None:
+            return None
+        selection, catalog = routing
         catalog_sha = catalog.digest()
         owners = {
             cid: target.task_id
@@ -550,6 +748,37 @@ async def draft_task_series(
         completed = []
         summaries = []
         previous = None
+
+    async def start_tasks(tasks: list[ImplementationTask]) -> None:
+        """Record every sibling before dispatch, using the controller session only."""
+        fresh = [t for t in tasks if t.task_id not in handles]
+        if not fresh:
+            return
+        handles.update(
+            await ExecutionService.start_tasks(
+                session,
+                system_id=system_id,
+                system_version_id=evidence.system_version_id,
+                run_type="task_build_candidate",
+                agent_key="build_agent",
+                task_ids=[t.task_id for t in fresh],
+                input_hash=evidence.fingerprint,
+                thread_id=str(conversation_id),
+                model_name=gemini_config.GEMINI_BUILD_MODEL
+                or gemini_config.GEMINI_MODEL,
+                prompt_version="build-v13-tools-taskwise",
+                correlation_id=correlation_id,
+            )
+        )
+        for task in fresh:
+            report_progress(
+                progress,
+                stage="build",
+                step="task_implementation",
+                message=task.task_id + ": " + task.title,
+                task_id=task.task_id,
+            )
+
     bundles, delivered = [], []
     retried: set[str] = set()
     failed_artifacts: set[str] = set()
@@ -557,8 +786,11 @@ async def draft_task_series(
     previous_id = str(prior.artifact_id) if prior else None
     async with (
         httpx.AsyncClient(timeout=git_settings.GITHUB_HTTP_TIMEOUT_SECONDS) as http,
+        _active_executions(session) as handles,
         IndependentTasks(
-            settings.AIAE_BUILD_PARALLEL_TASKS, draft_build
+            settings.AIAE_BUILD_PARALLEL_TASKS
+            or gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY,
+            draft_build,
         ) as independent,
     ):
         client = GitHubClient(git_settings, http)
@@ -629,7 +861,7 @@ async def draft_task_series(
                 None,
             )
             if ready is None:
-                ready = next(iter(available), None)
+                ready = independent.next_ready(available)
             if ready is None and deferred:
                 ready = next(
                     (
@@ -640,7 +872,7 @@ async def draft_task_series(
                     None,
                 )
                 if ready is None:
-                    raise next(iter(deferred.values()))[1]
+                    raise _blocked_build(scheduled, deferred, delivered, previous_id)
                 del deferred[ready.task_id]
             if ready is None:
                 raise ConflictError("No dependency-ready approved task is available.")
@@ -845,49 +1077,38 @@ async def draft_task_series(
                     if delivered and not revision
                     else None,
                 )
-                report_progress(
-                    progress,
-                    stage="build",
-                    step="task_implementation",
-                    message=ready.task_id + ": " + ready.title,
-                    status="running",
-                    task_id=ready.task_id,
+                # Only fresh work on a common verified baseline can change order.
+                # Receipt replay, corrections and saved retries retain their owner.
+                eligible = (
+                    []
+                    if revision or stale_pass
+                    else [
+                        t
+                        for t in runnable
+                        if (t.task_id not in records or t.task_id in saved_retries)
+                        and t.task_id not in deferred
+                    ]
                 )
-                handle = await ExecutionService.start(
-                    session,
-                    system_id=system_id,
-                    system_version_id=evidence.system_version_id,
-                    run_type="task_build_candidate",
-                    agent_key="build_agent",
-                    step_key=ready.task_id,
-                    input_hash=evidence.fingerprint,
-                    source_selection_text=ready.task_id,
-                    thread_id=str(conversation_id),
-                    model_name=gemini_config.GEMINI_BUILD_MODEL
-                    or gemini_config.GEMINI_MODEL,
-                    prompt_version="build-v13-tools-taskwise",
-                    correlation_id=correlation_id,
-                )
-                try:
-                    if not revision:
-                        eligible = [
-                            t
-                            for t in scheduled
-                            if t.task_id not in delivered
-                            and (t.task_id not in records or t.task_id in saved_retries)
-                            and t.task_id not in deferred
-                            and task_is_runnable(t)
-                            and set(t.depends_on) <= set(completed)
-                        ]
-                        independent.launch(
-                            eligible,
-                            scope,
-                            provider,
-                            evidence,
-                            settings,
-                            progress,
-                            saved_retries=saved_retries,
+                if ready in eligible:
+                    await independent.launch(
+                        eligible,
+                        scope,
+                        provider,
+                        evidence,
+                        settings,
+                        progress,
+                        saved_retries=saved_retries,
+                        before_start=start_tasks,
+                    )
+                    if ready.task_id not in records:
+                        ready = await independent.first_finished(
+                            ready, [t for t in eligible if t.task_id not in records]
                         )
+                        scope = replace(scope, task=ready)
+                if ready.task_id not in handles:
+                    await start_tasks([ready])
+                handle = handles.pop(ready.task_id)
+                try:
                     result = await independent.consume(
                         scope,
                         provider,
@@ -959,20 +1180,25 @@ async def draft_task_series(
                 )
             if bundle.status != "checks_passed" or not bundle.checks[-1].passed:
                 failed_artifacts.add(str(artifact_id))
-                if ready.task_id not in retried and _can_retry_source_failure(bundle):
+                failure = saved_build_failure(
+                    ready.task_id, artifact_id, bundle, settings
+                )
+                review_repair = not revision and _first_review_repair(bundle, failure)
+                if ready.task_id not in retried and (
+                    review_repair or _can_retry_source_failure(bundle)
+                ):
                     retried.add(ready.task_id)
                     records[ready.task_id] = (artifact_id, bundle)
                     report_progress(
                         progress,
                         stage="build",
                         step="task_retry",
-                        message="Applying the saved failure diagnosis",
+                        message="Addressing the first source review findings"
+                        if review_repair
+                        else "Applying the saved failure diagnosis",
                         task_id=ready.task_id,
                     )
                     continue
-                failure = saved_build_failure(
-                    ready.task_id, artifact_id, bundle, settings
-                )
                 if revision:
                     raise failure
                 records[ready.task_id] = (artifact_id, bundle)
@@ -997,6 +1223,7 @@ async def draft_task_series(
                 # The checked source already has a delivery receipt on this head.
                 await require_development_head(client, bound, last_delivery.merge_sha)
                 delivered.append(ready.task_id)
+                await _checkpoint_task(ready.task_id, artifact_id)
                 bundles.append(bundle)
                 previous, previous_id = bundle, str(artifact_id)
                 report_progress(
@@ -1010,18 +1237,20 @@ async def draft_task_series(
                 continue
             receipt = {"status": "not_requested"}
             delivery: Literal["merged", "not_requested"] = "not_requested"
+            already_delivered = False
             if use_git:
-                report_progress(
-                    progress,
-                    stage="build",
-                    step="task_delivery",
-                    message="Checking delivery to the development repository",
-                    task_id=ready.task_id,
-                )
                 receipt = await delivery_status(
                     session, principal, system_id, artifact_id
                 )
-                if receipt.get("status") != "merged":
+                already_delivered = receipt.get("status") == "merged"
+                if not already_delivered:
+                    report_progress(
+                        progress,
+                        stage="build",
+                        step="task_delivery",
+                        message="Delivering checked source to development",
+                        task_id=ready.task_id,
+                    )
                     receipt = await deliver_build(
                         session,
                         principal,
@@ -1040,6 +1269,7 @@ async def draft_task_series(
                     )
                 delivery = "merged"
             delivered.append(ready.task_id)
+            await _checkpoint_task(ready.task_id, artifact_id)
             if ready.task_id not in completed:
                 completed.append(ready.task_id)
             summaries.append(
@@ -1061,17 +1291,27 @@ async def draft_task_series(
                 progress,
                 stage="build",
                 step="task_completed",
-                message=ready.task_id
-                + ": tested"
-                + (
-                    " and merged into development"
+                message=(
+                    ready.task_id + ": resumed from the saved merge"
+                    if already_delivered
+                    else ready.task_id + ": tested and merged into development"
                     if use_git
-                    else "; Git delivery not requested"
+                    else ready.task_id + ": tested; Git delivery not requested"
                 ),
                 status="completed",
                 task_id=ready.task_id,
             )
     assert previous is not None
+    return _task_series_result(previous, summaries, bundles, started)
+
+
+def _task_series_result(
+    previous: BuildBundle,
+    summaries: list[TaskBuildResult],
+    bundles: list[BuildBundle],
+    started: float,
+) -> AIResult[BuildBundle]:
+    """Confirm final acceptance coverage and combine per-task results and usage."""
     native = {case.test_id for case in previous.verification.cases}
     if set(previous.checks[-1].executed_test_ids or []) != native:
         raise ConflictError(
@@ -1081,6 +1321,7 @@ async def draft_task_series(
     for bundle in bundles:
         for key, value in bundle.stage_timings_ms.items():
             timings[key] = timings.get(key, 0) + value
+    elapsed_ms = int((perf_counter() - started) * 1000)
     final = previous.model_copy(
         update={
             "task_execution": None,
@@ -1093,7 +1334,7 @@ async def draft_task_series(
                 row for bundle in bundles for row in bundle.generation_feedback
             ],
             "latency_ms": sum(bundle.latency_ms for bundle in bundles),
-            "invocation_latency_ms": int((perf_counter() - started) * 1000),
+            "invocation_latency_ms": elapsed_ms,
             "stage_timings_ms": timings,
             "coding_observations": [
                 row | {"task_id": execution.task_id}
@@ -1111,6 +1352,9 @@ async def draft_task_series(
         output_token_count=sum(
             call.output_tokens or 0 for call in final.model_requests
         ),
-        latency_ms=final.latency_ms,
+        cached_input_token_count=reported_total(
+            call.cached_input_tokens for call in final.model_requests
+        ),
+        latency_ms=elapsed_ms,
         response_hash=hashlib.sha256(final.model_dump_json().encode()).hexdigest(),
     )

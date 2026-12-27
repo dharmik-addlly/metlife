@@ -3,9 +3,12 @@
 downstream stages use its identifiers, section headings, and traceability links.
 """
 
+import json
 import re
 from collections import Counter
 from collections.abc import Iterable
+from dataclasses import replace
+from datetime import datetime, timedelta
 from graphlib import CycleError, TopologicalSorter
 
 from pydantic import ValidationError
@@ -26,7 +29,10 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseRetirement,
     TestCaseRevisionOutput,
 )
-from core.v1.services.requirements.case_baseline import case_sections
+from core.v1.services.requirements.case_baseline import (
+    case_sections,
+    has_browser_reload,
+)
 from utils.v1.errors import ProviderUnavailableError
 
 _HEADING = re.compile(
@@ -35,6 +41,140 @@ _HEADING = re.compile(
 )
 _UAT_LINE = re.compile(r"(?m)^- \*\*Business UAT:\*\* [^\n]*\n?")
 _CASE_FIELD = re.compile(r"(?m)^- \*\*([^*]+):\*\*[ \t]*")
+
+
+def executable_cases(source: AISource) -> AISource:
+    """Draft from executable cases. Review still sees the business walkthrough."""
+    if source.category != "test_case_baseline" or not isinstance(source.content, str):
+        return source
+    # Only drop the display copy in a fully rendered, structured case.
+    text = re.sub(
+        r"(?m)^- \*\*Business UAT:\*\* \{[^\n]+\}\n"
+        r"(?=- \*\*Preconditions:\*\*\n(?:(?!^#)[^\n]*\n)*?"
+        r"^- \*\*Steps:\*\*\n\d+\. )",
+        "",
+        source.content,
+    )
+    return replace(source, content=text) if text != source.content else source
+
+
+def _shared_scenarios(part: str) -> str:
+    """Preserve decisions and sensitive controls in unassigned stories."""
+    sections = re.split(r"(?m)(?=^### REQ-\d+-SC-\d+ · )", part)
+    if len(sections) == 1 and "decision_required" not in part:
+        # Older baselines use a single unnumbered acceptance block.
+        intro, marker, body = part.partition("### Acceptance scenarios\n")
+        return (
+            intro
+            + marker
+            + re.sub(
+                r"(?m)^- \*\*(?:Coverage rationale|Given|When|Then):\*\* [^\n]*\n?",
+                "",
+                body,
+            )
+        )
+    for index, scenario in enumerate(sections[1:], 1):
+        if "decision_required" in scenario or re.match(
+            r"### REQ-\d+-SC-\d+ · (Consent|Permission|Recovery) · ", scenario
+        ):
+            continue
+        sections[index] = re.sub(
+            r"(?m)^- \*\*(?:Coverage rationale|Given|When|Then):\*\* [^\n]*\n?",
+            "",
+            scenario,
+        )
+    return "".join(sections)
+
+
+_SCENARIO = re.compile(
+    r"(?m)^### (REQ-\d{3,}-SC-\d{2,} · [^\n]+)\n\n"
+    r"- \*\*Coverage status:\*\* ([^\n]+)\n"
+    r"- \*\*Coverage rationale:\*\* ([^\n]+)\n"
+    r"- \*\*Given:\*\* ([^\n]+)\n"
+    r"- \*\*When:\*\* ([^\n]+)\n"
+    r"- \*\*Then:\*\* ([^\n]+)(?=\Z|\n(?:#|\n|- \*\*Exclusions:\*\*|\Z))"
+)
+
+
+def compact_scenario_rows(source: AISource, *, keep_headings: bool = False) -> AISource:
+    """Share field names on prompt copies. Preserve headings for later scoping."""
+    text = source.content
+    if (
+        source.category != "requirement_baseline"
+        or not isinstance(text, str)
+        or not text.startswith("# Requirement Story Baseline\n")
+    ):
+        return source
+
+    def row(match: re.Match[str]) -> str:
+        """Keep the exact order and contents of each matched scenario."""
+        fields = match.groups()
+        prefix = ""
+        if keep_headings:
+            prefix = f"### {fields[0]}\n"
+            fields = fields[1:]
+        return prefix + json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+
+    legend = (
+        "Scenario rows contain "
+        + ("" if keep_headings else "heading, ")
+        + "Coverage status, Coverage rationale, Given, When, Then.\n"
+    )
+    compact, count = _SCENARIO.subn(row, text)
+    if not count or len(legend) + len(compact) >= len(text):
+        return source
+    heading, _, body = compact.partition("\n")
+    return replace(source, content=heading + "\n" + legend + body)
+
+
+def scope_scenarios(
+    sources: tuple[AISource, ...], owners: set[str], *, instructions_only: bool = False
+) -> tuple[AISource, ...]:
+    """Keep linked rules for generation. Local wording edits need only their owners."""
+    primary = [s for s in sources if s.category == "requirement_baseline"]
+    if len(primary) != 1 or not owners or not isinstance(primary[0].content, str):
+        return sources
+    source = primary[0]
+    parts = re.split(r"(?m)(?=^## )", source.content)
+    if parts[0].strip() != "# Requirement Story Baseline":
+        return sources
+    sections = {}
+    keep = set(owners)
+    shared = set()
+    for part in parts:
+        if not (match := re.match(r"## (REQ-\d{3,}) · ", part)):
+            continue
+        key = match[1]
+        if key in sections or part.count("### Acceptance scenarios\n") != 1:
+            return sources
+        sections[key] = part
+        if not re.search(r"(?m)^- \*\*Type:\*\* (functional|business)$", part):
+            shared.add(key)
+    if instructions_only and owners <= sections.keys():
+        text = "".join(
+            part
+            for part in parts
+            if not (match := re.match(r"## (REQ-\d{3,}) · ", part))
+            or match[1] in owners
+        )
+        return (replace(source, content=text, cacheable=False),)
+    pending = list(keep)
+    while pending:
+        current = pending.pop()
+        if current not in sections:
+            return sources
+        refs = set(re.findall(r"\bREQ-\d{3,}\b", sections[current]))
+        pending.extend(refs - keep)
+        keep.update(refs)
+    # Preserve shared controls without recursively pulling every story that
+    # depends on one. Rules, exclusions and unresolved decisions stay visible.
+    for index, part in enumerate(parts):
+        match = re.match(r"## (REQ-\d{3,}) · ", part)
+        if match and match[1] not in keep | shared:
+            parts[index] = _shared_scenarios(part)
+    return tuple(
+        replace(s, content="".join(parts)) if s is source else s for s in sources
+    )
 
 
 def scenario_heading_ids(markdown: str, requirement_id: str) -> tuple[str, ...]:
@@ -57,8 +197,6 @@ def saved_cases(markdown: str) -> dict[str, TestCaseOutput]:
             values = dict(zip(fields[::2], map(str.strip, fields[1::2]), strict=True))
             uat = values.get("Business UAT")
             audience = values["Audience"]
-            if audience == "business" and not uat:
-                return {}  # Older baselines need the existing full-output repair path.
             parsed[key] = TestCaseOutput(
                 case_id=key,
                 title=heading.split(" · ", 1)[1],
@@ -126,19 +264,27 @@ def _invalid(detail: str) -> None:
     raise error
 
 
+class DependencyReview(ScopedRepairReview):
+    """Only local prerequisite checks can request a link-only correction."""
+
+
+def is_internal_dependency(value: str) -> bool:
+    """Separate story links from external prerequisites."""
+    return re.fullmatch(r"REQ-[0-9]+", value.strip()) is not None
+
+
 def require_acyclic_story_dependencies(stories: Iterable[RequirementOutput]) -> None:
     """Validate internal prerequisites and send defects to the scoped story repair."""
     dependencies = {
         story.requirement_id: [
-            name.strip()
-            for name in story.dependencies
-            if re.fullmatch(r"REQ-[0-9]+", name.strip())
+            name.strip() for name in story.dependencies if is_internal_dependency(name)
         ]
         for story in stories
     }
     findings: dict[str, list[ReviewFinding]] = {}
 
     def reject(key: str, issue: str, evidence: str) -> None:
+        """Record an invalid dependency on the story that must be repaired."""
         findings.setdefault(key, []).append(
             ReviewFinding(
                 item_key=key,
@@ -207,7 +353,7 @@ def require_acyclic_story_dependencies(stories: Iterable[RequirementOutput]) -> 
             )
         )
         error.item_reviews = {
-            key: ScopedRepairReview(coverage=[], decision_checks=[], findings=items)
+            key: DependencyReview(coverage=[], decision_checks=[], findings=items)
             for key, items in findings.items()
         }
         raise error
@@ -251,40 +397,202 @@ def require_no_new_owner_decisions(
         )
 
 
-def require_business_views(output: TestCaseBaselineOutput) -> None:
-    """Reject new AI-authored business cases without executable UAT instructions."""
-    missing = [
-        case.case_id
-        for case in output.cases
-        if case.audience == "business" and not case.business_uat
-    ]
-    if missing:
-        _invalid(
-            "Supply a business_uat projection for every business case: "
-            + ", ".join(missing)
-            + "."
-        )
-    from core.v1.services.requirements.case_baseline import has_browser_reload
+class CaseInstructionReview(ScopedRepairReview):
+    """A local instruction defect cannot change case identity or approved coverage."""
 
-    missing_reload = [
-        case.case_id
-        for case in output.cases
-        if has_browser_reload(
-            case.expected_result
-            + " "
-            + (
-                " ".join([*case.business_uat.steps, case.business_uat.expected_result])
-                if case.business_uat
-                else ""
+
+def require_instruction_patch(
+    original: dict[str, TestCaseOutput], output: TestCaseBaselineOutput
+) -> None:
+    """Keep existing business assertions and the exact set of cases on local repair."""
+    if {case.case_id for case in output.cases} != original.keys():
+        _invalid("Keep exactly the supplied case IDs.")
+    for case in output.cases:
+        prior = original[case.case_id]
+        allowed = {"steps"} if prior.business_uat else {"steps", "business_uat"}
+        if case.model_dump(exclude=allowed) != prior.model_dump(exclude=allowed):
+            _invalid(f"{case.case_id}: change only steps or a missing business view.")
+    require_business_views(output)
+
+
+def case_instruction_issues(
+    output: TestCaseBaselineOutput,
+) -> dict[str, CaseInstructionReview]:
+    """Collect instruction defects together so only the affected cases are repaired."""
+    reviews = {}
+    for case in output.cases:
+        uat = case.business_uat
+        expected = [case.expected_result]
+        if uat:
+            expected.extend([*uat.steps, uat.expected_result])
+        issues = []
+        if case.audience == "business" and not uat:
+            issues.append("Supply a business_uat view for the existing business case.")
+        if any(map(has_browser_reload, expected)) and not any(
+            map(has_browser_reload, case.steps)
+        ):
+            issues.append(
+                "Include the required browser reload and same-record check "
+                "in the executable steps."
             )
+        if not issues:
+            continue
+        finding = ReviewFinding(
+            item_key=case.case_id,
+            location=case.case_id,
+            issue=" ".join(issues),
+            evidence="The executable case must agree with its business view.",
+            correction="Add the missing instruction only. Preserve existing "
+            "business views, outcomes, ownership and all other fields.",
+            severity="material",
+            confidence="high",
+            repair_source_ids=[],
         )
-        and not any(has_browser_reload(step) for step in case.steps)
-    ]
-    if missing_reload:
-        _invalid(
-            "Include the required browser reload and same-record check "
-            "in the executable steps: " + ", ".join(missing_reload) + "."
+        reviews[case.case_id] = CaseInstructionReview(
+            coverage=[], decision_checks=[], findings=[finding]
         )
+    return reviews
+
+
+def require_business_views(output: TestCaseBaselineOutput) -> None:
+    """Enforce the same checks on final, resumed and revised cases."""
+    if reviews := case_instruction_issues(output):
+        error = ProviderUnavailableError("provider_invalid_response")
+        error.detail = " ".join(
+            f"{key}: {review.findings[0].issue}" for key, review in reviews.items()
+        )
+        error.item_reviews = reviews
+        raise error
+
+
+def _reminder_window_issue(case: TestCaseOutput) -> str | None:
+    """Match fixed clocks and named recipients only for explicitly in-window setups."""
+    setup = "\n".join(case.preconditions)
+    if not re.search(r"\bwithin\b[^.\n]*\b(?:reminder|notification)\b", setup, re.I):
+        return None
+    clock = re.findall(r"\bclock\b[^\n]*?(\d{4}-\d\d-\d\dT[^\s,;)]+)", setup, re.I)
+    if len(clock) != 1:
+        return None
+    stamps = re.findall(
+        r"\bassigned to\s+([\w.@-]+),\s*due[_ ]date\s*(?:=|:|is|of)?\s*"
+        r"(\d{4}-\d\d-\d\dT[^\s,;)]+)",
+        setup,
+        re.I,
+    )
+    text = "\n".join([setup, *case.steps])
+    leads = re.findall(
+        r"([\w.@-]+)\s*\((\d{1,6})\s*(minutes?|hours?|days?)\)", text, re.I
+    )
+    if not stamps or not leads:
+        return None
+    for actor, due in stamps:
+        windows = {
+            timedelta(**{unit.lower().rstrip("s") + "s": int(amount)})
+            for name, amount, unit in leads
+            if name.casefold() == actor.casefold()
+        }
+        if len(windows) != 1:
+            continue
+        try:
+            fixed = datetime.fromisoformat(clock[0].rstrip("."))
+            deadline = datetime.fromisoformat(due.rstrip("."))
+            interval = deadline - fixed
+        except ValueError, TypeError:
+            continue
+        window = windows.pop()
+        if interval < timedelta(0) or interval > window:
+            return (
+                f"{actor} has a due time {due} outside the {window} reminder window "
+                f"at {clock[0].rstrip('.')}. Correct the setup and any linked "
+                "retry key together."
+            )
+    return None
+
+
+def approved_optional_scenarios(approved: str) -> set[str]:
+    """Only explicit markings on the approved story can exempt a scenario."""
+    optional = set()
+    for section in re.split(r"(?m)(?=^#{2,3} )", approved):
+        if not (match := re.match(r"^### (REQ-\d+-SC-\d+)\b", section)):
+            continue
+        if re.search(
+            r"(?im)^- \*\*(?:Mandatory:\*\* No|Test obligation:\*\* optional)\s*$",
+            section,
+        ):
+            optional.add(match[1])
+    return optional
+
+
+def case_on_hold(case: TestCaseOutput) -> bool:
+    """Recognize blocked and post-deployment prerequisites."""
+    return any(
+        p.lstrip().lower().startswith(("blocked until:", "post-deployment:"))
+        for p in case.preconditions
+    )
+
+
+def enforce_case_policy(
+    baseline: TestCaseBaselineOutput,
+    approved: str,
+    scenarios: set[str],
+) -> TestCaseBaselineOutput:
+    """Require executable proof unless the approved scenario allows deferral."""
+    optional = approved_optional_scenarios(approved)
+    active = [case for case in baseline.cases if not case_on_hold(case)]
+    required = scenarios - optional
+    covered = {key for case in active if case.mandatory for key in case.scenario_ids}
+    pending = required - covered
+    promoted = set()
+    # A single existing case may prove several scenarios with the same setup.
+    for case in sorted(
+        active, key=lambda c: (-len(pending.intersection(c.scenario_ids)), c.case_id)
+    ):
+        if pending.intersection(case.scenario_ids):
+            promoted.add(case.case_id)
+            pending.difference_update(case.scenario_ids)
+    # A blocked case must remain visible for a decision. Never promote it to
+    # executable proof or ask the generator to choose an unresolved business rule.
+    if pending - {k for case in baseline.cases for k in case.scenario_ids}:
+        _invalid("Supply test cases for every approved scenario.")
+    errors = {}
+    for case in active:
+        issue = _reminder_window_issue(case)
+        if issue:
+            errors[case.case_id] = ScopedRepairReview(
+                coverage=[],
+                decision_checks=[],
+                findings=[
+                    ReviewFinding(
+                        item_key=case.case_id,
+                        location=case.case_id,
+                        issue=issue,
+                        evidence="Due and lead times conflict with the fixed clock.",
+                        correction="Use a consistent reminder time and retry key.",
+                        confidence="high",
+                        severity="material",
+                        repair_source_ids=[],
+                    )
+                ],
+            )
+    if errors:
+        error = ProviderUnavailableError("provider_invalid_response")
+        error.detail = " ".join(
+            f"{key}: {item.findings[0].issue}" for key, item in errors.items()
+        )
+        error.item_reviews = errors
+        raise error
+    if not promoted:
+        return baseline
+    return baseline.model_copy(
+        update={
+            "cases": [
+                case.model_copy(update={"mandatory": True})
+                if case.case_id in promoted
+                else case
+                for case in baseline.cases
+            ]
+        }
+    )
 
 
 def historical_ids(rows: list[tuple[str, str | None]]) -> set[str]:

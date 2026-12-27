@@ -41,8 +41,9 @@ async def format_project(
 
     key = cache_key(files_hash(project.files))
     path = root / "format-cache" / (key + ".json")
-    if path.exists():
-        value = RuntimeSeeds.model_validate_json(path.read_text())
+    cached = path.exists()
+    if cached:
+        value = RuntimeSeeds.model_validate_json(path.read_bytes())
     else:
         import json
 
@@ -108,6 +109,8 @@ async def format_project(
             "Formatter changed file identity or a protected runtime asset."
         )
     normalized = project.model_copy(update={"files": value.files})
+    if cached:
+        return normalized
     # Normalization is idempotent. Validation and later unchanged checks must not
     # launch another formatter container for the already normalized source.
     save_snapshot(path, value)

@@ -37,5 +37,16 @@ concrete diff or check evidence for every finding. The verdict is advice, not ap
 
 ## Output
 
-Return only `CodeReviewAssessment`: `summary`, `verdict`, `findings`, and `limitations`.
+Return only `CodeReviewAssessment`: `summary`, `verdict`, `findings`, `limitations` and `outcome_checks`.
 A Technical Owner makes the final decision.
+
+
+Check required_outcomes against both the original request and the patch.
+Trace the requested example and a counterexample through the changed code.
+For a ready recommendation return exactly one supported outcome_checks row
+per supplied ID, including verification steps. Set path to the changed path and
+quote to the D-number marking the changed line, for example "D17". Copy the ID
+only. A line can support multiple outcomes when each rationale explains why.
+For verification steps cite the line tested and give the check result in the
+rationale. If any step lacks support, use needs_attention. Report missing
+behavior as material findings. Never make up citations.

@@ -27,6 +27,12 @@ When evidence answers only part of a question, retain what is known and ask only
 for the remaining detail. If applicable evidence conflicts, ask which specific
 conflict to resolve and preserve the evidenced alternatives.
 
+Treat BRD sign-off, draft status and blank signature blocks as project records.
+Even when an earlier artifact lists them as questions, exclude them from open
+questions, data gaps and feasibility limitations. Never infer approval. Preserve
+approval gates, access restrictions and signatures the application must enforce.
+Ask only about the specific unresolved decision that changes behavior or scope.
+
 For an ordered behavior, preserve the enabling condition, the action and its
 observable result. A cited plan supports intended behavior. Treat the behavior
 as verified only when supplied execution evidence shows that result.

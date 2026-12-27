@@ -13,9 +13,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.agents.jobs.build_runs import is_build_execution
+from core.v1.services.agents.jobs.build_runs import build_runs, is_build_execution
 from core.v1.services.agents.jobs.store import AgentRunStore
+from core.v1.services.conversation.conversation_service import ConversationService
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.system.version_lock_service import SystemVersionLockService
 from model.api.v1.agent_run import (
     AgentRunEventResponse,
     AgentRunResponse,
@@ -23,7 +25,9 @@ from model.api.v1.agent_run import (
     DurableAgentRequest,
 )
 from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.context import ChatAction
 from model.database.v1 import AgentRun
+from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
 from utils.v1.enum import SystemStatus
 from utils.v1.errors import (
     AuthorizationError,
@@ -59,6 +63,8 @@ class AgentRunService:
             conversation_id=conversation_id,
         )
         assert scope.version is not None
+        # Match artifact saves. Inserting a run also locks its version via the FK.
+        await SystemVersionLockService.lock_exact(session, system_id, scope.version.id)
         await session.refresh(scope.system, with_for_update=True)
         if scope.system.status == SystemStatus.DELETED:
             raise NotFoundError("Project not found.")
@@ -91,6 +97,56 @@ class AgentRunService:
                         "The idempotency key was already used for another request."
                     )
                 return AgentRunService._submission(existing, reused=True)
+        retry = request.action == "retry_current_step"
+        if (
+            conversation_id is None or retry
+        ) and scope.version.id != scope.system.working_version_id:
+            raise ConflictError("The working version changed. Reopen the project.")
+        if conversation_id is not None and (
+            retry or (key_hash is None and request.action != "chat")
+        ):
+            # Automatic recovery keeps the original action. A manual retry must
+            # join that run instead of bypassing its provider backoff and budget.
+            same_work = AgentRun.action == request.action
+            if retry:
+                recovery = AgentRun.request_payload["_recovery_checkpoint_id"]
+                # Build recovery retains its original action without the generic
+                # stage checkpoint field. Share that job and its retry allowance.
+                same_work = (
+                    same_work
+                    | recovery.as_string().is_not(None)
+                    | build_runs(system_id, scope.version.id).whereclause
+                )
+            else:
+                same_work = same_work & (AgentRun.request_hash == request_hash)
+            active = await session.scalar(
+                select(AgentRun)
+                .where(
+                    AgentRun.system_id == system_id,
+                    AgentRun.system_version_id == scope.version.id,
+                    AgentRun.created_by_id == principal.user_id,
+                    AgentRun.conversation_id == conversation_id,
+                    same_work,
+                    AgentRun.status.in_(("queued", "running")),
+                    AgentRun.cancel_requested_at.is_(None),
+                )
+                .order_by(AgentRun.created_at.desc())
+                .limit(1)
+            )
+            if active is not None:
+                response = AgentRunService._submission(active, reused=True)
+                if commit:
+                    await session.commit()
+                return response
+        if (
+            conversation_id is None
+            and isinstance(request, ChatAction)
+            and request.view_key == PROJECT_CONVERSATION_VIEW_KEY
+        ):
+            conversation = await ConversationService.default_project(
+                session, principal, scope, correlation_id, stage_key=request.stage_key
+            )
+            conversation_id = conversation.id
         run = AgentRun(
             id=uuid4(),
             system_id=system_id,

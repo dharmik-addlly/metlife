@@ -8,8 +8,13 @@ from uuid import UUID
 
 from langgraph.runtime import Runtime
 
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    ContextAgentState,
+    require_agent_context,
+)
 from core.v1.services.context.context_package_service import ContextPackageService
+from core.v1.services.context.large_source_evidence import PreparedDocuments
 from model.api.v1.context import ContextPackageGenerateRequest
 
 
@@ -19,9 +24,7 @@ async def context_package_agent(
 ) -> dict[str, object]:
     """Create an immutable Context Package and pending approval."""
 
-    context = runtime.context
-    if context is None:
-        raise RuntimeError("Agent runtime context is required.")
+    context = require_agent_context(runtime.context)
     selected = state.get("artifact_ids")
     artifact_ids = None if selected is None else [UUID(value) for value in selected]
     revision = state["operation"] == "revision"
@@ -43,6 +46,7 @@ async def context_package_agent(
         refresh_base_id=UUID(refresh_base) if refresh_base else None,
         refresh_source_id=UUID(refresh_source) if refresh_source else None,
         progress=runtime.stream_writer,
+        documents=context.results.take("clarification_documents", PreparedDocuments),
     )
     context.results.set("context_package", response)
     return {

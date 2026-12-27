@@ -25,7 +25,6 @@ async def get_ai_provider() -> AsyncGenerator[AIProvider]:
         raise ProviderUnavailableError("provider_disabled")
     if not gemini_config.GOOGLE_CLOUD_PROJECT:
         raise ProviderUnavailableError("provider_not_configured")
-
     provider = GeminiAIProvider(gemini_config)
     try:
         yield provider

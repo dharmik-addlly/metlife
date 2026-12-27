@@ -245,6 +245,22 @@ async def _recent_runs(
         .limit(30)
     )
     runs = list(runs)
+    active = [run.correlation_id for run in runs if run.status == "running"]
+    stages = {}
+    if active:
+        # A single automatic run can span several stages. The catalog and
+        # field mapping even share a route and a workflow stage name.
+        for correlation, kind, started in await session.execute(
+            select(Execution.correlation_id, Execution.run_type, Execution.started_at)
+            .where(
+                Execution.system_id == system_id,
+                Execution.correlation_id.in_(active),
+                Execution.status == "running",
+                Execution.run_type != "task_build_candidate",
+            )
+            .order_by(Execution.started_at, Execution.id)
+        ):
+            stages[correlation] = {"stage_started_at": started, "stage_run_type": kind}
     build_ids = {run.id for run in runs if is_build_execution(run)}
     unstaged = [
         run.id
@@ -272,6 +288,10 @@ async def _recent_runs(
             "current_stage": run.current_stage,
             "current_step": run.current_step,
             "cancel_requested_at": run.cancel_requested_at,
+            "created_at": run.created_at,
+            "started_at": run.started_at,
+            "event_sequence": run.event_sequence,
+            **stages.get(run.correlation_id, {}),
             **(
                 {"retry_eligible_at": run.lease_expires_at}
                 if run.status == "queued"

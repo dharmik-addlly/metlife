@@ -1,0 +1,139 @@
+"""Check ER field writes and deletion rules against the approved flow.
+
+Report missing creation values and group dependent records by the parent being deleted.
+"""
+
+import re
+
+from core.v1.services.data_design.rendering import ModelValidationError
+from core.v1.services.data_design.schemas import (
+    DataFlowDesign,
+    EntityRelationshipDesign,
+)
+from utils.v1.errors import ConflictError
+
+
+class FlowRevisionRequired(ConflictError):
+    """A required field is missing from an approved creation path."""
+
+
+def deletion_gaps(model: EntityRelationshipDesign, flow: DataFlowDesign) -> list[str]:
+    """Group unresolved dependent records by deleted parent, including legacy flows."""
+    deleted = {
+        write.entity_id
+        for step in flow.steps
+        for write in step.record_writes
+        if write.operation == "delete"
+    }
+    for step in flow.steps:
+        if not step.record_writes and re.search(
+            r"\b(?:permanently delete|permanent deletion|hard delete|purge)\b",
+            step.name,
+            re.I,
+        ):
+            deleted.update(step.output_ids)
+    entities = {entity.entity_id: entity for entity in model.entities}
+    questions = {}
+    for link in model.relationships:
+        if link.from_entity_id not in deleted:
+            continue
+        child = entities.get(link.to_entity_id)
+        field = (
+            next((f for f in child.fields if f.name == link.to_field), None)
+            if child
+            else None
+        )
+        if field is None or link.from_entity_id not in entities:
+            raise ModelValidationError(
+                f"{link.relationship_id}: check its entity and field endpoints.",
+                {link.from_entity_id, link.to_entity_id},
+            )
+        if link.on_delete == "set_null" and (field.required or link.from_minimum == 1):
+            raise ModelValidationError(
+                f"{link.relationship_id}: a required link cannot be cleared.",
+                {link.from_entity_id, link.to_entity_id},
+            )
+        if link.on_delete == "retain_identifier" and link.from_minimum == 1:
+            raise ModelValidationError(
+                f"{link.relationship_id}: retained IDs need an optional parent.",
+                {link.from_entity_id, link.to_entity_id},
+            )
+        # A required foreign key explains the link, not permission to erase
+        # dependent records. Independent review checks the cited authority.
+        unsupported_cascade = link.on_delete == "cascade" and not any(
+            ref.strip() for ref in link.source_references
+        )
+        if unsupported_cascade or (
+            (field.required or link.from_minimum == 1) and link.on_delete is None
+        ):
+            questions.setdefault(link.from_entity_id, []).append(
+                f"{child.name} ({link.relationship_id})"
+            )
+    return [
+        f"When {entities[parent].name} is permanently deleted, how should "
+        f"{', '.join(children)} be handled? Specify which records are deleted, "
+        "retained by ID, linked to a minimal parent, or prevent deletion."
+        for parent, children in questions.items()
+    ]
+
+
+def creation_gaps(
+    model: EntityRelationshipDesign,
+    flow: DataFlowDesign,
+    approved_fields: dict[str, set[str]],
+) -> list[str]:
+    """Require all mandatory values in each declared create, including new fields."""
+    required = {
+        e.entity_id: {f.name for f in e.fields if f.required} for e in model.entities
+    }
+    fields = {e.entity_id: {f.name for f in e.fields} for e in model.entities}
+    gaps = []
+    for step in flow.steps:
+        for write in step.record_writes:
+            if write.operation != "create":
+                continue
+            entity = write.entity_id
+            if entity not in fields:
+                raise ModelValidationError(
+                    f"{step.step_id}: unknown write target {entity}.", {entity}
+                )
+            missing = required[entity] - set(write.fields)
+            if missing:
+                gaps.append(
+                    f"{step.step_id} creates {entity} without {sorted(missing)}."
+                )
+            if unknown := set(write.fields) - fields[entity]:
+                gaps.append(
+                    f"{step.step_id} cites unknown {entity} fields {sorted(unknown)}."
+                )
+        # Older graphs declare only their output IDs. For a newly mandatory
+        # extension, require explicit evidence from the actual creation step.
+        if step.record_writes or not re.search(
+            r"\b(?:create|creates|creating|creation|new)\b",
+            f"{step.name} {step.description}",
+            re.I,
+        ):
+            continue
+        for entity in set(step.output_ids) & required.keys():
+            added = required[entity] - approved_fields.get(entity, set())
+            if not added:
+                continue
+            evidence = " ".join([step.description, *step.rules])
+            missing = {
+                name
+                for name in added
+                if not re.search(rf"\b{re.escape(name)}\b", evidence, re.I)
+            }
+            if missing:
+                checks = [
+                    p.step_id
+                    for p in flow.steps
+                    if entity in p.input_ids
+                    and any(t.to_step_id == step.step_id for t in p.transitions)
+                ]
+                preceding = f"Update checks {', '.join(checks)}. " if checks else ""
+                gaps.append(
+                    f"{step.step_id} must set {entity}.{', '.join(sorted(missing))} "
+                    f"on creation. {preceding}List creation fields in record_writes."
+                )
+    return gaps

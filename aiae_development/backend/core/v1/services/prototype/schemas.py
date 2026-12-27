@@ -4,19 +4,39 @@ The model chooses screens, fields, journeys and visual design from approved evid
 These contracts describe the saved result without prescribing a business screen set.
 """
 
+import re
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
     field_validator,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 JourneyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+def _normalize_local_route(value: object) -> object:
+    """Undo an extra JSON slash escape only for valid local paths."""
+    if not isinstance(value, str):
+        return value
+    path = value.strip().replace("\\/", "/")
+    if re.fullmatch(r"[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*", path):
+        return "/" + path
+    return (
+        path.removeprefix(".")
+        if re.fullmatch(r"\.?/(?!/)[a-zA-Z0-9/_-]*", path)
+        else value
+    )
+
+
+LocalRoute = Annotated[str, BeforeValidator(_normalize_local_route)]
 
 
 class PrototypeModel(BaseModel):
@@ -31,6 +51,11 @@ class PrototypeInteraction(PrototypeModel):
     label: str = Field(min_length=1)
     behavior: str = Field(min_length=1)
     target_screen_id: str | None = None
+    shared_navigation: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="True for shared sections without record or form context.",
+    )
 
 
 class PrototypeField(PrototypeModel):
@@ -47,7 +72,10 @@ class PrototypeScreenSpec(PrototypeModel):
 
     screen_id: str = Field(pattern=r"^SCR-[0-9]{3,}$")
     title: str = Field(min_length=1)
-    route: str = Field(pattern=r"^/[a-zA-Z0-9/_-]*$")
+    # Keep incorrectly formatted paths editable until inventory validation.
+    route: LocalRoute = Field(
+        description="Unique local path like /items/detail. No parameters."
+    )
     purpose: str = Field(min_length=1)
     roles: list[str] = Field(min_length=1)
     requirement_ids: list[str] = Field(min_length=1)
@@ -70,7 +98,9 @@ class PrototypeCoverage(PrototypeModel):
 
     requirement_id: str
     disposition: Literal["screens", "no_ui", "blocked"]
-    screen_ids: list[str] = Field(default_factory=list)
+    # The host inverts screen.requirement_ids before validation and review.
+    # Retain historical values on read, but never ask the provider to copy them.
+    screen_ids: SkipJsonSchema[list[str]] = Field(default_factory=list)
     rationale: str = Field(min_length=1)
 
 
@@ -107,7 +137,18 @@ class PrototypeJourney(PrototypeModel):
 class PrototypeBrowserStep(PrototypeModel):
     """Operate a visible control or assert an observable result using CSS."""
 
-    action: Literal["click", "fill", "select", "check", "text", "count", "visible"]
+    action: Literal[
+        "click",
+        "fill",
+        "select",
+        "check",
+        "text",
+        "item_text",
+        "count",
+        "visible",
+        "value",
+        "idle_seconds",
+    ]
     selector: str = Field(min_length=1, max_length=160)
     value: str | None = Field(default=None, max_length=300)
 
@@ -117,16 +158,21 @@ class PrototypeBrowserStep(PrototypeModel):
         if not self.selector.strip() or ">>" in self.selector:
             raise ValueError("Use a nonempty CSS selector without automation syntax.")
         if (self.value is not None) != (
-            self.action in {"fill", "select", "text", "count"}
+            self.action
+            in {"fill", "select", "text", "item_text", "count", "value", "idle_seconds"}
         ):
-            raise ValueError("Only fill, select, text, and count require a value.")
+            raise ValueError("Unexpected argument for this browser action.")
+        if self.action == "idle_seconds" and (
+            not re.fullmatch(r"[1-9][0-9]{0,4}", self.value) or int(self.value) > 86400
+        ):
+            raise ValueError("Simulate between 1 and 86400 idle seconds.")
         if self.action == "count" and (
             not self.value.isascii()
             or not self.value.isdecimal()
             or len(self.value) > 5
         ):
             raise ValueError("A count must be a non-negative integer as text.")
-        if self.action in {"text", "select"} and not self.value.strip():
+        if self.action in {"text", "item_text", "select"} and not self.value.strip():
             raise ValueError("Supply the visible text or option label to match.")
         return self
 
@@ -134,18 +180,37 @@ class PrototypeBrowserStep(PrototypeModel):
 class PrototypeBrowserCheck(PrototypeModel):
     """Name one business action and the outcome a reviewer can observe."""
 
-    title: JourneyText = Field(max_length=120)
-    steps: list[PrototypeBrowserStep] = Field(min_length=2, max_length=24)
+    # Keep overlong checks editable until plan validation, as for screen routes.
+    title: JourneyText = Field(
+        description="Unique check title, at most 120 characters."
+    )
+    steps: list[PrototypeBrowserStep] = Field(
+        min_length=2, description="2 to 24 actions and assertions including setup."
+    )
+
+    def limit_issues(self) -> list[str]:
+        """Collect violations of the prototype size and structure limits."""
+        issues = []
+        if len(self.title) > 120:
+            issues.append(f"title has {len(self.title)} characters (maximum 120)")
+        if len(self.steps) > 24:
+            issues.append(f"has {len(self.steps)} steps (maximum 24)")
+        return issues
 
     @model_validator(mode="after")
     def check_sequence(self) -> Self:
         """Require a control action followed by an observable assertion."""
-        assertions = {"text", "count", "visible"}
+        assertions = {"text", "item_text", "count", "visible", "value"}
         if self.steps[-1].action not in assertions or all(
             step.action in assertions for step in self.steps
         ):
             raise ValueError("Exercise a control and finish by asserting the result.")
         return self
+
+
+# Allow distinct starting roles without increasing the former 8 x 24 action budget.
+_BROWSER_STEP_BUDGET = 192
+BrowserChecks = Annotated[list[PrototypeBrowserCheck], Field(max_length=16)]
 
 
 class PrototypePlan(PrototypeModel):
@@ -162,9 +227,37 @@ class PrototypePlan(PrototypeModel):
     coverage: list[PrototypeCoverage] = Field(min_length=1)
     open_decisions: list[str]
     criterion_coverage: list[PrototypeCriterion] = Field(default_factory=list)
-    browser_checks: list[PrototypeBrowserCheck] = Field(
-        default_factory=list, max_length=3
-    )
+    browser_checks: BrowserChecks = Field(default_factory=list)
+
+    def browser_check_issues(self) -> list[str]:
+        """Collect per-check defects, duplicate journeys and total execution cost."""
+        issues = []
+        titles = set()
+        sequences = {}
+        total = 0
+        for index, check in enumerate(self.browser_checks):
+            key = check.title.strip().casefold()
+            signature = tuple((s.action, s.selector, s.value) for s in check.steps)
+            total += len(signature)
+            prefix = f"browser_checks[{index}]"
+            issues.extend(f"{prefix} {issue}." for issue in check.limit_issues())
+            if key in titles:
+                issues.append(f"{prefix} needs a unique title.")
+            titles.add(key)
+            first = sequences.setdefault(signature, index)
+            if first != index:
+                issues.append(f"{prefix} duplicates browser_checks[{first}].")
+        if total > _BROWSER_STEP_BUDGET:
+            issues.append(f"{total} total steps (maximum {_BROWSER_STEP_BUDGET}).")
+        return issues
+
+    def invalid_routes(self) -> list[str]:
+        """Report all broken paths in one repair before review or persistence."""
+        return [
+            screen.screen_id
+            for screen in self.screens
+            if not re.fullmatch(r"/(?!/)[a-zA-Z0-9/_-]*", screen.route)
+        ]
 
 
 class PrototypeScreen(PrototypeModel):
@@ -197,3 +290,13 @@ class PrototypeBundle(PrototypeModel):
     plan: PrototypePlan
     screens: list[PrototypeScreen] = Field(default_factory=list)
     application: PrototypeApplication | None = None
+
+    @field_validator("plan")
+    @classmethod
+    def require_local_paths(cls, plan: PrototypePlan) -> PrototypePlan:
+        """Prevent unvalidated route drafts from entering a saved bundle."""
+        if plan.invalid_routes():
+            raise ValueError("Each screen needs a local path.")
+        if issues := plan.browser_check_issues():
+            raise ValueError(" ".join(issues))
+        return plan

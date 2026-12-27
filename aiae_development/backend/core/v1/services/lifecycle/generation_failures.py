@@ -15,7 +15,10 @@ from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
     QualityReviewError,
 )
-from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.agents.runtime.structured_response import (
+    StructuredResponseError,
+    validation_summary,
+)
 from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
     ExecutionService,
@@ -73,6 +76,14 @@ async def record_provider_failure(
         else "execution_blocked"
     )
     summary = "Generation stopped before a deliverable was saved."
+    if getattr(exc, "validation_locations", None):
+        summary = validation_summary(exc) or summary
+    if isinstance(exc, ProviderUnavailableError):
+        exc.validation_input_hash = getattr(handle, "input_hash", None)
+    if diagnostic := getattr(exc, "fixture_diagnostic", None):
+        summary = json.dumps(
+            {"failure_type": type(exc).__name__, "message": exc.message, **diagnostic}
+        )
     if isinstance(exc, StructuredResponseError):
         summary = json.dumps(
             {

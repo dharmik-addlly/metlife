@@ -132,11 +132,57 @@ class VerificationRevision(BuildModel):
     task_id: str | None = None
 
 
+class VerificationEdit(BuildModel):
+    """Replace a unique literal in a diagnosed test fixture."""
+
+    path: str = Field(min_length=1, max_length=180)
+    old_text: str = Field(min_length=1, max_length=100_000)
+    new_text: str = Field(max_length=100_000)
+
+
 class VerificationFileRepair(BuildModel):
     """Return only diagnosed test-file corrections; metadata is host-owned."""
 
-    files: list[ProjectFile] = Field(min_length=1, max_length=8)
+    files: list[ProjectFile] = Field(default_factory=list, max_length=8)
+    edits: list[VerificationEdit] = Field(default_factory=list, max_length=80)
     explanation: str = Field(min_length=1)
+
+    def expanded(self, original: dict[str, ProjectFile]) -> VerificationFileRepair:
+        """Resolve every edit against the same frozen file before validation."""
+        if bool(self.files) == bool(self.edits):
+            raise ValueError("Supply either exact edits or corrected files.")
+        if self.files:
+            return self
+        changes: dict[str, list[tuple[int, int, str]]] = {}
+        for edit in self.edits:
+            if edit.path not in original:
+                raise ValueError(f"Unauthorized fixture path: {edit.path}")
+            text = original[edit.path].content
+            offset = text.find(edit.old_text)
+            if offset < 0 or offset != text.rfind(edit.old_text):
+                raise ValueError(f"Use a unique original excerpt in {edit.path}.")
+            if edit.new_text == edit.old_text:
+                raise ValueError(f"Unchanged edit in {edit.path}.")
+            changes.setdefault(edit.path, []).append(
+                (offset, offset + len(edit.old_text), edit.new_text)
+            )
+        files = []
+        for path, replacements in changes.items():
+            source = original[path]
+            cursor = 0
+            parts = []
+            for start, end, replacement in sorted(replacements):
+                if start < cursor:
+                    raise ValueError(f"Overlapping edits in {path}.")
+                parts.extend((source.content[cursor:start], replacement))
+                cursor = end
+            parts.append(source.content[cursor:])
+            files.append(
+                ProjectFile(
+                    path=path, content="".join(parts), executable=source.executable
+                )
+            )
+        return VerificationFileRepair(files=files, explanation=self.explanation)
 
 
 class BuildCheck(BuildModel):
@@ -154,6 +200,9 @@ class BuildCheck(BuildModel):
     skipped: int = Field(ge=0)
     log: str
     latency_ms: int = Field(ge=0)
+    phase_timings_ms: dict[str, int] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     runtime_id: str = Field(min_length=1)
     runtime_sha256: str | None = None
     acceptance_boundary: Literal["in_process", "isolated_http"] = "in_process"
@@ -253,6 +302,9 @@ class ModelCall(BuildModel):
     latency_ms: int
     input_tokens: int | None = None
     output_tokens: int | None = None
+    cached_input_tokens: int | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     error_code: str | None = None
 
 
@@ -389,6 +441,16 @@ class DeferredAcceptanceCase(BuildModel):
     reason: str
 
 
+class TaskKnowledge(BuildModel):
+    """A short handoff bound to the exact files of an integrated task."""
+
+    task_id: str
+    summary: str = Field(max_length=600)
+    paths: list[str] = Field(min_length=1)
+    source_sha256: str
+    corrected_commands: list[int] = Field(default_factory=list)
+
+
 class BuildBundle(BuildModel):
     """Save the source, protected checks and complete repair history together."""
 
@@ -418,6 +480,9 @@ class BuildBundle(BuildModel):
     task_execution: TaskBuildExecution | None = None
     task_results: list[TaskBuildResult] = Field(default_factory=list)
     coding_observations: list[dict[str, str | int | None]] = Field(default_factory=list)
+    project_memory: list[TaskKnowledge] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
     repository_baseline: dict[str, str] | None = None
 
 

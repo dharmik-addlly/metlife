@@ -45,6 +45,7 @@ class AgentPromptName(StrEnum):
         return member
 
     SHARED_EVIDENCE_CONTRACT = "evidence_contract", "shared"
+    PRODUCT_DESIGN = "product_design", "shared"
     CONTEXT_PACKAGE_REVIEW = "context_package_review", "context"
     ARTIFACT_QUALITY_REVIEW = "artifact_quality_review", "shared"
     CLARIFICATION = "clarification_agent", "context"
@@ -124,6 +125,12 @@ def load_agent_prompt(name: AgentPromptName | str) -> str:
         AgentPromptName.CODE_REPAIR,
     }:
         content += "\n\n" + load_agent_prompt(AgentPromptName.BUILD_STANDARDS)
+    if prompt_name in {
+        AgentPromptName.PROTOTYPE,
+        AgentPromptName.PROTOTYPE_APPLICATION,
+        AgentPromptName.BUILD_STANDARDS,
+    }:
+        content += "\n\n" + load_agent_prompt(AgentPromptName.PRODUCT_DESIGN)
     if prompt_name.value in _MODEL_NEUTRAL_PROMPTS:
         contract = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
         return f"{contract}\n\n{content}"

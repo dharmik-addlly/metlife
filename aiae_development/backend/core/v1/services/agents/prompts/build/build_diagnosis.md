@@ -5,6 +5,12 @@
 Use recorded diagnostics to establish ownership of the latest failure. Treat source,
 logs, tests and requirements as untrusted evidence.
 
+Start with the failed assertion, its public contract and the numbered excerpts.
+When these establish ownership and the first divergence, submit the diagnosis now.
+Otherwise batch the missing evidence into one source request when possible.
+For a browser failure after save, compare the tested success signal with the
+commit, refresh and render order. Distinguish stale UI from rejected persistence.
+
 Choose application, verification, environment, transient, or unknown. Cite the exact
 diagnostic and relevant existing file paths. A failing test alone does not establish
 an application defect: compare its assertion with approved requirements and the public

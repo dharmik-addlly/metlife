@@ -3,17 +3,21 @@
 Bind recorded delivery metadata to the actual source revision.
 """
 
+import asyncio
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.build.container_process import _disk_io
 from core.v1.services.code_change.context_sync import context_manifest
 from core.v1.services.code_change.edit_transaction import apply_prepared, prepare_edits
 from core.v1.services.code_change.patch_journal import recover_journal, save_journal
 from core.v1.services.code_change.repository import LocalRepository
+from core.v1.services.code_change.repository_utils import git
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.code_edit import CodeEditProposal
 from model.database.v1 import CodeFileChange, CodeRun
+from utils.v1.errors import ConflictError
 
 
 async def commit_patch(
@@ -30,11 +34,23 @@ async def commit_patch(
 ) -> None:
     """Undo uncommitted writes and retain patches with durable commit evidence."""
     worktree = repository.worktree(run.id, run.worktree_path)
-    prepared = prepare_edits(worktree, proposal.edits, run.plan["files"])
-    patch_id = save_journal(repository, run, prepared)
+    operations = run.plan.get("operations", []) if attempt == 1 else []
+    prepared = await asyncio.to_thread(
+        prepare_edits, worktree, proposal.edits, run.plan["files"], operations
+    )
+    sizes = {f["path"]: len(f["content"].encode()) for f in evidence["files"]}
+    sizes.update({e.path: len(e.after or b"") for e in prepared})
+    if sum(sizes.values()) > 200_000:
+        raise ConflictError("Candidate exceeds the review evidence budget.")
     try:
-        applied = apply_prepared(worktree, prepared, patch_id)
-        changed, _ = await LocalRepository.diff(worktree, run.allowed_paths)
+        patch_id = await _disk_io(save_journal, repository, run, prepared)
+        applied = await _disk_io(apply_prepared, worktree, prepared, patch_id)
+        created = [e.path for e in prepared if e.before is None]
+        if created:
+            await git("add", "--intent-to-add", "--", *created, cwd=worktree)
+        changed, diff = await LocalRepository.diff(worktree, run.plan["files"])
+        if not changed or len(diff) > 45000:
+            raise ConflictError("Candidate is empty or exceeds review limits.")
         change_ids = []
         for item in applied:
             change_id = uuid4()
@@ -58,6 +74,7 @@ async def commit_patch(
             "PatchApplied",
             {
                 "patch_id": patch_id,
+                "operations": operations,
                 "file_change_ids": change_ids,
                 "changed_paths": changed,
                 "rationale": proposal.rationale,

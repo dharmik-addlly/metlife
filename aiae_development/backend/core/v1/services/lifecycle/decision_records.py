@@ -104,6 +104,40 @@ async def invalidate_dependent_reviews(
     )
 
 
+async def invalidate_replaced_inputs(
+    session: AsyncSession, artifact: Artifact, now: datetime
+) -> None:
+    """Flag dependent reviews when a newer revision of their input is approved."""
+    if artifact.artifact_revision <= 1:
+        return
+    prior_id = await session.scalar(
+        select(Artifact.id)
+        .join(Approval, Approval.subject_id == Artifact.id)
+        .where(
+            Artifact.system_id == artifact.system_id,
+            Artifact.introduced_in_version_id == artifact.introduced_in_version_id,
+            Artifact.kind == artifact.kind,
+            Artifact.artifact_revision < artifact.artifact_revision,
+            Approval.system_id == artifact.system_id,
+            Approval.system_version_id == artifact.introduced_in_version_id,
+            Approval.status == ApprovalStatus.APPROVED,
+            Approval.invalidated_at.is_(None),
+            Approval.superseded_by_id.is_(None),
+        )
+        .order_by(Artifact.artifact_revision.desc(), Artifact.id.desc())
+        .limit(1)
+    )
+    if prior_id is not None:
+        await invalidate_dependent_reviews(
+            session,
+            artifact.system_id,
+            artifact.introduced_in_version_id,
+            prior_id,
+            artifact.id,
+            now,
+        )
+
+
 def policy_approval(records: list[Approval], decision: ContextDecision) -> Approval:
     """Select a pending group only when its recorded project policy allows it."""
     pending = sorted(

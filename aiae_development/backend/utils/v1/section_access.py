@@ -10,9 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from model.database.v1 import AgentRun, Artifact, System
-from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
+from utils.v1.constant import (
+    PROJECT_CONVERSATION_VIEW_KEY,
+    SEPARATE_CONVERSATION_VIEW_KEY,
+)
 from utils.v1.enum import ReviewGate
-from utils.v1.errors import AuthorizationError
+from utils.v1.errors import AuthorizationError, ConflictError
 from utils.v1.review_gates import (
     NAMED_REVIEW_GATE_ROLES,
     REVIEW_GATE_KINDS,
@@ -64,9 +67,14 @@ def project_conversation_section(view_key: str | None) -> str | None:
 
 def is_project_conversation(view_key: str | None) -> bool:
     """Recognize both project-wide and section-specific conversation keys."""
-    return view_key == PROJECT_CONVERSATION_VIEW_KEY or (
+    return is_project_wide_conversation(view_key) or (
         project_conversation_section(view_key) is not None
     )
+
+
+def is_project_wide_conversation(view_key: str | None) -> bool:
+    """Recognize project chat threads that can discuss more than one section."""
+    return view_key in {PROJECT_CONVERSATION_VIEW_KEY, SEPARATE_CONVERSATION_VIEW_KEY}
 
 
 def can_edit_section(
@@ -149,15 +157,16 @@ async def require_command_editor(
         gate = ReviewGate.CONTEXT
     elif action == "chat":
         conversation = scope.conversation
-        thread_kind = project_conversation_section(
-            conversation.view_key if conversation else data.get("view_key")
-        )
+        view_key = conversation.view_key if conversation else data.get("view_key")
+        thread_kind = project_conversation_section(view_key)
         if thread_kind and data.get("section_kind") not in {None, thread_kind}:
             raise AuthorizationError(
                 "This conversation belongs to a different section."
             )
         claimed = thread_kind or data.get("section_kind")
         stage = (
+            data.get("stage_key") if is_project_wide_conversation(view_key) else None
+        ) or (
             conversation.stage_key
             if conversation
             else data.get("stage_key") or scope.system.current_stage
@@ -177,10 +186,14 @@ async def require_command_editor(
             )
         gate = KIND_GATES.get(claimed) or STAGE_GATES.get(stage)
     elif action == "retry_current_step":
+        if scope.version is None or scope.version.id != scope.system.working_version_id:
+            raise ConflictError("The working version changed. Reopen the project.")
         prior = await session.scalar(
             select(AgentRun)
             .where(
                 AgentRun.system_id == system_id,
+                AgentRun.system_version_id == scope.version.id,
+                AgentRun.conversation_id == data["conversation_id"],
                 AgentRun.action != "chat",
                 AgentRun.status.in_(["failed", "cancelled"]),
             )

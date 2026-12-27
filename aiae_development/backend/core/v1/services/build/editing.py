@@ -85,6 +85,19 @@ class ProjectRepair(BuildModel):
     limitations: list[str] | None = None
 
 
+class FeaturePatch(ProjectRepair):
+    """Implement a new task on the inherited application with its source links."""
+
+    tasks: list[TaskImplementation] = Field(
+        min_length=1,
+        description=(
+            "Include every newly assigned task, with the approved requirement IDs. "
+            "Link only implemented paths present after this patch. Include new "
+            "source and developer test files in new_files in the same response."
+        ),
+    )
+
+
 class DiagnosedSourceEdits(BuildModel):
     """Return exact textual edits to existing files implicated by a failed check."""
 
@@ -335,10 +348,16 @@ async def repair_project(
     allowed_tasks: dict[str, set[str]] | None = None,
     protected_paths: frozenset[str] = frozenset(),
     repair_checkpoint: Path | None = None,
+    selected_cases: set[str] | None = None,
 ) -> BuildProject:
     """Let the model choose repairs; validate the assembled complete project."""
     from core.v1.services.build.coding_contracts import SourceLineEdit
-    from core.v1.services.build.verification_generation import prototype_context
+    from core.v1.services.build.prompt_context import (
+        prototype_context,
+        repair_context,
+        stable_build_prefix,
+        verification_context,
+    )
 
     def assemble(
         repair: ProjectRepair, line: tuple[int, SourceLineEdit] | None = None
@@ -415,9 +434,42 @@ async def repair_project(
 
     if (revised := await recover_saved_anchor()) is not None:
         return revised
+    new_tasks = {}
+    if selected_cases:
+        context = verification_context(
+            request, selected_cases, include_visual_reference=True
+        )
+        existing = {task.task_id for task in project.tasks}
+        new_tasks = {
+            key: sorted(requirements)
+            for key, requirements in (allowed_tasks or {}).items()
+            if key not in existing
+        }
+        if new_tasks:
+            context = replace(
+                context,
+                messages=(
+                    *context.messages,
+                    AIMessage(
+                        role="user",
+                        text=render_prompt(
+                            "build/drafting_messages",
+                            "feature_ownership",
+                            assignments=json.dumps(new_tasks, sort_keys=True),
+                        ),
+                    ),
+                ),
+            )
+    elif any(s.category == "build_task_scope" for s in request.sources):
+        # The controller supplies the active task and frozen contract in the
+        # instructions. Retain the exact approved plan, scope the remaining
+        # evidence to active cases and avoid resending superseded designs.
+        context = stable_build_prefix(repair_context(request))
+    else:
+        context = prototype_context(request, include_visual_reference=True)
     current = replace(
-        prototype_context(request, include_visual_reference=True),
-        response_schema=ProjectRepair,
+        context,
+        response_schema=FeaturePatch if new_tasks else ProjectRepair,
         # Leave the response budget for executable edits, not reasoning tokens.
         thinking_level="low",
         system_instruction=request.system_instruction
@@ -452,9 +504,13 @@ async def repair_diagnosed_source(
     allowed_tasks: dict[str, set[str]],
     protected_paths: frozenset[str],
     repair_checkpoint: Path | None = None,
+    repair_cases: set[str] | None = None,
 ) -> BuildProject:
     """Apply a focused fallback repair to files named by the checked diagnosis."""
-    from core.v1.services.build.prompt_context import coding_context
+    from core.v1.services.build.prompt_context import (
+        repair_context,
+        stable_build_prefix,
+    )
 
     selected = [file for file in project.files if file.path in paths]
     if (
@@ -463,14 +519,14 @@ async def repair_diagnosed_source(
         or {file.path for file in selected} != paths
     ):
         raise ValueError("Diagnosed edits require existing, editable source files.")
-    current = coding_context(request)
+    current = repair_context(request, repair_cases=repair_cases)
+    scoped_task = any(s.category == "build_task_scope" for s in current.sources)
     current = replace(
         current,
         sources=tuple(
-            replace(source, content="The current checked source is supplied below.")
-            if source.category == "repository_baseline"
-            else source
+            source
             for source in current.sources
+            if not scoped_task or source.category != "implementation_plan"
         ),
         response_schema=DiagnosedSourceEdits,
         thinking_level="low",
@@ -502,7 +558,7 @@ async def repair_diagnosed_source(
 
     edits = await generate_checked(
         provider,
-        current,
+        stable_build_prefix(current) if scoped_task else current,
         lambda value: validate(assemble(value)),
         repair_checkpoint=repair_checkpoint,
         regenerate_on_repeat=True,

@@ -16,7 +16,7 @@ from core.v1.services.lifecycle.decision_records import require_current
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable
 from core.v1.services.lifecycle.evidence_queries import (
     deliverable_stage,
-    latest_artifact_object,
+    require_current_draft,
 )
 from core.v1.services.lifecycle.evidence_service import (
     ApprovedEvidence,
@@ -25,6 +25,7 @@ from core.v1.services.lifecycle.evidence_service import (
 from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
     ExecutionService,
+    check_save_failure,
 )
 from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactMetadata,
@@ -84,52 +85,26 @@ class ArtifactPersistence:
         before_commit: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> RequirementsArtifactResponse:
         """Save the deliverable and its review records in one transaction."""
+        committing = False
         try:
-            await SystemVersionLockService.lock_exact(
-                session, system_id, evidence.system_version_id
+            system, conversation = await SystemVersionLockService.lock_artifact_scope(
+                session,
+                workspace_id=principal.workspace_id,
+                system_id=system_id,
+                version_id=evidence.system_version_id,
+                conversation_id=conversation_id,
             )
-            system = await session.scalar(
-                select(System)
-                .where(
-                    System.id == system_id,
-                    System.workspace_id == principal.workspace_id,
-                )
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            conversation = await session.scalar(
-                select(Conversation)
-                .where(
-                    Conversation.id == conversation_id,
-                    Conversation.system_id == system_id,
-                    Conversation.system_version_id == evidence.system_version_id,
-                )
-                .with_for_update()
-            )
-            if system is None or conversation is None:
-                raise ConflictError("Requirements scope is no longer current.")
             if prepare_review is not None:
                 await prepare_review(system, conversation)
             expected_stage = deliverable_stage(artifact_kind)
             require_current(system, conversation, expected_stage)
-            if manually_edited or artifact_kind in {
-                "architecture_design",
-                "requirement_baseline",
-                "synthetic_dataset",
-                "final_test_report",
-                "html_prototype",
-                "implementation_plan",
-                "build_candidate",
-                "task_build_candidate",
-            }:
-                latest = await latest_artifact_object(
-                    session, system_id, evidence.system_version_id, artifact_kind
-                )
-                expected_id = evidence.prior.artifact_id if evidence.prior else None
-                if (latest[0].id if latest else None) != expected_id:
-                    raise ConflictError(
-                        "A newer artifact was saved during this operation."
-                    )
+            await require_current_draft(
+                session,
+                system_id,
+                evidence.system_version_id,
+                artifact_kind,
+                evidence.prior.artifact_id if evidence.prior else None,
+            )
             current = await ArtifactEvidenceService.current_fingerprint(
                 session,
                 system_id,
@@ -200,6 +175,10 @@ class ArtifactPersistence:
                 review_optional=not system.requires_human_review(gate_key)
                 and not manually_edited,
             )
+            if rendered.approval_blocker:
+                for approval in approval_records:
+                    approval.review_optional = False
+                    approval.scope_text = rendered.approval_blocker
             session.add_all([message, *approval_records])
             await session.flush()
             session.add_all(approval_inputs(system_id, evidence, approval_records))
@@ -234,7 +213,10 @@ class ArtifactPersistence:
             )
             if before_commit is not None:
                 await before_commit(artifact.id)
-            await session.commit()
+            committing = True
+            await ExecutionService.commit_result(
+                session, handle, message.id, artifact.id
+            )
             return response
         except BaseException as exc:
             await cleanup_failed_persistence(
@@ -248,4 +230,5 @@ class ArtifactPersistence:
                     else "persistence_failed"
                 ),
             )
+            check_save_failure(exc, committing=committing)
             raise

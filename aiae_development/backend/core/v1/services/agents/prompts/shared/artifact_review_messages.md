@@ -35,6 +35,11 @@ screens, operator tools or claims that a simulated action ran in production.
 For timestamp evidence, trace one event instant to what the preview displays or logs.
 Reject relabeling a UTC clock reading with a different offset without converting it.
 Check approved date-only boundaries using the named time zone and stated inclusivity.
+For a rule relative to a stored event, check an edit where that event predates
+today. Trace values before, on and after the allowed boundary. A false denial,
+unnecessary confirmation, missed confirmation or change to an untouched field
+is a material behavior defect even if only one edit path is affected. Reserve
+minor findings for presentation issues that leave behavior unchanged.
 Reject timestamps for newly performed actions that reuse a seed record or a literal
 date from reviewer feedback unless the approved scenario prescribes that clock.
 
@@ -44,11 +49,23 @@ Check actual rendered behavior when browser evidence is supplied. Otherwise iden
 <!-- Purpose: Reviews story evidence for the selected candidate. -->
 <!-- prompt: stories -->
 Check one coherent capability per story, stable evidence links, concrete inputs and observable results. For each open question or `decision_required` implementation detail or scenario, require a matching unresolved **Open item:** in approved Context. Flag answered questions and routine engineering or design choices presented as owner decisions, even if Context records one. Preserve evidenced mandates and check their outcomes without demanding unknown implementation parameters.
+Flag a pending BRD signature, approver name, approval date or routine sign-off
+in a story or open question as misplaced project approval status. Keep any
+evidenced approval gate intact, including approval steps that belong to the app.
+Require every open question to name a concrete choice that changes scope,
+observable behavior or acceptance.
 Check the earliest allowed trigger for each protected workflow action against the
 evidenced prerequisites. Verify that replay and recovery scenarios show the
 specific unchanged state or effect count, separately from retry limits. Compare
 visible reports and actual export authority separately. Flag missing acceptance
 clauses even when the story carries the correct source ID.
+Check every evidenced direction of reversible state changes. Verify missing
+and invalid inputs, access isolation, cross-device expectations, and defaults
+from owner answers where applicable. Flag invented permanent erasure, retention
+or confirmation policies. Count shared exclusions once across the baseline.
+Allow delivery recommendations with a priority_recommendation reason when
+the source gives no rank. They cannot override an explicit priority, alter
+scope or create an open question.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews test-case evidence for the selected candidate. -->
@@ -76,6 +93,9 @@ Sources: exact observed objects and columns, plus required described or unavaila
   A dashboard or workspace that reads existing operational records has a data
   dependency even when it creates no new source. Do not request its classification
   as non-data merely because it reuses cataloged sources.
+  Consolidate repeated evidence into one concise verdict when the same rule
+  governs several fields. Preserve distinct exceptions and decisions. Physical
+  design choices for new stores alone do not create missing business inputs.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews mapping evidence for the selected candidate. -->
@@ -85,6 +105,11 @@ Mapping and feasibility: every source field is mapped or explicitly excluded, ev
   data or decisions prevent unsupported feasibility claims.
 
 A field read, copied, stored or retained in raw form is not excluded. Flag a relevant missing mapping and cite the actual consuming outcome.
+For local passwords, check that sign-in is transient and only a salted password
+hash is persisted. Flag ambiguous or unsafe credential storage marked confirmed.
+Respect delegated authentication. Do not demand a database product, physical
+schema, internal key format or library choice to establish logical feasibility.
+Check that stated limitations actually prevent a required business outcome.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews flow evidence for the selected candidate. -->

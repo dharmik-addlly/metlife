@@ -16,6 +16,7 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
+from core.v1.services.agents.runtime.build_profile import public_profile
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -53,7 +54,7 @@ def build_review_feedback(messages: tuple[AIMessage, ...]) -> AISource:
 
 def initial_request(evidence: ApprovedEvidence) -> AIRequest:
     """Use the configured provider with the complete approved project context."""
-    sources = tuple(row.source for row in (evidence, *evidence.additional))
+    sources = evidence.execution_sources()
     if evidence.decision_messages:
         decisions = "\n\n".join(message.text for message in evidence.decision_messages)
         sources += (
@@ -81,17 +82,24 @@ def initial_request(evidence: ApprovedEvidence) -> AIRequest:
         sources=sources,
         response_schema=VerificationSuite,
         model=gemini_config.GEMINI_BUILD_MODEL or gemini_config.GEMINI_MODEL,
-        prompt_version="build-v17-tools",
+        prompt_version="build-v19-tools",
         thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
     )
 
 
 def same_runtime(previous: BuildBundle, profile: BuildRuntimeProfile) -> bool:
-    """Keep existing source when only the image reference has changed."""
+    """Keep source across image and scheduling changes. Checks bind the full profile."""
     prior_runtime = previous.runtime
     if prior_runtime is None:
         return False
-    excluded = {"image", "provisioning_sha256"}
+    excluded = {
+        "image",
+        "provisioning_sha256",
+        "verification_batch_size",
+        "build_cpus",
+        "parallel_installs",
+        "parallel_static_checks",
+    }
     return (
         profile.model_dump(exclude=excluded)
         == prior_runtime.model_dump(exclude=excluded)
@@ -128,15 +136,25 @@ async def select_runtime(
     if previous and previous.runtime:
         configured = profiles.get(previous.runtime.id)
         if configured and same_runtime(previous, configured):
-            if configured.image != previous.runtime.image:
+            scheduling = {
+                "image": configured.image,
+                "verification_batch_size": configured.verification_batch_size,
+                "build_cpus": configured.build_cpus,
+                "parallel_installs": configured.parallel_installs,
+                "parallel_static_checks": configured.parallel_static_checks,
+            }
+            if any(
+                getattr(previous.runtime, key) != value
+                for key, value in scheduling.items()
+            ):
                 return previous.runtime.model_copy(
                     update={
-                        "image": configured.image,
+                        **scheduling,
                         "provisioning_sha256": profile_hash(configured),
                     }
                 )
             return previous.runtime
-    catalogue = [profile.model_dump(mode="json") for profile in profiles.values()]
+    catalogue = [_profile_capabilities(profile) for profile in profiles.values()]
     selection_request = replace(
         request,
         system_instruction=load_agent_prompt(AgentPromptName.BUILD_RUNTIME),
@@ -147,7 +165,7 @@ async def select_runtime(
                 text=render_prompt(
                     "build/runtime_selection_messages",
                     "available_operator_provisioned_environments",
-                    dumps_catalogue=json.dumps(catalogue),
+                    dumps_catalogue=json.dumps(catalogue, separators=(",", ":")),
                 ),
             ),
         ),
@@ -166,7 +184,10 @@ async def select_runtime(
 
     identity = json.dumps(
         {
-            "version": "runtime-selection-v1",
+            "version": "runtime-selection-v2",
+            # Bind the local decision to every provisioned toolchain, including
+            # values deliberately excluded from the public selection prompt.
+            "profiles": [profile_hash(p) for p in profiles.values()],
             "prompt": selection_request.system_instruction,
             "messages": [m.text for m in selection_request.messages],
             "model": selection_request.model,
@@ -204,3 +225,8 @@ async def select_runtime(
     if fresh:
         save_snapshot(path, selection)
     return profile
+
+
+def _profile_capabilities(profile: BuildRuntimeProfile) -> dict:
+    """Expose selection evidence without operator values or managed source bodies."""
+    return public_profile(profile, selection=True)

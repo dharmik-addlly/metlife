@@ -8,8 +8,10 @@ import hashlib
 import json
 from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.code_change_config import CodeChangeConfig
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
@@ -31,9 +33,85 @@ from model.api.v1.code_change import (
     CodeReviewAssessment,
     CodeRunResponse,
 )
-from model.database.v1 import Approval
+from model.database.v1 import Approval, CodeRunEvent
 from utils.v1.enum import ApprovalStatus, RoleKey
 from utils.v1.errors import ConflictError
+
+
+def _changed_lines(diff: str, paths: list[str]) -> dict[str, dict[str, str]]:
+    """Index only selectable lines of the exact no-renames patch by path and ID."""
+    # Both lists come from the same no-renames Git diff, in Git output order.
+    files: list[dict[str, str]] = []
+    in_hunk = False
+    removed = False
+    for number, line in enumerate(diff.split("\n"), 1):
+        if line.startswith("diff --git "):
+            files.append({})
+            in_hunk = removed = False
+        elif files and line.startswith("deleted file mode "):
+            removed = True
+            files[-1][f"D{number}"] = line
+        elif files and line.startswith("new file mode "):
+            files[-1][f"D{number}"] = line
+        elif files and line.startswith(("GIT binary patch", "Binary files ")):
+            files[-1].clear()
+        elif files and line.startswith("@@ "):
+            if not in_hunk:
+                files[-1].clear()
+            in_hunk = True
+        elif (
+            files
+            and in_hunk
+            and line.startswith("-" if removed else "+")
+            and len(line) <= 1200
+            and line[1:].strip()
+        ):
+            files[-1][f"D{number}"] = line
+    return dict(zip(paths, files, strict=True)) if len(paths) == len(files) else {}
+
+
+def _numbered_diff(diff: str, paths: list[str]) -> str:
+    """Mark eligible evidence without modifying the stored or hashed diff."""
+    lines = diff.split("\n")
+    for citations in _changed_lines(diff, paths).values():
+        for key, line in citations.items():
+            lines[int(key[1:]) - 1] = key + " " + line
+    return "\n".join(lines)
+
+
+def grounded_review(
+    assessment: CodeReviewAssessment,
+    outcomes: dict[str, str],
+    diff: str,
+    paths: list[str],
+) -> CodeReviewAssessment:
+    """Require evidence from the reviewed patch before allowing a ready verdict."""
+    if assessment.verdict != "ready":
+        return assessment
+    evidence = _changed_lines(diff, paths)
+    supplied = []
+    for row in assessment.outcome_checks:
+        # Resolve an ID only inside its file. Literal quotes must preserve
+        # every character after the diff marker, including indentation.
+        quote = row.quote.lstrip(" \t") if row.quote else None
+        resolved = evidence.get(row.path or "", {}).get(quote, quote)
+        supplied.append(row.model_copy(update={"quote": resolved}))
+    cited = {
+        row.outcome_id
+        for row in supplied
+        if row.status == "supported"
+        and row.quote
+        and row.quote in evidence.get(row.path or "", {}).values()
+    }
+    if len(supplied) == len(outcomes) and cited == set(outcomes):
+        return assessment.model_copy(update={"outcome_checks": supplied})
+    reason = "Review lacks a unique changed-line citation for every approved step."
+    return assessment.model_copy(
+        update={
+            "verdict": "needs_attention",
+            "limitations": [reason, *assessment.limitations[:9]],
+        }
+    )
 
 
 class _BuildReview:
@@ -82,14 +160,16 @@ class _BuildReview:
         context_text = await CodeChangeService._package_text(
             get_artifact_storage(), package
         )
+        outcomes = {f"S{i}": step for i, step in enumerate(run.plan["steps"], 1)}
         facts = {
+            "required_outcomes": outcomes,
             "untrusted_approved_context_package": context_text,
             "repository_context": repository_context,
             "intent": run.intent,
             "plan": run.plan,
             "base_sha": run.base_sha,
             "changed_paths": paths,
-            "diff": diff,
+            "diff": _numbered_diff(diff, paths),
             "checks": [
                 {"sequence": row.sequence, **check_payload(row)} for row in checks
             ],
@@ -98,15 +178,23 @@ class _BuildReview:
         result = await provider.generate(
             AIRequest(
                 system_instruction=instruction,
-                messages=(AIMessage(role="user", text=json.dumps(facts)),),
+                messages=(
+                    AIMessage(
+                        role="user",
+                        text=json.dumps(
+                            facts, separators=(",", ":"), ensure_ascii=False
+                        ),
+                    ),
+                ),
                 sources=(),
                 response_schema=CodeReviewAssessment,
                 model=gemini_config.GEMINI_REVIEW_MODEL or gemini_config.GEMINI_MODEL,
-                prompt_version="code-review-v3",
+                prompt_version="code-review-v5",
                 thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
             )
         )
         assessment = CodeReviewAssessment.model_validate(result.output)
+        assessment = grounded_review(assessment, outcomes, diff, paths)
         if any(finding.path not in paths for finding in assessment.findings):
             raise ConflictError("Reviewer finding names an unchanged file.")
         await require_edit_authority(
@@ -118,30 +206,51 @@ class _BuildReview:
             run.base_sha,
             {file["path"]: file["sha256"] for file in repository_context["files"]},
         )
-        approval = Approval(
-            approval_group_id=run.id,
-            system_id=system_id,
-            system_version_id=run.system_version_id,
-            gate_key="code_review",
-            subject_type="code_run",
-            subject_id=run.id,
-            required_role_key=RoleKey.TECHNICAL_OWNER,
-            requested_by_id=principal.user_id,
-            status=ApprovalStatus.PENDING,
+        # Try one corrective cycle when the reviewer identified a material issue
+        # in a changed file. The retry must pass every check and a fresh review.
+        auto_repair = False
+        if any(f.severity in {"medium", "high"} for f in assessment.findings):
+            prior = await _latest_event(session, run.id, "CodeReviewAssessed")
+            count = await session.scalar(
+                select(func.count())
+                .select_from(CodeRunEvent)
+                .where(
+                    CodeRunEvent.run_id == run.id,
+                    CodeRunEvent.event_type == "PatchApplied",
+                )
+            )
+            auto_repair = (
+                prior is None
+                and 0 < count < CodeChangeConfig().AIAE_CODE_MAX_PATCH_ATTEMPTS
+            )
+        if not auto_repair:
+            approval = Approval(
+                approval_group_id=run.id,
+                system_id=system_id,
+                system_version_id=run.system_version_id,
+                gate_key="code_review",
+                subject_type="code_run",
+                subject_id=run.id,
+                required_role_key=RoleKey.TECHNICAL_OWNER,
+                requested_by_id=principal.user_id,
+                status=ApprovalStatus.PENDING,
+            )
+            session.add(approval)
+        CodeChangeService._set_state(
+            run, "repair_ready" if auto_repair else "awaiting_review_approval"
         )
-        session.add(approval)
-        CodeChangeService._set_state(run, "awaiting_review_approval")
         CodeChangeService._event(
             session,
             run,
             "CodeReviewAssessed",
             {
+                "auto_repair": auto_repair,
                 "assessment": assessment.model_dump(mode="json"),
                 "diff_sha256": diff_sha256,
                 "changed_paths": paths,
                 "check_sequences": [row.sequence for row in checks],
                 "model": result.model,
-                "prompt_version": "code-review-v3",
+                "prompt_version": "code-review-v5",
                 "prompt_sha256": hashlib.sha256(instruction.encode()).hexdigest(),
             },
             principal.user_id,

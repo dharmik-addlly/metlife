@@ -12,11 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.data_design.evidence import DataDesignEvidenceService
+from core.v1.services.data_design.persistence import MODEL_QUESTIONS_PENDING
 from core.v1.services.data_design.specs import SPECS
 from core.v1.services.lifecycle.decision_records import (
     POLICY_REVIEW_EVENT,
     actor_approval,
     add_feedback,
+    invalidate_replaced_inputs,
     latest_artifact,
     policy_approval,
     record_review_decision,
@@ -114,6 +116,12 @@ class DataDesignDecisionService:
                 for item in approvals
             ):
                 raise ConflictError("This Data Design artifact requires revision.")
+            if request.decision is ContextDecision.APPROVE and any(
+                a.scope_text == MODEL_QUESTIONS_PENDING for a in approvals
+            ):
+                raise ConflictError(
+                    "Submit the ER answers for independent review before approval."
+                )
             if by_policy:
                 approval, assignment = (
                     policy_approval(approvals, request.decision),
@@ -142,6 +150,8 @@ class DataDesignDecisionService:
                     principal.user_id,
                     f"[data_design:{request.step.value}] {request.comment or ''}",
                 )
+            elif recorded:
+                await invalidate_replaced_inputs(session, artifact, now)
             if (
                 request.step is DataDesignStep.MODEL
                 and request.decision is ContextDecision.APPROVE

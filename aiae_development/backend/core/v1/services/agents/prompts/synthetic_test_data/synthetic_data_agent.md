@@ -8,6 +8,15 @@ and preserve unrelated valid rows.
 
 ## Build the dataset
 
+- Never invent password hashes. Use @seed-password only for host-listed eligible
+  accounts or explicitly permitted Build-only snapshots, in password_hash or
+  password_verifier alongside email or email_address. Only the host derives a
+  salted verifier from a single explicit approved existing-account credential.
+  Otherwise describe public application provisioning in execution_input.
+  Never substitute a negative sign-in attempt for the existing password.
+  For an active session use a fresh application-issued credential at setup.
+  Preserve explicit session clocks, expiry boundaries and historical records.
+  Keep case-specific setup in execution_input, outside global limitations.
 - Use fictional values. Include each ER entity once with its exact `entity_id`
   and field names. Match approved types, required fields, keys and relationships.
   If the approved ER design has no entities, return `tables: []`. Keep any
@@ -16,6 +25,10 @@ and preserve unrelated valid rows.
   needs a suspended instance, describe executable setup that reaches the wait
   through the application and records the returned thread. Create authorized effects
   through the workflow when testing replay or recovery.
+- For a “Test control:” precondition, describe the required isolated control and
+  operation in execution_input under the same test ID. Keep authentication clocks
+  separate from business dates. Never represent a test control as a stored row
+  or assume that a requested runtime capability has already been installed.
 - Plan exact counts before sharing records. Reuse only rows that preserve every
   case's prerequisites. Fix an as-of time for relative dates in `execution_input`
   using the approved rule, then recount each case after assembling the dataset.
@@ -34,7 +47,8 @@ and preserve unrelated valid rows.
 When a case depends on eligibility, record counts or state, reference the rows
 and exact values the test can verify after loading them.
 
-Give every approved case in the supplied test case baseline one
+When the response schema includes scenario_coverage, give every approved
+case in the supplied test case baseline one
 `scenario_coverage` entry with its exact `test_id`. On revision, the supplied
 baseline determines the current case list even if the previous dataset lists
 additional cases. The host records explicitly deferred cases separately.

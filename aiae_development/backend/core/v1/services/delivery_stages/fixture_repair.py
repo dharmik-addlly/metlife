@@ -12,13 +12,20 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from pydantic import Field, ValidationError
+from pydantic.json_schema import SkipJsonSchema
 
 from core.v1.services.agents.prompts import render_prompt
-from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest
-from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.agents.runtime.evidence_scope import repair_sources
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    ReviewFinding,
+)
 from core.v1.services.agents.runtime.schemas import StructuredOutput
+from core.v1.services.data_design.evidence import compact_flow_sources
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
+    MAX_DATASET_ROWS_PER_TABLE,
     CaseFixture,
     FixtureCount,
     FixtureRow,
@@ -26,7 +33,14 @@ from core.v1.services.delivery_stages.schemas import (
     SyntheticDataset,
     SyntheticTable,
 )
-from core.v1.services.requirements.case_baseline import case_sections
+from core.v1.services.requirements.baseline_contract import (
+    executable_cases,
+    scope_scenarios,
+)
+from core.v1.services.requirements.case_baseline import (
+    case_requirement_links,
+    case_sections,
+)
 from utils.v1.errors import ProviderUnavailableError
 
 _INPUT_ACTION = re.compile(
@@ -35,6 +49,128 @@ _INPUT_ACTION = re.compile(
 _QUOTED_VALUE = re.compile(r"(?<!\w)(?:'[^'\n]+'|\"[^\"\n]+\")")
 _BLANK_INPUT = re.compile(r"^leave\b.*\b(?:blank|empty|unselected)\b", re.I)
 _TEST_ID = re.compile(r"\bTC-\d{3,}\b")
+_INVALID_PATCH = "The fixture patch was not applied. "
+
+
+class InvalidFixtureRevisionError(ProviderUnavailableError):
+    """Retain the original issue when a proposed edit could not be applied."""
+
+    def __init__(self, detail: str) -> None:
+        """Retain the rejected fixture edit details for the next repair."""
+        super().__init__("provider_invalid_response")
+        self.detail = _INVALID_PATCH + detail
+
+
+def normalize_fixture_blanks(
+    dataset: SyntheticDataset, model: EntityRelationshipDesign
+) -> None:
+    """Decode empty placeholders only where the generated seed cannot store ''."""
+    if dataset.origin != "generated":
+        return
+    tables = {t.entity_id: t for t in dataset.tables}
+    optional_links = set()
+    protected = set()
+    for link in model.relationships:
+        if link.status != "supported" or link.cardinality not in {
+            "one_to_one",
+            "one_to_many",
+        }:
+            continue
+        key = (link.to_entity_id, link.to_field)
+        parent = tables.get(link.from_entity_id)
+        optional = (
+            link.from_minimum == 0
+            if link.from_minimum is not None
+            else link.required is False
+        )
+        if not optional or not parent or link.from_field not in parent.columns:
+            protected.add(key)
+            continue
+        index = parent.columns.index(link.from_field)
+        if any(index >= len(row) or row[index] == "" for row in parent.rows):
+            protected.add(key)
+        else:
+            optional_links.add(key)
+
+    for entity in model.entities:
+        table = tables.get(entity.entity_id)
+        if not table:
+            continue
+        for field in entity.fields:
+            key = (entity.entity_id, field.name)
+            if field.required is not False or field.primary_key or key in protected:
+                continue
+            kind = re.split(r"[\s(]", field.data_type.strip().lower())[0]
+            if key not in optional_links and kind not in {
+                "int",
+                "integer",
+                "bigint",
+                "smallint",
+                "serial",
+                "bigserial",
+                "numeric",
+                "decimal",
+                "float",
+                "double",
+                "real",
+                "number",
+                "boolean",
+                "bool",
+                "uuid",
+                "date",
+                "datetime",
+                "timestamp",
+                "timestamptz",
+                "timestamp_utc",
+                "json",
+                "jsonb",
+                "object",
+                "array",
+            }:
+                continue
+            if field.name in table.columns:
+                index = table.columns.index(field.name)
+                for row in table.rows:
+                    if index < len(row) and row[index] == "":
+                        row[index] = None
+
+
+def fixture_errors(errors: list[dict]) -> str:
+    """Report each distinct constraint once with the original row numbers."""
+    groups = defaultdict(list)
+    global_errors = set()
+    for error in errors:
+        row = error.get("row")
+        defect = (
+            error.get("table"),
+            error.get("field"),
+            error["message"],
+            error.get("parent_table"),
+        )
+        if error.get("test_id") is None:
+            global_errors.add((defect, row))
+        elif (defect, row) in global_errors:
+            continue
+        key = (*defect, error.get("test_id"))
+        if row is not None:
+            groups[key].append(row)
+        else:
+            groups.setdefault(key, [])
+    return json.dumps(
+        [
+            {
+                "table": table,
+                "field": field,
+                "message": message,
+                "rows": rows,
+                "test_id": test_id,
+                **({"parent_table": parent} if parent else {}),
+            }
+            for (table, field, message, parent, test_id), rows in groups.items()
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
 
 
 def restore_explicit_fixture_inputs(
@@ -226,14 +362,411 @@ class FixtureRowEdit(StructuredOutput):
     values: list[FixtureValue]
 
 
+class FixtureCellEdit(StructuredOutput):
+    """Change one value without copying an entire wide storage record."""
+
+    entity_id: str
+    row: int = Field(ge=1)
+    column: str
+    value: FixtureValue
+
+
 class SyntheticDatasetRevision(StructuredOutput):
     """Return only changed records, tables and case mappings for an exact draft."""
 
-    dataset_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    # Only legacy callers supply this. The provider edits data, the host binds it.
+    dataset_sha256: SkipJsonSchema[str | None] = None
+    title: str | None = None
+    remove_table_ids: list[str] = Field(default_factory=list)
+    remove_test_ids: list[str] = Field(default_factory=list)
     row_edits: list[FixtureRowEdit] = Field(default_factory=list)
+    cell_edits: list[FixtureCellEdit] = Field(default_factory=list)
     tables: list[SyntheticTable] = Field(default_factory=list)
     scenario_coverage: list[CaseFixture] = Field(default_factory=list)
     limitations: list[str] | None = None
+
+
+class FixtureSeries(StructuredOutput):
+    """Generate a bounded sequence of otherwise identical synthetic records."""
+
+    entity_id: str
+    first: int = Field(ge=0, le=999_999_999)
+    count: int = Field(ge=2, le=MAX_DATASET_ROWS_PER_TABLE)
+    width: int = Field(default=1, ge=1, le=12)
+    template: list[FixtureValue] = Field(min_length=1)
+
+    def row(self, number: int) -> list[FixtureValue]:
+        """Substitute only two literal tokens. Never evaluate template expressions."""
+        text = str(number).zfill(self.width)
+        return [
+            number
+            if value == "{integer}"
+            else value.replace("{n}", text)
+            if isinstance(value, str)
+            else value
+            for value in self.template
+        ]
+
+
+class FixtureSeedDraft(SyntheticDataset):
+    """Provider-only encoding. All checks and corrections see ordinary stored rows."""
+
+    series: list[FixtureSeries] = Field(default_factory=list)
+
+    def materialize(self) -> SyntheticDataset:
+        """Expand bounded series into ordinary validated dataset rows."""
+        dataset = SyntheticDataset.model_validate(self.model_dump(exclude={"series"}))
+        if not self.series:
+            return dataset
+        tables = {table.entity_id: table for table in dataset.tables}
+        if self.origin != "generated" or len(tables) != len(dataset.tables):
+            raise InvalidFixtureRevisionError(
+                "Use one generated table per entity for series."
+            )
+        remaining = 4_000_000
+        for block in self.series:
+            table = tables.get(block.entity_id)
+            if not table or len(block.template) != len(table.columns):
+                raise InvalidFixtureRevisionError(
+                    "Match each series to an existing table and its columns."
+                )
+            if len(table.rows) + block.count > MAX_DATASET_ROWS_PER_TABLE:
+                raise InvalidFixtureRevisionError(
+                    "The expanded series exceeds the table row limit."
+                )
+            first = block.row(block.first)
+            last = block.row(block.first + block.count - 1)
+            remaining -= len(json.dumps(last).encode()) * block.count
+            if first == last or remaining < 0:
+                raise InvalidFixtureRevisionError(
+                    "Use a varying ID and a smaller synthetic series."
+                )
+            table.rows.extend(
+                block.row(n) for n in range(block.first, block.first + block.count)
+            )
+        return dataset
+
+
+class FixtureCatalogDraft(FixtureSeedDraft):
+    """The host assigns case setups in parallel only after row order is fixed."""
+
+    scenario_coverage: SkipJsonSchema[list[CaseFixture | str]] = Field(
+        default_factory=list, max_length=0
+    )
+
+
+def fixture_generation_request(
+    request: AIRequest, *, allow_series: bool = False
+) -> AIRequest:
+    """Use executable inputs and compact ER definitions for drafting."""
+    from core.v1.services.delivery_stages.validation import named_preconditions
+
+    for source in request.sources:
+        if source.category != "test_case_baseline" or not isinstance(
+            source.content, str
+        ):
+            continue
+        named = {
+            key: sorted(names)
+            for key, text in case_sections(source.content).items()
+            if (names := named_preconditions(text))
+        }
+        if named:
+            request = replace(
+                request,
+                messages=(
+                    *request.messages,
+                    AIMessage(
+                        "user",
+                        render_prompt(
+                            "synthetic_test_data/fixture_messages",
+                            "named_records",
+                            records=json.dumps(named, ensure_ascii=False),
+                        ),
+                    ),
+                ),
+            )
+    if allow_series:
+        request = replace(
+            request,
+            response_schema=FixtureSeedDraft,
+            system_instruction=request.system_instruction
+            + "\n\n"
+            + render_prompt("synthetic_test_data/fixture_messages", "fixture_series"),
+        )
+    return replace(
+        request,
+        sources=tuple(
+            executable_cases(s)
+            for s in compact_flow_sources(request.sources, include_er=True)
+        ),
+        system_instruction=request.system_instruction
+        + "\n\n"
+        + render_prompt("synthetic_test_data/fixture_messages", "seed_design"),
+    )
+
+
+def _catalog_consumers(
+    dataset: SyntheticDataset, location: str, issue: str
+) -> set[str]:
+    """Resolve a bounded catalog defect only when the pointer and row span agree."""
+    match = re.fullmatch(r"/?tables[./](ENT-\d+)[./]rows[./]([1-9]\d{0,7})", location)
+    if not match:
+        return set()
+    entity, first = match.groups()
+    span = re.match(rf"^{entity} rows {first}[-–]([1-9]\d{{0,7}})\b", issue)
+    table = next((t for t in dataset.tables if t.entity_id == entity), None)
+    if not span or not table or not int(first) <= int(span[1]) <= len(table.rows):
+        return set()
+    return row_consumers(
+        dataset, {(entity, n) for n in range(int(first), int(span[1]) + 1)}
+    )
+
+
+def fixture_review_targets(
+    review: ArtifactQualityReview, dataset: SyntheticDataset
+) -> set[str]:
+    """Narrow only findings with an explicit case owner or a matching verdict."""
+    if any(row.status != "consistent" for row in review.decision_checks):
+        return set()
+    owners = {}
+    for row in review.coverage:
+        if row.status == "covered":
+            continue
+        match = _TEST_ID.match(row.evidence)
+        if not match:
+            return set()
+        owners[(row.candidate_location, row.evidence, row.explanation)] = match[0]
+    targets = set(owners.values())
+    for item in review.findings:
+        key = item.item_key or owners.get((item.location, item.evidence, item.issue))
+        targets.update(
+            _TEST_ID.findall(item.issue + " " + item.correction + " " + item.evidence)
+        )
+        # A bare row pointer or a passing mention cannot establish ownership.
+        if not key:
+            consumers = _catalog_consumers(dataset, item.location, item.issue)
+            if not consumers:
+                return set()
+            targets.update(consumers)
+            continue
+        pointer = re.match(r"^/scenario_coverage/(TC-\d{3,})(?:/|$)", item.location)
+        if pointer:
+            targets.add(pointer[1])
+        if not _TEST_ID.fullmatch(key):
+            return set()
+        targets.add(key)
+    return targets
+
+
+def _repair_sources(
+    request: AIRequest, targets: set[str], *, isolated: bool
+) -> tuple[AISource, ...]:
+    """Select fixture evidence for the requested correction targets."""
+    if targets:
+        for source in request.sources:
+            if source.category != "test_case_baseline" or not isinstance(
+                source.content, str
+            ):
+                continue
+            cases = case_sections(source.content)
+            if targets < cases.keys():
+                scoped = replace(
+                    source,
+                    cacheable=False,
+                    content="".join(
+                        section for key, section in cases.items() if key in targets
+                    ),
+                )
+                remaining = tuple(s for s in request.sources if s is not source)
+                if isolated:
+                    try:
+                        links = case_requirement_links(source.content)
+                    except ValueError:
+                        pass  # Uncertain ownership needs complete requirement evidence.
+                    else:
+                        owners = set().union(*(links[key] for key in targets))
+                        remaining = scope_scenarios(remaining, owners)
+                return (*remaining, scoped)
+    return request.sources
+
+
+def _constraint_targets(dataset: SyntheticDataset, detail: str) -> set[str]:
+    """Include every case that can load a broken row, including shared seeds."""
+    issues = json.loads(detail)
+    changed = set()
+    targets = set()
+    for item in issues:
+        if item.get("test_id"):
+            targets.add(item["test_id"])
+        elif item.get("table") and item.get("rows"):
+            changed.update((item["table"], row) for row in item["rows"])
+        else:
+            return set()
+    if changed:
+        targets.update(row_consumers(dataset, changed))
+    return targets
+
+
+def row_consumers(dataset: SyntheticDataset, changed: set[tuple[str, int]]) -> set[str]:
+    """A shared case always loads the whole catalog."""
+    return {
+        c.test_id
+        for c in dataset.scenario_coverage
+        if isinstance(c, CaseFixture)
+        and (
+            c.seed_mode == "shared"
+            or any((ref.entity_id, ref.row) in changed for ref in c.rows)
+        )
+    }
+
+
+def _base_header(content: str) -> str:
+    """Bind even a partial view to the exact dataset supplied by the worker."""
+    return f"Repair base {hashlib.sha256(content.encode()).hexdigest()}\n"
+
+
+def _prior_case_fixes(feedback: list[str], targets: set[str]) -> str:
+    """Preserve the reason for a new row when a subsequent constraint fails."""
+    for note in reversed(feedback):
+        if not note.startswith('{"coverage":'):
+            continue
+        try:
+            review = ArtifactQualityReview.model_validate_json(note)
+        except ValidationError:
+            continue
+        fixes = [
+            (finding.item_key, finding.correction)
+            for finding in review.findings
+            if finding.item_key in targets
+        ]
+        if fixes:
+            return render_prompt(
+                "synthetic_test_data/fixture_messages",
+                "preserve_fixes",
+                corrections=json.dumps(fixes, ensure_ascii=False),
+            )
+        break
+    return ""
+
+
+def _parent_projection(
+    request: AIRequest, candidate: SyntheticDataset, detail: str
+) -> tuple[AIRequest, set[str]]:
+    """Narrow a missing root record to its child and parent storage contracts."""
+    issues = json.loads(detail)
+    parents = {i.get("parent_table") for i in issues}
+    designs = [s for s in request.sources if s.category == "entity_relationship_design"]
+    if not parents or None in parents or len(designs) != 1:
+        return request, set()
+    try:
+        model = EntityRelationshipDesign.model_validate_json(designs[0].content)
+    except ValidationError:
+        return request, set()
+    # A parent that needs other parents may require a multi-table correction.
+    if any(r.to_entity_id in parents for r in model.relationships):
+        return request, set()
+    selected = parents | {i["table"] for i in issues}
+    entities = [e for e in model.entities if e.entity_id in selected]
+    if len(entities) != len(selected) or not selected <= {
+        t.entity_id for t in candidate.tables
+    }:
+        return request, set()
+    scope = model.model_dump(exclude={"entities", "relationships"})
+    scope["entities"] = [e.model_dump() for e in entities]
+    scope["relationships"] = [
+        r.model_dump()
+        for r in model.relationships
+        if r.from_entity_id in selected or r.to_entity_id in selected
+    ]
+    scope["append_only"] = sorted(parents)
+    schema = replace(
+        designs[0],
+        category="fixture_parent_schema",
+        content=json.dumps(scope, ensure_ascii=False, separators=(",", ":")),
+        cacheable=False,
+    )
+    sources = tuple(schema if s is designs[0] else s for s in request.sources)
+    return replace(request, sources=sources), selected
+
+
+def numbered_catalog(candidate: SyntheticDataset, *, setups: bool) -> str:
+    """Expose stable row addresses even when sending a complete table."""
+    data = candidate.model_dump(exclude=set() if setups else {"scenario_coverage"})
+    for table in data["tables"]:
+        table["row_count"] = len(table["rows"])
+        table["rows"] = dict(enumerate(table["rows"], 1))
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def fixture_projection(
+    candidate: SyntheticDataset, targets: set[str], selected_tables: set[str]
+) -> str:
+    """Preserve row positions even when hiding unrelated tables or setups."""
+    selected = [
+        case
+        for case in candidate.scenario_coverage
+        if isinstance(case, CaseFixture) and case.test_id in targets
+    ]
+    if (
+        selected
+        and not selected_tables
+        and all(c.seed_mode == "isolated" for c in selected)
+    ):
+        refs = {(ref.entity_id, ref.row) for case in selected for ref in case.rows}
+        tables = [
+            {
+                "entity_id": table.entity_id,
+                "columns": table.columns,
+                "row_count": len(table.rows),
+                "rows": {
+                    str(i): row
+                    for i, row in enumerate(table.rows, 1)
+                    if (table.entity_id, i) in refs
+                },
+            }
+            for table in candidate.tables
+        ]
+        return json.dumps(
+            {
+                "tables": tables,
+                "scenario_coverage": [c.model_dump() for c in selected],
+                "limitations": candidate.limitations,
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    return candidate.model_dump_json(
+        exclude={
+            "tables": {
+                i
+                for i, table in enumerate(candidate.tables)
+                if selected_tables and table.entity_id not in selected_tables
+            },
+            "scenario_coverage": {
+                i
+                for i, case in enumerate(candidate.scenario_coverage)
+                if isinstance(case, CaseFixture) and case.test_id not in targets
+            },
+        }
+    )
+
+
+def _explicit_findings(review: ArtifactQualityReview) -> list[ReviewFinding]:
+    """Ignore a host-generated duplicate only for a case with its own finding."""
+    owners = {f.item_key for f in review.findings if f.item_key}
+    derived = {
+        (row.candidate_location, row.explanation, row.evidence, row.coverage_correction)
+        for row in review.coverage
+        if row.status != "covered"
+        and (key := _TEST_ID.match(row.evidence))
+        and key[0] in owners
+    }
+    return [
+        f
+        for f in review.findings
+        if f.item_key or (f.location, f.issue, f.evidence, f.correction) not in derived
+    ]
 
 
 def fixture_revision_request(
@@ -241,35 +774,79 @@ def fixture_revision_request(
 ) -> AIRequest:
     """Supply the current dataset once and request only the changed values."""
     content = candidate.model_dump_json()
-    lines = [
-        line.strip() for note in feedback for line in note.splitlines() if line.strip()
-    ]
-    test_ids = {test_id for line in lines for test_id in _TEST_ID.findall(line)}
-    sources = request.sources
-    if test_ids and all(
-        _TEST_ID.match(line) or line.startswith("Missing fixture dispositions for ")
-        for line in lines
-    ):
-        for source in request.sources:
-            if source.category != "test_case_baseline" or not isinstance(
-                source.content, str
-            ):
-                continue
-            cases = case_sections(source.content)
-            if test_ids < cases.keys():
-                scoped = replace(
-                    source,
-                    content="".join(
-                        section for key, section in cases.items() if key in test_ids
-                    ),
+    selected_tables = set()
+    latest = next(
+        (note for note in reversed(feedback) if not note.startswith(_INVALID_PATCH)),
+        feedback[-1],
+    )
+    try:
+        review = ArtifactQualityReview.model_validate_json(latest)
+    except ValidationError:
+        lines = [line.strip() for line in latest.splitlines() if line.strip()]
+        targets = (
+            set(_TEST_ID.findall(latest))
+            if all(
+                _TEST_ID.match(line)
+                or line.startswith("Missing fixture dispositions for ")
+                for line in lines
+            )
+            else set()
+        )
+        notes = latest
+        if latest.startswith('[{"table":'):
+            targets = _constraint_targets(candidate, latest)
+            if targets:
+                notes += "\n" + _prior_case_fixes(feedback, targets)
+            # For local ER violations, approved cases, rules and the schema
+            # already establish the constraint. Review still sees all originals.
+            if targets and {
+                "test_case_baseline",
+                "requirement_baseline",
+                "entity_relationship_design",
+            } <= {s.category for s in request.sources if s.content}:
+                request = replace(
+                    request, sources=repair_sources(request.sources, set())
                 )
-                sources = tuple(scoped if item is source else item for item in sources)
-                break
+                if latest == feedback[-1]:
+                    request, selected_tables = _parent_projection(
+                        request, candidate, latest
+                    )
+    else:
+        targets = fixture_review_targets(review, candidate)
+        notes = format_fixture_feedback(review)
+        explicit = _explicit_findings(review)
+        if (
+            targets
+            and explicit
+            and all(item.repair_source_ids is not None for item in explicit)
+        ):
+            selected = {key for item in explicit for key in item.repair_source_ids}
+            request = replace(
+                request, sources=repair_sources(request.sources, selected)
+            )
+    if latest != feedback[-1]:
+        notes += "\n" + feedback[-1]
+    isolated = {
+        case.test_id
+        for case in candidate.scenario_coverage
+        if isinstance(case, CaseFixture) and case.seed_mode == "isolated"
+    }
+    sources = _repair_sources(request, targets, isolated=targets <= isolated)
+    request = fixture_generation_request(replace(request, sources=sources))
+    known = {
+        c.test_id for c in candidate.scenario_coverage if isinstance(c, CaseFixture)
+    }
+    if selected_tables or (targets and targets < known and latest == feedback[-1]):
+        projection = fixture_projection(candidate, targets, selected_tables)
+    elif any(len(t.rows) > 24 for t in candidate.tables):
+        projection = numbered_catalog(candidate, setups=True)
+    else:
+        projection = content
     return replace(
         request,
-        sources=sources,
         response_schema=SyntheticDatasetRevision,
-        prompt_version=request.prompt_version + "-fixture-repair-v1",
+        prompt_version=request.prompt_version + "-fixture-repair-v6",
+        fixture_case_ids=tuple(sorted(targets)),
         system_instruction=request.system_instruction
         + "\n\n"
         + render_prompt("synthetic_test_data/fixture_messages", "targeted_revision"),
@@ -277,39 +854,112 @@ def fixture_revision_request(
             *request.messages,
             AIMessage(
                 role="user",
-                text=render_prompt(
+                text=_base_header(content)
+                + render_prompt(
                     "synthetic_test_data/fixture_messages",
                     "revision_base",
-                    dataset_sha256=hashlib.sha256(content.encode()).hexdigest(),
-                    candidate=content,
-                    feedback="\n".join(dict.fromkeys(feedback)),
+                    candidate=projection,
+                    feedback=notes,
                 ),
             ),
         ),
     )
 
 
+def _check_parent_append(
+    candidate: SyntheticDataset, revision: SyntheticDatasetRevision, schema: dict
+) -> None:
+    """Prevent a narrow repair from editing existing records or unseen tables."""
+    sizes = {t.entity_id: len(t.rows) for t in candidate.tables}
+    if (
+        not revision.row_edits
+        or revision.title is not None
+        or revision.remove_table_ids
+        or revision.remove_test_ids
+        or revision.tables
+        or revision.cell_edits
+        or revision.scenario_coverage
+        or any(
+            edit.entity_id not in schema["append_only"]
+            or edit.row <= sizes[edit.entity_id]
+            for edit in revision.row_edits
+        )
+    ):
+        raise InvalidFixtureRevisionError("Append only the missing parent records.")
+
+
+def _protect_shared_records(
+    candidate: SyntheticDataset, output: SyntheticDataset, targets: tuple[str, ...]
+) -> None:
+    """Keep another case's starting records unchanged during a targeted repair."""
+    protected = {
+        (ref.entity_id, ref.row)
+        for case in candidate.scenario_coverage
+        if isinstance(case, CaseFixture) and case.test_id not in targets
+        for ref in case.rows
+    }
+    if not protected:
+        return
+    before = {t.entity_id: t for t in candidate.tables}
+    after = {t.entity_id: t for t in output.tables}
+    for entity, index in sorted(protected):
+        if entity not in before or index > len(before[entity].rows):
+            continue
+        if (
+            entity not in after
+            or index > len(after[entity].rows)
+            or before[entity].columns != after[entity].columns
+            or json.dumps(before[entity].rows[index - 1])
+            != json.dumps(after[entity].rows[index - 1])
+        ):
+            raise InvalidFixtureRevisionError(
+                f"{entity} row {index} belongs to another case. Preserve it and append "
+                "a distinct record for the affected setup if needed."
+            )
+
+
 def apply_fixture_revision(
-    candidate: SyntheticDataset, revision: SyntheticDatasetRevision
+    candidate: SyntheticDataset,
+    revision: SyntheticDatasetRevision,
+    *,
+    request: AIRequest | None = None,
 ) -> SyntheticDataset:
     """Apply edits atomically. The caller validates and reviews the assembled data."""
 
     def invalid(detail: str) -> None:
         """Reject the patch with a correction the provider can act on."""
-        error = ProviderUnavailableError("provider_invalid_response")
-        error.detail = detail
-        raise error
+        raise InvalidFixtureRevisionError(detail)
 
-    if (
-        hashlib.sha256(candidate.model_dump_json().encode()).hexdigest()
-        != revision.dataset_sha256
+    content = candidate.model_dump_json()
+    # Compare against the immutable host-generated header, never model text.
+    # It covers every row and case, including those omitted from the projection.
+    if request is not None and (
+        request.response_schema is not SyntheticDatasetRevision
+        or not request.messages
+        or not request.messages[-1].text.startswith(_base_header(content))
     ):
-        invalid("Copy dataset_sha256 from the current repair base.")
+        invalid("The draft changed after the repair request was prepared.")
+    if request is None and revision.dataset_sha256 is None:
+        invalid("A repair base is required.")
+    if request is not None:
+        for source in request.sources:
+            if source.category == "fixture_parent_schema":
+                _check_parent_append(candidate, revision, json.loads(source.content))
+    if (
+        revision.dataset_sha256 is not None
+        and revision.dataset_sha256 != hashlib.sha256(content.encode()).hexdigest()
+    ):
+        invalid("The edit belongs to a different draft.")
     output = candidate.model_copy(deep=True)
+    if revision.title is not None:
+        output.title = revision.title
     tables = {table.entity_id: table for table in output.tables}
+    for key in revision.remove_table_ids:
+        if tables.pop(key, None) is None:
+            invalid("Remove an existing fixture table only once.")
     replaced = set()
     for table in revision.tables:
-        if table.entity_id in replaced:
+        if table.entity_id in replaced or table.entity_id in revision.remove_table_ids:
             invalid("Supply each changed table once using its approved entity_id.")
         tables[table.entity_id] = table.model_copy(deep=True)
         replaced.add(table.entity_id)
@@ -334,12 +984,33 @@ def apply_fixture_revision(
         else:
             table.rows[edit.row - 1] = list(edit.values)
         edited.add(key)
+    cells = set()
+    for cell in revision.cell_edits:
+        table = tables.get(cell.entity_id)
+        position = (cell.entity_id, cell.row, cell.column)
+        if (
+            table is None
+            or cell.entity_id in replaced
+            or (cell.entity_id, cell.row) in edited
+            or position in cells
+            or cell.row > len(table.rows)
+            or table.columns.count(cell.column) != 1
+            or len(table.rows[cell.row - 1]) != len(table.columns)
+        ):
+            invalid(
+                "Edit an existing cell once, separately from table or row replacements."
+            )
+        table.rows[cell.row - 1][table.columns.index(cell.column)] = cell.value
+        cells.add(position)
     cases = {
         case.test_id: case
         for case in output.scenario_coverage
         if isinstance(case, CaseFixture)
     }
-    changed = set()
+    for key in revision.remove_test_ids:
+        if cases.pop(key, None) is None:
+            invalid("Remove an existing case setup only once.")
+    changed = set(revision.remove_test_ids)
     for case in revision.scenario_coverage:
         if case.test_id in changed:
             invalid("Supply each changed case mapping once using its approved test_id.")
@@ -355,6 +1026,8 @@ def apply_fixture_revision(
         cases[case.test_id] = case.model_copy(deep=True)
     output.tables = list(tables.values())
     output.scenario_coverage = list(cases.values())
+    if request is not None and request.fixture_case_ids:
+        _protect_shared_records(candidate, output, request.fixture_case_ids)
     if revision.limitations is not None:
         output.limitations = list(revision.limitations)
     try:
@@ -363,20 +1036,29 @@ def apply_fixture_revision(
         invalid("Keep the repaired dataset within the supplied schema limits.")
 
 
-def format_fixture_feedback(detail: str) -> str:
+def format_fixture_feedback(
+    review: ArtifactQualityReview, *, review_only: bool = False
+) -> str:
     """Keep the full review in storage, not in the repair request."""
-    try:
-        review = ArtifactQualityReview.model_validate_json(detail)
-    except ValidationError:
-        return detail
     findings = [
         finding.model_dump(
             include={"item_key", "location", "issue", "evidence", "correction"}
         )
-        for finding in review.findings
+        for finding in _explicit_findings(review)
     ]
+    # Keep distinct prerequisite details even when the issue already has
+    # a specific correction. The complete approved case accompanies it.
+    owners = {f["item_key"] for f in findings}
+    for row in review.coverage:
+        key = _TEST_ID.match(row.evidence)
+        if row.status != "covered" and key and key[0] in owners:
+            findings.append(dict(item_key=key[0], prerequisite=row.explanation))
+    details = json.dumps(findings, ensure_ascii=False, separators=(",", ":"))
+    if review_only:
+        return details
     return render_prompt(
         "synthetic_test_data/fixture_messages",
         "review_repair",
-        findings=json.dumps(findings, ensure_ascii=False),
+        findings=details,
+        case_ids=", ".join(sorted(key for key in owners if key)) or "see findings",
     )

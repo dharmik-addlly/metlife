@@ -14,7 +14,7 @@ from xml.etree.ElementTree import ParseError
 from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
-from core.v1.services.build.schemas import BuildProject, VerificationSuite
+from core.v1.services.build.schemas import BuildProject, ProjectFile, VerificationSuite
 from core.v1.services.build.verification_integrity import reject_placeholder_assertions
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
@@ -131,11 +131,55 @@ def _fastapi_response_unions(path: str, content: str) -> list[str]:
     return issues
 
 
+def _check_poll_fixture(file: ProjectFile, names: set[str], supported: bool) -> None:
+    """Limit the isolated poll interval to named manual checks with a real clock."""
+    if "aiae_between_polls" not in file.content or not file.path.endswith(".py"):
+        return
+    tree = ast.parse(file.content, filename=file.path)
+    markers = {
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr == "aiae_between_polls"
+    }
+    for test in tree.body:
+        if not isinstance(test, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        selected = markers.intersection(test.decorator_list)
+        if not selected:
+            continue
+        strings = {
+            node.value
+            for node in ast.walk(test)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        }
+        if (
+            not supported
+            or test.name not in names
+            or not any("/clock/advance" in value for value in strings)
+            or any("/restart" in value for value in strings)
+            or not any(isinstance(node, ast.Assert) for node in ast.walk(test))
+        ):
+            raise ValueError(
+                "Between-poll checks require an isolated timed manual action."
+            )
+        markers.difference_update(selected)
+    if markers:
+        raise ValueError("Use the between-poll marker only on an individual test.")
+
+
 def validate_native_suite(
     suite: VerificationSuite, profile: BuildRuntimeProfile
 ) -> set[str]:
     """Keep native test identities explicit before freezing the acceptance files."""
     names = {case.test_name for case in suite.cases}
+    for file in suite.files:
+        _check_poll_fixture(
+            file,
+            names,
+            bool(profile.acceptance_server)
+            and profile.id == "react-fastapi"
+            and "SCHEDULER_POLL_INTERVAL_SECONDS" in suite.contract,
+        )
     issues = []
     if len(names) != len(suite.cases):
         issues.append("Acceptance test names must be unique in native reports.")
@@ -322,6 +366,23 @@ def cited_developer_test_names(
             and any(repr(name) in body or f'"{name}"' in body for body in bodies)
         )
     return names
+
+
+def acceptance_durations(records: dict[str, str]) -> dict[str, float]:
+    """Use native timings only for scheduling, never as evidence of a pass."""
+    durations = {}
+    for path, raw in records.items():
+        if not path.startswith("acceptance/"):
+            continue
+        try:
+            for case in fromstring(raw).iter("testcase"):
+                if (name := case.get("name")) and (value := case.get("time")):
+                    seconds = float(value)
+                    if 0 < seconds <= 3600:
+                        durations[name] = seconds
+        except ValueError, ParseError, DefusedXmlException:
+            continue
+    return durations
 
 
 def executed_acceptance_names(records: dict[str, str]) -> set[str]:

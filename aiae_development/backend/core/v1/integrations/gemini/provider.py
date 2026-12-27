@@ -10,8 +10,11 @@ import asyncio
 import hashlib
 import json
 import logging
+from collections import OrderedDict
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import aclosing
+from dataclasses import replace
+from datetime import datetime
 from time import perf_counter
 from typing import Protocol, cast
 
@@ -28,13 +31,20 @@ from pydantic_core import from_json
 from config.v1.metiq_config import GeminiConfig
 from core.v1.integrations.gemini.prompt_cache import GeminiPromptCache
 from core.v1.integrations.gemini.schema_compatibility import compact_schema
-from core.v1.services.agents.runtime.contracts import AIRequest, AIResult, AISource
+from core.v1.services.agents.runtime.contracts import (
+    AIRequest,
+    AIResult,
+    AISource,
+    request_metrics,
+)
 from core.v1.services.agents.runtime.schemas import GroundedChatOutput
 from core.v1.services.agents.runtime.structured_response import (
     StructuredResponseError,
     parse_response,
     schema_error,
 )
+from core.v1.services.requirements.case_baseline import compact_walkthroughs
+from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.constant import MAX_MESSAGE_BODY_LENGTH
 from utils.v1.errors import ProviderUnavailableError
 
@@ -151,6 +161,42 @@ def _create_gemini_client(
     )
 
 
+def _record_rejected_usage(
+    error: StructuredResponseError, usage: object | None
+) -> None:
+    """Keep provider-reported counts even when the response cannot be accepted."""
+    error.input_token_count = getattr(usage, "prompt_token_count", None)
+    error.output_token_count = getattr(usage, "candidates_token_count", None)
+    error.cached_input_token_count = getattr(usage, "cached_content_token_count", None)
+
+
+async def _observe_send(request: httpx.Request) -> None:
+    """Count retries at the transport boundary without recording URLs or headers."""
+    metrics = request_metrics.get()
+    if metrics is None:
+        return
+    if request.url.path.endswith((":generateContent", ":streamGenerateContent")):
+        key = "generation_http_attempts"
+    elif request.url.path.endswith("/cachedContents"):
+        key = "cache_http_attempts"
+    else:
+        return
+    metrics[key] = int(metrics.get(key, 0)) + 1
+
+
+def _observe_usage(usage: object | None) -> None:
+    """Attach provider usage to the active request metrics."""
+    metrics = request_metrics.get()
+    if metrics is not None:
+        for key, attr in (
+            ("reasoning_tokens", "thoughts_token_count"),
+            ("provider_total_tokens", "total_token_count"),
+        ):
+            count = getattr(usage, attr, None)
+            if isinstance(count, int):
+                metrics[key] = count
+
+
 class GeminiAIProvider:
     """Run governed Gemini requests through the provider-neutral AI contract."""
 
@@ -165,6 +211,27 @@ class GeminiAIProvider:
         self._client_factory = client_factory
         self._client: GeminiClient | None = None
         self._prompt_cache = GeminiPromptCache()
+        self._capacity = asyncio.Semaphore(config.GEMINI_EVIDENCE_MAX_CONCURRENCY)
+
+    def bind_worker_cache(
+        self,
+        handles: OrderedDict[str, tuple[str, datetime]],
+        scope: str,
+        storage: ArtifactStorage | None = None,
+    ) -> None:
+        """Limit reuse to the same provider, region and authorization scope."""
+        self._prompt_cache.bind(
+            handles,
+            repr(
+                (
+                    self._config.GOOGLE_CLOUD_PROJECT,
+                    self._config.GOOGLE_CLOUD_LOCATION,
+                    self._config.GOOGLE_APPLICATION_CREDENTIALS,
+                    scope,
+                )
+            ),
+            storage if scope else None,
+        )
 
     def _get_client(self) -> GeminiClient:
         """Create the regional Gemini client once and return the cached instance."""
@@ -180,7 +247,10 @@ class GeminiAIProvider:
                 project=self._config.GOOGLE_CLOUD_PROJECT,
                 location=self._config.GOOGLE_CLOUD_LOCATION,
                 credentials=credentials,
-                http_options=types.HttpOptions(api_version="v1"),
+                http_options=types.HttpOptions(
+                    api_version="v1",
+                    async_client_args={"event_hooks": {"request": [_observe_send]}},
+                ),
             )
         return self._client
 
@@ -198,8 +268,14 @@ class GeminiAIProvider:
         self, request: AIRequest, on_text: Callable[[str], None] | None = None
     ) -> AIResult:
         """Apply one request deadline to streamed and non-streamed generation."""
+        deadline = self._config.GEMINI_REQUEST_TIMEOUT_SECONDS
+        if request.timeout_seconds is not None:
+            deadline = min(deadline, request.timeout_seconds)
         try:
-            async with asyncio.timeout(self._config.GEMINI_REQUEST_TIMEOUT_SECONDS):
+            async with (
+                self._capacity,
+                asyncio.timeout(deadline),
+            ):
                 return await self._generate(request, on_text)
         except TimeoutError as error:
             failure = ProviderUnavailableError("provider_timeout")
@@ -213,12 +289,45 @@ class GeminiAIProvider:
         started_at = perf_counter()
         try:
             client = self._get_client()
-            contents = self._build_contents(request)
-            cache_name, prefix_count = await self._prompt_cache.get(
-                client, request, contents
+            # Use the same prompt copy for cache identity and generation. Keep
+            # the approved evidence intact for validation, display and handover.
+            request = replace(
+                request,
+                sources=tuple(
+                    replace(source, content=compact_walkthroughs(source.content))
+                    if source.category == "test_case_baseline"
+                    and isinstance(source.content, str)
+                    else source
+                    for source in request.sources
+                ),
             )
+            metrics = request_metrics.get()
+            # Project-budgeted retries must return to the admission controller.
+            budgeted = bool(metrics and metrics.get("project_budget"))
+            cache_started = perf_counter()
+            cache_name, prefix_count = await self._prompt_cache.get(
+                client, request, self._source_content
+            )
+            if metrics is not None:
+                metrics["cache_lookup_ms"] = round(
+                    (perf_counter() - cache_started) * 1000
+                )
             wire_schema = (
-                compact_schema(request.response_schema) or request.response_schema
+                compact_schema(
+                    request.response_schema,
+                    coverage_location=request.coverage_location,
+                    coverage_subject_ids=request.coverage_subject_ids,
+                    revision_binding=request.revision_binding,
+                    flow_source_ids=tuple(
+                        str(source.artifact_id)
+                        for source in request.sources
+                        if source.category != "data_flow_design"
+                    )
+                    if request.response_schema.__name__
+                    in {"FlowPart", "DataFlowDesign"}
+                    else (),
+                )
+                or request.response_schema
             )
 
             emitted = False
@@ -232,11 +341,18 @@ class GeminiAIProvider:
 
             async def send(cached_content: str | None) -> GeminiResponse:
                 """Send only uncached content when a cached prompt prefix exists."""
-                selected = contents[prefix_count:] if cached_content else contents
+                if metrics is not None:
+                    metrics["sdk_sends"] = int(metrics.get("sdk_sends", 0)) + 1
+                    metrics["explicit_cache_used"] = bool(cached_content)
+                selected = self._build_contents(
+                    request, skip_sources=prefix_count if cached_content else 0
+                )
                 config = types.GenerateContentConfig(
                     # Retry the generation call, without replaying workflow writes.
                     http_options=types.HttpOptions(
-                        retry_options=types.HttpRetryOptions(attempts=2)
+                        retry_options=types.HttpRetryOptions(
+                            attempts=1 if budgeted else 2
+                        )
                     ),
                     system_instruction=None
                     if cached_content
@@ -244,27 +360,58 @@ class GeminiAIProvider:
                     cached_content=cached_content,
                     response_mime_type="application/json",
                     response_schema=wire_schema,
+                    **(
+                        {"max_output_tokens": request.max_output_tokens}
+                        if request.max_output_tokens is not None
+                        else {}
+                    ),
                     thinking_config=types.ThinkingConfig(
                         thinking_level=self._thinking_level(request.thinking_level)
                     ),
                 )
-                if on_text is None:
-                    return await client.aio.models.generate_content(
+                started = perf_counter()
+                try:
+                    if on_text is None:
+                        return await client.aio.models.generate_content(
+                            model=request.model, contents=selected, config=config
+                        )
+                    stream = await client.aio.models.generate_content_stream(
                         model=request.model, contents=selected, config=config
                     )
-                stream = await client.aio.models.generate_content_stream(
-                    model=request.model, contents=selected, config=config
-                )
-                return await self._collect_stream(stream, request.response_schema, emit)
+                    return await self._collect_stream(
+                        stream, request.response_schema, emit, stream_started=started
+                    )
+                finally:
+                    if metrics is not None:
+                        metrics["provider_ms"] = int(
+                            metrics.get("provider_ms", 0)
+                        ) + round((perf_counter() - started) * 1000)
 
             try:
                 response = await send(cache_name)
             except genai_errors.APIError as exc:
                 if emitted or not cache_name or exc.code not in {400, 403, 404}:
                     raise
-                self._prompt_cache.invalidate(cache_name)
+                logger.info("Explicit cache rejected by provider code=%s", exc.code)
+                if metrics is not None:
+                    metrics["cache_fallback_code"] = exc.code
+                await self._prompt_cache.invalidate(cache_name)
+                if budgeted:
+                    raise ProviderUnavailableError("provider_unavailable") from exc
+                cache_name = None
                 response = await send(None)
-            output = self._validate_output(response, request.response_schema)
+            validation_started = perf_counter()
+            try:
+                _observe_usage(getattr(response, "usage_metadata", None))
+                output = self._validate_output(response, request.response_schema)
+            except StructuredResponseError as error:
+                _record_rejected_usage(error, response.usage_metadata)
+                raise
+            finally:
+                if metrics is not None:
+                    metrics["validation_ms"] = round(
+                        (perf_counter() - validation_started) * 1000
+                    )
         except (TimeoutError, httpx.TimeoutException) as exc:
             self._raise_unavailable("provider_timeout", exc)
         except (DefaultCredentialsError, RefreshError) as exc:
@@ -294,13 +441,16 @@ class GeminiAIProvider:
         ).encode()
         logger.info(
             "Gemini usage model=%s prompt_version=%s input_tokens=%s "
-            "cached_input_tokens=%s output_tokens=%s latency_ms=%s",
+            "cached_input_tokens=%s output_tokens=%s latency_ms=%s "
+            "explicit_cache_used=%s cacheable_sources=%s",
             request.model,
             request.prompt_version,
             getattr(usage, "prompt_token_count", None),
             getattr(usage, "cached_content_token_count", None),
             getattr(usage, "candidates_token_count", None),
             round((perf_counter() - started_at) * 1000),
+            bool(cache_name),
+            prefix_count,
         )
         return AIResult(
             output=output,
@@ -309,6 +459,7 @@ class GeminiAIProvider:
             input_token_count=getattr(usage, "prompt_token_count", None),
             output_token_count=getattr(usage, "candidates_token_count", None),
             cached_input_token_count=getattr(usage, "cached_content_token_count", None),
+            explicit_cache_used=bool(cache_name),
             latency_ms=max(0, round((perf_counter() - started_at) * 1000)),
             response_hash=hashlib.sha256(serialized).hexdigest(),
         )
@@ -319,17 +470,31 @@ class GeminiAIProvider:
         stream: AsyncGenerator[types.GenerateContentResponse],
         schema: type[BaseModel],
         emit: Callable[[str], None],
+        *,
+        stream_started: float | None = None,
     ) -> types.GenerateContentResponse:
         """Expose only the answer string, never JSON metadata or reasoning parts."""
         raw = ""
         emitted = ""
         last_emit = 0.0
         usage = None
+        metrics = request_metrics.get()
+        if stream_started is None:
+            stream_started = perf_counter()
         async with aclosing(stream):
             async for frame in stream:
-                cls._require_complete(frame, schema, preceding_text=raw)
+                if metrics is not None and "first_frame_ms" not in metrics:
+                    metrics["first_frame_ms"] = round(
+                        (perf_counter() - stream_started) * 1000
+                    )
                 if frame.usage_metadata is not None:
                     usage = frame.usage_metadata
+                    _observe_usage(usage)
+                try:
+                    cls._require_complete(frame, schema, preceding_text=raw)
+                except StructuredResponseError as error:
+                    _record_rejected_usage(error, usage)
+                    raise
                 text = frame.text
                 if not text:
                     continue
@@ -359,7 +524,11 @@ class GeminiAIProvider:
                     emit(answer[len(emitted) :])
                     emitted = answer
                     last_emit = now
-        output = parse_response(raw, schema)
+        try:
+            output = parse_response(raw, schema)
+        except StructuredResponseError as error:
+            _record_rejected_usage(error, usage)
+            raise
         answer = getattr(output, "answer", None)
         if (
             getattr(output, "evidence_basis", None) not in {"out_of_scope", "none"}
@@ -391,12 +560,15 @@ class GeminiAIProvider:
         return levels[level]
 
     @staticmethod
-    def _build_contents(request: AIRequest) -> list[types.Content]:
+    def _build_contents(
+        request: AIRequest, *, skip_sources: int = 0
+    ) -> list[types.Content]:
         """Build contents from validated inputs."""
         # Stable evidence precedes changing questions and repair feedback so provider
         # implicit caching can reuse the identical prefix across related requests.
         contents = [
-            GeminiAIProvider._source_content(source) for source in request.sources
+            GeminiAIProvider._source_content(source)
+            for source in request.sources[skip_sources:]
         ]
         contents.extend(
             types.Content(
@@ -438,7 +610,17 @@ class GeminiAIProvider:
                 )
             )
         else:
-            parts.append(types.Part.from_text(text=source.content))
+            text = source.content
+            if source.media_type == "application/json" and "\n" in text:
+                # Remove indentation only. Preserve the original tokens, including
+                # number precision, duplicate keys and whitespace inside strings.
+                try:
+                    json.loads(text)
+                except ValueError, RecursionError:
+                    pass
+                else:
+                    text = "".join(line.strip() for line in text.split("\n"))
+            parts.append(types.Part.from_text(text=text))
         return types.Content(role="user", parts=parts)
 
     @staticmethod
@@ -532,8 +714,13 @@ class GeminiAIProvider:
     @staticmethod
     def _raise_unavailable(error_code: str, cause: Exception) -> None:
         """Raise the mapped provider error for unavailable."""
+        # Exception messages and request URLs can include credentials or user data.
+        underlying = cause.__cause__ or cause.__context__
         logger.warning(
-            "Gemini provider request failed",
+            "Gemini provider request failed: error_code=%s error_type=%s cause_type=%s",
+            error_code,
+            type(cause).__name__,
+            type(underlying).__name__ if underlying is not None else None,
             extra={"error_code": error_code},
         )
         raise ProviderUnavailableError(error_code) from cause

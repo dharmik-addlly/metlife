@@ -4,20 +4,44 @@ Callers lock existing runs before appending events. Each append allocates a mono
 sequence and updates the current-progress projection used by run status reads.
 """
 
+import re
 from collections.abc import Mapping
 from contextlib import suppress
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.jobs.build_runs import is_build_execution
+from core.v1.services.agents.runtime.schemas import ContextPackageOutput
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.storage.dependencies import get_artifact_storage
+from core.v1.storage.json_cache import read_json
 from model.api.v1.agent_run import AgentRunEventResponse
 from model.api.v1.auth import CurrentPrincipal
 from model.database.v1 import AgentRun, AgentRunEvent
-from utils.v1.errors import NotFoundError
+from utils.v1.errors import DomainError, NotFoundError
+
+
+async def _draft_preview(key: object) -> str | None:
+    """Read the working copy without publishing it as a project artifact."""
+    if not isinstance(key, str) or not re.fullmatch(
+        r"context-review/[a-f0-9]{64}\.json", key
+    ):
+        return None
+    with suppress(DomainError, ValidationError, OSError):
+        saved = await read_json(get_artifact_storage(), key, 5_000_000)
+        if saved and saved.get("pending") is False:
+            package = ContextPackageOutput.model_validate(saved.get("draft"))
+            return "\n\n".join(
+                "\n".join(
+                    [section.heading, *(f"• {r.text}" for r in section.statements)]
+                )
+                for section in package.sections
+            )
+    return None
 
 
 class AgentRunStore:
@@ -112,16 +136,23 @@ class AgentRunStore:
                 .limit(200)
             )
         ).all()
-        return (
-            [
-                AgentRunEventResponse.model_validate(
-                    row, context={"build": is_build_execution(run)}
+        events = []
+        for row in rows:
+            event = AgentRunEventResponse.model_validate(
+                row, context={"build": is_build_execution(run)}
+            )
+            if (
+                status == "running"
+                and run.created_by_id == principal.user_id
+                and row.event_type == "workflow_progress"
+                and row.payload.get("step") == "draft_ready"
+                and (
+                    preview := await _draft_preview(row.payload.get("draft_checkpoint"))
                 )
-                for row in rows
-            ],
-            status,
-            sequence,
-        )
+            ):
+                event.payload["draft_preview"] = preview
+            events.append(event)
+        return events, status, sequence
 
     @staticmethod
     async def requeue(
@@ -134,6 +165,7 @@ class AgentRunStore:
         error_code: str | None = None,
         repair_key: str | None = None,
         candidate_key: str | None = None,
+        rejection_key: str | None = None,
     ) -> None:
         """Release the run for its next claim in the caller's transaction."""
         run.status = "queued"
@@ -151,6 +183,7 @@ class AgentRunStore:
                 "status": "queued",
                 "message": message,
                 **({"error_code": error_code} if error_code else {}),
+                **({"rejection_key": rejection_key} if rejection_key else {}),
                 **(
                     {"repair_key": repair_key, "candidate_key": candidate_key}
                     if repair_key

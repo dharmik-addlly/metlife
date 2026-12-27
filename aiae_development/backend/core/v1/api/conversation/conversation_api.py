@@ -36,6 +36,8 @@ async def list_conversations(
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
     stage_key: LifecycleStage | None = None,
+    version_id: UUID | None = None,
+    view_key: str | None = None,
     conversation_status: Annotated[
         ConversationStatus | None, Query(alias="status")
     ] = None,
@@ -49,6 +51,8 @@ async def list_conversations(
         offset=offset,
         stage_key=stage_key,
         status=conversation_status,
+        version_id=version_id,
+        view_key=view_key,
     )
     return APIResponse(
         success=True,

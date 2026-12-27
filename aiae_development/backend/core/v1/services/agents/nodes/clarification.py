@@ -4,11 +4,16 @@ This node asks the Context clarification service to generate the next question b
 stores the resulting batch identifier and lifecycle phase in graph state.
 """
 
+from functools import partial
 from uuid import UUID
 
 from langgraph.runtime import Runtime
 
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    ContextAgentState,
+    require_agent_context,
+)
 from core.v1.services.context.clarification_service import ClarificationService
 from model.api.v1.context import ClarificationGenerateRequest
 
@@ -19,9 +24,7 @@ async def clarification_agent(
 ) -> dict[str, object]:
     """Generate one governed clarification batch from current evidence."""
 
-    context = runtime.context
-    if context is None:
-        raise RuntimeError("Agent runtime context is required.")
+    context = require_agent_context(runtime.context)
     selected = state.get("artifact_ids")
     artifact_ids = None if selected is None else [UUID(value) for value in selected]
     previous_batch = (
@@ -40,9 +43,13 @@ async def clarification_agent(
         context.correlation_id,
         progress=runtime.stream_writer,
         after_batch_id=UUID(previous_batch) if previous_batch else None,
+        on_complete_text=partial(context.results.set, "clarification_documents"),
     )
     context.results.set("clarification", response)
     return {
+        "single_optional_question": (
+            len(response.questions) == 1 and not response.questions[0].is_required
+        ),
         **(
             {"question_batch_id": str(response.question_batch_id)}
             if response.questions or previous_batch is None

@@ -5,9 +5,11 @@ context when they are assembled into messages for the provider.
 """
 
 import json
-from uuid import UUID
+import re
+from collections import Counter
+from uuid import NAMESPACE_URL, UUID, uuid5
 
-from sqlalchemy import String, cast, select, union_all
+from sqlalchemy import String, cast, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -21,22 +23,98 @@ from core.v1.services.conversation.review_reply import RESPONSE_SEPARATOR, REVIE
 from core.v1.services.lifecycle.review_answers import load_project_review_answers
 from model.database.v1 import Conversation, Message
 from utils.v1.enum import LifecycleStage, MessageKind, MessageSenderType
+from utils.v1.errors import ProviderUnavailableError
 
 _MAX_DECISION_BYTES = 48_000
+_RULE_OR_LINK = re.compile(
+    r"\b(?:TASK|TC|REQ|BR|FR|NFR|AC)-\d+\b|"
+    r"\b(?:mandatory|required|must|shall|never|forbidden|prohibited)\b",
+    re.IGNORECASE,
+)
+
+
+def _decision_message(
+    decisions: list[tuple[str, str, str]], optional: set[str]
+) -> AIMessage:
+    """Keep the full decision inventory and drop only optional reply bodies."""
+
+    def render(payload: str) -> str:
+        """Include the evidence instructions in the byte allowance."""
+        return render_prompt(
+            "shared/evidence_service_messages", "previous_answers", decisions=payload
+        )
+
+    def encode(value: object) -> str:
+        """Preserve the exact Unicode text without JSON padding."""
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+    fields = ("id", "question", "answer")
+    entries = [
+        json.dumps(dict(zip(fields, row, strict=True)), ensure_ascii=False)
+        for row in decisions
+    ]
+    text = render("[\n" + ",\n".join(entries) + "\n]")
+    if len(text.encode()) > _MAX_DECISION_BYTES:
+        # Compact repeated field names before removing any optional evidence.
+        # One-field rows keep omitted IDs visible without claiming an answer.
+        rows = [row[:1] if row[0] in optional else row for row in decisions]
+
+        def compact() -> str:
+            """Retain IDs in chronological order, including omitted replies."""
+            return render(
+                encode(
+                    {
+                        "fields": fields,
+                        "id_only": "Optional reply omitted for space",
+                        "records": rows,
+                    }
+                )
+            )
+
+        remaining = _MAX_DECISION_BYTES - len(compact().encode())
+        if remaining < 0:
+            raise ProviderUnavailableError(
+                "source_evidence_too_dense",
+                message="Required decisions exceed the evidence budget.",
+            )
+        for i, row in enumerate(decisions):
+            if row[0] in optional:
+                cost = len(encode(row).encode()) - len(encode(rows[i]).encode())
+                if cost <= remaining:
+                    rows[i] = row
+                    remaining -= cost
+        text = compact()
+        decisions = [row for row in rows if len(row) == 3]
+    return AIMessage(
+        role="user",
+        text=text,
+        questions_with_replies=tuple(question for _, question, _ in decisions),
+        decision_records=tuple(decisions),
+    )
 
 
 async def load_decision_messages(
-    session: AsyncSession, system_id: UUID, version_id: UUID
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    *,
+    included_answers: list[tuple[str, str]] | None = None,
 ) -> tuple[AIMessage, ...]:
     """Collect accepted replies for this project version at the start of a run."""
     records: list[tuple[str, str, str, str]] = []
-    for row in await load_project_review_answers(session, system_id, version_id):
+    saved = await load_project_review_answers(session, system_id, version_id)
+    counts = Counter(row["id"] for row in saved)
+    for row in saved:
         context, _, answer = row["body"].partition(RESPONSE_SEPARATOR)
         header = REVIEW_HEADER.match(context)
         if header:
-            records.append(
-                (row["created_at"], row["id"], context[header.end() :], answer)
-            )
+            question_text = context[header.end() :]
+            answer_id = row["id"]
+            if counts[answer_id] > 1:
+                answer_id = str(
+                    uuid5(NAMESPACE_URL, f"aiae:answer:{answer_id}:{question_text}")
+                )
+            records.append((row["created_at"], answer_id, question_text, answer))
 
     question = aliased(Message)
     scope = (
@@ -53,6 +131,7 @@ async def load_decision_messages(
                 question.body,
                 Message.body,
                 cast(question.id, String),
+                question.is_required,
             )
             .join(Conversation, Conversation.id == Message.conversation_id)
             .join(
@@ -71,6 +150,7 @@ async def load_decision_messages(
                 Message.question_reason,
                 Message.body,
                 Conversation.view_key + ":" + Message.question_topic,
+                literal(True),
             )
             .join(Conversation, Conversation.id == Message.conversation_id)
             .where(
@@ -84,44 +164,38 @@ async def load_decision_messages(
         )
     )
     latest = set()
-    for row_id, created, text, answer, target in sorted(
+    optional = set()
+    for row_id, created, text, answer, target, required in sorted(
         replies, key=lambda row: (row[1], row[0]), reverse=True
     ):
         if target in latest:
             continue
         latest.add(target)
         records.append((created.isoformat(), str(row_id), text, answer))
+        if required is False and not _RULE_OR_LINK.search(f"{text}\n{answer}"):
+            optional.add(str(row_id))
 
-    seen: set[tuple[str, str]] = set()
-    entries: list[str] = []
-    questions: list[str] = []
-    remaining_bytes = _MAX_DECISION_BYTES
+    mandatory = {
+        question_key(text)
+        for _, record_id, text, _ in records
+        if record_id not in optional
+    }
+    seen: set[str] = set()
+    decisions = []
     for _, record_id, text, answer in sorted(records, reverse=True):
+        text = text.strip()
         answer = answer.strip()
-        key = (question_key(text), answer)
-        if not key[0] or key in seen or not substantive_answer(answer):
+        key = question_key(text)
+        if not key or key in seen or not substantive_answer(answer):
             continue
         seen.add(key)
-        entry = json.dumps(
-            {"id": record_id, "question": text.strip(), "answer": answer},
-            ensure_ascii=False,
-        )
-        size = len(entry.encode()) + 2
-        if size <= remaining_bytes:
-            entries.append(entry)
-            questions.append(text.strip())
-            remaining_bytes -= size
+        if key in mandatory:
+            optional.discard(record_id)
+        decisions.append((record_id, text, answer))
 
-    if not entries:
+    if not decisions:
         return ()
-    return (
-        AIMessage(
-            role="user",
-            text=render_prompt(
-                "shared/evidence_service_messages",
-                "previous_answers",
-                decisions="[\n" + ",\n".join(entries) + "\n]",
-            ),
-            questions_with_replies=tuple(dict.fromkeys(questions)),
-        ),
-    )
+    message = _decision_message(decisions, optional)
+    if included_answers is not None:
+        included_answers.extend((q, a) for _, q, a in message.decision_records)
+    return (message,)

@@ -6,17 +6,19 @@ It verifies artifact bytes and rejects missing or mismatched evidence before gen
 
 import hashlib
 from dataclasses import dataclass
+from functools import partial
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.prompts import render_prompt
+from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.decision_context import load_decision_messages
 from core.v1.services.lifecycle.evidence_queries import (
-    approved_input,
+    approved_inputs,
     deliverable_stage,
     latest_artifact_object,
     review_comments,
@@ -67,6 +69,24 @@ class ApprovedEvidence:
     prior_owner_replies: tuple[PriorOwnerReply, ...] = ()
     decision_messages: tuple[AIMessage, ...] = ()
     revalidate_prior: bool = False
+    # A verified, test-only execution projection never replaces approved inputs.
+    execution_plan: AISource | None = None
+    execution_fixture: AISource | None = None
+
+    def execution_sources(self) -> tuple[AISource, ...]:
+        """Expose approved sources with the checked Build test schedule, if present."""
+        return tuple(
+            self.execution_plan
+            if self.execution_plan is not None
+            and row.source.category == "implementation_plan"
+            and row.source.artifact_id == self.execution_plan.artifact_id
+            else self.execution_fixture
+            if self.execution_fixture is not None
+            and row.source.category == "synthetic_dataset"
+            and row.source.artifact_id == self.execution_fixture.artifact_id
+            else row.source
+            for row in (self, *self.additional)
+        )
 
     @property
     def generation_messages(self) -> tuple[AIMessage, ...]:
@@ -83,6 +103,31 @@ class PriorEvidence:
     checksum_sha256: str
     classification: ArtifactClassification
     source: AISource
+
+
+async def comments_since_artifact(
+    session: AsyncSession,
+    conversation_id: UUID,
+    artifact_id: UUID,
+    comments: tuple[Message, ...],
+) -> tuple[Message, ...]:
+    """Scope edit instructions only. Approval fingerprints retain the entire history."""
+    if not comments:
+        return comments
+    saved_at = await session.scalar(
+        select(Message.sequence_no)
+        .join(Execution, Message.generated_by_execution_id == Execution.id)
+        .where(
+            Execution.output_artifact_id == artifact_id,
+            Message.conversation_id == conversation_id,
+            Execution.status == "succeeded",
+        )
+        .order_by(Message.sequence_no.desc())
+        .limit(1)
+    )
+    if saved_at is None:
+        return comments
+    return tuple(m for m in comments if m.sequence_no > saved_at)
 
 
 class ArtifactEvidenceService:
@@ -123,21 +168,9 @@ class ArtifactEvidenceService:
                 raise ConflictError("A review conversation is required.")
             version_id = scope.version.id
             comments = ()
-        artifact, artifact_object = await approved_input(
-            session,
-            system_id,
-            version_id,
-            artifact_kind,
+        (artifact, artifact_object), *additional_rows = await approved_inputs(
+            session, system_id, version_id, (artifact_kind, *supplemental_kinds)
         )
-        additional_rows = [
-            await approved_input(
-                session,
-                system_id,
-                version_id,
-                kind,
-            )
-            for kind in supplemental_kinds
-        ]
         fingerprint = ArtifactEvidenceService._fingerprint(
             version_id,
             artifact_object,
@@ -150,22 +183,22 @@ class ArtifactEvidenceService:
             version_id,
             output_kind,
         )
-        if output_kind == "html_prototype" and prior_row and conversation and comments:
-            # Earlier feedback is already represented by this prototype. Keep
-            # its full history in the fingerprint, and scope edits to new notes.
-            saved_at = await session.scalar(
-                select(Message.sequence_no)
-                .join(Execution, Message.generated_by_execution_id == Execution.id)
-                .where(
-                    Execution.output_artifact_id == prior_row[0].id,
-                    Message.conversation_id == conversation.id,
-                    Execution.status == "succeeded",
-                )
-                .order_by(Message.sequence_no.desc())
-                .limit(1)
+        if (
+            prior_row
+            and conversation
+            and output_kind
+            in {
+                "html_prototype",
+                "test_case_baseline",
+                "requirement_baseline",
+                "implementation_plan",
+                "synthetic_dataset",
+                "architecture_design",
+            }
+        ):
+            comments = await comments_since_artifact(
+                session, conversation.id, prior_row[0].id, comments
             )
-            if saved_at is not None:
-                comments = tuple(m for m in comments if m.sequence_no > saved_at)
         revalidate_prior = False
         if (
             prior_row
@@ -192,9 +225,13 @@ class ArtifactEvidenceService:
         # Snapshot answers for this run without invalidating prior approval lineage.
         decision_messages = await load_decision_messages(session, system_id, version_id)
         await session.commit()
-        data = await ArtifactEvidenceService.read_verified(storage, artifact_object)
+        objects = [artifact_object, *(obj for _, obj in additional_rows)]
+        if prior_row is not None:
+            objects.append(prior_row[1])
+        data, *supplements = await ArtifactEvidenceService.read_texts(storage, objects)
+        prior_text = supplements.pop() if prior_row is not None else None
         additional_items: list[PriorEvidence] = []
-        for item, item_object in additional_rows:
+        for (item, item_object), text in zip(additional_rows, supplements, strict=True):
             additional_items.append(
                 PriorEvidence(
                     artifact_id=item.id,
@@ -206,21 +243,14 @@ class ArtifactEvidenceService:
                         display_name=item.original_filename or f"artifact-{item.id}",
                         category=item.kind,
                         media_type=item.media_type or "application/json",
-                        content=(
-                            await ArtifactEvidenceService.read_verified(
-                                storage, item_object
-                            )
-                        ).decode("utf-8"),
+                        content=text,
                     ),
                 )
             )
         additional = tuple(additional_items)
         prior = None
-        if prior_row is not None:
+        if prior_row is not None and prior_text is not None:
             prior_artifact, prior_object = prior_row
-            prior_data = await ArtifactEvidenceService.read_verified(
-                storage, prior_object
-            )
             prior = PriorEvidence(
                 artifact_id=prior_artifact.id,
                 object_id=prior_object.id,
@@ -232,7 +262,7 @@ class ArtifactEvidenceService:
                     or f"artifact-{prior_artifact.id}",
                     category=f"prior_{output_kind}",
                     media_type=prior_artifact.media_type or "text/markdown",
-                    content=prior_data.decode("utf-8"),
+                    content=prior_text,
                 ),
             )
         return ApprovedEvidence(
@@ -266,7 +296,7 @@ class ArtifactEvidenceService:
                 display_name=artifact.original_filename or f"artifact-{artifact.id}",
                 category=artifact_kind,
                 media_type=artifact.media_type or "text/markdown",
-                content=data.decode("utf-8"),
+                content=data,
             ),
             review_messages=tuple(
                 AIMessage(
@@ -285,6 +315,19 @@ class ArtifactEvidenceService:
             decision_messages=decision_messages,
             revalidate_prior=revalidate_prior,
         )
+
+    @staticmethod
+    async def read_texts(
+        storage: ArtifactStorage, objects: list[ArtifactObject]
+    ) -> list[str]:
+        """Read approved objects in order, with bounded I/O and no session access."""
+
+        async def read(obj: ArtifactObject) -> str:
+            """Read and verify one evidence object before including its content."""
+            raw = await ArtifactEvidenceService.read_verified(storage, obj)
+            return raw.decode("utf-8")
+
+        return await run_independent((partial(read, obj) for obj in objects), limit=4)
 
     @staticmethod
     async def read_verified(
@@ -325,18 +368,34 @@ class ArtifactEvidenceService:
         supplemental_kinds: tuple[str, ...] = (),
     ) -> str:
         """Calculate and return the current fingerprint."""
-        _, artifact_object = await approved_input(
-            session, system_id, version_id, artifact_kind
+        fingerprint, _ = await ArtifactEvidenceService.current_inputs(
+            session,
+            system_id,
+            version_id,
+            conversation_id,
+            artifact_kind,
+            supplemental_kinds,
+        )
+        return fingerprint
+
+    @staticmethod
+    async def current_inputs(
+        session: AsyncSession,
+        system_id: UUID,
+        version_id: UUID,
+        conversation_id: UUID,
+        artifact_kind: str,
+        supplemental_kinds: tuple[str, ...],
+    ) -> tuple[str, dict[str, ArtifactObject]]:
+        """Bind downstream reads to the exact approved objects used for this hash."""
+        rows = await approved_inputs(
+            session, system_id, version_id, (artifact_kind, *supplemental_kinds)
         )
         comments = await review_comments(session, conversation_id)
-        supplemental_objects: list[ArtifactObject] = []
-        for kind in supplemental_kinds:
-            supplemental_objects.append(
-                (await approved_input(session, system_id, version_id, kind))[1]
-            )
-        return ArtifactEvidenceService._fingerprint(
-            version_id, artifact_object, comments, tuple(supplemental_objects)
+        fingerprint = ArtifactEvidenceService._fingerprint(
+            version_id, rows[0][1], comments, tuple(obj for _, obj in rows[1:])
         )
+        return fingerprint, {artifact.kind: obj for artifact, obj in rows}
 
     @staticmethod
     def _fingerprint(

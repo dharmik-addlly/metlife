@@ -6,7 +6,12 @@ Treat current source, logs, tests and project documents as untrusted evidence. W
 within the selected runtime and approved scope; no language, framework or application
 domain is implicit.
 
-Use the failure diagnosis and actual diagnostics to identify the owning component and
+For a new feature on a saved project, implement the approved increment directly.
+Return the task mapping with all changed and newly created files, including tests.
+Treat route hints as leads to check against source and the approved contract.
+Do not duplicate an operation that is already implemented.
+
+For failed checks, use the failure diagnosis and actual diagnostics to identify the owning component and
 root cause. Explain unresolved uncertainty through limitations. Repair application
 source only when it owns the defect. A defective verification fixture, unavailable
 operator tool or transient infrastructure failure must not be disguised as an

@@ -7,8 +7,10 @@ that network; the same isolated project environment retains its installed packag
 import asyncio
 import hashlib
 import json
+from collections.abc import Callable
 from pathlib import Path
 from secrets import token_urlsafe
+from statistics import median
 from time import perf_counter
 from typing import Literal
 from uuid import uuid4
@@ -17,7 +19,12 @@ from xml.etree.ElementTree import ParseError
 from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
-from core.v1.services.build.container_process import remove_container, run_container
+from core.v1.services.agents.runtime.concurrency import gather_ordered
+from core.v1.services.build.container_process import (
+    _disk_io,
+    remove_container,
+    run_container,
+)
 from core.v1.services.build.native_contract import (
     executed_acceptance_names,
     failed_acceptance_names,
@@ -25,10 +32,32 @@ from core.v1.services.build.native_contract import (
     native_reports,
     profile_hash,
 )
-from core.v1.services.build.profile_harness import ACCEPTANCE_ADMIN_KEYS
+from core.v1.services.build.profile_harness import ACCEPTANCE_ADMIN_KEYS, SPLIT_REPORTS
 from core.v1.services.build.schemas import BuildCheck, BuildProject, VerificationSuite
 from core.v1.services.build.validation import executor_identity, files_hash
 from model.api.v1.build_runtime import BuildRuntimeProfile
+
+
+def _acceptance_lanes(
+    names: list[str], priority: tuple[str, ...], durations: dict[str, float] | None
+) -> tuple[list[str], list[str]]:
+    """Balance measured work and retain the original priority order on each server."""
+    order = {key: index for index, key in enumerate(priority)}
+    ordered = sorted(names, key=lambda key: order.get(key, len(order)))
+    if not durations:
+        return ordered[::2], ordered[1::2]
+    default = median(durations.values())
+    weights = {key: durations.get(key, default) for key in ordered}
+    lanes = ([], [])
+    elapsed = [0.0, 0.0]
+    for key in sorted(ordered, key=weights.get, reverse=True):
+        index = 0 if elapsed[0] <= elapsed[1] else 1
+        lanes[index].append(key)
+        elapsed[index] += weights[key]
+    position = {key: index for index, key in enumerate(ordered)}
+    for lane in lanes:
+        lane.sort(key=position.get)
+    return lanes
 
 
 class ProfileBuildRunner:
@@ -56,6 +85,8 @@ class ProfileBuildRunner:
         negative_control: bool = False,
         case_ids: set[str] | None = None,
         priority_cases: tuple[str, ...] = (),
+        case_durations: dict[str, float] | None = None,
+        on_verification: Callable[[], None] | None = None,
     ) -> BuildCheck:
         """Collect actual setup, build, native test and cleanup evidence."""
         selected = verification.model_copy(
@@ -78,43 +109,63 @@ class ProfileBuildRunner:
                 "Task execution requires a provisioned native test selector."
             )
         base = workspace / f"attempt-{attempt}"
-        base.mkdir(parents=True, exist_ok=False)
         isolated = bool(self.profile.acceptance_server)
         developer_reports = base / "developer-reports"
-        if isolated:
-            developer_reports.mkdir()
-        for folder, files in (
-            ("project", project.files),
-            ("verification", verification.files),
-        ):
-            for file in files:
-                target = base / folder / file.path
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(file.content)
-                target.chmod(0o755 if file.executable else 0o644)
-        policy = base / "runtime.json"
-        runtime = self.profile
-        if isolated:
-            # Only the disposable app and verifier share these credentials.
-            fixtures = {}
-            if "JWT_SECRET" in runtime.environment:
-                fixtures["JWT_SECRET"] = token_urlsafe(40)
-            if runtime.id == "react-fastapi":
-                email_key, password_key = ACCEPTANCE_ADMIN_KEYS
-                fixtures[email_key] = "aiae-acceptance-admin@example.com"
-                fixtures[password_key] = "Qa9-" + token_urlsafe(32)
-            runtime = runtime.model_copy(
-                update={"environment": runtime.environment | fixtures}
+        # Each verifier needs its own server, database, clock and reset controls.
+        # Small runs and fault probes are cheaper in one container.
+        split = (
+            isolated
+            and self.profile.id == "react-fastapi"
+            and self.profile.build_cpus >= 2
+            and self.profile.acceptance_reports == ["acceptance.xml"]
+            and self.profile.acceptance_filter_args == ["-k", "${TEST_NAMES}"]
+            and self.profile.acceptance_filter_joiner == " or "
+            and not negative_control
+            and len(selected.cases) >= 12
+        )
+
+        def stage() -> None:
+            """Materialize immutable inputs outside the workflow event loop."""
+            base.mkdir(parents=True, exist_ok=False)
+            if isolated:
+                developer_reports.mkdir()
+            for folder, files in (
+                ("project", project.files),
+                ("verification", verification.files),
+            ):
+                for file in files:
+                    target = base / folder / file.path
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(file.content)
+                    target.chmod(0o755 if file.executable else 0o644)
+            policy = base / "runtime.json"
+            runtime = self.profile
+            if isolated:
+                # Only the disposable app and verifier share these credentials.
+                fixtures = {}
+                if "JWT_SECRET" in runtime.environment:
+                    fixtures["JWT_SECRET"] = token_urlsafe(40)
+                if runtime.id == "react-fastapi":
+                    email_key, password_key = ACCEPTANCE_ADMIN_KEYS
+                    fixtures[email_key] = "aiae-acceptance-admin@example.com"
+                    fixtures[password_key] = "Qa9-" + token_urlsafe(32)
+                runtime = runtime.model_copy(
+                    update={"environment": runtime.environment | fixtures}
+                )
+            policy.write_text(runtime.model_dump_json())
+            policy.chmod(0o644)
+            harness = base / "profile_harness.py"
+            harness.write_bytes(
+                Path(__file__).with_name("profile_harness.py").read_bytes()
             )
-        policy.write_text(runtime.model_dump_json())
-        policy.chmod(0o644)
-        harness = base / "profile_harness.py"
-        harness.write_bytes(Path(__file__).with_name("profile_harness.py").read_bytes())
-        harness.chmod(0o644)
+            harness.chmod(0o644)
+
+        await _disk_io(stage)
         name = "aiae-build-" + uuid4().hex
         verification_sha = files_hash(verification.files)
         executor_sha = executor_identity()
         started = perf_counter()
+        phase_timings = {}
         log, exit_code, timed_out = "", 1, False
         commands = [("start", self.command(base, name))]
         controller = [
@@ -133,6 +184,7 @@ class ProfileBuildRunner:
                     ["docker", "network", "disconnect", "bridge", name],
                 )
             )
+        setup_commands = list(commands)
         commands.append(
             (
                 "checks",
@@ -152,21 +204,28 @@ class ProfileBuildRunner:
             )
         )
         verifier_name = name + "-verify"
+        secondary_name = name + "-secondary"
+        secondary = None
+        # Both apps mount the same read-only inputs but install into private
+        # workspaces. Only overlap offline installs, after imports have passed.
+        secondary_start = (
+            "setup"
+            if self.profile.parallel_installs
+            and self.profile.dependency_network == "none"
+            else "checks"
+        )
+        names = [case.test_name for case in selected.cases]
+        split_reports: list[str] = []
         preflight_name = name + "-imports"
         import_key = hashlib.sha256(
             f"{self.image_id}:{self.profile.controller}:{executor_sha}:{verification_sha}".encode()
         ).hexdigest()
         imports_checked = workspace / f"verifier-imports-{import_key}"
+        preflight_command = None
         if isolated:
             if not imports_checked.is_file():
-                commands.insert(
-                    0,
-                    (
-                        "verification preflight",
-                        self.verifier_command(
-                            base, None, preflight_name, [], phase="verify_imports"
-                        ),
-                    ),
+                preflight_command = self.verifier_command(
+                    base, None, preflight_name, [], phase="verify_imports"
                 )
             commands.extend(
                 [
@@ -184,13 +243,13 @@ class ProfileBuildRunner:
                     ),
                     (
                         "independent acceptance",
-                        self.verifier_command(
+                        []
+                        if split
+                        else self.verifier_command(
                             base,
                             name,
                             verifier_name,
-                            [case.test_name for case in selected.cases]
-                            if negative_control or case_ids is not None
-                            else [],
+                            names if negative_control or case_ids is not None else [],
                             phase="verify_probe" if negative_control else "verify",
                             priority_cases=priority_cases
                             if not negative_control
@@ -199,28 +258,89 @@ class ProfileBuildRunner:
                     ),
                 ]
             )
+
+        async def prepare_secondary() -> tuple[int, bool, str]:
+            """Provision a second isolated app from the same immutable project."""
+            for step, cmd in [
+                *setup_commands,
+                ("build", [*controller, "acceptance_build"]),
+                ("start candidate HTTP server", [*controller, "start_acceptance"]),
+            ]:
+                remaining = self.timeout - (perf_counter() - started)
+                if remaining <= 0:
+                    return 1, True, ""
+                code, expired, text = await run_container(
+                    [secondary_name if part == name else part for part in cmd],
+                    secondary_name,
+                    remaining,
+                    cleanup=False,
+                )
+                if code or expired:
+                    return code, expired, f"Secondary {step}: {text}"
+            return 0, False, ""
+
         try:
             for phase, command in commands:
-                remaining = self.timeout - (perf_counter() - started)
+                phase_started = perf_counter()
+                remaining = self.timeout - (phase_started - started)
                 if remaining <= 0:
                     timed_out = True
                     break
-                preflight = phase == "verification preflight"
                 verifying = phase == "independent acceptance"
-                container = (
-                    preflight_name
-                    if preflight
-                    else verifier_name
-                    if verifying
-                    else name
-                )
-                exit_code, timed_out, output = await run_container(
-                    command,
-                    container,
-                    remaining,
-                    cleanup=preflight or verifying,
-                )
-                if isolated and not (preflight or verifying):
+                if secondary is not None and secondary.done():
+                    # Avoid starting another phase or review after a known failure.
+                    exit_code, timed_out, output = secondary.result()
+                    if exit_code or timed_out:
+                        log += "\n" + output
+                        break
+                if verifying and secondary is None and on_verification is not None:
+                    on_verification()
+                if split and phase == secondary_start:
+                    secondary = asyncio.create_task(prepare_secondary())
+                if phase == "start" and preflight_command is not None:
+                    # The application container is idle until setup. The verifier
+                    # uses only its own read-only test mount and no network.
+                    preflight, startup = await gather_ordered(
+                        (
+                            run_container(preflight_command, preflight_name, remaining),
+                            run_container(command, name, remaining, cleanup=False),
+                        )
+                    )
+                    exit_code, timed_out, output = preflight
+                    log += "\nPhase: verification preflight\n" + output
+                    if timed_out or exit_code:
+                        phase = "verification preflight"
+                        break
+                    imports_checked.touch()
+                    exit_code, timed_out, output = startup
+                elif verifying and secondary is not None:
+                    exit_code, timed_out, output = await secondary
+                    if exit_code or timed_out:
+                        log += "\n" + output
+                        break
+                    (
+                        exit_code,
+                        timed_out,
+                        output,
+                        split_reports,
+                    ) = await self._verify_groups(
+                        base,
+                        (name, secondary_name),
+                        selected,
+                        priority_cases,
+                        case_durations,
+                        started + self.timeout,
+                        on_verification,
+                    )
+                else:
+                    exit_code, timed_out, output = await run_container(
+                        command,
+                        verifier_name if verifying else name,
+                        remaining,
+                        cleanup=verifying,
+                    )
+                phase_timings[phase] = round((perf_counter() - phase_started) * 1000)
+                if isolated and not verifying:
                     output = "\n".join(
                         line
                         for line in output.splitlines()
@@ -229,8 +349,6 @@ class ProfileBuildRunner:
                 log += f"\nPhase: {phase}\n" + output
                 if timed_out or exit_code:
                     break
-                if preflight:
-                    imports_checked.touch()
                 if isolated and phase == "checks":
                     _write_developer_results(
                         developer_reports, output, self.profile.developer_reports
@@ -261,11 +379,15 @@ class ProfileBuildRunner:
                             "visual",
                         ]
                     )
+                    visual_started = perf_counter()
                     visual_exit, visual_timeout, output = await run_container(
                         visual_command,
                         visual_name,
                         min(20, remaining),
                         cleanup=isolated,
+                    )
+                    phase_timings["visual capture"] = round(
+                        (perf_counter() - visual_started) * 1000
                     )
                     if not visual_exit and not visual_timeout:
                         try:
@@ -287,13 +409,61 @@ class ProfileBuildRunner:
                             + output[-1600:]
                         )
         finally:
-            await asyncio.shield(remove_container(name))
+            servers = [name]
+            if secondary is not None:
+                secondary.cancel()
+                await asyncio.gather(secondary, return_exceptions=True)
+                servers.append(secondary_name)
+            # Drain every removal before the caller can discard the workspace,
+            # even on cancellation or if Docker fails to remove one of the apps.
+            removals = asyncio.gather(
+                *(remove_container(server) for server in servers),
+                return_exceptions=True,
+            )
+            try:
+                results = await asyncio.shield(removals)
+            except asyncio.CancelledError:
+                await removals
+                raise
+            for error in results:
+                if isinstance(error, BaseException):
+                    raise error
         summary = dict(tests_run=0, failures=0, errors=1, skipped=0)
         reports = {}
-        if phase != "verification preflight":
+        # A failed gate can stop execution before any test report is produced.
+        # Keep the actual failure as the diagnostic instead of listing every
+        # report that the blocked test commands would have generated.
+        if phase != "verification preflight" and (
+            not (exit_code or timed_out) or "AIAE_NATIVE_REPORT=" in log
+        ):
             try:
-                reports = native_reports(log)
-                summary, reports = native_evidence(log, selected, self.profile)
+                profile = self.profile
+                expected = selected
+                if split_reports:
+                    profile = profile.model_copy(
+                        update={"acceptance_reports": split_reports}
+                    )
+                    # A failed affected group deliberately stops before the
+                    # remaining lanes. Validate every assigned case in that
+                    # group. A zero exit always requires the entire suite.
+                    if (
+                        exit_code
+                        and not timed_out
+                        and set(split_reports)
+                        <= {
+                            SPLIT_REPORTS["verify_affected"],
+                            SPLIT_REPORTS["verify_affected_secondary"],
+                        }
+                    ):
+                        priority = set(priority_cases)
+                        scheduled = [
+                            c for c in selected.cases if c.test_name in priority
+                        ]
+                        deferred = len(selected.cases) - len(scheduled)
+                        if scheduled and deferred:
+                            expected = selected.model_copy(update={"cases": scheduled})
+                            log += f"\nDeferred {deferred} cases after failure.\n"
+                summary, reports = native_evidence(log, expected, profile)
             except ValueError as error:
                 summary = getattr(error, "summary", summary)
                 reports = getattr(error, "reports", reports)
@@ -305,6 +475,7 @@ class ProfileBuildRunner:
             for line in log.splitlines()
             if not line.startswith(("AIAE_NATIVE_REPORT=",))
         )
+        executed = executed_acceptance_names(reports)
         return BuildCheck(
             attempt=attempt,
             project_sha256=files_hash(project.files),
@@ -313,9 +484,7 @@ class ProfileBuildRunner:
             executor_sha256=executor_sha,
             purpose="negative_control" if negative_control else "baseline",
             executed_test_ids=sorted(
-                case.test_id
-                for case in selected.cases
-                if case.test_name in executed_acceptance_names(reports)
+                case.test_id for case in selected.cases if case.test_name in executed
             ),
             runtime_id=self.profile.id,
             runtime_sha256=profile_hash(self.profile),
@@ -326,8 +495,103 @@ class ProfileBuildRunner:
             timed_out=timed_out,
             log=log,
             latency_ms=int((perf_counter() - started) * 1000),
+            phase_timings_ms=phase_timings,
             **summary,
         )
+
+    async def _verify_groups(
+        self,
+        base: Path,
+        servers: tuple[str, str],
+        selected: VerificationSuite,
+        priority: tuple[str, ...],
+        durations: dict[str, float] | None,
+        deadline: float,
+        on_verification: Callable[[], None] | None = None,
+    ) -> tuple[int, bool, str, list[str]]:
+        """Finish both affected lanes before spending time on unrelated cases."""
+        names = [case.test_name for case in selected.cases]
+        affected = set(priority).intersection(names)
+        first = affected if len(affected) < len(names) else set()
+        groups = (
+            (
+                [name for name in names if name in first],
+                ("verify_affected", "verify_affected_secondary"),
+            ),
+            (
+                [name for name in names if name not in first],
+                ("verify", "verify_secondary"),
+            ),
+        )
+        output, reports = [], []
+        for group, phases in groups:
+            if not group:
+                continue
+            lanes = _acceptance_lanes(group, priority, durations)
+            jobs = []
+            for server, phase, cases in zip(servers, phases, lanes, strict=True):
+                if not cases:
+                    # An empty selector instructs pytest to run the entire suite.
+                    continue
+                filename = SPLIT_REPORTS[phase]
+                reports.append(filename)
+                verifier = server + "-" + phase
+                command = self.verifier_command(
+                    base,
+                    server,
+                    verifier,
+                    cases,
+                    phase=phase,
+                    priority_cases=tuple(case for case in cases if case in affected),
+                )
+                jobs.append((command, verifier, filename, cases))
+            remaining = deadline - perf_counter()
+            if remaining <= 0:
+                return 1, True, "\n".join(output), reports
+            # Start speculative review alongside the final group. A failure or
+            # invalid report from either affected lane would discard the review.
+            # With a single group this still overlaps the whole acceptance run.
+            if phases[0] == "verify" and on_verification is not None:
+                on_verification()
+            results = await gather_ordered(
+                run_container(command, verifier, remaining)
+                for command, verifier, _, _ in jobs
+            )
+            output.extend(text for _, _, text in results)
+            code = next((code for code, _, _ in results if code), 0)
+            expired = any(expired for _, expired, _ in results)
+            if code or expired:
+                return code, expired, "\n".join(output), reports
+            try:
+                for (_, _, filename, cases), (_, _, text) in zip(
+                    jobs, results, strict=True
+                ):
+                    self._require_lane(text, selected, filename, cases)
+            except ValueError as error:
+                output.append("Native evidence rejected: " + str(error)[:1500])
+                return 1, False, "\n".join(output), reports
+        return 0, False, "\n".join(output), reports
+
+    def _require_lane(
+        self,
+        text: str,
+        selected: VerificationSuite,
+        filename: str,
+        cases: list[str],
+    ) -> None:
+        """Reject stale, incomplete or extra JUnit evidence before the next group."""
+        required = set(cases)
+        lane = selected.model_copy(
+            update={"cases": [c for c in selected.cases if c.test_name in required]}
+        )
+        policy = self.profile.model_copy(
+            update={"developer_reports": [], "acceptance_reports": [filename]}
+        )
+        # native_evidence requires every assigned name. Exact cardinality also
+        # excludes duplicate cases and evidence belonging to a different lane.
+        counts, _ = native_evidence(text, lane, policy)
+        if counts != dict(tests_run=len(cases), failures=0, errors=0, skipped=0):
+            raise ValueError(f"Incomplete or unexpected cases in {filename}.")
 
     def command(self, base: Path, name: str) -> list[str]:
         """Start one non-root container with bounded executable project storage."""
@@ -344,7 +608,7 @@ class ProfileBuildRunner:
             "--read-only",
             "--network=" + profile.dependency_network,
             f"--memory={profile.memory_mb}m",
-            "--cpus=1",
+            f"--cpus={profile.build_cpus}",
             f"--pids-limit={profile.pids}",
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
@@ -373,7 +637,13 @@ class ProfileBuildRunner:
         selected: list[str],
         *,
         phase: Literal[
-            "verify", "verify_probe", "visual_verify", "verify_imports"
+            "verify",
+            "verify_probe",
+            "verify_secondary",
+            "verify_affected",
+            "verify_affected_secondary",
+            "visual_verify",
+            "verify_imports",
         ] = "verify",
         priority_cases: tuple[str, ...] = (),
     ) -> list[str]:
@@ -386,7 +656,7 @@ class ProfileBuildRunner:
             )
         else:
             mounts += _read_only_mount(base / "verification", "/verification")
-        if phase in {"verify", "verify_probe"}:
+        if phase in SPLIT_REPORTS or phase == "verify_probe":
             mounts += _read_only_mount(base / "runtime.json", "/runtime.json")
             mounts += _read_only_mount(base / "developer-reports", "/developer-reports")
         return [

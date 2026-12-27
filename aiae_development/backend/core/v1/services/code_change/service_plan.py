@@ -6,15 +6,19 @@ occurs. The plan records intended files, checks, assumptions and approval eviden
 
 import hashlib
 import json
+from pathlib import PurePosixPath
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.code_change_config import CodeChangeConfig
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.code_change.context_sync import prepare_context
+from core.v1.services.code_change.layout import ABSENT, validate_layout
 from core.v1.services.code_change.repository_context import require_base
+from core.v1.services.code_change.repository_utils import git
 from core.v1.services.code_change.service_core import _hash_json, _response
 from core.v1.services.code_change.verification import freeze_profiles, offered_profiles
 from core.v1.services.conversation.scope_service import ConversationScopeService
@@ -68,23 +72,53 @@ class _CodeChangePlan:
             session, system_id, request.system_version_id, request.context_package_id
         )
         repo = await cls._repository(system_id, request.repository)
-        base_sha, file_hashes = await repo.snapshot(request.allowed_paths)
+        base_sha = await git("rev-parse", "HEAD", cwd=repo.repo)
         context_text = await cls._package_text(storage, obj)
         profiles = offered_profiles(request.check_commands)
+        settings = CodeChangeConfig()
+        registry = settings.AIAE_CODE_MCP_TOOLS
+        if any(not key or key not in registry for key in request.diagnostics):
+            raise BadRequestError("Unknown diagnostic registration.")
+        tools = {
+            key: hashlib.sha256(registry[key].encode()).hexdigest()
+            for key in request.diagnostics
+        }
+        sources, targets = await validate_layout(
+            repo.repo, base_sha, request.operations
+        )
+        pinned = list(dict.fromkeys(request.allowed_paths + sources))
+        if set(pinned).intersection(targets):
+            raise BadRequestError("New paths cannot also be existing targets.")
         repository_context, context_audit = await prepare_context(
             repo,
             base_sha,
             request.intent,
-            request.allowed_paths,
+            pinned,
             context_text,
             provider,
+            targets,
         )
+        candidates = pinned
+        if request.discover_paths:
+            candidates = [
+                p
+                for p in context_audit["paths"]
+                if PurePosixPath(p).name != "AGENTS.md"
+            ]
+            if not candidates and not targets:
+                raise ConflictError("No tracked edit candidates were inspected.")
+        candidates = candidates + targets
+        context_audit["paths"].extend(targets)
+        context_audit["file_hashes"].update(dict.fromkeys(targets, ABSENT))
         context = {
+            "diagnostics": list(tools),
+            "required_operations": [op.model_dump() for op in request.operations],
             "untrusted_approved_context_package": context_text,
             "task_intent": request.intent,
             "base_sha": base_sha,
             "repository_context": repository_context,
-            "editable_paths": request.allowed_paths,
+            "editable_paths": candidates,
+            "propose_scope": request.discover_paths,
             "allowed_checks": request.check_commands,
             "verification_profiles": {
                 key: value.model_dump(mode="json") for key, value in profiles.items()
@@ -103,10 +137,26 @@ class _CodeChangePlan:
             )
         )
         plan = CodePlan.model_validate(result.output)
+        if plan.operations and plan.operations != request.operations:
+            raise BadRequestError("Plan changed reserved file operations.")
+        plan.operations = request.operations
+        if plan.mcp_tools and plan.mcp_tools != tools:
+            raise BadRequestError("Planner proposed an unapproved diagnostic.")
+        plan.mcp_tools = tools
+        plan.docker_contexts = settings.AIAE_CODE_DOCKER_CONTEXTS
+        plan.check_image = settings.AIAE_CODE_CHECK_IMAGE
+        if not set(sources + targets) <= set(plan.files):
+            raise BadRequestError("Plan must include every source and destination.")
         verification = freeze_profiles(plan, profiles, request.check_commands)
         commands = [item["argv"] for item in verification.values()]
-        if not set(plan.files).issubset(set(request.allowed_paths)):
+        if len(plan.files) != len(set(plan.files)) or not set(plan.files).issubset(
+            candidates
+        ):
             raise BadRequestError("Generated plan named a file outside allowed paths.")
+        allowed_paths = list(plan.files) if request.discover_paths else candidates
+        file_hashes = {
+            path: context_audit["file_hashes"][path] for path in allowed_paths
+        }
         await require_base(repo.repo, base_sha)
         plan_data = plan.model_dump(mode="json")
         plan_hash = _hash_json(
@@ -114,7 +164,7 @@ class _CodeChangePlan:
                 "plan": plan_data,
                 "base_sha": base_sha,
                 "context_package_sha256": obj.checksum_sha256,
-                "allowed_paths": request.allowed_paths,
+                "allowed_paths": allowed_paths,
                 "check_commands": commands,
                 "verification_profiles": verification,
                 "repository_context": context_audit,
@@ -134,7 +184,7 @@ class _CodeChangePlan:
             intent=request.intent,
             plan=plan_data,
             plan_hash=plan_hash,
-            allowed_paths=request.allowed_paths,
+            allowed_paths=allowed_paths,
             check_commands=commands,
             event_sequence=0,
             state_version=0,

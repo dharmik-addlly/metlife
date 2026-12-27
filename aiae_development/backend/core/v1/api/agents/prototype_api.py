@@ -13,7 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
 from core.v1.services.prototype import PrototypeReader
-from core.v1.services.prototype.preview import render_preview, render_screen_tour
+from core.v1.services.prototype.preview import (
+    render_preview,
+    render_screen_tour,
+    standalone_html,
+)
 from core.v1.services.prototype.reopening import reopen_prototype
 from core.v1.services.prototype.schemas import PrototypeBundle
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -74,6 +78,45 @@ async def get_prototype(
     """Return the verified saved inventory, inputs and HTML documents."""
     return await PrototypeReader.bundle(
         session, principal, system_id, artifact_id, storage
+    )
+
+
+@router.get("/{system_id}/prototypes/{artifact_id}/review")
+async def review_prototype(
+    system_id: UUID,
+    artifact_id: UUID,
+    principal: Principal,
+    session: Session,
+    storage: Storage,
+) -> dict:
+    """Read the verified application once for the screen picker and isolated preview."""
+    bundle = await PrototypeReader.bundle(
+        session, principal, system_id, artifact_id, storage
+    )
+    return {"plan": bundle.plan, "preview": render_preview(bundle)}
+
+
+@router.get(
+    "/{system_id}/prototypes/{artifact_id}/download", response_class=HTMLResponse
+)
+async def download_prototype(
+    system_id: UUID,
+    artifact_id: UUID,
+    principal: Principal,
+    session: Session,
+    storage: Storage,
+) -> HTMLResponse:
+    """Download the same self-contained document used for handover."""
+    bundle = await PrototypeReader.bundle(
+        session, principal, system_id, artifact_id, storage
+    )
+    return HTMLResponse(
+        standalone_html(bundle),
+        headers={
+            "Content-Disposition": 'attachment; filename="index.html"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
     )
 
 

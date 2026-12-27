@@ -16,6 +16,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import GeminiConfig, gemini_config
+from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.context.input_fingerprint import update_fingerprint
@@ -310,67 +311,15 @@ class SourceContextBuilder:
 
         character_limit = self._config.GEMINI_MAX_SOURCE_CHARACTERS
         documents_total = len(metadata)
-        for document_index, item in enumerate(metadata, start=1):
-            self._report_document(
-                progress,
-                progress_stage,
-                item,
-                document_index,
-                documents_total,
-                complete=False,
-            )
-            is_explicit = item.artifact_id in explicitly_selected
-            if item.object_id is not None and item.checksum_sha256 is not None:
-                identities.append(
-                    SourceObjectIdentity(
-                        artifact_id=item.artifact_id,
-                        object_id=item.object_id,
-                        checksum_sha256=item.checksum_sha256,
-                        object_key=item.object_key,
-                        size_bytes=item.size_bytes,
-                        extension=item.extension,
-                    )
-                )
-            reason = self._eligibility_reason(item)
-            if reason is not None:
-                self._reject_or_skip(item, reason, is_explicit, skipped)
-                self._report_document(
-                    progress,
-                    progress_stage,
-                    item,
-                    document_index,
-                    documents_total,
-                    complete=True,
-                )
-                continue
+
+        async def read(item: _SourceMetadata) -> str | bytes | None:
+            """Verify the stored checksum before extracting an eligible source."""
+            if defer_content or self._eligibility_reason(item) is not None:
+                return None
             assert item.object_id is not None
             assert item.object_key is not None
             assert item.checksum_sha256 is not None
             assert item.size_bytes is not None
-            if defer_content:
-                sources.append(
-                    AISource(
-                        artifact_id=item.artifact_id,
-                        display_name=item.filename,
-                        category=item.category,
-                        media_type=item.media_type,
-                        content="",
-                    )
-                )
-                used.append(SourceUse(item.artifact_id, item.filename))
-                highest_classification = ArtifactClassification.most_restrictive(
-                    highest_classification,
-                    item.classification,
-                )
-                self._report_document(
-                    progress,
-                    progress_stage,
-                    item,
-                    document_index,
-                    documents_total,
-                    complete=True,
-                )
-                continue
             try:
                 data = await self._read_source_bytes(
                     storage,
@@ -411,44 +360,73 @@ class SourceContextBuilder:
                     raise BadRequestError(
                         f"The source {item.filename} could not be read safely."
                     ) from None
-                reason = "The source could not be read safely."
-                self._reject_or_skip(item, reason, is_explicit, skipped)
-                self._report_document(
-                    progress,
-                    progress_stage,
-                    item,
-                    document_index,
-                    documents_total,
-                    complete=True,
-                )
-                continue
+                return None
+            return extracted
 
-            content_length = len(extracted)
-            if not large_corpus:
-                total_content += content_length
-                if total_content > character_limit:
-                    raise BadRequestError(
-                        "The selected source content exceeds the allowed limit."
-                    )
-            content = (
-                label_untrusted_text(extracted)
-                if isinstance(extracted, str)
-                else extracted
+        # Only ordinary, bounded sources are read ahead. Deferred sources have
+        # no I/O here and large corpora must retain one-document memory bounds.
+        concurrent = (
+            not large_corpus
+            and not defer_content
+            and documents_total > 1
+            and self._config.GEMINI_EVIDENCE_MAX_CONCURRENCY > 1
+        )
+        contents = []
+        for document_index, item in enumerate(metadata, start=1):
+            self._report_document(
+                progress,
+                progress_stage,
+                item,
+                document_index,
+                documents_total,
+                complete=False,
             )
-            sources.append(
-                AISource(
-                    artifact_id=item.artifact_id,
-                    display_name=item.filename,
-                    category=item.category,
-                    media_type=item.media_type,
-                    content=content,
+            if concurrent and document_index == 1:
+                contents = await run_independent(
+                    (partial(read, row) for row in metadata),
+                    limit=min(4, self._config.GEMINI_EVIDENCE_MAX_CONCURRENCY),
                 )
-            )
-            used.append(SourceUse(item.artifact_id, item.filename))
-            highest_classification = ArtifactClassification.most_restrictive(
-                highest_classification,
-                item.classification,
-            )
+            is_explicit = item.artifact_id in explicitly_selected
+            if item.object_id is not None and item.checksum_sha256 is not None:
+                identities.append(
+                    SourceObjectIdentity(
+                        artifact_id=item.artifact_id,
+                        object_id=item.object_id,
+                        checksum_sha256=item.checksum_sha256,
+                        object_key=item.object_key,
+                        size_bytes=item.size_bytes,
+                        extension=item.extension,
+                    )
+                )
+            reason = self._eligibility_reason(item)
+            extracted = contents[document_index - 1] if concurrent else await read(item)
+            if reason is None and not defer_content and extracted is None:
+                reason = "The source could not be read safely."
+            if reason is not None:
+                self._reject_or_skip(item, reason, is_explicit, skipped)
+            else:
+                if extracted is not None and not large_corpus:
+                    total_content += len(extracted)
+                    if total_content > character_limit:
+                        raise BadRequestError(
+                            "The selected source content exceeds the allowed limit."
+                        )
+                content = "" if extracted is None else extracted
+                if isinstance(extracted, str):
+                    content = label_untrusted_text(extracted)
+                sources.append(
+                    AISource(
+                        artifact_id=item.artifact_id,
+                        display_name=item.filename,
+                        category=item.category,
+                        media_type=item.media_type,
+                        content=content,
+                    )
+                )
+                used.append(SourceUse(item.artifact_id, item.filename))
+                highest_classification = ArtifactClassification.most_restrictive(
+                    highest_classification, item.classification
+                )
             self._report_document(
                 progress,
                 progress_stage,

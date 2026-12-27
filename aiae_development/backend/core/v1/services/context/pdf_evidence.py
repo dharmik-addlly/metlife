@@ -1,12 +1,14 @@
-"""Extract searchable PDF text and OCR scanned pages in bounded batches.
+"""Extract searchable PDF text and OCR scanned pages in a bounded worker pool.
 
-Only the current page batch is materialized in memory. OCR output is cached by source
+Only active pages are materialized in memory. OCR output is cached by source
 checksum so retries and later workflow stages do not repeat provider calls.
 """
 
 import asyncio
 import hashlib
+from contextlib import suppress
 from dataclasses import replace
+from functools import partial
 from io import BytesIO
 from typing import Protocol
 
@@ -15,6 +17,7 @@ from pypdf import PdfReader, PdfWriter
 
 from config.v1.metiq_config import GeminiConfig
 from core.v1.services.agents.prompts import render_prompt
+from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -29,7 +32,7 @@ from core.v1.services.context.source_extractors import (
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import DomainError, ProviderUnavailableError
 
 _OCR_VERSION = "source-ocr-v2"
 _OCR_PROMPT = render_prompt("context/pdf_evidence_messages", "ocr_prompt")
@@ -144,36 +147,89 @@ async def _cached_ocr(
         chunks_total=len(missing),
     )
     completed = 0
+    # Keep individual pages only while a multi-page transcription is unfinished.
+    # A resumed page is checked against the document identity, OCR contract and page.
+    contract = hashlib.sha256(
+        f"{config.GEMINI_MODEL}:{config.GEMINI_THINKING_LEVEL}:{_OCR_PROMPT}".encode()
+    ).hexdigest()
+    page_keys = (
+        {i + 1: f"{key}.{contract}.{i + 1}.page" for i in missing}
+        if len(missing) > 1
+        else {}
+    )
+
+    reader_lock = asyncio.Lock()
+
+    async def transcribe(page_no: int) -> str:
+        """Transcribe one page using its saved result when available."""
+        page_key = page_keys.get(page_no)
+        if page_key:
+            saved = await read_json(storage, page_key, 1_300_000)
+            value = saved.get("text") if saved else None
+            if (
+                isinstance(value, str)
+                and len(value) <= 200_000
+                and saved.get("digest")
+                == hashlib.sha256((page_key + value).encode()).hexdigest()
+            ):
+                return value
+        # PdfReader has a shared seek position. Only extraction needs the lock.
+        async with reader_lock:
+            [(_, content)] = await asyncio.to_thread(
+                _selected_page_batch, reader, [page_no - 1]
+            )
+        value = await _ocr_page(source, page_no, content, provider, config)
+        if page_key:
+            with suppress(DomainError, OSError):
+                await save_json(
+                    storage,
+                    page_key,
+                    {
+                        "text": value,
+                        "digest": hashlib.sha256(
+                            (page_key + value).encode()
+                        ).hexdigest(),
+                    },
+                )
+        return value
+
+    failure: Exception | None = None
+
+    async def read_page(position: int, index: int) -> None:
+        """Fill free slots and preserve successful checkpoints on failure."""
+        nonlocal completed, failure
+        # Drain the initial admitted pages even if one failed before its peers
+        # were scheduled. Stop admitting new pages after the first error.
+        if failure is not None and position >= width:
+            return
+        try:
+            pages[index] = await transcribe(index + 1)
+            if (
+                len(_render_pages(tuple(pages)).encode())
+                > config.GEMINI_OCR_MAX_OUTPUT_BYTES
+            ):
+                raise ProviderUnavailableError("source_evidence_too_dense")
+            completed += 1
+            progress.emit(
+                step="reading_document_pages",
+                message=(
+                    f"Read {completed} of {len(missing)} scanned pages in "
+                    f"{source.display_name}"
+                ),
+                chunks_completed=completed,
+                chunks_total=len(missing),
+            )
+        except Exception as exc:
+            failure = failure or exc
+
     try:
         async with asyncio.timeout(config.GEMINI_OCR_TIMEOUT_SECONDS):
-            for start in range(0, len(missing), width):
-                page_inputs = await asyncio.to_thread(
-                    _selected_page_batch,
-                    reader,
-                    missing[start : start + width],
-                )
-                outcomes = await asyncio.gather(
-                    *(
-                        _ocr_page(source, page_no, content, provider, config)
-                        for page_no, content in page_inputs
-                    )
-                )
-                for (page_no, _), text in zip(page_inputs, outcomes, strict=True):
-                    pages[page_no - 1] = text
-                completed += len(page_inputs)
-                if len(_render_pages(tuple(pages)).encode()) > (
-                    config.GEMINI_OCR_MAX_OUTPUT_BYTES
-                ):
-                    raise ProviderUnavailableError("source_evidence_too_dense")
-                progress.emit(
-                    step="reading_document_pages",
-                    message=(
-                        f"Read {completed} of {len(missing)} scanned pages in "
-                        f"{source.display_name}"
-                    ),
-                    chunks_completed=completed,
-                    chunks_total=len(missing),
-                )
+            await run_independent(
+                (partial(read_page, pos, index) for pos, index in enumerate(missing)),
+                limit=width,
+            )
+            if failure is not None:
+                raise failure
     except TimeoutError as exc:
         raise ProviderUnavailableError("provider_timeout") from exc
     text = _render_pages(tuple(pages))
@@ -188,6 +244,16 @@ async def _cached_ocr(
             "text": text,
             "text_sha256": hashlib.sha256(text.encode()).hexdigest(),
         },
+    )
+
+    async def remove_checkpoint(page_key: str) -> None:
+        """Discard the temporary transcription checkpoint after use."""
+        with suppress(DomainError, OSError, KeyError):
+            await storage.delete(page_key)
+
+    await run_independent(
+        (partial(remove_checkpoint, page_key) for page_key in page_keys.values()),
+        limit=width,
     )
     return text
 

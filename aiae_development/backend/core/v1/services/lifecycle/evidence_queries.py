@@ -4,9 +4,11 @@ Queries load approved inputs, artifact objects, and review comments for an exact
 version. The stage rules define the inputs and reviewer roles for each deliverable.
 """
 
+from collections.abc import Collection
 from uuid import UUID
 
 from sqlalchemy import Select, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.storage.artifact_storage import StoredArtifactObject
@@ -92,6 +94,27 @@ async def approved_input(
     return artifact, artifact_object
 
 
+async def approved_inputs(
+    session: AsyncSession, system_id: UUID, version_id: UUID, kinds: tuple[str, ...]
+) -> list[tuple[Artifact, ArtifactObject]]:
+    """Check every requested gate in two queries and retain fingerprint order."""
+    if not kinds:
+        return []
+    if len(kinds) == 1:
+        return [await approved_input(session, system_id, version_id, kinds[0])]
+    # Match approved_input's tie break: choose the artifact before its newest object.
+    by_kind = await latest_artifact_objects(
+        session, system_id, version_id, kinds, artifact_first=True
+    )
+    for kind in kinds:
+        if kind not in by_kind:
+            raise ConflictError(f"No {kind.replace('_', ' ')} is available.")
+    await require_approved_artifacts(
+        session, system_id, version_id, [a for a, _ in by_kind.values()]
+    )
+    return [by_kind[kind] for kind in kinds]
+
+
 async def require_approved_artifacts(
     session: AsyncSession,
     system_id: UUID,
@@ -124,6 +147,37 @@ async def require_approved_artifacts(
     return approved
 
 
+async def latest_artifact_objects(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    kinds: Collection[str],
+    *,
+    artifact_first: bool = False,
+) -> dict[str, tuple[Artifact, ArtifactObject]]:
+    """Select the latest object per kind in one project-version snapshot."""
+    if not kinds:
+        return {}
+    rows = await session.execute(
+        select(Artifact, ArtifactObject)
+        .ext(distinct_on(Artifact.kind))
+        .join(ArtifactObject, ArtifactObject.artifact_id == Artifact.id)
+        .where(
+            Artifact.system_id == system_id,
+            Artifact.introduced_in_version_id == version_id,
+            Artifact.kind.in_(kinds),
+        )
+        .order_by(
+            Artifact.kind,
+            Artifact.artifact_revision.desc(),
+            *([Artifact.id.desc()] if artifact_first else []),
+            ArtifactObject.created_at.desc(),
+            ArtifactObject.id.desc(),
+        )
+    )
+    return {artifact.kind: (artifact, stored) for artifact, stored in rows}
+
+
 async def latest_artifact_object(
     session: AsyncSession,
     system_id: UUID,
@@ -143,11 +197,25 @@ async def latest_artifact_object(
             .order_by(
                 Artifact.artifact_revision.desc(),
                 ArtifactObject.created_at.desc(),
+                ArtifactObject.id.desc(),
             )
             .limit(1)
         )
     ).one_or_none()
     return None if row is None else (row[0], row[1])
+
+
+async def require_current_draft(
+    session: AsyncSession,
+    system_id: UUID,
+    version_id: UUID,
+    kind: str,
+    expected_id: UUID | None,
+) -> None:
+    """Compare the draft read before generation under the version write lock."""
+    latest = await latest_artifact_object(session, system_id, version_id, kind)
+    if (latest[0].id if latest else None) != expected_id:
+        raise ConflictError("A newer artifact was saved during this operation.")
 
 
 async def review_comments(

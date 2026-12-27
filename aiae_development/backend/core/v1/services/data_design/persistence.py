@@ -14,10 +14,13 @@ from core.v1.services.data_design.evidence import (
     DataDesignEvidence,
     DataDesignEvidenceService,
 )
+from core.v1.services.data_design.model_draft import QuestionDraft
 from core.v1.services.data_design.specs import SPECS, DataDesignSpec
+from core.v1.services.lifecycle.evidence_queries import require_current_draft
 from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
     ExecutionService,
+    check_save_failure,
 )
 from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactMetadata,
@@ -32,15 +35,16 @@ from model.api.v1.data_design import DataDesignArtifactResponse, DataDesignStep
 from model.database.v1 import (
     Approval,
     ApprovalInput,
+    Artifact,
     AuditEvent,
-    Conversation,
     Execution,
     Message,
-    System,
 )
 from utils.v1.constant import EVENT_DATA_DESIGN_ARTIFACT_CREATED
 from utils.v1.enum import ApprovalStatus, MessageKind, MessageSenderType
 from utils.v1.errors import ConflictError
+
+MODEL_QUESTIONS_PENDING = "Answer ER questions before independent review."
 
 _ORDER = {
     DataDesignStep.SOURCES: 0,
@@ -52,6 +56,84 @@ _ORDER = {
 
 class DataDesignPersistence:
     """Atomically persist one generated Data Design artifact and its reviews."""
+
+    @staticmethod
+    async def recover_saved(
+        session: AsyncSession,
+        system_id: UUID,
+        conversation_id: UUID,
+        evidence: DataDesignEvidence,
+        spec: DataDesignSpec,
+        correlation_id: UUID,
+    ) -> DataDesignArtifactResponse | None:
+        """Reconcile a commit made just before the worker lost its graph checkpoint."""
+        saved = await session.scalar(
+            select(Execution)
+            .where(
+                Execution.correlation_id == correlation_id,
+                Execution.system_id == system_id,
+                Execution.system_version_id == evidence.system_version_id,
+                Execution.thread_id == str(conversation_id),
+                Execution.run_type == spec.kind,
+                Execution.status == "succeeded",
+            )
+            .order_by(Execution.completed_at.desc())
+            .limit(1)
+        )
+        if saved is None:
+            return None
+        if (
+            not evidence.prior
+            or saved.output_artifact_id != evidence.prior.artifact_id
+            or saved.input_hash != evidence.fingerprint
+            or not saved.checkpoint_id
+        ):
+            raise ConflictError("The saved Data Design result is no longer current.")
+        artifact = await session.get(Artifact, saved.output_artifact_id)
+        message = await session.get(Message, UUID(saved.checkpoint_id))
+        if (
+            not artifact
+            or not message
+            or message.conversation_id != conversation_id
+            or message.generated_by_execution_id != saved.id
+        ):
+            raise ConflictError("The saved Data Design result is incomplete.")
+        approvals = list(
+            await session.scalars(
+                select(Approval).where(
+                    Approval.system_version_id == evidence.system_version_id,
+                    Approval.subject_id == artifact.id,
+                    Approval.status == ApprovalStatus.PENDING,
+                    Approval.invalidated_at.is_(None),
+                    Approval.superseded_by_id.is_(None),
+                )
+            )
+        )
+        if sorted(item.required_role_key for item in approvals) != sorted(spec.roles):
+            raise ConflictError("The Data Design review has changed.")
+        return DataDesignPersistence._response(message, artifact, approvals, spec)
+
+    @staticmethod
+    def _response(
+        message: Message,
+        artifact: Artifact,
+        approvals: list[Approval],
+        spec: DataDesignSpec,
+    ) -> DataDesignArtifactResponse:
+        """Build the review response for the saved artifact and its approvals."""
+        output = MessageOutput(
+            artifact_id=artifact.id,
+            kind=artifact.kind,
+            revision=artifact.artifact_revision,
+        )
+        return DataDesignArtifactResponse(
+            message=MessageResponse.model_validate(message).model_copy(
+                update={"output": output}
+            ),
+            artifact_id=artifact.id,
+            approval_ids=[item.id for item in approvals],
+            step=spec.step,
+        )
 
     @staticmethod
     async def persist(
@@ -68,31 +150,23 @@ class DataDesignPersistence:
         result: AIResult,
     ) -> DataDesignArtifactResponse:
         """Write the artifact, exact input records, approvals, message and audit."""
+        committing = False
         try:
-            await SystemVersionLockService.lock_exact(
-                session, system_id, evidence.system_version_id
+            system, conversation = await SystemVersionLockService.lock_artifact_scope(
+                session,
+                workspace_id=principal.workspace_id,
+                system_id=system_id,
+                version_id=evidence.system_version_id,
+                conversation_id=conversation_id,
             )
-            system = await session.scalar(
-                select(System)
-                .where(
-                    System.id == system_id,
-                    System.workspace_id == principal.workspace_id,
-                )
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )
-            conversation = await session.scalar(
-                select(Conversation)
-                .where(
-                    Conversation.id == conversation_id,
-                    Conversation.system_id == system_id,
-                    Conversation.system_version_id == evidence.system_version_id,
-                )
-                .with_for_update()
-            )
-            if system is None or conversation is None:
-                raise ConflictError("Data Design scope is no longer current.")
             DataDesignEvidenceService.require_current(system, conversation)
+            await require_current_draft(
+                session,
+                system_id,
+                evidence.system_version_id,
+                spec.kind,
+                evidence.prior.artifact_id if evidence.prior else None,
+            )
             current = await DataDesignEvidenceService.current_fingerprint(
                 session,
                 system_id,
@@ -143,7 +217,11 @@ class DataDesignPersistence:
                     )
                     + 1
                 ),
-                body=f"{spec.progress_name.capitalize()} is ready for review.",
+                body=(
+                    MODEL_QUESTIONS_PENDING
+                    if isinstance(result, QuestionDraft)
+                    else f"{spec.progress_name.capitalize()} is ready for review."
+                ),
                 message_kind=MessageKind.AGENT_RESPONSE,
             )
             approvals = DataDesignPersistence._approvals(
@@ -156,6 +234,10 @@ class DataDesignPersistence:
                 review_optional=not system.requires_human_review(spec.gate_key),
                 assigned_user_ids=system.assigned_review_users(spec.gate_key),
             )
+            if isinstance(result, QuestionDraft):
+                for approval in approvals:
+                    approval.review_optional = False
+                    approval.scope_text = MODEL_QUESTIONS_PENDING
             session.add_all([message, *approvals])
             await session.flush()
             session.add_all(
@@ -166,7 +248,11 @@ class DataDesignPersistence:
                 handle,
                 result,
                 checkpoint_id=message.id,
-                result_summary=f"{spec.progress_name.title()} created.",
+                result_summary=(
+                    MODEL_QUESTIONS_PENDING
+                    if isinstance(result, QuestionDraft)
+                    else f"{spec.progress_name.title()} created."
+                ),
             )
             execution = await session.get(Execution, handle.id)
             assert execution is not None
@@ -182,25 +268,18 @@ class DataDesignPersistence:
                     correlation_id=correlation_id,
                 )
             )
-            response = DataDesignArtifactResponse(
-                message=MessageResponse.model_validate(message).model_copy(
-                    update={
-                        "output": MessageOutput(
-                            artifact_id=artifact.id,
-                            kind=artifact.kind,
-                            revision=artifact.artifact_revision,
-                        )
-                    }
-                ),
-                artifact_id=artifact.id,
-                approval_ids=[item.id for item in approvals],
-                step=spec.step,
+            response = DataDesignPersistence._response(
+                message, artifact, approvals, spec
             )
-            await session.commit()
+            committing = True
+            await ExecutionService.commit_result(
+                session, handle, message.id, artifact.id
+            )
             return response
-        except BaseException:
+        except BaseException as error:
             await session.rollback()
             await GeneratedArtifactService.discard(session, storage, staged)
+            check_save_failure(error, committing=committing)
             raise
 
     @staticmethod

@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import signal
 import subprocess
@@ -15,8 +16,17 @@ import sys
 from contextlib import ExitStack, suppress
 from fnmatch import fnmatchcase
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from time import perf_counter, time_ns
+from typing import BinaryIO
+
+if __package__:
+    from .profile_harness import _check_groups, _run_group
+else:
+    # The isolated interpreter mounts the trusted controller outside the project.
+    controller = runpy.run_path("/profile_harness.py")
+    _check_groups = controller["_check_groups"]
+    _run_group = controller["_run_group"]
 
 
 def test_failure_diagnostics(
@@ -120,7 +130,7 @@ def run_batch(resources: ExitStack) -> None:
     code = 0
     quality_failure = 0
     actions = [
-        ("command", index, profile["commands"][index]) for index in payload["commands"]
+        {**profile["commands"][index], "index": index} for index in payload["commands"]
     ]
     for offset, command in enumerate(payload.get("diagnostics", [])):
         if (
@@ -134,8 +144,8 @@ def run_batch(resources: ExitStack) -> None:
             raise RuntimeError(
                 "Diagnostic command is outside the provisioned tool policy"
             )
-        actions.append(("diagnostic", offset, command))
-    if any(command["stage"] == "test" for _, _, command in actions):
+        actions.append({**command, "offset": offset})
+    if any(command["stage"] == "test" for command in actions):
         # Setup may seed the application. Preserve those records across retries
         # while discarding test writes, including writes from a failed suite.
         seed_data = work / "data"
@@ -144,11 +154,11 @@ def run_batch(resources: ExitStack) -> None:
         test_data = resources.enter_context(TemporaryDirectory(dir=work))
         shutil.copytree(seed_data, test_data, dirs_exist_ok=True, symlinks=True)
         environment["AIAE_DATA_DIR"] = test_data
-    for kind, index, command in actions:
+
+    def execute(command: dict, output: BinaryIO | None = None) -> int:
+        """Keep each command's diagnostic text with its own receipt."""
         if command["stage"] == "acceptance":
             raise RuntimeError("Acceptance commands belong to independent verification")
-        if quality_failure and command["stage"] not in {"lint", "typecheck"}:
-            break
         argv = command["argv"]
         for placeholder, value in values.items():
             argv = [arg.replace(placeholder, value) for arg in argv]
@@ -160,7 +170,12 @@ def run_batch(resources: ExitStack) -> None:
         # New commands have their own process group. The host removes the whole
         # disposable container on timeout, output overflow, cancellation or failure.
         with subprocess.Popen(
-            argv, cwd=cwd, env=environment, start_new_session=True
+            argv,
+            cwd=cwd,
+            env=environment,
+            start_new_session=True,
+            stdout=output,
+            stderr=subprocess.STDOUT if output else None,
         ) as process:
             try:
                 code = process.wait()
@@ -168,29 +183,60 @@ def run_batch(resources: ExitStack) -> None:
                 # Do not let an old preview/test server survive into the next edit.
                 with suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGKILL)
-        print(
-            ("AIAE_CODING_COMMAND=" if kind == "command" else "AIAE_CODING_DIAGNOSTIC=")
-            + json.dumps(
-                {
-                    "index" if kind == "command" else "offset": index,
-                    "stage": command["stage"],
-                    "exit_code": code,
-                    "latency_ms": int((perf_counter() - start) * 1000),
-                }
-            ),
-            flush=True,
+        receipt = (
+            "AIAE_CODING_COMMAND=" if "index" in command else "AIAE_CODING_DIAGNOSTIC="
+        ) + json.dumps(
+            {
+                **(
+                    {"index": command["index"]}
+                    if "index" in command
+                    else {"offset": command["offset"]}
+                ),
+                "stage": command["stage"],
+                "exit_code": code,
+                "latency_ms": int((perf_counter() - start) * 1000),
+            }
         )
-        if code:
-            if command["stage"] in {"lint", "typecheck"}:
-                # Collect independent quality failures in one coding turn, keeping
-                # build/test behind the quality gate and every failure observable.
-                quality_failure = quality_failure or code
-                continue
-            if command["stage"] == "test":
-                for diagnostic in test_failure_diagnostics(profile, command_started_ns):
-                    print(
-                        "AIAE_CODING_TEST_FAILURE=" + json.dumps(diagnostic), flush=True
-                    )
+        if output is None:
+            print(receipt, flush=True)
+        else:
+            output.write(("\n" + receipt + "\n").encode())
+        if code and command["stage"] == "test":
+            for diagnostic in test_failure_diagnostics(profile, command_started_ns):
+                print("AIAE_CODING_TEST_FAILURE=" + json.dumps(diagnostic), flush=True)
+        return code
+
+    # Only provisioned commands may overlap. Ad hoc diagnostics retain their
+    # requested order, even when they are labelled as static checks.
+    parallel = not payload.get("diagnostics")
+    for group in _check_groups(
+        actions,
+        parallel and profile.get("parallel_static_checks", False),
+        parallel_installs=parallel and profile.get("parallel_installs", False),
+    ):
+        stage = group[0]["stage"]
+        if quality_failure and stage not in {"lint", "typecheck"}:
+            break
+        if len(group) == 1:
+            results = [execute(group[0])]
+        else:
+            with ExitStack() as buffers:
+                outputs = {
+                    item["index"]: buffers.enter_context(TemporaryFile(dir=work))
+                    for item in group
+                }
+                results = _run_group(
+                    group,
+                    lambda item, outputs=outputs: execute(item, outputs[item["index"]]),
+                )
+                for output in outputs.values():
+                    output.seek(0)
+                    shutil.copyfileobj(output, sys.stdout.buffer)
+                sys.stdout.buffer.flush()
+        code = next((result for result in results if result), 0)
+        if code and stage in {"lint", "typecheck"}:
+            quality_failure = quality_failure or code
+        elif code:
             break
     changed = []
     for path, digest in before.items():

@@ -8,19 +8,25 @@ import asyncio
 import hashlib
 import json
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from functools import partial
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import ValidationError
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
+from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
     AIRequest,
     AISource,
+    request_digest,
+    source_identity,
 )
+from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.context.source_context_builder import SourceContext
@@ -33,6 +39,7 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import ProviderUnavailableError
 
+_DISCOVERY_FILE = re.compile(r"questionnaire|clarification|discovery|responses?", re.I)
 _DOCUMENT_PROMPT = render_prompt(
     "data_design/source_inventory_messages", "document_prompt"
 )
@@ -41,6 +48,41 @@ _MERGE_PROMPT = render_prompt("data_design/source_inventory_messages", "merge_pr
 
 class DataDesignSourceInventory:
     """Prepare focused per-document inventories and merge them with field checks."""
+
+    @staticmethod
+    async def prepare_single_pdf(
+        context: SourceContext, provider: AIProvider, storage: ArtifactStorage
+    ) -> SourceContext:
+        """Use complete page evidence directly when a single short PDF fits."""
+        if len(context.sources) != 1 or len(context.object_identities) != 1:
+            return context
+        (source,) = context.sources
+        (identity,) = context.object_identities
+        limit = min(
+            gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES,
+            gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES,
+        )
+        if (
+            identity.artifact_id != source.artifact_id
+            or source.media_type != "application/pdf"
+            or not isinstance(source.content, bytes)
+            or len(source.content) > limit
+            or _DISCOVERY_FILE.search(source.display_name)
+        ):
+            return context
+        # Use the same page extraction and OCR as the inventory builder.
+        # Never summarize a long document to fit the direct catalog path.
+        text = await LargeSourceEvidence.as_text(
+            source, identity.checksum_sha256, provider, storage
+        )
+        if (
+            not isinstance(text.content, str)
+            or not text.content
+            or LargeSourceEvidence._bytes(text.content) > limit
+            or re.search(r"(?m)^Row \d+\t", text.content)
+        ):
+            return context
+        return replace(context, sources=(text,))
 
     @staticmethod
     async def build(
@@ -59,26 +101,22 @@ class DataDesignSourceInventory:
                 + gemini_config.GEMINI_MODEL
                 + gemini_config.GEMINI_THINKING_LEVEL
                 + str(gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES)
-                + ":inventory-v2:"
-                + "|".join(
-                    f"{source.artifact_id}:"
-                    + hashlib.sha256(
-                        source.content
-                        if isinstance(source.content, bytes)
-                        else source.content.encode()
-                    ).hexdigest()
-                    for source in context.sources
-                )
+                + ":inventory-v3:"
+                + json.dumps([source_identity(s) for s in context.sources])
             ).encode()
         ).hexdigest()
         cache_key = (
             f"evidence/{context.system_version_id}/inventory-{cache_identity}.json"
         )
+        # Scope intermediate work to this project version. Exact section
+        # requests remain reusable when an unrelated file is added or changed.
+        scope = f"evidence/{context.system_version_id}/inventory-parts"
         profiles = tuple(
             source for source in context.sources if source.category == "tabular_profile"
         )
 
         def reconcile(inventory: DataSourceInventoryDraft) -> DataSourceInventoryDraft:
+            """Reconcile references in the proposed catalog before validating it."""
             sources = reconcile_database_references(inventory.sources)
             return inventory.model_copy(
                 update={"sources": qualify_catalog_evidence(sources, profiles)}
@@ -97,10 +135,11 @@ class DataDesignSourceInventory:
         width = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
         semaphore = asyncio.Semaphore(width)
 
-        async def review(
-            index: int, source: AISource
-        ) -> tuple[int, DataSourceInventoryDraft]:
+        completed = 0
+
+        async def review(source: AISource) -> DataSourceInventoryDraft:
             """Review every bounded section of one uploaded source in order."""
+            nonlocal completed
             text_source = await LargeSourceEvidence.as_text(
                 source,
                 identities[source.artifact_id].checksum_sha256,
@@ -157,6 +196,8 @@ class DataDesignSourceInventory:
                 async with semaphore:
                     draft = await DataDesignSourceInventory._request(
                         provider,
+                        storage,
+                        scope,
                         _DOCUMENT_PROMPT,
                         (section, *excerpts),
                         render_prompt(
@@ -169,47 +210,35 @@ class DataDesignSourceInventory:
                     section,
                 )
 
-            section_drafts = await asyncio.gather(
-                *(
-                    review_section(section_index, content)
-                    for section_index, content in enumerate(sections)
-                )
+            draft = await DataDesignSourceInventory._review_and_merge(
+                [
+                    partial(review_section, index, content)
+                    for index, content in enumerate(sections)
+                ],
+                provider,
+                semaphore,
+                storage,
+                scope,
             )
-            return index, await DataDesignSourceInventory._merge_drafts(
-                section_drafts, provider, semaphore
+            completed += 1
+            report_progress(
+                progress,
+                stage=stage,
+                step="reviewing_documents",
+                message=f"Reviewed {completed} of {len(context.sources)} documents",
+                documents_completed=completed,
+                documents_total=len(context.sources),
             )
+            return draft
 
-        tasks = [
-            asyncio.create_task(review(index, source))
-            for index, source in enumerate(context.sources)
-        ]
-        ordered: list[DataSourceInventoryDraft | None] = [None] * len(tasks)
-        completed = 0
-        try:
-            for task in asyncio.as_completed(tasks):
-                index, draft = await task
-                ordered[index] = draft
-                completed += 1
-                report_progress(
-                    progress,
-                    stage=stage,
-                    step="reviewing_documents",
-                    message=f"Reviewed {completed} of {len(tasks)} documents",
-                    documents_completed=completed,
-                    documents_total=len(tasks),
-                )
-        except BaseException:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            raise
-
-        drafts = [draft for draft in ordered if draft is not None]
-        if not drafts:
-            raise ProviderUnavailableError("source_evidence_incomplete")
-        merged = reconcile(
-            await DataDesignSourceInventory._merge_drafts(drafts, provider, semaphore)
+        inventory = await DataDesignSourceInventory._review_and_merge(
+            [partial(review, source) for source in context.sources],
+            provider,
+            semaphore,
+            storage,
+            scope,
         )
+        merged = reconcile(inventory)
         await save_json(
             storage,
             cache_key,
@@ -220,58 +249,83 @@ class DataDesignSourceInventory:
         )
 
     @staticmethod
-    async def _merge_drafts(
-        drafts: list[DataSourceInventoryDraft],
+    async def _review_and_merge(
+        reviews: list[Callable[[], Awaitable[DataSourceInventoryDraft]]],
         provider: AIProvider,
         semaphore: asyncio.Semaphore,
+        storage: ArtifactStorage,
+        scope: str,
     ) -> DataSourceInventoryDraft:
-        """Merge bounded inventory pairs while checking exact field retention."""
-        round_number = 0
-        while len(drafts) > 1:
-            round_number += 1
+        """Merge adjacent pairs as they finish, preserving order and cache keys."""
+        if not reviews:
+            raise ProviderUnavailableError("source_evidence_incomplete")
+        if len(reviews) == 1:
+            return await reviews[0]()
 
-            async def merge_pair(
-                index: int,
-                current: list[DataSourceInventoryDraft],
-                round_id: int,
-            ) -> DataSourceInventoryDraft:
-                """Merge one adjacent inventory pair without dropping exact fields."""
-                pair = current[index : index + 2]
-                if len(pair) == 1:
-                    return pair[0]
-                sources = tuple(
-                    DataDesignSourceInventory._as_source(
-                        item, f"inventory-{round_id}-{index + offset + 1}.json"
-                    )
-                    for offset, item in enumerate(pair)
-                )
-                async with semaphore:
-                    return await DataDesignSourceInventory._request(
-                        provider,
-                        _MERGE_PROMPT,
-                        sources,
-                        render_prompt(
-                            "data_design/source_inventory_messages",
-                            "combine_both_inventories_and_retain_every_listed",
-                        ),
-                        required_fields=DataDesignSourceInventory.field_names(pair),
-                    )
+        waiting: dict[tuple[int, int], DataSourceInventoryDraft] = {}
+        result: DataSourceInventoryDraft | None = None
 
-            drafts = list(
-                await asyncio.gather(
-                    *(
-                        merge_pair(index, drafts, round_number)
-                        for index in range(0, len(drafts), 2)
-                    )
+        async def merge_pair(
+            pair: list[DataSourceInventoryDraft], index: int, round_id: int
+        ) -> DataSourceInventoryDraft:
+            """Merge adjacent inventories and require every input field to survive."""
+            sources = tuple(
+                DataDesignSourceInventory._as_source(
+                    item, f"inventory-{round_id}-{index + offset + 1}.json"
                 )
+                for offset, item in enumerate(pair)
             )
-        return drafts[0]
+            async with semaphore:
+                return await DataDesignSourceInventory._request(
+                    provider,
+                    storage,
+                    scope,
+                    _MERGE_PROMPT,
+                    sources,
+                    render_prompt(
+                        "data_design/source_inventory_messages",
+                        "combine_both_inventories_and_retain_every_listed",
+                    ),
+                    required_fields=DataDesignSourceInventory.field_names(pair),
+                )
+
+        async def collect(index: int) -> None:
+            """Advance a reviewed inventory through each available pairwise merge."""
+            nonlocal result
+            draft = await reviews[index]()
+            size = len(reviews)
+            round_id = 1
+            while size > 1:
+                # An unpaired final draft advances unchanged. For other pairs the
+                # first finisher frees its slot and the second owns the merge.
+                sibling = index ^ 1
+                if sibling < size:
+                    other = waiting.pop((round_id, sibling), None)
+                    if other is None:
+                        waiting[round_id, index] = draft
+                        return
+                    pair = [other, draft] if index % 2 else [draft, other]
+                    draft = await merge_pair(pair, min(index, sibling), round_id)
+                index //= 2
+                size = (size + 1) // 2
+                round_id += 1
+            result = draft
+
+        await run_independent(partial(collect, index) for index in range(len(reviews)))
+        assert result is not None
+        return result
 
     @staticmethod
-    def field_names(drafts: list[DataSourceInventoryDraft]) -> set[str]:
-        """Collect exact field names for a loss check after each merge."""
+    def field_names(drafts: list[DataSourceInventoryDraft]) -> set[tuple[str, ...]]:
+        """Identify fields across renumbered inventories without conflating systems."""
         return {
-            field.name.casefold()
+            (
+                source.system_name.strip().casefold(),
+                (source.object_name or source.name).strip().casefold(),
+                source.direction,
+                source.origin,
+                field.name.casefold(),
+            )
             for draft in drafts
             for source in draft.sources
             for field in source.fields
@@ -282,11 +336,7 @@ class DataDesignSourceInventory:
         draft: DataSourceInventoryDraft, source: AISource
     ) -> DataSourceInventoryDraft:
         """Keep discovery answers below technical verification status."""
-        if not re.search(
-            r"questionnaire|clarification|discovery|responses?",
-            source.display_name,
-            re.IGNORECASE,
-        ):
+        if not _DISCOVERY_FILE.search(source.display_name):
             return draft
         sources = []
         for item in draft.sources:
@@ -373,11 +423,13 @@ class DataDesignSourceInventory:
     @staticmethod
     async def _request(
         provider: AIProvider,
+        storage: ArtifactStorage,
+        scope: str,
         instruction: str,
         sources: tuple[AISource, ...],
         message: str,
         *,
-        required_fields: set[str] | None = None,
+        required_fields: set[tuple[str, ...]] | None = None,
     ) -> DataSourceInventoryDraft:
         """Generate and validate one source inventory or merge result."""
         request = AIRequest(
@@ -389,9 +441,17 @@ class DataDesignSourceInventory:
             prompt_version="data-source-inventory-v1",
             thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
         )
+        digest = request_digest(request, provider, fields=sorted(required_fields or ()))
+        key = f"{scope}/{digest}.json"
+        saved = await read_draft(storage, key, request)
+        if saved and (
+            not required_fields
+            or required_fields <= DataDesignSourceInventory.field_names([saved.output])
+        ):
+            return saved.output
         for attempt in range(3):
             try:
-                result = await provider.generate(request)
+                result = await provider.generate(replace(request, recovery=attempt > 0))
             except ProviderUnavailableError as exc:
                 if exc.error_code != "provider_invalid_response" or attempt == 2:
                     raise
@@ -414,6 +474,7 @@ class DataDesignSourceInventory:
             present = DataDesignSourceInventory.field_names([result.output])
             missing = (required_fields or set()) - present
             if not missing:
+                await save_draft(storage, key, result.output)
                 return result.output
             if attempt == 2:
                 raise ProviderUnavailableError("source_evidence_incomplete")

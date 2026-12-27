@@ -51,12 +51,14 @@ async def assess_readiness(
     root: Path,
     *,
     task: ImplementationTask | None = None,
+    notes: set[str] | None = None,
     approved_plan: PlanningBundle | None = None,
     completed_task_ids: tuple[str, ...] = (),
     deferred_cases: tuple[DeferredAcceptanceCase, ...] = (),
 ) -> ReadinessAssessment | None:
     """Reuse shared decisions and check notes for the cumulative task scope."""
-    notes = open_build_decisions(evidence)
+    if notes is None:
+        notes = open_build_decisions(evidence)
     if approved_plan is None:
         approved_plan, _ = source_contract(evidence, notes)
     if not notes:
@@ -235,12 +237,11 @@ async def _assess_catalog(
             ),
         }
     )
-    scoped = verification_context(request)
     scoped = replace(
-        scoped,
+        request,
         sources=tuple(
             source
-            for source in scoped.sources
+            for source in request.sources
             if source.category
             not in {
                 "html_prototype",
@@ -252,7 +253,9 @@ async def _assess_catalog(
             }
         ),
     )
+    scoped = verification_context(scoped)
     references: dict[str, dict[str, str]] = {}
+    approved_text: dict[str, str] = {}
     annotated_sources = []
     for source in scoped.sources:
         if source.category not in {"context_package", "requirement_baseline"}:
@@ -260,6 +263,7 @@ async def _assess_catalog(
             continue
         lines = []
         artifact_id = str(source.artifact_id)
+        approved_text[artifact_id] = " ".join(str(source.content).split())
         for line in str(source.content).splitlines():
             quote = line.strip()
             if len(quote) > 40 and not quote.startswith("#"):
@@ -329,12 +333,6 @@ async def _assess_catalog(
             for item in value.decisions
             if item.canonical_decision_id is None
         }
-        sources = {
-            str(s.artifact_id): " ".join(str(s.content).split())
-            for s in scoped.sources
-            if s.category
-            not in {"html_prototype", "test_case_baseline", "readiness_catalog"}
-        }
         for decision in value.decisions:
             if (
                 decision.canonical_decision_id
@@ -359,12 +357,13 @@ async def _assess_catalog(
                 decision.source_quote = reference["quote"]
             if (
                 " ".join(decision.source_quote.split())
-                not in sources.get(decision.source_artifact_id, "")
+                not in approved_text.get(decision.source_artifact_id, "")
                 or not decision.source_quote.strip()
             ):
                 raise ValueError(
-                    "Use an approved evidence_id; "
-                    "a decision note is not its own independent evidence."
+                    "Use an approved evidence_id or the exact source_artifact_id "
+                    "and source_quote for an unlabelled line. A decision note "
+                    "cannot establish its own independent evidence."
                 )
             if decision.disposition in {"engineering_choice", "review_assumption"} and (
                 not decision.implementation_choice.strip()
@@ -407,7 +406,12 @@ async def _assess_catalog(
             check(value)
         except FileNotFoundError, ValueError:
             value = await generate_checked(
-                provider, current, check, review=review, regenerate_on_repeat=True
+                provider,
+                current,
+                check,
+                review=review,
+                regenerate_on_repeat=True,
+                repair_checkpoint=path.with_suffix(".repair.json"),
             )
             save_snapshot(path, value)
     return value

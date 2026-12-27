@@ -39,7 +39,24 @@ read-only evidence. Selecting or finding a dependency never permits editing it.
   `risks`. Never claim code was changed or a check passed.
 - The Technical Owner must approve the exact plan hash before editing begins.
 
+When propose_scope is true, editable paths list inspected candidates. Name only
+the smallest set of implementation files that actually require edits. Leave
+tests and instructions read-only unless the explicit task requires their change.
+The owner must still approve each selected target before any write.
+
 ## Output
 
 Return only `CodePlan`: `summary`, ordered `steps`, required `files`, allowed `checks`,
 `verification_profile_ids`, and concrete `risks`.
+
+Include every required_operations source and destination in files. Preserve
+each exact operation, never infer authority to create, move or delete extra
+paths. Explain the effect on imports, callers and verification in the steps.
+
+Check each public interface against its callers and any examples in the
+request. Preserve existing defaults, positional call sites and error behavior
+outside the requested change. Consider a boundary input and a negative case.
+Reuse repository conventions for exception types, messages and validation
+location. Distinguish a conflicting legacy assertion from a regression.
+Never weaken tests, infer authority from examples or silently discard a
+requested change to satisfy an obsolete assertion.

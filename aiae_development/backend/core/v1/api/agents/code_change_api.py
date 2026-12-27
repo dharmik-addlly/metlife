@@ -4,9 +4,6 @@ This module validates HTTP inputs, delegates work to services and converts servi
 results into versioned API responses.
 """
 
-import asyncio
-import json
-from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
@@ -14,11 +11,13 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.api.agents.event_stream import Page, replay
 from core.v1.services.auth import get_current_principal
 from core.v1.services.code_change import CodeChangeService
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.code_change import CodeReviewResponse, CodeRunResponse
 from utils.v1.connections import get_db
+from utils.v1.connections.signals import code_key
 
 router = APIRouter()
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
@@ -50,32 +49,24 @@ async def stream_code_events(
     session: Session,
     after: int = Query(default=0, ge=0),
 ) -> StreamingResponse:
-    """Replay ordered code events over SSE and poll for 30 seconds."""
+    """Replay ordered code events over SSE on a bounded connection."""
     await CodeChangeService.read(session, principal, system_id, run_id)
+    await session.rollback()
     header = request.headers.get("last-event-id")
     if header and header.isdecimal():
         after = max(after, int(header))
 
-    async def body() -> AsyncIterator[bytes]:
-        """Build the response body returned for this operation."""
-        cursor = after
-        for _ in range(30):
-            if await request.is_disconnected():
-                break
-            events = await CodeChangeService.events(
-                session, principal, system_id, run_id, cursor
-            )
-            for event in events:
-                cursor = event.sequence
-                payload = json.dumps(
-                    event.model_dump(mode="json"), separators=(",", ":")
-                )
-                frame = f"id: {cursor}\nevent: {event.event_type}\ndata: {payload}\n\n"
-                yield frame.encode()
-            await asyncio.sleep(1)
+    async def page(cursor: int) -> Page:
+        """Read only events still visible to the connected principal."""
+        events = await CodeChangeService.events(
+            session, principal, system_id, run_id, cursor
+        )
+        return events, False, len(events) == 200
 
     return StreamingResponse(
-        body(),
+        replay(
+            request, session, code_key(run_id), after, page, seconds=30, poll_interval=1
+        ),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )

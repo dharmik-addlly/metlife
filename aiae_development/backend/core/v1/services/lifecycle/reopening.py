@@ -19,7 +19,7 @@ from core.v1.services.system.version_lock_service import SystemVersionLockServic
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import ConversationCreateRequest
 from model.database.v1 import AgentRun, Approval, AuditEvent, Conversation, Execution
-from utils.v1.enum import ApprovalStatus, ConversationStatus, LifecycleStage
+from utils.v1.enum import ApprovalStatus, ConversationStatus, LifecycleStage, ReviewGate
 from utils.v1.errors import ConflictError
 from utils.v1.section_access import require_section_editor
 
@@ -36,6 +36,7 @@ async def reopen_artifact_for_qa(
         "entity_relationship_design",
         "architecture_design",
         "html_prototype",
+        "synthetic_dataset",
         "build_candidate",
     ],
 ) -> dict:
@@ -56,6 +57,11 @@ async def reopen_artifact_for_qa(
             LifecycleStage.INTERACTIVE_PROTOTYPE,
             "prototype",
         ),
+        "synthetic_dataset": (
+            LifecycleStage.PLANNING,
+            LifecycleStage.SYNTHETIC_DATA,
+            "synthetic_data",
+        ),
         "build_candidate": (LifecycleStage.TEST, LifecycleStage.BUILD, "build"),
     }[artifact_kind]
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
@@ -65,7 +71,6 @@ async def reopen_artifact_for_qa(
     scope = await ConversationScopeService.load_visible(
         session, principal, system_id, for_update=True
     )
-    await session.refresh(scope.system)
     require_section_editor(scope, principal, artifact_kind)
 
     allowed_stages = {expected}
@@ -81,17 +86,26 @@ async def reopen_artifact_for_qa(
     artifact = await latest_artifact(session, system_id, version_id, artifact_kind)
     if artifact.id != artifact_id:
         raise ConflictError("Only the newest approved artifact may be reopened.")
-    await approved_input(session, system_id, version_id, artifact_kind)
+    approved, _ = await approved_input(session, system_id, version_id, artifact_kind)
+    if approved.id != artifact.id:
+        raise ConflictError("The newest revision has no matching approved content.")
+    guarded_runs = {"build_candidate"}
+    if artifact_kind == "synthetic_dataset":
+        guarded_runs.add("implementation_plan")
     active = await session.scalar(
-        select(Execution.id)
+        select(Execution.run_type)
         .where(
             Execution.system_id == system_id,
             Execution.system_version_id == version_id,
-            Execution.run_type == "build_candidate",
+            Execution.run_type.in_(guarded_runs),
             Execution.status == "running",
         )
         .limit(1)
     )
+    if active == "implementation_plan":
+        raise ConflictError(
+            "Finish the active planning run before reopening its inputs."
+        )
     if active is not None:
         raise ConflictError(
             "Stop or finish the active Build execution before reopening its inputs."
@@ -111,18 +125,34 @@ async def reopen_artifact_for_qa(
             raise ConflictError(
                 "Architecture can be reopened before test-case generation starts."
             )
+    if artifact_kind in {
+        "entity_relationship_design",
+        "synthetic_dataset",
+    } and await session.scalar(
+        select(AgentRun.id)
+        .where(
+            AgentRun.system_id == system_id,
+            AgentRun.system_version_id == version_id,
+            AgentRun.action != "chat",
+            AgentRun.status.in_(("queued", "running")),
+        )
+        .limit(1)
+    ):
+        raise ConflictError("Finish the active run before reopening this input.")
+    if artifact_kind == "synthetic_dataset" and await session.scalar(
+        select(Approval.id)
+        .where(
+            Approval.system_id == system_id,
+            Approval.system_version_id == version_id,
+            Approval.gate_key == ReviewGate.IMPLEMENTATION_PLANNING,
+            Approval.status.in_((ApprovalStatus.PENDING, ApprovalStatus.APPROVED)),
+            Approval.invalidated_at.is_(None),
+            Approval.superseded_by_id.is_(None),
+        )
+        .limit(1)
+    ):
+        raise ConflictError("Resolve the current plan before reopening its test data.")
     if artifact_kind == "entity_relationship_design":
-        if await session.scalar(
-            select(AgentRun.id)
-            .where(
-                AgentRun.system_id == system_id,
-                AgentRun.system_version_id == version_id,
-                AgentRun.action != "chat",
-                AgentRun.status.in_(("queued", "running")),
-            )
-            .limit(1)
-        ):
-            raise ConflictError("Finish the active design run before reopening the ER.")
         thread = await session.scalar(
             select(Execution.thread_id)
             .where(

@@ -6,6 +6,8 @@ Preserve frozen acceptance identities and separate pending work.
 import ast
 import json
 import re
+from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from textwrap import dedent
 from uuid import UUID
@@ -18,13 +20,46 @@ from core.v1.services.build.schemas import (
     TaskBuildExecution,
     VerificationSuite,
 )
-from core.v1.services.build.verification_integrity import verification_case_citations
+from core.v1.services.build.verification_integrity import (
+    developer_test_names,
+    verification_case_citations,
+)
+from core.v1.services.data_design.evidence import pack_rows
 from core.v1.services.planning.schemas import ImplementationTask, PlanningBundle
 from utils.v1.errors import ConflictError
 
 _API_PATH = re.compile(r"/api/[A-Za-z0-9_.{}\-/]+")
 _PATH_PARAMETER = re.compile(r"\{[^}]+\}")
+_CONTROL = re.compile(
+    r"""#[A-Za-z][\w-]*|\[(?:data-action|data-testid|data-field|name)=(['"])[\w-]+\1\]"""
+)
 _HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options"}
+
+
+def coding_task(task: ImplementationTask) -> str:
+    """Keep each outcome once and preserve its source links in the coding prompt."""
+    original = task.model_dump_json()
+    if not task.source_criteria:
+        return original
+    indexes = {text: i for i, text in enumerate(task.acceptance_criteria)}
+    links = []
+    for source in task.source_criteria:
+        if not all(text in indexes for text in source.acceptance_criteria):
+            return original
+        links.append(
+            {
+                "requirement_id": source.requirement_id,
+                "source_quote": source.source_quote,
+                "acceptance_criteria_indexes_zero_based": [
+                    indexes[text] for text in source.acceptance_criteria
+                ],
+            }
+        )
+    payload = task.model_dump(mode="json", exclude={"source_criteria"})
+    compact = json.dumps(
+        {**payload, "source_criteria": links}, ensure_ascii=False, separators=(",", ":")
+    )
+    return compact if len(compact) < len(original) else original
 
 
 def coding_verification(
@@ -64,40 +99,431 @@ def _operation_path(value: ast.expr) -> str:
     return ""
 
 
+def _operation_nodes(node: ast.AST) -> Iterator[ast.AST]:
+    """Exclude unused definitions and literal dead branches from call evidence."""
+    if isinstance(
+        node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+    ):
+        return
+    yield node
+    if isinstance(node, ast.If) and isinstance(node.test, ast.Constant):
+        children = node.body if node.test.value else node.orelse
+    else:
+        children = ast.iter_child_nodes(node)
+    for child in children:
+        yield from _operation_nodes(child)
+
+
+class _UnprovableOperationCounts(ValueError):
+    """An advisory scan can omit counts that a strict repair cannot establish."""
+
+
+def _called_operations(
+    body: str, helpers: dict[str, ast.FunctionDef | ast.AsyncFunctionDef]
+) -> Counter[str]:
+    """Count literal call sites, preserving repeated local helper invocations.
+
+    This is structural evidence, not an execution proof. Dynamic paths, imported
+    helpers and loop iteration counts still require independent review.
+    """
+    cached: dict[str, Counter[str]] = {}
+
+    def count(tree: ast.AST, visiting: frozenset[str]) -> Counter[str]:
+        """Memoize helper bodies without flattening repeated calls into one."""
+        result: Counter[str] = Counter()
+        for node in _operation_nodes(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            if isinstance(node.func, ast.Name) and node.func.id in helpers:
+                name = node.func.id
+                if name in visiting:
+                    raise _UnprovableOperationCounts(
+                        "Cannot establish operation counts for recursive helper "
+                        f"{name}."
+                    )
+                if name not in cached:
+                    helper = ast.Module(body=helpers[name].body, type_ignores=[])
+                    cached[name] = count(helper, visiting | {name})
+                result.update(cached[name])
+                continue
+            if not node.args:
+                continue
+            if isinstance(node.func, ast.Attribute) and node.func.attr in _HTTP_METHODS:
+                method = node.func.attr
+            elif (isinstance(node.func, ast.Name) and node.func.id == "Request") or (
+                isinstance(node.func, ast.Attribute) and node.func.attr == "Request"
+            ):
+                method = next(
+                    (
+                        arg.value.value
+                        for arg in node.keywords
+                        if arg.arg == "method" and isinstance(arg.value, ast.Constant)
+                    ),
+                    None,
+                )
+                if not isinstance(method, str) or method.lower() not in _HTTP_METHODS:
+                    continue
+            else:
+                continue
+            if match := _API_PATH.search(_operation_path(node.args[0])):
+                route = _PATH_PARAMETER.sub("{parameter}", match[0])
+                result[f"{method.upper()} {route}"] += 1
+        return result
+
+    return count(ast.parse(dedent(body)), frozenset())
+
+
+def case_api_operation_counts(
+    suite: VerificationSuite, active: set[str] | None = None
+) -> dict[str, Counter[str]]:
+    """Keep mutation multiplicity and case identity, including unlisted routes."""
+    selected = {case.test_id for case in suite.cases} if active is None else active
+    files = {file.path: file for file in suite.files}
+    helpers = {}
+    operations = {}
+    for test_id, (path, body) in verification_case_citations(suite, selected).items():
+        if not path.endswith(".py"):
+            continue
+        if path not in helpers:
+            helpers[path] = {
+                node.name: node
+                for node in ast.parse(files[path].content).body
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and not node.name.startswith("test_")
+            }
+        operations[test_id] = _called_operations(body, helpers[path])
+    return operations
+
+
 def coding_api_operations(
     suite: VerificationSuite, active: set[str] | None
 ) -> dict[str, list[str]]:
-    """Surface the exact API operations used by active Python acceptance cases."""
-    selected = {case.test_id for case in suite.cases} if active is None else active
+    """Surface proven API hints without blocking coding on recursive helpers."""
     approved = {
         _PATH_PARAMETER.sub("{parameter}", path)
         for path in _API_PATH.findall(suite.contract)
     }
     if not approved:
         return {}
+    try:
+        cases = case_api_operation_counts(suite, active)
+    except _UnprovableOperationCounts:
+        # Hints are optional. Required contracts, test cases and strict repair
+        # validation remain intact when static call counts cannot be established.
+        return {}
     operations: dict[str, list[str]] = {}
-    for test_id, (path, body) in verification_case_citations(suite, selected).items():
-        if not path.endswith(".py"):
-            continue
-        for node in ast.walk(ast.parse(dedent(body))):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr in _HTTP_METHODS
-                and node.args
-                and (match := _API_PATH.search(_operation_path(node.args[0])))
-                and match[0] in approved
-            ):
-                operation = f"{node.func.attr.upper()} {match[0]}"
-                linked = operations.setdefault(operation, [])
-                if test_id not in linked:
-                    linked.append(test_id)
+    for test_id, counts in cases.items():
+        for operation in counts:
+            if operation.split(" ", 1)[1] in approved:
+                operations.setdefault(operation, []).append(test_id)
     return {key: sorted(value) for key, value in sorted(operations.items())}
 
 
-def coding_contract(suite: VerificationSuite, active: set[str] | None) -> str:
+def _router_prefix(call: ast.Call) -> str:
+    """Dynamic mounts are ambiguous. Fall back to checking the existing source."""
+    for keyword in call.keywords:
+        if keyword.arg == "prefix":
+            if isinstance(keyword.value, ast.Constant) and isinstance(
+                keyword.value.value, str
+            ):
+                return keyword.value.value
+            raise ValueError("Nonliteral router prefix")
+    return ""
+
+
+def _router_mounts(tree: ast.Module, module: str) -> Iterator[tuple[str, str, str]]:
+    """Link local and imported names to the parent that mounts each router."""
+    imports = {}
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        base = node.module or ""
+        if node.level:
+            package = module.split(".")[: -node.level]
+            base = ".".join([*package, base]) if base else ".".join(package)
+        for name in node.names:
+            imports[name.asname or name.name] = f"{base}.{name.name}"
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+            continue
+        if call.func.attr != "include_router":
+            continue
+        if not call.args or not isinstance(call.func.value, ast.Name):
+            raise ValueError("Dynamic router mount")
+        match call.args[0]:
+            case ast.Name(id=name):
+                child = imports.get(name, f"{module}.{name}")
+            case ast.Attribute(value=ast.Name(id=name), attr=attr) if name in imports:
+                child = f"{imports[name]}.{attr}"
+            case _:
+                raise ValueError("Dynamic router mount")
+        parent = f"{module}.{call.func.value.id}"
+        yield child, parent, _router_prefix(call)
+
+
+def _router_paths(files: list[ProjectFile]) -> set[str]:
+    """Resolve literal router prefixes and include_router mounts across modules."""
+    prefixes: dict[str, str] = {}
+    parents: dict[str, list[tuple[str, str]]] = {}
+    modules = {}
+    for file in files:
+        if not file.path.startswith("backend/") or not file.path.endswith(".py"):
+            continue
+        module = file.path[:-3].replace("/", ".")
+        tree = ast.parse(file.content)
+        names = {}
+        modules[module] = tree, names
+        for node in tree.body:
+            if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Call):
+                continue
+            target = node.targets[0]
+            func = node.value.func
+            factory = (
+                func.attr
+                if isinstance(func, ast.Attribute)
+                else getattr(func, "id", None)
+            )
+            if isinstance(target, ast.Name) and factory in {"APIRouter", "FastAPI"}:
+                key = f"{module}.{target.id}"
+                names[target.id] = key
+                prefixes[key] = _router_prefix(node.value)
+        for child, parent, prefix in _router_mounts(tree, module):
+            parents.setdefault(child, []).append((parent, prefix))
+
+    resolved: dict[str, set[str]] = {}
+
+    def resolve(key: str, path: frozenset[str]) -> set[str]:
+        """Collect every mounted prefix for this router, rejecting cycles."""
+        if key in path:
+            raise ValueError("Cyclic router mounts")
+        if key not in resolved:
+            mounts = set()
+            for parent, mount in parents.get(key, ()):
+                mounts.update(base + mount for base in resolve(parent, path | {key}))
+                if len(mounts) > 64:
+                    raise ValueError("Ambiguous router mounts")
+            resolved[key] = {base + prefixes.get(key, "") for base in mounts or {""}}
+        return resolved[key]
+
+    routes = set()
+    for tree, names in modules.values():
+        paths = {name: resolve(key, frozenset()) for name, key in names.items()}
+        routes.update(_declared_routes(tree, paths))
+    return routes
+
+
+def _declared_routes(tree: ast.Module, prefixes: dict[str, set[str]]) -> set[str]:
+    """Index literal FastAPI decorators without importing generated code."""
+    routes = set()
+    for node in tree.body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for decorator in node.decorator_list:
+            if not isinstance(decorator, ast.Call) or not decorator.args:
+                continue
+            method = decorator.func
+            if (
+                not isinstance(method, ast.Attribute)
+                or method.attr not in _HTTP_METHODS
+            ):
+                continue
+            if not isinstance(method.value, ast.Name):
+                continue
+            for prefix in prefixes.get(method.value.id, {""}):
+                path = prefix + _operation_path(decorator.args[0])
+                if path.startswith("/api/"):
+                    routes.add(
+                        method.attr.upper()
+                        + " "
+                        + _PATH_PARAMETER.sub("{parameter}", path)
+                    )
+    return routes
+
+
+def _positive_control_calls(tree: ast.Module) -> Iterator[str]:
+    """Read direct locator actions and simple single-assignment aliases only."""
+    aliases: dict[str, ast.expr] = {}
+    writes: dict[str, int] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            writes[node.id] = writes.get(node.id, 0) + 1
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if isinstance(target, ast.Name):
+                aliases[target.id] = node.value
+
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+            continue
+        if call.func.attr not in {
+            "click",
+            "fill",
+            "select_option",
+            "check",
+            "focus",
+            "press",
+        }:
+            continue
+        target = call.func.value
+        if isinstance(target, ast.Name) and writes.get(target.id) == 1:
+            target = aliases.get(target.id, target)
+        if isinstance(target, ast.Attribute) and target.attr in {"first", "last"}:
+            target = target.value
+        match target:
+            case ast.Call(
+                func=ast.Attribute(attr="locator"),
+                args=[ast.Constant(value=str(selector))],
+            ) if _CONTROL.fullmatch(selector):
+                yield selector
+
+
+def _missing_controls(
+    project: BuildProject, suite: VerificationSuite, added: set[str]
+) -> set[str]:
+    """Use positive actions on contracted controls as coding hints only."""
+    controls = {m[0].replace('"', "'") for m in _CONTROL.finditer(suite.contract)}
+    if not controls:
+        return set()
+    sources = [
+        f.content
+        for f in project.files
+        if f.path.startswith("frontend/src/") and f.path.endswith((".tsx", ".jsx"))
+    ]
+    if not sources:
+        return set()
+    needed = {}
+    for path, body in verification_case_citations(suite, added).values():
+        if not path.endswith(".py"):
+            continue
+        for selector in _positive_control_calls(ast.parse(dedent(body))):
+            if selector.replace('"', "'") in controls:
+                needed[selector] = (
+                    selector[1:]
+                    if selector.startswith("#")
+                    else selector.split("=")[1][1:-2]
+                )
+    return {
+        s for s, value in needed.items() if not any(value in src for src in sources)
+    }
+
+
+def _missing_backend_tests(
+    project: BuildProject, suite: VerificationSuite, added: set[str]
+) -> set[str]:
+    """Spot required, named Python developer checks absent from inherited code."""
+    required = {
+        name
+        for reports in developer_test_names(suite, added).values()
+        for name in reports.get("backend.xml", ())
+        if re.fullmatch(r"test_\w+", name)
+    }
+    return {
+        f"backend.xml: {name}"
+        for name in required
+        if not any(name in f.content for f in project.files if f.path.endswith(".py"))
+    }
+
+
+def missing_route_declarations(
+    project: BuildProject, suite: VerificationSuite, active: set[str]
+) -> list[str]:
+    """Identify likely missing methods on the active contract without importing code."""
+    if not active:
+        return []
+    try:
+        expected = coding_api_operations(suite, active)
+        declared = _router_paths(project.files) if expected else set()
+    except (SyntaxError, ValueError, RecursionError):
+        return []
+    return sorted(expected.keys() - declared) if declared else []
+
+
+def missing_task_operations(
+    previous: BuildBundle, suite: VerificationSuite, added: set[str]
+) -> list[str]:
+    """A scheduling hint only. Every patch still needs full independent checks."""
+    if not added or not previous.runtime or previous.runtime.id != "react-fastapi":
+        return []
+    try:
+        needed = coding_api_operations(suite, added)
+        missing = _missing_controls(previous.project, suite, added)
+        missing.update(_missing_backend_tests(previous.project, suite, added))
+        if needed and (declared := _router_paths(previous.project.files)):
+            missing.update(needed.keys() - declared)
+    except SyntaxError, ValueError, RecursionError:
+        return []
+    return sorted(missing)
+
+
+def regression_case_index(
+    plan: PlanningBundle, scope: TaskBuildExecution, suite: VerificationSuite
+) -> dict[str, dict]:
+    """Page public case metadata only for unrelated completed work."""
+    if scope.mode != "implementation" or not scope.completed_task_ids:
+        return {}
+    tasks = {task.task_id: task for task in plan.plan.tasks}
+    current = tasks.get(scope.task_id)
+    active = set(scope.active_test_ids)
+    assigned = [key for task in plan.plan.tasks for key in task.test_ids]
+    links = {item.test_id: item for item in plan.test_dependencies}
+    cases = [case for case in suite.cases if case.test_id in active]
+    # A partial suite, a legacy plan or ambiguous ownership needs the original
+    # contract. None of these projections determines which cases execute.
+    if (
+        not current
+        or not current.test_ids
+        or len(tasks) != len(plan.plan.tasks)
+        or tasks.keys() != {*scope.completed_task_ids, scope.task_id}
+        or not set(current.depends_on) <= tasks.keys()
+        or set(current.requirement_ids) != set(scope.requirement_ids)
+        or set(assigned) != active
+        or len(assigned) != len(active)
+        or links.keys() != active
+        or len(links) != len(plan.test_dependencies)
+        or len(cases) != len(active)
+        or {case.test_id for case in cases} != active
+        or any(
+            link.status != "mapped"
+            or not link.required_task_ids
+            or not set(link.required_task_ids) <= tasks.keys()
+            for link in links.values()
+        )
+    ):
+        return {}
+    related = {current.task_id, *current.depends_on}
+    for key in current.test_ids:
+        related.update(links[key].required_task_ids)
+    inline = {key for task_id in related for key in tasks[task_id].test_ids}
+    requirements = set(current.requirement_ids).union(
+        *(case.requirement_ids for case in cases if case.test_id in current.test_ids)
+    )
+    return {
+        case.test_id: case.model_dump()
+        for case in cases
+        if case.test_id not in inline and requirements.isdisjoint(case.requirement_ids)
+    }
+
+
+def coding_contract(
+    suite: VerificationSuite,
+    active: set[str] | None,
+    *,
+    indexed: dict[str, dict] | None = None,
+) -> str:
     """Expose required interfaces without sharing the frozen acceptance source."""
     context = coding_verification(suite, active).model_dump(exclude={"files"})
+    if indexed:
+        # Only the identity rows move. Every API and developer-test obligation
+        # below remains inline, including those from preceding tasks.
+        context["cases"] = [
+            row for row in context["cases"] if row["test_id"] not in indexed
+        ]
+    # Each active case has the same three keys. Share the column names once
+    # while preserving test names, IDs and every requirement link in order.
+    context["cases"] = pack_rows(context["cases"])
+    selected = {case.test_id for case in suite.cases} if active is None else active
+    if names := developer_test_names(suite, selected):
+        context["required_developer_tests"] = names
     if operations := coding_api_operations(suite, active):
         context["active_case_api_operations"] = operations
     return json.dumps(context, ensure_ascii=False, separators=(",", ":"))

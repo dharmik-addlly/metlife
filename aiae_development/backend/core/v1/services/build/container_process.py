@@ -5,14 +5,52 @@ No generated command ever executes in the backend's host process environment.
 """
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
+from contextvars import ContextVar
+from functools import wraps
 from typing import BinaryIO
 
+check_slots: ContextVar[asyncio.Semaphore | None] = ContextVar(
+    "check_slots", default=None
+)
+image_inspections: ContextVar[dict[str, asyncio.Task[str | None]] | None] = ContextVar(
+    "image_inspections", default=None
+)
 
-async def remove_container(name: str) -> None:
+
+def bounded_check[**P, T](
+    check: Callable[P, Awaitable[T]],
+) -> Callable[P, Awaitable[T]]:
+    """Share sandbox capacity across all workflow lanes in one worker."""
+
+    @wraps(check)
+    async def run(*args: P.args, **kwargs: P.kwargs) -> T:
+        """Hold one permit through cleanup, including exceptional exits."""
+        slots = check_slots.get()
+        if slots is None:
+            return await check(*args, **kwargs)
+        async with slots:
+            return await check(*args, **kwargs)
+
+    return run
+
+
+async def _disk_io[T](fn: Callable[..., T], *args: object) -> T:
+    """Drain writes on cancellation before the task directory can be removed."""
+    task = asyncio.create_task(asyncio.to_thread(fn, *args))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await task
+        raise
+
+
+async def remove_container(name: str, *, context: str | None = None) -> None:
     """Remove a whole disposable container after success, failure or cancellation."""
     process = await asyncio.create_subprocess_exec(
         "docker",
+        *(["--context", context] if context else []),
         "rm",
         "-f",
         name,
@@ -59,8 +97,21 @@ async def run_container(
     except TimeoutError:
         timed_out = True
     finally:
-        if cleanup:
-            await asyncio.shield(remove_container(name))
+        scoped = command[:2] == ["docker", "--context"]
+        args = command[3:] if scoped else command[1:]
+        # Attached Docker runs using --rm clean themselves on normal completion.
+        removed = (
+            command[0] == "docker"
+            and process.returncode == 0
+            and not timed_out
+            and not overflow
+            and (args[:2] == ["run", "--rm"] or args[:3] == ["run", "-i", "--rm"])
+        )
+        if cleanup and not removed:
+            if scoped:
+                await asyncio.shield(remove_container(name, context=command[2]))
+            else:
+                await asyncio.shield(remove_container(name))
         if process.returncode is None:
             with suppress(ProcessLookupError):
                 process.kill()

@@ -31,7 +31,8 @@ from core.v1.services.build.schemas import (
     VerificationSuite,
 )
 from core.v1.services.build.validation import files_hash
-from utils.v1.atomic_files import write_text_atomic
+from model.api.v1.code_change import CodeReviewAssessment
+from utils.v1.atomic_files import write_bytes_atomic, write_text_atomic
 
 
 def _resume_keys(root: Path) -> set[str]:
@@ -138,9 +139,12 @@ def expire_persisted_workspaces(
     return removed
 
 
-def save_snapshot(path: Path, value: BaseModel) -> None:
-    """Publish one complete JSON snapshot and remove temporary files on failure."""
-    write_text_atomic(path, value.model_dump_json())
+def save_snapshot(path: Path, value: BaseModel, *, mirror: Path | None = None) -> None:
+    """Serialize once and atomically publish each copy in recovery order."""
+    payload = value.model_dump_json().encode("utf-8")
+    write_bytes_atomic(path, payload)
+    if mirror is not None:
+        write_bytes_atomic(mirror, payload)
 
 
 class NativeReceiptOrigin(BaseModel):
@@ -257,12 +261,56 @@ def extends_reviewed_qa(
     )
 
 
+def _pending_review_advisories(
+    reviews: list[BuildReview],
+) -> tuple[list[BuildReview], str]:
+    """Retain negative obligations while discarding all superseded review proofs."""
+    pending = []
+    for review in reviews:
+        if review.assessment.verdict == "ready":
+            pending.clear()
+            continue
+        findings = [
+            finding.model_copy(deep=True)
+            for finding in review.assessment.findings
+            if finding.severity in {"medium", "high"}
+        ]
+        if findings:
+            pending.append(
+                BuildReview(
+                    attempt=-1,
+                    project_sha256=review.project_sha256,
+                    assessment=CodeReviewAssessment(
+                        verdict="needs_attention",
+                        summary="Unresolved source findings require revalidation.",
+                        findings=findings,
+                    ),
+                )
+            )
+    feedback = (
+        "\nUnapproved prior source findings. Verify these against current inputs "
+        "before repairing the source:\n"
+        + json.dumps(
+            [
+                finding.model_dump()
+                for review in pending
+                for finding in review.assessment.findings
+            ],
+            ensure_ascii=False,
+        )
+        if pending
+        else ""
+    )
+    return pending, feedback
+
+
 def recover_checkpoint(
     current: Path,
     previous_executor: Path | None,
     source_reference: Path | None = None,
     *,
     reviewed_qa: tuple[VerificationSuite, list[VerificationRevision]] | None = None,
+    current_qa_policy: Callable[[VerificationSuite], str] | None = None,
     pending_review_matches: Callable[[BuildCheckpoint], bool] | None = None,
     source_command_id: UUID | None = None,
 ) -> BuildCheckpoint | None:
@@ -285,9 +333,17 @@ def recover_checkpoint(
         except FileNotFoundError:
             pass
         else:
+            state.reviews, advisory_feedback = _pending_review_advisories(state.reviews)
+            state.checks = []
+            state.requires_fresh_check = True
+            state.native_receipt_origin = None
+            state.pending_review_sha256 = None
             state.phase = "coding"
-            state.feedback += render_prompt(
-                "build/checkpoint_messages", "rerun_checks_after_instruction_change"
+            state.feedback += (
+                render_prompt(
+                    "build/checkpoint_messages", "rerun_checks_after_instruction_change"
+                )
+                + advisory_feedback
             )
             return state
 
@@ -351,21 +407,38 @@ def recover_checkpoint(
         and state.reviews[-1].assessment.verdict == "needs_attention"
         else None
     )
+    # A corrected fixture may already have passed review before the interruption.
+    # Reuse only the exact reviewed suite and evidence, never its runtime verdict.
+    keep_policy = (
+        retain_qa
+        and state.verification is not None
+        and state.verification_policy_sha256
+        and current_qa_policy is not None
+        and current_qa_policy(state.verification) == state.verification_policy_sha256
+    )
+    advisories, advisory_feedback = _pending_review_advisories(state.reviews)
     return BuildCheckpoint(
         workspace_key=uuid4().hex,
         agent_run_id=source_command_id,
         project=state.project,
+        reviews=advisories,
         phase="checks" if source_command_id is not None else "coding",
         requires_fresh_check=source_command_id is not None,
         native_receipt_origin=native_origin,
         verification=state.verification if retain_qa else None,
+        verification_policy_sha256=state.verification_policy_sha256
+        if keep_policy
+        else None,
         verification_revisions=state.verification_revisions if retain_qa else [],
         model_requests=state.model_requests,
         elapsed_ms=state.elapsed_ms,
         stage_timings_ms=state.stage_timings_ms,
-        feedback=""
-        if source_command_id is not None
-        else render_prompt(
-            "build/checkpoint_messages", "rerun_checks_after_instruction_change"
-        ),
+        feedback=(
+            ""
+            if source_command_id is not None
+            else render_prompt(
+                "build/checkpoint_messages", "rerun_checks_after_instruction_change"
+            )
+        )
+        + advisory_feedback,
     )

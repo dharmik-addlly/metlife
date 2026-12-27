@@ -4,10 +4,11 @@ The change creates a new baseline while retaining the previous version for revie
 """
 
 import re
+from dataclasses import dataclass
 from uuid import UUID
 
-from pydantic import BaseModel
-from sqlalchemy import select
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
@@ -22,22 +23,34 @@ from core.v1.services.agents.runtime.progress import ProgressReporter, report_pr
 from core.v1.services.agents.runtime.schemas import (
     RequirementOutput,
     RequirementsBaselineOutput,
+    StructuredOutput,
 )
 from core.v1.services.conversation.conversation_service import ConversationService
 from core.v1.services.conversation.scope_service import ConversationScopeService
-from core.v1.services.lifecycle.decision_records import add_feedback, latest_artifact
+from core.v1.services.lifecycle.decision_records import (
+    add_feedback,
+    latest_artifact,
+    require_current,
+)
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable, WorkItemDraft
-from core.v1.services.lifecycle.evidence_queries import approved_input
+from core.v1.services.lifecycle.evidence_queries import (
+    approved_input,
+    require_current_draft,
+)
 from core.v1.services.lifecycle.evidence_service import (
     ApprovedEvidence,
     ArtifactEvidenceService,
 )
-from core.v1.services.lifecycle.execution_service import ExecutionService
+from core.v1.services.lifecycle.execution_service import (
+    ExecutionHandle,
+    ExecutionService,
+)
 from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactService,
 )
 from core.v1.services.lifecycle.generation_failures import fail_provider, fail_staging
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.requirements.answer_batch import revise_answers, submitted_answers
 from core.v1.services.requirements.baseline_contract import (
     context_has_no_open_items,
     require_no_new_owner_decisions,
@@ -48,7 +61,11 @@ from core.v1.services.requirements.generation_service import (
 )
 from core.v1.services.requirements.generation_specs import REQUIREMENTS_SPEC
 from core.v1.services.requirements.rendering import RequirementsRenderer
+from core.v1.services.requirements.revision_questions import (
+    linked_answer,
+)
 from core.v1.services.requirements.story_generation import generate_chunk
+from core.v1.services.requirements.story_revision import _story
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.agent_run import AgentRunSubmissionResponse
@@ -66,10 +83,11 @@ from model.database.v1 import (
     AuditEvent,
     Conversation,
     Execution,
+    Message,
     WorkItem,
 )
 from utils.v1.constant import REQUIREMENT_CHANGE_VIEW_PREFIX
-from utils.v1.enum import ApprovalStatus, LifecycleStage
+from utils.v1.enum import ApprovalStatus, LifecycleStage, MessageKind, MessageSenderType
 from utils.v1.errors import (
     ConflictError,
     NotFoundError,
@@ -88,7 +106,28 @@ REQUIREMENT_DRAFT_STAGES = {
     LifecycleStage.BUILD,
     LifecycleStage.TEST,
 }
-_PROMPT_VERSION = "requirement-change-proposal-v2"
+_PROMPT_VERSION = "requirement-change-proposal-v3"
+
+
+class ExistingOutcome(StructuredOutput):
+    """Cite an outcome already specified in the current baseline."""
+
+    requirement_id: str = Field(pattern=r"^REQ-[0-9]{3,}$")
+    evidence: str = Field(min_length=1)
+
+
+class RequirementAddition(StructuredOutput):
+    """Either a distinct new story or evidence that the baseline covers the request."""
+
+    requirement: RequirementOutput | None
+    covered_by: list[ExistingOutcome]
+
+
+@dataclass(frozen=True)
+class CoveredAddition:
+    """Carry a verified no-op back to the change worker without a placeholder story."""
+
+    result: AIResult[RequirementAddition]
 
 
 def _requested_item(comment: str) -> tuple[str | None, str]:
@@ -106,6 +145,46 @@ def _story_pattern(requirement_id: str) -> str:
     return rf"(?m)^## {re.escape(requirement_id)} · [^\n]+\n[\s\S]*?(?=^## |\Z)"
 
 
+def _check_addition(output: RequirementAddition, baseline: str) -> None:
+    """Accept only complete, exact evidence from the named story's specified rules."""
+    seen = set()
+    if output.requirement is None and output.covered_by:
+        for proof in output.covered_by:
+            sections = re.findall(_story_pattern(proof.requirement_id), baseline)
+            if len(sections) != 1 or proof.requirement_id in seen:
+                break
+            block = (
+                sections[0].removeprefix("## ").partition("\n- **Proposed change:**")[0]
+            )
+            try:
+                story = _story(block, proof.requirement_id)
+            except ValueError, KeyError, IndexError:
+                break
+            outcomes = {
+                d.detail
+                for d in story.implementation_details
+                if d.status == "specified"
+            }
+            outcomes.update(
+                s.then
+                for s in story.acceptance_scenarios
+                if s.coverage_status == "specified"
+            )
+            if proof.evidence not in outcomes:
+                break
+            seen.add(proof.requirement_id)
+        else:
+            return
+    elif output.requirement is not None and not output.covered_by:
+        return
+    error = ProviderUnavailableError("provider_invalid_response")
+    error.detail = (
+        "Return either one new requirement or distinct existing IDs with an exact "
+        "specified implementation detail or Then outcome for each."
+    )
+    raise error
+
+
 async def generate_requirement_replacement(
     provider: AIProvider,
     evidence: ApprovedEvidence,
@@ -114,7 +193,8 @@ async def generate_requirement_replacement(
     requested_change: str,
     *,
     addition_id: UUID | None = None,
-) -> tuple[str, WorkItemDraft, AIResult]:
+    answer_revision: bool = False,
+) -> tuple[str, WorkItemDraft, AIResult] | CoveredAddition:
     """Render one new or revised story and verify the assigned identifier."""
     instruction = (
         render_prompt(
@@ -131,6 +211,13 @@ async def generate_requirement_replacement(
 
     def validate(item: BaseModel) -> None:
         """Verify story format, requirement identity and acceptance scenario IDs."""
+        if addition_id:
+            assert evidence.prior and isinstance(evidence.prior.source.content, str)
+            addition = RequirementAddition.model_validate(item)
+            _check_addition(addition, evidence.prior.source.content)
+            if addition.requirement is None:
+                return
+            item = addition.requirement
         if (
             not isinstance(item, RequirementOutput)
             or item.requirement_id != requirement_id
@@ -173,20 +260,25 @@ async def generate_requirement_replacement(
         provider,
         AIRequest(
             system_instruction=instruction,
-            messages=(AIMessage(role="user", text=brief),),
+            messages=(
+                *(evidence.decision_messages if answer_revision else ()),
+                AIMessage(role="user", text=brief),
+            ),
             sources=(
                 (evidence.source, evidence.prior.source)
                 if addition_id and evidence.prior
                 else (evidence.source,)
             ),
-            response_schema=RequirementOutput,
+            response_schema=RequirementAddition if addition_id else RequirementOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=_PROMPT_VERSION,
             thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
         ),
         validate=validate,
     )
-    item = result.output
+    item = result.output.requirement if addition_id else result.output
+    if item is None:
+        return CoveredAddition(result)
     original_source = re.search(
         r"(?m)^- \*\*Evidence:\*\* \[Conversation change request \| ([0-9a-f-]+)\]$",
         story,
@@ -205,7 +297,7 @@ async def generate_requirement_replacement(
     replacement = re.search(_story_pattern(requirement_id), updated.markdown)
     assert replacement is not None
     revised_story = replacement.group().rstrip()
-    if not addition_id:
+    if not addition_id and not answer_revision:
         note = " ".join(requested_change.split())
         revised_story += f"\n\n- **Proposed change:** {note}"
     return (
@@ -308,6 +400,7 @@ async def queue_requirement_change(
     if conversation is None:
         if scope.system.current_stage not in REQUIREMENT_DRAFT_STAGES:
             raise ConflictError("This project stage cannot reopen Requirements.")
+        previous_stage = scope.system.current_stage
         scope.system.current_stage = LifecycleStage.REQUIREMENTS
         await session.flush()
         thread = await ConversationService.create(
@@ -334,6 +427,10 @@ async def queue_requirement_change(
                 event_type="requirements.follow_up_draft_started",
                 subject_type="artifact",
                 subject_id=artifact_id,
+                details={
+                    "conversation_id": str(thread.id),
+                    "previous_stage": previous_stage,
+                },
                 correlation_id=correlation_id,
             )
         )
@@ -357,6 +454,81 @@ async def queue_requirement_change(
     return result
 
 
+async def _save_covered_addition(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    conversation_id: UUID,
+    evidence: ApprovedEvidence,
+    handle: ExecutionHandle,
+    result: AIResult[RequirementAddition],
+) -> str:
+    """Record the answer without changing any artifact, approval or downstream work."""
+    assert evidence.prior
+    system, thread = await SystemVersionLockService.lock_artifact_scope(
+        session,
+        workspace_id=principal.workspace_id,
+        system_id=handle.system_id,
+        version_id=evidence.system_version_id,
+        conversation_id=conversation_id,
+    )
+    require_current(system, thread)
+    await require_current_draft(
+        session,
+        system.id,
+        evidence.system_version_id,
+        REQUIREMENTS_SPEC.kind,
+        evidence.prior.artifact_id,
+    )
+    current = await ArtifactEvidenceService.current_fingerprint(
+        session,
+        system.id,
+        evidence.system_version_id,
+        conversation_id,
+        evidence.source.category,
+    )
+    if current != evidence.fingerprint:
+        raise ConflictError("Requirements inputs changed during the comparison.")
+
+    # Only restore the stage saved for this thread and this exact starting artifact.
+    previous = await session.scalar(
+        select(AuditEvent.details["previous_stage"].as_string()).where(
+            AuditEvent.system_id == system.id,
+            AuditEvent.event_type == "requirements.follow_up_draft_started",
+            AuditEvent.subject_id == evidence.prior.artifact_id,
+            AuditEvent.details["conversation_id"].as_string() == str(conversation_id),
+        )
+    )
+    if previous and previous != LifecycleStage.REQUIREMENTS:
+        approved, _ = await approved_input(
+            session, system.id, evidence.system_version_id, REQUIREMENTS_SPEC.kind
+        )
+        if approved.id != evidence.prior.artifact_id:
+            raise ConflictError("Requirements approval changed during the comparison.")
+        system.current_stage = LifecycleStage(previous)
+    ids = ", ".join(p.requirement_id for p in result.output.covered_by)
+    body = f"Already covered by {ids}. No new requirement was added."
+    sequence = await session.scalar(
+        select(func.max(Message.sequence_no)).where(
+            Message.conversation_id == conversation_id
+        )
+    )
+    message = Message(
+        conversation_id=conversation_id,
+        generated_by_execution_id=handle.id,
+        sender_type=MessageSenderType.AGENT,
+        sequence_no=(sequence or 0) + 1,
+        body=body,
+        message_kind=MessageKind.AGENT_RESPONSE,
+    )
+    session.add(message)
+    await session.flush()
+    await ExecutionService.complete(
+        session, handle, result, checkpoint_id=message.id, result_summary=body
+    )
+    await ExecutionService.commit_result(session, handle, message.id)
+    return body
+
+
 async def generate_requirement_change(
     session: AsyncSession,
     principal: CurrentPrincipal,
@@ -368,7 +540,7 @@ async def generate_requirement_change(
     correlation_id: UUID,
     *,
     progress: ProgressReporter | None = None,
-) -> RequirementsArtifactResponse:
+) -> RequirementsArtifactResponse | None:
     """Add or replace one story while preserving the rest of the baseline."""
     scope = await ConversationScopeService.load_visible(
         session,
@@ -490,43 +662,82 @@ async def generate_requirement_change(
         else f"Updating {requirement_id}.",
     )
     try:
-        section, proposed, result = await generate_requirement_replacement(
-            provider,
-            evidence,
-            requirement_id,
-            story.group() if story else "",
-            requested_change,
-            addition_id=follow_up.id if addition else None,
-        )
-        if addition:
-            after_stories = re.search(r"(?m)^## (?!REQ-[0-9]{3,} · )", existing)
-            insert_at = after_stories.start() if after_stories else len(existing)
-            separator = "" if existing[:insert_at].endswith("\n\n") else "\n\n"
-            rendered = RenderedDeliverable(
-                markdown=existing[:insert_at]
-                + separator
-                + section
-                + existing[insert_at:],
-                message_body=f"Added {requirement_id} · {proposed.title}.",
-                work_items=(*drafts, proposed),
+        saved = None
+        if not addition and "## Open questions\n\n- " in existing:
+            saved = await linked_answer(session, artifact, follow_up)
+        if saved:
+            answers = submitted_answers(
+                saved, artifact.artifact_revision, artifact.id, existing
+            )
+
+            async def write(
+                key: str, original: str, change: str
+            ) -> tuple[str, WorkItemDraft, AIResult]:
+                """Revise one story using the saved answers assigned to it."""
+                return await generate_requirement_replacement(
+                    provider, evidence, key, original, change, answer_revision=True
+                )
+
+            rendered, result = await revise_answers(
+                provider, evidence, existing, drafts, answers, write
             )
         else:
-            original = next(
-                (row for row in drafts if row.item_key == requirement_id), None
+            generated = await generate_requirement_replacement(
+                provider,
+                evidence,
+                requirement_id,
+                story.group() if story else "",
+                requested_change,
+                addition_id=follow_up.id if addition else None,
             )
-            if original is None or proposed == original:
-                raise ConflictError(
-                    "AIAE did not produce a change to the requested requirement."
+            if isinstance(generated, CoveredAddition):
+                body = await _save_covered_addition(
+                    session,
+                    principal,
+                    conversation_id,
+                    evidence,
+                    handle,
+                    generated.result,
                 )
-            assert story is not None
-            rendered = RenderedDeliverable(
-                markdown=existing[: story.start()] + section + existing[story.end() :],
-                message_body=f"Updated {requirement_id}.",
-                work_items=tuple(
-                    proposed if row.item_key == requirement_id else row
-                    for row in drafts
-                ),
-            )
+                report_progress(
+                    progress,
+                    stage="requirements",
+                    step="already_covered",
+                    message=body,
+                    status="completed",
+                )
+                return None
+            section, proposed, result = generated
+            if addition:
+                after_stories = re.search(r"(?m)^## (?!REQ-[0-9]{3,} · )", existing)
+                insert_at = after_stories.start() if after_stories else len(existing)
+                separator = "" if existing[:insert_at].endswith("\n\n") else "\n\n"
+                rendered = RenderedDeliverable(
+                    markdown=existing[:insert_at]
+                    + separator
+                    + section
+                    + existing[insert_at:],
+                    message_body=f"Added {requirement_id} · {proposed.title}.",
+                    work_items=(*drafts, proposed),
+                )
+            else:
+                original = next(
+                    (row for row in drafts if row.item_key == requirement_id), None
+                )
+                if original is None or proposed == original:
+                    raise ConflictError(
+                        "AIAE did not produce a change to the requested requirement."
+                    )
+                assert story is not None
+                markdown = existing[: story.start()] + section + existing[story.end() :]
+                rendered = RenderedDeliverable(
+                    markdown=markdown,
+                    message_body=f"Updated {requirement_id}.",
+                    work_items=tuple(
+                        proposed if row.item_key == requirement_id else row
+                        for row in drafts
+                    ),
+                )
     except BaseException as exc:
         await fail_provider(session, handle, exc)
     try:

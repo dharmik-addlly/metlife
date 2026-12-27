@@ -10,6 +10,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import partial
 from hashlib import sha256
 from time import perf_counter
 from typing import Literal
@@ -25,6 +26,7 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
+from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -32,9 +34,15 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     AISource,
 )
+from core.v1.services.agents.runtime.memory import CATEGORIES, summarize, terms
 from core.v1.services.agents.runtime.progress import ProgressReporter
-from core.v1.services.agents.runtime.schemas import GroundedChatOutput
+from core.v1.services.agents.runtime.schemas import (
+    GroundedChatOutput,
+    SavedAnswerAssessment,
+    StageChangeOutput,
+)
 from core.v1.services.context.artifact_comparison import (
+    ARTIFACTS,
     compare_saved,
     comparison_request,
 )
@@ -43,6 +51,7 @@ from core.v1.services.context.chat_changes import (
     may_request_change,
     previous_proposal,
     queue_chat_change,
+    record_related_changes,
 )
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
@@ -51,8 +60,10 @@ from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
 )
+from core.v1.services.context.source_extractors import label_untrusted_text
 from core.v1.services.context.source_references import markdown_reference
 from core.v1.services.conversation.review_questions import (
+    REVIEW_TITLES,
     ReviewQuestion,
     has_recorded_answer,
     saved_questions,
@@ -60,15 +71,20 @@ from core.v1.services.conversation.review_questions import (
 from core.v1.services.conversation.review_reply import (
     DISCUSSION_SEPARATOR,
     RESPONSE_SEPARATOR,
+    REVIEW_BATCH,
+    REVIEW_HEADER,
+    allows_review_revision,
     confirmed_answer,
     discussion_body,
-    explicit_review_answer,
+    explicit_replies,
     is_attached_review_turn,
     review_revision_target,
 )
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.evidence_queries import (
+    deliverable_stage,
     latest_artifact_object,
+    latest_artifact_objects,
     required_roles,
 )
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
@@ -92,7 +108,14 @@ from model.api.v1.conversation import (
     RequirementChangeProposal,
     StageChangeProposal,
 )
-from model.database.v1 import Artifact, AuditEvent, Conversation, Message, WorkItem
+from model.database.v1 import (
+    Artifact,
+    ArtifactObject,
+    AuditEvent,
+    Conversation,
+    Message,
+    WorkItem,
+)
 from utils.v1.constant import (
     EVENT_CONVERSATION_MESSAGE_CREATED,
     MAX_MESSAGE_BODY_LENGTH,
@@ -108,6 +131,7 @@ from utils.v1.enum import (
 from utils.v1.errors import ConflictError, DomainError, ProviderUnavailableError
 from utils.v1.section_access import (
     is_project_conversation,
+    is_project_wide_conversation,
     project_conversation_section,
 )
 
@@ -148,11 +172,12 @@ class _ChatGrounding:
     clarification_record: _GroundingRecord | None = None
     project_record: _GroundingRecord | None = None
     deliverables: tuple[tuple[str, UUID], ...] = ()
+    recall: tuple[_GroundingRecord, ...] = ()
 
     @property
     def records(self) -> tuple[_GroundingRecord, ...]:
         """Return all grounding records in conversation order."""
-        combined = [*self.history, *self.formal_answers]
+        combined = [*self.recall, *self.history, *self.formal_answers]
         if self.clarification_record is not None:
             combined.append(self.clarification_record)
         if self.project_record is not None:
@@ -168,19 +193,42 @@ class _ChatGrounding:
 
     def provider_records(self, max_bytes: int) -> tuple[_GroundingRecord, ...]:
         """Keep the newest turn and formal evidence intact as history grows."""
-        records = tuple(r for r in self.records if r is not self.project_record)
-        excess = sum(len(r.body.encode()) for r in records) - max_bytes
-        if excess <= 0:
+        prior = {r.id for r in self.recall}
+        records = tuple(
+            r
+            for r in self.records
+            if r is not self.project_record and r.id not in prior
+        )
+        remaining = max_bytes - sum(len(r.body.encode()) for r in records)
+        fits = remaining >= 0
+        if (fits and not prior) or not self.history:
             return records
-
+        # Reserve a small part of the budget for older user decisions. Formal
+        # evidence and the current question always win over a summary.
+        reserve = min(max_bytes // 5, 16384, 4096 + 384 * len(prior))
         omitted = set()
         for turn in self.history[:-1]:
-            # Keep a reply with its question when dropping older turns.
-            if excess <= 0 and turn.sender_type != MessageSenderType.AGENT:
+            if remaining >= reserve and turn.sender_type != MessageSenderType.AGENT:
                 break
             omitted.add(turn.id)
-            excess -= len(turn.body.encode())
-        return tuple(r for r in records if r.id not in omitted)
+            remaining += len(turn.body.encode())
+        kept = tuple(r for r in records if r.id not in omitted)
+        candidates = [
+            r
+            for r in (*self.recall, *self.history)
+            if (r.id in prior or r.id in omitted)
+            and r.sender_type == MessageSenderType.USER
+        ]
+        summary = summarize(
+            ((r.sequence_no, r.body) for r in candidates),
+            self.history[-1].body,
+            min(remaining, reserve),
+        )
+        if not summary:
+            # A keyword match may be an unrelated question. Preserve all
+            # recent messages when no useful excerpt would replace them.
+            return records if fits else kept
+        return (replace(candidates[0], body=summary), *kept)
 
     @property
     def has_formal_records(self) -> bool:
@@ -225,10 +273,17 @@ class ContextChatService:
             scope.system.working_version_id,
             conversation,
         )
+        project_wide = is_project_wide_conversation(conversation.view_key)
+        discussion_stage = (
+            deliverable_stage(review_section_kind)
+            if review_section_kind and project_wide
+            else conversation.stage_key
+        )
         grounding = await ContextChatService._load_grounding(
             session,
             conversation,
             scope.system.current_stage,
+            discussion_stage,
         )
         human_turn = ContextChatService._latest_unanswered_human_comment(
             grounding.latest_message
@@ -239,16 +294,54 @@ class ContextChatService:
             )
         review_turn = is_attached_review_turn(human_turn.body)
         review_body = discussion_body(human_turn.body) if review_turn else None
-        explicit = None
+        replies = []
+        review_evidence = None
+        bound_kind = None
         if review_intent:
-            explicit = explicit_review_answer(
-                review_body or "", suggestion=review_intent == "suggest"
+            replies = explicit_replies(
+                human_turn.body, suggestion=review_intent == "suggest"
             )
-            if not explicit or not is_project_conversation(conversation.view_key):
+            if not replies or not is_project_conversation(conversation.view_key):
                 raise ConflictError(
-                    "Select one review question and provide a complete response."
+                    "Provide a complete response for each selected review question."
                 )
-        explicit_save = explicit if review_intent == "answer" else None
+            if len(replies) > 1:
+                review_turn = True
+                review_body = human_turn.body
+                if not review_artifact_id and (
+                    REVIEW_HEADER.match(replies[0])["version_type"]
+                    != "working draft based on version"
+                ):
+                    raise ConflictError("Open the latest version of these questions.")
+            if review_artifact_id is not None:
+                bound_kind = (
+                    project_conversation_section(conversation.view_key)
+                    or review_section_kind
+                )
+                if (
+                    not bound_kind
+                    or dict(grounding.deliverables).get(bound_kind)
+                    != review_artifact_id
+                ):
+                    raise ConflictError(
+                        "Open the latest version of this review question."
+                    )
+                review_evidence = await _verified_review_evidence(
+                    session,
+                    storage,
+                    system_id,
+                    conversation.system_version_id,
+                    bound_kind,
+                    review_artifact_id,
+                    replies,
+                    review_intent,
+                )
+        explicit_save = review_intent == "answer"
+        assess_answer = bool(
+            explicit_save
+            and bound_kind
+            and all(allows_review_revision(discussion_body(item)) for item in replies)
+        )
         prior_user, prior_reply = "", ""
         if len(grounding.history) >= 3:
             origin, previous = grounding.history[-3:-1]
@@ -263,10 +356,25 @@ class ContextChatService:
                     context, sep, _ = discussion_body(prior_user).partition(
                         DISCUSSION_SEPARATOR
                     )
-                    if sep and not origin.review_answer_saved:
+                    header = REVIEW_HEADER.match(context)
+                    same_section = (
+                        not project_wide
+                        or not review_section_kind
+                        or (
+                            header is not None
+                            and header["artifact"]
+                            in {
+                                REVIEW_TITLES.get(review_section_kind),
+                                "Requirements"
+                                if review_section_kind == "requirement_baseline"
+                                else None,
+                            }
+                        )
+                    )
+                    if sep and same_section and not origin.review_answer_saved:
                         review_body = context + sep + human_turn.body
         compare = (
-            comparison_request(human_turn.body, conversation.stage_key)
+            comparison_request(human_turn.body, discussion_stage)
             if is_project_conversation(conversation.view_key) and not review_turn
             else None
         )
@@ -299,7 +407,9 @@ class ContextChatService:
             else "local-confirmation"
             if confirmation
             else "local-review-answer"
-            if explicit_save and not review_revision_target(review_body or "")
+            if explicit_save
+            and not assess_answer
+            and not review_revision_target(review_body or "")
             else None
         )
         started = perf_counter()
@@ -317,6 +427,11 @@ class ContextChatService:
             progress_stage="context_chat",
         )
         input_hash = InputFingerprint.build(source_context, grounding.records)
+        prompt_version = gemini_config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION
+        if assess_answer:
+            prompt_version += "-decision-v3"
+        elif review_evidence:
+            prompt_version += "-suggest-v2"
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
@@ -330,9 +445,7 @@ class ContextChatService:
             ),
             thread_id=str(conversation_id),
             model_name=local_model or gemini_config.GEMINI_MODEL,
-            prompt_version=f"{local_model}-v1"
-            if local_model
-            else gemini_config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION,
+            prompt_version=f"{local_model}-v1" if local_model else prompt_version,
             correlation_id=correlation_id,
         )
         try:
@@ -368,23 +481,30 @@ class ContextChatService:
                     progress_stage="context_chat",
                     session=session,
                 )
-                if grounding.deliverables:
-                    used_bytes = sum(
-                        len(source.content.encode("utf-8"))
-                        if isinstance(source.content, str)
-                        else len(source.content)
-                        for source in prepared_sources.sources
+                if review_evidence:
+                    prepared_sources = replace(
+                        prepared_sources,
+                        sources=tuple(
+                            review_evidence.focus(source)
+                            for source in prepared_sources.sources
+                        ),
                     )
+                if grounding.deliverables:
+                    query = review_body or human_turn.body
+                    limit = gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES
                     deliverables, questions = await _lifecycle_sources(
                         session,
                         storage,
                         system_id,
                         conversation.system_version_id,
                         grounding.deliverables,
-                        query=review_body or human_turn.body,
-                        budget=gemini_config.GEMINI_MAX_PREPARED_SOURCE_BYTES
-                        - used_bytes,
+                        query=query,
+                        budget=limit,
+                        uploads=prepared_sources.sources,
+                        section=project_conversation_section(conversation.view_key)
+                        or review_section_kind,
                         review_artifact_id=question_scope,
+                        review_evidence=review_evidence,
                     )
                     if questions and question_scope:
                         saved = await list_review_answers(
@@ -400,7 +520,9 @@ class ContextChatService:
                                 remaining -= size
                     prepared_sources = replace(
                         prepared_sources,
-                        sources=(*prepared_sources.sources, *deliverables),
+                        sources=_fit_chat_sources(
+                            prepared_sources.sources, deliverables, query, limit
+                        ),
                     )
                 provider_request = ContextChatService._provider_request(
                     prepared_sources, grounding
@@ -409,7 +531,9 @@ class ContextChatService:
                     directive = (
                         render_prompt(
                             "context/context_chat_service_messages",
-                            "save_review_answer",
+                            "assess_saved_answer"
+                            if assess_answer
+                            else "save_review_answer",
                         )
                         if explicit_save
                         else render_prompt(
@@ -417,8 +541,16 @@ class ContextChatService:
                             "suggest_review_answer",
                         )
                     )
+                    if len(replies) > 1:
+                        directive += "\n" + render_prompt(
+                            "context/context_chat_service_messages", "review_batch"
+                        )
                     provider_request = replace(
                         provider_request,
+                        prompt_version=prompt_version,
+                        response_schema=SavedAnswerAssessment
+                        if assess_answer
+                        else provider_request.response_schema,
                         system_instruction=provider_request.system_instruction
                         + "\n\n"
                         + directive,
@@ -435,7 +567,13 @@ class ContextChatService:
                         + render_prompt(
                             "context/context_chat_service_messages",
                             "open_review_questions",
-                            question_payload=json.dumps(choices, ensure_ascii=False),
+                        ),
+                        messages=(
+                            AIMessage(
+                                role="user",
+                                text=json.dumps(choices, ensure_ascii=False),
+                            ),
+                            *provider_request.messages,
                         ),
                     )
                 generate_stream = getattr(provider, "generate_stream", None)
@@ -448,13 +586,24 @@ class ContextChatService:
                 ):
                     result = await generate_stream(provider_request, stream_answer)
                 else:
-                    result = await provider.generate(provider_request)
-                output = ContextChatService._chat_output(result)
-                response_body = ContextChatService._response_body(
-                    output,
-                    prepared_sources,
-                    grounding,
-                )
+                    try:
+                        result = await provider.generate(provider_request)
+                    except ProviderUnavailableError:
+                        if not assess_answer:
+                            raise
+                        local_model = "local-review-answer"
+                if local_model == "local-review-answer":
+                    output = GroundedChatOutput(
+                        answer=_MISSING_EVIDENCE_MESSAGE, evidence_basis="none"
+                    )
+                    response_body = output.answer
+                else:
+                    output = ContextChatService._chat_output(result)
+                    response_body = ContextChatService._response_body(
+                        output,
+                        prepared_sources,
+                        grounding,
+                    )
                 if len(response_body) > MAX_MESSAGE_BODY_LENGTH:
                     raise ProviderUnavailableError("provider_invalid_response")
         except BaseException as exc:
@@ -507,6 +656,7 @@ class ContextChatService:
                 session,
                 locked_conversation,
                 locked_scope.system.current_stage,
+                discussion_stage,
             )
             current_hash = InputFingerprint.build_from_state(
                 conversation.system_version_id,
@@ -527,7 +677,11 @@ class ContextChatService:
                 )
 
             proposal = None
+            deliverables = dict(current_grounding.deliverables)
+            if bound_kind and deliverables.get(bound_kind) != review_artifact_id:
+                raise ConflictError("Open the latest version of this review question.")
             answer_saved = False
+            saved_notice = "Answers saved." if len(replies) > 1 else "Answer saved."
             grounded_answer = response_body not in (
                 _MISSING_EVIDENCE_MESSAGE,
                 _OFF_TOPIC_MESSAGE,
@@ -549,14 +703,18 @@ class ContextChatService:
                             "That review question already has a saved answer."
                         )
             if explicit_save:
-                current_human_turn.review_answer_body = explicit_save
-                answer_saved = True
-                response_body = (
-                    "Answer saved."
-                    if grounded_answer
-                    else "Answer saved. I couldn’t verify whether a requirement "
-                    "needs updating."
+                current_human_turn.review_answer_body = (
+                    replies[0]
+                    if len(replies) == 1
+                    else REVIEW_BATCH + json.dumps(replies, ensure_ascii=False)
                 )
+                answer_saved = True
+                response_body = saved_notice
+                if not grounded_answer:
+                    response_body += (
+                        " I couldn’t verify whether an artifact needs updating."
+                    )
+
             elif (
                 not review_intent
                 and review_body
@@ -578,13 +736,19 @@ class ContextChatService:
                     response_body = (
                         "Which answer should I record for the selected question?"
                     )
+            if assess_answer and grounded_answer:
+                output, response_body = _answer_effect(
+                    output, bound_kind, replies, saved_notice
+                )
             attached_revision = (
-                review_revision_target(review_body)
-                if answer_saved and review_body
+                review_revision_target(
+                    discussion_body(replies[0]) if replies else review_body
+                )
+                if answer_saved and review_body and (len(replies) <= 1 or assess_answer)
                 else None
             )
             sync_requested = bool(
-                attached_revision is not None
+                (attached_revision is not None or assess_answer)
                 and output.change_intent == "apply"
                 and output.requirement_change
                 and output.requirement_change.requirement_id != "NEW"
@@ -597,32 +761,59 @@ class ContextChatService:
                 proposal = await _requirement_proposal(
                     session, output, current_grounding
                 )
-                if sync_requested and (
-                    proposal is None or str(proposal.revision) != attached_revision
+                if (
+                    sync_requested
+                    and attached_revision is not None
+                    and (
+                        proposal is None or str(proposal.revision) != attached_revision
+                    )
                 ):
                     proposal = None
                     response_body = (
-                        "Answer saved. No revision started because the requirement "
+                        f"{saved_notice} No revision started because the requirement "
                         "could not be matched to that version. "
                         "To update it, open the latest Business requirements."
                     )
 
             change_run_id = None
-            deliverables = dict(current_grounding.deliverables)
-            stage_change = None
-            if (
-                grounded_answer
+            stage_change = _stage_proposal(
+                output,
+                deliverables,
+                grounded_answer,
+                review_turn,
+                assess_answer,
+                bound_kind,
+            )
+            context_change = (
+                discussion_stage == "context"
+                and is_project_conversation(locked_conversation.view_key)
                 and not review_turn
-                and output.stage_change
-                and (target := deliverables.get(output.stage_change.kind)) is not None
-            ):
-                stage_change = StageChangeProposal(
-                    artifact_id=target, **output.stage_change.model_dump()
+            )
+            if context_change and proposal is not None:
+                # Context changes must go through Context approval before requirements.
+                target = deliverables.get("context_package")
+                stage_change = (
+                    StageChangeProposal(
+                        artifact_id=target,
+                        kind="context_package",
+                        change=proposal.change,
+                    )
+                    if target is not None and stage_change is None
+                    else stage_change
                 )
+                proposal = None
+            if output.change_blocked:
+                proposal = None
+                stage_change = None
             should_apply = (
                 grounded_answer
-                and ((can_intend_change and not review_turn) or sync_requested)
+                and (
+                    (can_intend_change and not review_turn)
+                    or sync_requested
+                    or (assess_answer and stage_change is not None)
+                )
                 and output.change_intent == "apply"
+                and not context_change
             )
             retry_run = None
             if confirmation:
@@ -632,7 +823,7 @@ class ContextChatService:
                 if status_reply:
                     response_body = status_reply
                 elif previous:
-                    if previous.requirement_change:
+                    if previous.requirement_change and not context_change:
                         proposal = RequirementChangeProposal.model_validate(
                             previous.requirement_change
                         )
@@ -645,10 +836,14 @@ class ContextChatService:
                     response_body = "Which change should I make? Name the item to edit."
             elif not explicit_save and not should_apply and (proposal or stage_change):
                 proposed = proposal or stage_change
+                reply_text = (
+                    f"{output.answer}\n\nProposed Context revision: {proposed.change}"
+                    "\nConfirm to draft this version for review."
+                    if context_change and stage_change is not None
+                    else f"Proposed change: {proposed.change}"
+                )
                 response_body = ContextChatService._response_body(
-                    output.model_copy(
-                        update={"answer": f"Proposed change: {proposed.change}"}
-                    ),
+                    output.model_copy(update={"answer": reply_text}),
                     prepared_sources,
                     grounding,
                 )
@@ -671,21 +866,29 @@ class ContextChatService:
                             stage_change,
                             correlation_id,
                             retry_run=retry_run,
+                            record_approved_followup=assess_answer,
                         )
-                    response_body = (
-                        "I’ll add this requirement."
-                        if proposal is not None and proposal.requirement_id == "NEW"
-                        else f"I’ll update {proposal.requirement_id}."
-                        if proposal is not None
-                        else "I’ll prepare the revised Context package."
-                        if stage_change.kind == "context_package"
-                        else "I’ll prepare the revised version."
+                    response_body = _change_notice(
+                        proposal, stage_change, change_run_id
                     )
+                    if assess_answer:
+                        response_body += await record_related_changes(
+                            session,
+                            principal,
+                            system_id,
+                            conversation.system_version_id,
+                            current_human_turn,
+                            deliverables,
+                            prepared_sources.sources,
+                            proposal or stage_change,
+                            output,
+                            correlation_id,
+                        )
                 except DomainError as error:
                     response_body = f"I couldn’t start the change. {error.message}"
                     proposal = stage_change = None
                 if answer_saved:
-                    response_body = f"Answer saved. {response_body}"
+                    response_body = f"{saved_notice} {response_body}"
 
             message = Message(
                 id=uuid4(),
@@ -742,7 +945,7 @@ class ContextChatService:
             response = MessageResponse.model_validate(message).model_copy(
                 update={"artifact_ids": []}
             )
-            await session.commit()
+            await ExecutionService.commit_result(session, handle, message.id)
             return response
         except ConflictError:
             await ContextChatService._fail_execution(
@@ -768,6 +971,7 @@ class ContextChatService:
         session: AsyncSession,
         conversation: Conversation,
         current_stage: str,
+        discussion_stage: str,
     ) -> _ChatGrounding:
         """Load the conversation and the project status available to advisory chat."""
         conversation_id = conversation.id
@@ -792,7 +996,7 @@ class ContextChatService:
                 id=conversation.system_id,
                 sequence_no=0,
                 body=(
-                    f"Stage being discussed: {conversation.stage_key}\n"
+                    f"Stage being discussed: {discussion_stage}\n"
                     f"{_project_facts(summary)}"
                 ),
                 sender_type=MessageSenderType.SYSTEM,
@@ -822,6 +1026,31 @@ class ContextChatService:
             ).all()
         )
         history_messages.reverse()
+        recall = ()
+        if len(history_messages) == gemini_config.GEMINI_HISTORY_MESSAGE_LIMIT:
+            # Restrict historical recall to human comments in this exact thread.
+            # No superseded clarification answers or assistant claims are eligible.
+            patterns = [
+                pattern.replace(r"\b", r"\y") for pattern in CATEGORIES.values()
+            ]
+            topics = [re.escape(t) for t in terms(history_messages[-1].body)]
+            patterns.extend(topics)
+            ordering = [Message.sequence_no.desc()]
+            if topics:
+                ordering.insert(0, Message.body.bool_op("~*")("|".join(topics)).desc())
+            older = await session.scalars(
+                select(Message)
+                .where(
+                    Message.conversation_id == conversation_id,
+                    Message.sequence_no < history_messages[0].sequence_no,
+                    Message.message_kind == MessageKind.COMMENT,
+                    Message.sender_type == MessageSenderType.USER,
+                    Message.body.op("~*")("|".join(patterns)),
+                )
+                .order_by(*ordering)
+                .limit(32)
+            )
+            recall = tuple(ContextChatService._history_record(m) for m in older)
 
         ranked_answers = (
             select(
@@ -865,6 +1094,7 @@ class ContextChatService:
         )
         return _ChatGrounding(
             latest_message=latest_message,
+            recall=recall,
             project_record=project_record,
             clarification_record=clarification_record,
             deliverables=deliverables,
@@ -914,14 +1144,17 @@ class ContextChatService:
                 gemini_config.GEMINI_MAX_GROUNDING_BYTES
             )
         )
+        require_message_budget(messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
         instruction = load_agent_prompt(AgentPromptName.CONTEXT_CHAT)
         if grounding.project_record is not None:
-            instruction += render_prompt(
+            instruction += "\n\n" + render_prompt(
                 "context/context_chat_service_messages",
                 "answer_project_questions_at_any_lifecycle_stage",
-                project_record_body=grounding.project_record.body,
             )
-        require_message_budget(messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
+            messages = (
+                AIMessage(role="user", text=grounding.project_record.body),
+                *messages,
+            )
         return AIRequest(
             system_instruction=instruction,
             messages=messages,
@@ -1083,6 +1316,88 @@ class ContextChatService:
             raise ConflictError("Side chat requires an open conversation.")
 
 
+def _answer_effect(
+    output: GroundedChatOutput, kind: str, replies: list[str], notice: str
+) -> tuple[GroundedChatOutput, str]:
+    """Keep a verified decision and its owning edit in the same transaction."""
+    if not isinstance(output, SavedAnswerAssessment):
+        return output, notice
+    if output.change_blocked or output.effect != "update":
+        reason = {
+            "already_reflected": "The saved work already covers this decision.",
+            "deferred": "This decision is deferred. No revision started.",
+        }.get(
+            output.effect,
+            "A scope conflict needs review before this change can be applied.",
+        )
+        return output.model_copy(update={"change_blocked": True}), f"{notice} {reason}"
+    target = "data_mapping_feasibility" if kind == "data_source_catalog" else kind
+    change = output.stage_change
+    if output.requirement_change:
+        if change or output.requirement_change.requirement_id == "NEW":
+            return output.model_copy(
+                update={"change_blocked": True}
+            ), f"{notice} The affected requirement needs review."
+    elif target == "requirement_baseline" or (change and change.kind != target):
+        return output.model_copy(
+            update={"change_blocked": True}
+        ), f"{notice} The affected section needs review."
+    elif not change:
+        # A verified form submission is enough to request a narrow edit.
+        # The full decisions travel separately in the version's evidence.
+        text = "Apply the saved decisions and close the resolved questions."
+        details = "\n".join(replies)
+        if len(text) + len(details) < 1500:
+            text += "\n" + details
+        change = StageChangeOutput(kind=target, change=text)
+    return output.model_copy(
+        update={"change_intent": "apply", "stage_change": change}
+    ), notice
+
+
+def _stage_proposal(
+    output: GroundedChatOutput,
+    deliverables: dict[str, UUID],
+    grounded: bool,
+    review_turn: bool,
+    assess_answer: bool,
+    bound_kind: str | None,
+) -> StageChangeProposal | None:
+    """Bind a review amendment only to its verified artifact."""
+    change = output.stage_change
+    if not grounded or not change or change.kind not in deliverables:
+        return None
+    target = (
+        "data_mapping_feasibility"
+        if bound_kind == "data_source_catalog"
+        else bound_kind
+    )
+    if review_turn and (not assess_answer or change.kind != target):
+        return None
+    return StageChangeProposal(
+        artifact_id=deliverables[change.kind], **change.model_dump()
+    )
+
+
+def _change_notice(
+    proposal: RequirementChangeProposal | None,
+    stage_change: StageChangeProposal | None,
+    run_id: UUID | None,
+) -> str:
+    """Describe the actual action taken for a saved decision."""
+    if proposal:
+        return (
+            "I’ll add this requirement."
+            if proposal.requirement_id == "NEW"
+            else f"I’ll update {proposal.requirement_id}."
+        )
+    if run_id is None:
+        return "I recorded the change request for the approved version."
+    if stage_change.kind == "context_package":
+        return "I’ll prepare the revised Context package."
+    return "I’ll prepare the revised version."
+
+
 async def _requirement_proposal(
     session: AsyncSession,
     output: GroundedChatOutput,
@@ -1212,6 +1527,145 @@ def _project_facts(summary: dict) -> str:
     return "\n".join(lines)
 
 
+@dataclass(frozen=True, slots=True)
+class _ReviewEvidence:
+    """Reuse the verified revision and rank evidence by each submitted decision."""
+
+    artifact_id: UUID
+    raw: bytes
+    queries: tuple[str, ...]
+
+    def excerpt(self, raw: bytes, budget: int) -> str:
+        """Share the excerpt budget across questions and merge duplicate matches."""
+        if len(raw) <= budget or budget // len(self.queries) < 3000:
+            return _artifact_excerpts(raw, " ".join(self.queries), budget)
+        share = budget // len(self.queries) - 2
+        excerpts = dict.fromkeys(
+            _artifact_excerpts(raw, query, share) for query in self.queries
+        )
+        return "\n\n".join(excerpts)
+
+    def focus(self, source: AISource) -> AISource:
+        """Keep binary evidence intact and preserve citation metadata."""
+        if not isinstance(source.content, str):
+            return source
+        raw = source.content.encode()
+        budget = min(36_000, 12_000 * len(self.queries))
+        if len(raw) <= budget:
+            return source
+        return replace(source, content=self.excerpt(raw, budget), cacheable=False)
+
+
+async def _verified_review_evidence(
+    session: AsyncSession,
+    storage: ArtifactStorage,
+    system_id: UUID,
+    version_id: UUID,
+    bound_kind: str,
+    review_artifact_id: UUID,
+    replies: list[str],
+    intent: str,
+) -> _ReviewEvidence:
+    """Bind form questions to the latest clean artifact before narrowing evidence."""
+    queries = []
+    snapshot = await latest_artifact_object(session, system_id, version_id, bound_kind)
+    if snapshot is None or snapshot[0].id != review_artifact_id:
+        raise ConflictError("Open the latest version of this review question.")
+    artifact, stored = snapshot
+    if (
+        artifact.scan_status != ArtifactScanStatus.CLEAN
+        or stored.storage_status != ArtifactStorageStatus.AVAILABLE
+    ):
+        raise ConflictError("This review question is unavailable.")
+    raw = await ArtifactEvidenceService.read_verified(storage, stored)
+    questions = saved_questions(
+        bound_kind, artifact.artifact_revision, raw, include_status=True
+    )
+    for reply in replies:
+        context = reply.partition(RESPONSE_SEPARATOR)[0]
+        header = REVIEW_HEADER.match(context)
+        if (
+            not header
+            or header["version_type"] != "version"
+            or header["artifact"]
+            not in {
+                REVIEW_TITLES.get(bound_kind),
+                "Requirements" if bound_kind == "requirement_baseline" else None,
+            }
+            or not any(
+                question.text == context[header.end() :].strip()
+                and question.label.split()[0] == header["item"]
+                and str(question.revision) == header["revision"]
+                for question in questions
+            )
+        ):
+            raise ConflictError("Open the latest version of this review question.")
+        query = context[header.end() :].strip()
+        if intent == "answer":
+            query += "\n" + reply.partition(RESPONSE_SEPARATOR)[2]
+        queries.append(query)
+    return _ReviewEvidence(review_artifact_id, raw, tuple(queries))
+
+
+def _chat_source_bytes(source: AISource) -> int:
+    """Count prepared text as UTF-8 and preserve binary evidence exactly."""
+    content = source.content
+    return len(content.encode() if isinstance(content, str) else content)
+
+
+def _fit_chat_sources(
+    uploads: tuple[AISource, ...],
+    saved: tuple[AISource, ...],
+    query: str,
+    budget: int,
+) -> tuple[AISource, ...]:
+    """Reclaim only bytes actually needed by an eligible, verified saved excerpt."""
+    sources = [*uploads, *saved]
+    excess = sum(map(_chat_source_bytes, sources)) - budget
+    if excess <= 0:
+        return tuple(sources)
+    overhead = len(label_untrusted_text("").encode())
+    for i in sorted(range(len(uploads)), key=lambda i: -_chat_source_bytes(uploads[i])):
+        source = uploads[i]
+        if not isinstance(source.content, str):
+            continue
+        raw = source.content.encode()
+        limit = max(1000, len(raw) - excess - overhead)
+        if limit + overhead >= len(raw):
+            continue
+        excerpt = label_untrusted_text(_artifact_excerpts(raw, query, limit, "upload"))
+        sources[i] = replace(source, content=excerpt, cacheable=False)
+        excess -= len(raw) - len(excerpt.encode())
+        if excess <= 0:
+            return tuple(sources)
+    raise ProviderUnavailableError("source_evidence_too_dense")
+
+
+def _priority_artifact(
+    deliverables: tuple[tuple[str, UUID], ...],
+    query: str,
+    bound: UUID | None,
+    section: str | None,
+) -> UUID | None:
+    """Rank only current-version deliverables already in the visible conversation."""
+    current = dict(deliverables)
+    if bound in current.values():
+        return bound
+    text = query.casefold()
+    for key in current.values():
+        if str(key) in text:
+            return key
+    best = current.get(section) if section else None
+    longest = 0
+    for kind, key in deliverables:
+        for name in (*ARTIFACTS.get(kind, ()), kind, kind.replace("_", " ")):
+            if len(name) > longest and re.search(
+                r"\b" + re.escape(name.casefold()) + r"\b", text
+            ):
+                longest, best = len(name), key
+    return best
+
+
 async def _lifecycle_sources(
     session: AsyncSession,
     storage: ArtifactStorage,
@@ -1221,7 +1675,10 @@ async def _lifecycle_sources(
     *,
     query: str,
     budget: int,
+    uploads: tuple[AISource, ...] = (),
+    section: str | None = None,
     review_artifact_id: UUID | None = None,
+    review_evidence: _ReviewEvidence | None = None,
 ) -> tuple[tuple[AISource, ...], tuple[ReviewQuestion, ...]]:
     """Use bounded excerpts from the saved lifecycle outputs for this version."""
     deliverables = tuple(
@@ -1231,14 +1688,32 @@ async def _lifecycle_sources(
     )
     if not deliverables:
         return (), ()
-    per_artifact = min(22_000, budget // len(deliverables))
-    if per_artifact < 1000 and not review_artifact_id:
-        return (), ()
+    target = _priority_artifact(
+        deliverables,
+        query,
+        review_evidence.artifact_id if review_evidence else review_artifact_id,
+        section,
+    )
+    available = max(0, budget - sum(map(_chat_source_bytes, uploads)))
+    per_artifact = min(22_000, available // len(deliverables))
+    priority = per_artifact
+    if target and per_artifact < 1000:
+        # The target gets first claim. Only the minimum useful excerpt can
+        # displace upload text, and only after the artifact passes verification.
+        priority = min(22_000, max(available, min(4_000, budget)))
     snapshots = []
-    for kind, expected_id in deliverables:
-        if per_artifact < 1000 and expected_id != review_artifact_id:
-            continue
-        record = await latest_artifact_object(session, system_id, version_id, kind)
+    requested = [
+        (kind, key)
+        for kind, key in deliverables
+        if per_artifact >= 1000 or key in (review_artifact_id, target)
+    ]
+    if not requested:
+        return (), ()
+    records = await latest_artifact_objects(
+        session, system_id, version_id, {kind for kind, _ in requested}
+    )
+    for kind, expected_id in requested:
+        record = records.get(kind)
         if record is None or record[0].id != expected_id:
             continue
         artifact, stored = record
@@ -1251,24 +1726,38 @@ async def _lifecycle_sources(
             snapshots.append((artifact, stored))
     await session.commit()
 
-    sources = []
-    questions = ()
-    for artifact, stored in snapshots:
-        raw = await ArtifactEvidenceService.read_verified(storage, stored)
+    async def excerpt(
+        artifact: Artifact, stored: ArtifactObject
+    ) -> tuple[AISource | None, tuple[ReviewQuestion, ...]]:
+        """Verify objects after the query and keep only their excerpts."""
+        questions = ()
+        limit = priority if artifact.id == target else per_artifact
+        if review_evidence and artifact.id == review_evidence.artifact_id:
+            raw = review_evidence.raw
+        else:
+            raw = await ArtifactEvidenceService.read_verified(storage, stored)
+            if review_evidence:
+                limit = min(limit, 6_000 * len(review_evidence.queries))
         if artifact.id == review_artifact_id:
             questions = saved_questions(artifact.kind, artifact.artifact_revision, raw)
-        if per_artifact < 1000:
-            continue
-        sources.append(
-            AISource(
-                artifact_id=artifact.id,
-                display_name=artifact.original_filename
-                or artifact.kind.replace("_", " "),
-                category=f"saved_{artifact.kind}",
-                media_type="text/plain",
-                content=_artifact_excerpts(raw, query, per_artifact, artifact.kind),
-            )
-        )
+        if limit < 1000:
+            return None, questions
+        return AISource(
+            artifact_id=artifact.id,
+            display_name=artifact.original_filename or artifact.kind.replace("_", " "),
+            category=f"saved_{artifact.kind}",
+            media_type="text/plain",
+            content=review_evidence.excerpt(raw, limit)
+            if review_evidence
+            else _artifact_excerpts(raw, query, limit, artifact.kind),
+            cacheable=review_evidence is None or len(raw) <= limit,
+        ), questions
+
+    results = await run_independent(
+        (partial(excerpt, *row) for row in snapshots), limit=4
+    )
+    sources = [source for source, _ in results if source is not None]
+    questions = next((items for _, items in results if items), ())
     return tuple(sources), questions
 
 
@@ -1302,7 +1791,11 @@ def _artifact_excerpts(raw: bytes, query: str, budget: int, kind: str = "") -> s
 
     # Overlap passages so identifiers and short sentences survive a boundary,
     # including in compact JSON without paragraph breaks.
-    heading = "[Excerpts from the saved artifact]\n\n"
+    heading = (
+        "[Excerpts from the upload]\n\n"
+        if kind == "upload"
+        else "[Excerpts from the saved artifact]\n\n"
+    )
     separator = "\n\n[…]\n\n"
     budget -= len(heading.encode())
     separator_bytes = len(separator.encode())

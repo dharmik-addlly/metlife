@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
 from core.v1.services.lifecycle import change_requests, review_answers
+from core.v1.storage.artifact_storage import ArtifactStorage
+from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.agent_run import AgentRunSubmissionResponse
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import ChangeRequestCreate, ChangeRequestResponse
@@ -21,6 +23,19 @@ router = APIRouter()
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
 Session = Annotated[AsyncSession, Depends(get_db)]
 _ARTIFACT_REQUESTS = "/{system_id}/artifacts/{artifact_id}/change-requests"
+
+
+@router.get("/{system_id}/review-questions")
+async def list_project_questions(
+    system_id: UUID,
+    principal: Principal,
+    session: Session,
+    storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
+) -> dict:
+    """Read open and answered review questions across this working project."""
+    return await review_answers.list_project_questions(
+        session, principal, system_id, storage
+    )
 
 
 @router.get("/{system_id}/change-requests")

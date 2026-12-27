@@ -4,9 +4,13 @@ The existing bounded model review and cache handle revisions. Python validates s
 links and dependency integrity while the Markdown prompt owns task decomposition.
 """
 
+import asyncio
 import hashlib
 import json
+import re
+from collections.abc import Callable
 from dataclasses import replace
+from time import perf_counter
 from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import ValidationError
@@ -18,6 +22,8 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
+from core.v1.services.agents.prompts.loader import artifact_review_prompt
+from core.v1.services.agents.runtime.concurrency import gather_ordered, run_independent
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -26,30 +32,44 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
-from core.v1.services.agents.runtime.quality_review import QualityReviewError
+from core.v1.services.agents.runtime.quality_review import (
+    COVERAGE_ID,
+    QualityReviewError,
+)
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.data_design.evidence import compact_flow_sources
 from core.v1.services.delivery_stages.architecture_profile import (
     acceptance_environment,
     architecture_profile_id,
 )
 from core.v1.services.delivery_stages.schemas import CaseFixture, SyntheticDataset
-from core.v1.services.delivery_stages.validation import validate_fixture_coverage
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
+from core.v1.services.planning.feedback import CONTROL_FEEDBACK, TASK_LINK_FEEDBACK
+from core.v1.services.planning.preflight import require_named_fixtures
 from core.v1.services.planning.schemas import (
     PlanningBundle,
     PlanningInput,
     PlanningObligations,
+    TaskCriterion,
     TaskPlan,
     TestPrerequisite,
     TestPrerequisites,
 )
+from core.v1.services.planning.task_reviews import finish_review, group_review_jobs
 from core.v1.services.planning.test_dependencies import (
     TEST_PLACEMENT_FEEDBACK,
+    UNMAPPED_TEST_NOTE,
+    affected_test_dependencies,
     audit_test_dependencies,
     case_sections,
     connect_test_prerequisites,
+    generated_test_gaps,
+    include_destination_screens,
+    placement_independent_plan,
     repair_test_placement,
     require_testable_delivery_units,
+    review_prerequisite,
+    validate_prerequisites,
     validate_test_placement,
 )
 from core.v1.services.planning.validation import (
@@ -57,26 +77,213 @@ from core.v1.services.planning.validation import (
     validate_obligations,
     validate_task_plan,
 )
-from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.prototype.draft_cache import (
+    _first_implementation_pass,
+    reviewed_draft,
+)
+from core.v1.services.prototype.schemas import PrototypeBundle, PrototypeScreenSpec
+from core.v1.services.prototype.validation import invalid
+from core.v1.services.requirements.baseline_contract import executable_cases
 from core.v1.services.requirements.case_baseline import (
-    optional_case_holds,
-    post_deployment_cases,
+    deferred_tests,
+    execution_controls,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.errors import ProviderUnavailableError
 
 
+def _planning_sources(
+    sources: tuple[AISource, ...], *, screens: list[PrototypeScreenSpec] | None = None
+) -> tuple[AISource, ...]:
+    """Plan against reviewed screen contracts, never the generated preview code."""
+    result = []
+    for source in sources:
+        if source.category == "html_prototype":
+            try:
+                bundle = PrototypeBundle.model_validate_json(source.content)
+            except ValidationError:
+                pass  # Legacy previews may contain the only available UI evidence.
+            else:
+                if bundle.plan.screens and bundle.plan.journeys:
+                    if screens is not None:
+                        screens.extend(bundle.plan.screens)
+                    source = replace(
+                        source,
+                        # Keep the full behavior contract. The immutable input
+                        # manifest and generator version stay in storage.
+                        content=bundle.model_dump_json(
+                            include={"plan"}, exclude_defaults=True
+                        ),
+                    )
+        result.append(source)
+    return compact_flow_sources(tuple(result), include_flow=True, include_er=True)
+
+
 def _ledger_review_subjects(value: PlanningObligations) -> dict[str, tuple[str, str]]:
-    """Group recorded decisions and their scope for the plan review."""
+    """Index every quoted criterion once under its requirement."""
     grouped: dict[str, list[str]] = {}
-    for criterion in value.criteria:
-        grouped.setdefault(criterion.requirement_id, []).extend(
-            criterion.acceptance_criteria
-        )
+    for i, criterion in enumerate(value.criteria):
+        grouped.setdefault(criterion.requirement_id, []).append(f"criteria[{i}]")
     return {
-        key: (f"planning_obligations[{key}]", "\n".join(outcomes))
-        for key, outcomes in grouped.items()
+        key: (f"planning_obligations[{key}]", ", ".join(paths))
+        for key, paths in grouped.items()
     }
+
+
+def _outcomes(obligations: PlanningObligations) -> dict[str, tuple[str, str, str]]:
+    """Share a stable reference between the planner and the independent review."""
+    unique = dict.fromkeys(
+        (criterion.requirement_id, criterion.source_quote, outcome)
+        for criterion in obligations.criteria
+        for outcome in criterion.acceptance_criteria
+    )
+    return {f"OBL-{i:03}": key for i, key in enumerate(unique, 1)}
+
+
+def _expand_outcomes(plan: TaskPlan, outcomes: dict[str, tuple[str, str, str]]) -> None:
+    """Resolve references before validation, keeping explicit extra criteria intact."""
+    unique = {}
+    for link in outcomes.values():
+        text = link[2]
+        unique[text] = link if text not in unique else None
+    for task in plan.tasks:
+        existing = {
+            (link.requirement_id, link.source_quote, criterion)
+            for link in task.source_criteria
+            for criterion in link.acceptance_criteria
+        }
+        linked = {text for _, _, text in existing}
+        links = {}
+        criteria = []
+        for item in task.acceptance_criteria:
+            link = outcomes.get(item)
+            if link is None:
+                if re.fullmatch(r"OBL-\d+", item):
+                    invalid(f"{task.task_id} references unknown outcome {item}.")
+                # Exact copied outcomes have the same provenance as an explicit
+                # ledger ID only if there is one source and no competing link.
+                match = unique.get(item)
+                if match and item not in linked and match[0] in task.requirement_ids:
+                    link = match
+            if link:
+                owner, quote, item = link
+                if link not in existing:
+                    links.setdefault((owner, quote), []).append(item)
+                    existing.add(link)
+            criteria.append(item)
+        if criteria != task.acceptance_criteria:
+            task.acceptance_criteria = list(dict.fromkeys(criteria))
+        if links:
+            task.source_criteria.extend(
+                TaskCriterion(
+                    requirement_id=owner, source_quote=quote, acceptance_criteria=items
+                )
+                for (owner, quote), items in links.items()
+            )
+
+
+def _ledger_text(outcomes: dict[str, tuple[str, str, str]]) -> str:
+    """Send each source quote once even when it supports several outcomes."""
+    groups = {}
+    for ref, (owner, quote, outcome) in outcomes.items():
+        groups.setdefault((owner, quote), {})[ref] = outcome
+    return json.dumps(
+        [
+            dict(requirement_id=owner, source_quote=quote, outcomes=items)
+            for (owner, quote), items in groups.items()
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
+def _plan_review_subjects(
+    value: TaskPlan, obligations: PlanningObligations, cases: list[TestPrerequisite]
+) -> dict[str, tuple[str, str]]:
+    """Index exact validated outcomes in ledger order, including all shared owners."""
+    owners: dict[tuple[str, str, str], list[str]] = {}
+    for i, task in enumerate(value.tasks):
+        for j, criterion in enumerate(task.source_criteria):
+            for k, outcome in enumerate(criterion.acceptance_criteria):
+                key = (criterion.requirement_id, criterion.source_quote, outcome)
+                owners.setdefault(key, []).append(
+                    f"tasks[{i}].source_criteria[{j}].acceptance_criteria[{k}]"
+                )
+    return {
+        **{
+            ref: (", ".join(owners[key]), key[0])
+            for ref, key in _outcomes(obligations).items()
+        },
+        **{
+            case.test_id: (
+                f"test_dependencies[{case.test_id}]",
+                f"test-prerequisites.json[{i}]",
+            )
+            for i, case in enumerate(cases)
+        },
+    }
+
+
+def prerequisite_targets(
+    plan: TaskPlan, review: ArtifactQualityReview, test_ids: set[str]
+) -> set[str]:
+    """Route a disputed assignment and its derived gap to the audit together."""
+    locations = {f"test_dependencies[{key}]": key for key in test_ids}
+    targets = {
+        locations[f.location] for f in review.findings if f.location in locations
+    }
+    if not targets:
+        return set()
+    gaps = generated_test_gaps(plan)
+    for finding in review.findings:
+        if finding.location in locations:
+            continue
+        if finding.location not in gaps:
+            return set()
+        cited = set(
+            re.findall(r"\bTC-\d{3,}\b", finding.issue + " " + finding.correction)
+        )
+        if not cited or not cited <= targets:
+            return set()
+    return targets
+
+
+def _placement_review_subset(
+    subjects: dict,
+    before: TaskPlan,
+    after: TaskPlan,
+    review: ArtifactQualityReview,
+    targets: set[str],
+) -> dict:
+    """Reuse exact passing outcomes only after a pure placement correction."""
+    if not targets or any(d.status != "consistent" for d in review.decision_checks):
+        return subjects
+    if placement_independent_plan(before, targets) != placement_independent_plan(
+        after, targets
+    ):
+        return subjects
+    changed = set(targets)
+    for index, (old, new) in enumerate(zip(before.tasks, after.tasks, strict=True)):
+        if old == new:
+            continue
+        changed.update(old.test_ids)
+        changed.update(new.test_ids)
+        changed.update(
+            key
+            for key, (location, _) in subjects.items()
+            if f"tasks[{index}]." in location
+        )
+    covered = set()
+    for row in review.coverage:
+        match = COVERAGE_ID.match(row.evidence)
+        if not match or match[1] not in subjects:
+            return subjects
+        covered.add(match[1])
+        if row.status != "covered":
+            changed.add(match[1])
+    if covered != subjects.keys() or not changed <= covered:
+        return subjects
+    return {key: value for key, value in subjects.items() if key in changed}
 
 
 def _recheck_plan_rejection(detail: str) -> bool:
@@ -95,26 +302,50 @@ def _recheck_plan_rejection(detail: str) -> bool:
     )
 
 
-def _fixture_readiness_evidence(
-    sources: tuple[AISource, ...], test_text: str
-) -> tuple[AISource, ...]:
-    """Reuse generated-fixture validation when a saved dataset has case coverage."""
-    source = next((s for s in sources if s.category == "synthetic_dataset"), None)
-    if source is None or not isinstance(source.content, str):
-        return ()
+def _fixture_index(source: AISource, dataset: SyntheticDataset) -> AISource:
+    """Expose validated assignments and counts without duplicating stored values."""
+    index = dataset.model_dump(mode="json", exclude={"tables": {"__all__": {"rows"}}})
+    for table, raw in zip(index["tables"], dataset.tables, strict=True):
+        table["row_count"] = len(raw.rows)
+    index["dataset_sha256"] = hashlib.sha256(source.content.encode()).hexdigest()
+    content = json.dumps(index, ensure_ascii=False, separators=(",", ":"))
+    return replace(
+        source,
+        category="planning_fixture_index",
+        display_name="validated-fixture-assignments.json",
+        content=content,
+    )
+
+
+def _planning_fixtures(
+    sources: tuple[AISource, ...], cases: dict[str, str]
+) -> tuple[tuple[AISource, ...], tuple[AISource, ...]]:
+    """Validate against full rows once. Keep raw evidence for unresolved setups."""
+    from core.v1.services.delivery_stages.validation import validate_fixture_coverage
+
+    datasets = [s for s in sources if s.category == "synthetic_dataset"]
+    if len(datasets) != 1 or not isinstance(datasets[0].content, str):
+        return sources, ()
+    source = datasets[0]
     try:
         dataset = SyntheticDataset.model_validate_json(source.content)
     except ValidationError:
-        return ()
+        return sources, ()
     if dataset.origin != "generated" or any(
         not isinstance(item, CaseFixture) for item in dataset.scenario_coverage
     ):
-        return ()
+        return sources, ()
+    if len({t.entity_id for t in dataset.tables}) != len(dataset.tables) or any(
+        len(set(t.columns)) != len(t.columns)
+        or any(len(row) != len(t.columns) for row in t.rows)
+        for t in dataset.tables
+    ):
+        return sources, ()
     try:
-        validate_fixture_coverage(dataset, case_sections(test_text))
+        validate_fixture_coverage(dataset, cases)
     except ProviderUnavailableError as error:
         content = error.detail
-        return (
+        return sources, (
             AISource(
                 uuid5(NAMESPACE_URL, content),
                 "approved-fixture-checks.txt",
@@ -123,28 +354,31 @@ def _fixture_readiness_evidence(
                 content,
             ),
         )
-    return ()
+    if not cases or any(
+        item.disposition == "blocked" for item in dataset.scenario_coverage
+    ):
+        return sources, ()
+    return tuple(_fixture_index(s, dataset) if s is source else s for s in sources), ()
 
 
-async def draft_implementation_plan(
-    provider: AIProvider,
+# For smaller baselines the reasoning level can depend on the approved fixtures.
+LIGHT_REVIEW_CASE_LIMIT = 32
+
+
+async def draft_planning_outcomes(
     evidence: ApprovedEvidence,
-    progress: ProgressReporter | None = None,
+    provider: AIProvider,
+    storage: ArtifactStorage | None,
+    source_documents: tuple[AISource, ...],
+    usage: list[AIResult],
     *,
-    storage: ArtifactStorage | None = None,
-    source_documents: tuple[AISource, ...] = (),
-) -> AIResult:
-    """Return a reviewed many-to-many task plan bound to approved input identities."""
-    sources = (evidence.source, *(item.source for item in evidence.additional))
+    progress: ProgressReporter | None = None,
+    small: bool = False,
+    on_checked: Callable[[PlanningObligations], None] | None = None,
+) -> PlanningObligations:
+    """Extract and review quoted outcomes without assigning tasks or IDs."""
     requirement_ids = set(requirement_sections(str(evidence.source.content)))
-    tests = next(s for s in sources if s.category == "test_case_baseline")
-    test_text = str(tests.content)
-    test_ids = set(case_sections(test_text))
-    holds = optional_case_holds(test_text) | post_deployment_cases(test_text)
-    fixture_checks = _fixture_readiness_evidence(sources, test_text)
     if not requirement_ids:
-        from core.v1.services.prototype.validation import invalid
-
         invalid("The approved baseline contains no requirement IDs.")
     request = AIRequest(
         system_instruction=load_agent_prompt(AgentPromptName.PLANNING_OBLIGATIONS),
@@ -156,21 +390,18 @@ async def draft_implementation_plan(
                     "extract_the_required_observable_outcomes_from_the",
                 ),
             ),
-            *evidence.generation_messages,
+            # Current plan edits belong to the task writer and reviewer. Reuse
+            # the approved evidence ledger while its sources and decisions match.
+            *evidence.decision_messages,
         ),
         sources=(evidence.source, *source_documents),
         response_schema=PlanningObligations,
         model=gemini_config.GEMINI_MODEL,
         prompt_version=gemini_config.GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION
         + "-obligations",
-        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-    )
-    usage: list[AIResult] = []
-    report_progress(
-        progress,
-        stage="planning",
-        step="obligations",
-        message="Extracting requirement outcomes before task decomposition",
+        thinking_level="medium"
+        if small
+        else gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
     )
     obligations = await reviewed_draft(
         provider,
@@ -185,8 +416,63 @@ async def draft_implementation_plan(
         stage="planning",
         max_attempts=5,
         coverage_subjects=_ledger_review_subjects,
+        light_first_review=small,
+        on_checked=on_checked,
     )
-    ledger = obligations.model_dump_json()
+    return obligations
+
+
+async def draft_implementation_plan(
+    provider: AIProvider,
+    evidence: ApprovedEvidence,
+    progress: ProgressReporter | None = None,
+    *,
+    storage: ArtifactStorage | None = None,
+    source_documents: tuple[AISource, ...] = (),
+) -> AIResult:
+    """Return a reviewed many-to-many task plan bound to approved input identities."""
+    started = perf_counter()
+    sources = (evidence.source, *(item.source for item in evidence.additional))
+    requirement_ids = set(requirement_sections(str(evidence.source.content)))
+    tests = next(s for s in sources if s.category == "test_case_baseline")
+    test_text = str(tests.content)
+    cases = case_sections(test_text)
+    test_ids = set(cases)
+    holds = deferred_tests(test_text)
+    fixture = next((s for s in sources if s.category == "synthetic_dataset"), None)
+    require_named_fixtures(test_text, str(fixture.content) if fixture else "")
+    sources, fixture_checks = _planning_fixtures(sources, cases)
+    if not requirement_ids:
+        invalid("The approved baseline contains no requirement IDs.")
+    # Limit the lower reasoning budget to small first passes. Revisions and
+    # unresolved fixture conflicts need the configured review budget.
+    small = (
+        gemini_config.GEMINI_THINKING_LEVEL == "medium"
+        and gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "high"
+        and not fixture_checks
+        and not holds
+        and len(requirement_ids) <= 5
+        and 0 < len(test_ids) <= LIGHT_REVIEW_CASE_LIMIT
+        and len(test_text) <= 64_000
+        and len(evidence.source.content) + sum(len(s.content) for s in source_documents)
+        <= 64_000
+    )
+    usage: list[AIResult] = []
+    controls = execution_controls(cases) - holds.keys()
+    control_messages = ()
+    if controls:
+        control_messages = (
+            AIMessage(
+                "user",
+                render_prompt(
+                    "implementation_plan/drafting_messages",
+                    "execution_controls",
+                    cases=", ".join(sorted(controls)),
+                ),
+            ),
+        )
+    screens: list[PrototypeScreenSpec] = []
+    approved = _planning_sources(sources, screens=screens)
     architecture = next(
         (str(s.content) for s in sources if s.category == "architecture_design"), ""
     )
@@ -194,44 +480,117 @@ async def draft_implementation_plan(
         BuildConfig().AIAE_BUILD_PROFILES,
         pinned_id=architecture_profile_id(architecture),
     )
-    request = replace(
-        request,
-        system_instruction=(
-            load_agent_prompt(AgentPromptName.IMPLEMENTATION_PLAN)
-            + "\n\n"
-            + render_prompt(
-                "implementation_plan/drafting_messages",
-                "configured_acceptance_environment",
-                acceptance_context=acceptance_context,
-            )
-        ),
-        messages=(
-            AIMessage(
-                role="user",
-                text=render_prompt(
-                    "implementation_plan/drafting_messages",
-                    "derive_the_complete_implementation_task_breakdown_from",
+    environment = render_prompt(
+        "implementation_plan/drafting_messages",
+        "configured_acceptance_environment",
+        acceptance_context=acceptance_context,
+    )
+
+    def task_request(ledger: str) -> AIRequest:
+        """Bind the task draft to the outcome ledger and acceptance environment."""
+        return AIRequest(
+            model=gemini_config.GEMINI_MODEL,
+            system_instruction=(
+                load_agent_prompt(AgentPromptName.IMPLEMENTATION_PLAN)
+                + "\n\n"
+                + environment
+            ),
+            messages=(
+                AIMessage(
+                    role="user",
+                    text=render_prompt(
+                        "implementation_plan/drafting_messages",
+                        "derive_the_complete_implementation_task_breakdown_from",
+                    ),
+                ),
+                *evidence.generation_messages,
+                *control_messages,
+            ),
+            sources=(
+                *(executable_cases(s) for s in approved),
+                *source_documents,
+                *fixture_checks,
+                *((evidence.prior.source,) if evidence.prior else ()),
+                AISource(
+                    artifact_id=uuid5(NAMESPACE_URL, ledger),
+                    display_name="source-first-planning-obligations.json",
+                    category="planning_obligations",
+                    media_type="application/json",
+                    content=ledger,
                 ),
             ),
-            *evidence.generation_messages,
-        ),
-        sources=(
-            *sources,
-            *source_documents,
-            *fixture_checks,
-            *((evidence.prior.source,) if evidence.prior else ()),
-            AISource(
-                artifact_id=uuid5(NAMESPACE_URL, ledger),
-                display_name="source-first-planning-obligations.json",
-                category="planning_obligations",
-                media_type="application/json",
-                content=ledger,
-            ),
-        ),
-        response_schema=TaskPlan,
-        prompt_version=gemini_config.GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION,
-        thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+            response_schema=TaskPlan,
+            prompt_version=gemini_config.GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION,
+            thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+        )
+
+    parallel = (
+        len(test_ids) >= 64
+        and evidence.prior is None
+        and not fixture_checks
+        and gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY >= 2
     )
+    speculation: asyncio.Task | None = None
+    frozen = {}
+
+    def speculate(value: PlanningObligations) -> None:
+        """Start one unpublished draft after exact citation checks, before review."""
+        nonlocal speculation, frozen
+        if speculation is None:
+            frozen = _outcomes(value)
+            pending = _first_implementation_pass(
+                task_request(_ledger_text(frozen)), source_documents
+            )
+            speculation = asyncio.create_task(provider.generate(pending))
+
+    first_plan = None
+    changed_owners = set()
+    try:
+        report_progress(
+            progress,
+            stage="planning",
+            step="obligations",
+            message="Extracting requirement outcomes before task decomposition",
+        )
+        obligations = await draft_planning_outcomes(
+            evidence,
+            provider,
+            storage,
+            source_documents,
+            usage,
+            progress=progress,
+            small=small,
+            on_checked=speculate if parallel else None,
+        )
+        report_progress(
+            progress,
+            stage="planning",
+            step="obligations",
+            status="completed",
+            message="Requirement outcomes checked"
+            if usage
+            else "Reused reviewed requirement outcomes",
+        )
+        small = (
+            small
+            and evidence.prior is None
+            and sum(len(c.acceptance_criteria) for c in obligations.criteria) <= 64
+        )
+        outcomes = _outcomes(obligations)
+        request = task_request(_ledger_text(outcomes))
+        if speculation is not None:
+            result = await speculation
+            usage.append(result)
+            first_plan = TaskPlan.model_validate(result.output)
+            changed_owners = {
+                item[0] for item in set(frozen.values()) ^ set(outcomes.values())
+            }
+    finally:
+        if speculation is not None and not speculation.done():
+            speculation.cancel()
+            await asyncio.gather(speculation, return_exceptions=True)
+        elif speculation is not None and not speculation.cancelled():
+            speculation.exception()
     report_progress(
         progress,
         stage="planning",
@@ -239,12 +598,58 @@ async def draft_implementation_plan(
         message="Deriving requirement-linked implementation tasks",
     )
     test_dependencies: list[TestPrerequisite] = []
-    placed_tests: dict[str, list[str]] = {}
     repaired_audit: TestPrerequisites | None = None
+    audited_plan: TaskPlan | None = None
+    attempted_controls: set[str] = set()
+    placement_review = None
+    task_reviews = []
+    reviewed_tasks = None
+    group_context = replace(request, sources=approved)
+    split_reviews = (
+        len(test_ids) >= 64 and gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY >= 2
+    )
+
+    def review_subset(value: TaskPlan, subjects: dict) -> dict:
+        """Consume a placement review once for the very next merged candidate."""
+        nonlocal placement_review
+        prior, placement_review = placement_review, None
+        if prior is None or prior[0] is not value:
+            return subjects
+        _, before, review, targets = prior
+        return _placement_review_subset(subjects, before, value, review, targets)
+
+    def merge_prerequisites(patch: TestPrerequisites) -> TestPrerequisites:
+        """Merge independently reviewed test prerequisites into the plan."""
+        revisions = {case.test_id: case for case in patch.cases}
+        return TestPrerequisites(
+            cases=[revisions.get(case.test_id, case) for case in test_dependencies]
+        )
 
     async def validate_plan(value: TaskPlan) -> None:
         """Check executable prerequisites before accepting candidate test links."""
-        nonlocal test_dependencies, placed_tests, repaired_audit
+        nonlocal test_dependencies, repaired_audit, audited_plan
+        nonlocal task_reviews, reviewed_tasks
+        # Resolve speculative references against the exact draft that issued
+        # them. Every subsequent patch uses the reviewed ledger exclusively.
+        _expand_outcomes(value, frozen if value is first_plan else outcomes)
+        if changed_owners:
+            allowed = set(outcomes.values())
+            obsolete = {
+                t.task_id
+                for t in value.tasks
+                for c in t.source_criteria
+                for outcome in c.acceptance_criteria
+                if c.requirement_id in changed_owners
+                and (c.requirement_id, c.source_quote, outcome) not in allowed
+            }
+            if obsolete:
+                invalid(
+                    TASK_LINK_FEEDBACK
+                    + "\nThe reviewed outcomes changed. Replace only "
+                    "obsolete source links and criteria in "
+                    + ", ".join(sorted(obsolete))
+                    + ". Preserve unaffected task IDs, scope and dependencies."
+                )
         # Placement is owned by the prerequisite audit, not the task writer.
         for task in value.tasks:
             task.test_ids = []
@@ -261,10 +666,82 @@ async def draft_implementation_plan(
             step="test_prerequisites",
             message="Checking which tasks each test needs",
         )
-        audited = repaired_audit or await audit_test_dependencies(
-            provider, request, value, usage, storage, review_with_plan=True
+        scope = (
+            affected_test_dependencies(
+                audited_plan,
+                value,
+                test_dependencies,
+                controls=attempted_controls,
+                baseline=test_text,
+            )
+            if audited_plan is not None
+            else None
         )
+        if scope == test_ids:
+            scope = None
+        if repaired_audit is not None:
+            audited = repaired_audit
+        elif scope == set():
+            audited = TestPrerequisites(cases=test_dependencies)
+        else:
+            audit = audit_test_dependencies(
+                provider,
+                request,
+                value,
+                usage,
+                storage,
+                review_with_plan=True,
+                case_ids=scope,
+                light_first_pass=small and len(value.tasks) <= 8,
+            )
+            if split_reviews and len(value.tasks) >= 4:
+                reviewed_tasks = value.model_copy(deep=True)
+                jobs = group_review_jobs(
+                    provider,
+                    group_context,
+                    reviewed_tasks,
+                    _plan_review_subjects(reviewed_tasks, obligations, []),
+                    usage,
+                    storage,
+                )
+                patch, task_reviews = await gather_ordered(
+                    [audit, run_independent(jobs)]
+                )
+            else:
+                patch = await audit
+            audited = patch if scope is None else merge_prerequisites(patch)
+            if storage is not None and scope is not None:
+                audited = await audit_test_dependencies(
+                    provider,
+                    request,
+                    value,
+                    usage,
+                    storage,
+                    review_with_plan=True,
+                    merged=audited,
+                    light_first_pass=small and len(value.tasks) <= 8,
+                )
+        current_input = value.model_copy(deep=True)
+        validate_prerequisites(audited, value, test_text, require_outcome_quote=True)
+        # Placement can still reject the task boundaries. Keep the verified
+        # prerequisite rows against the exact, pre-placement task outcomes.
+        audited_plan = current_input
+        test_dependencies = audited.cases
+        include_destination_screens(value, audited.cases, cases, screens, set(holds))
         repaired_audit = None
+        # Only the independent audit can declare a control mapped. On retry
+        # keep any remaining gap visible instead of entering another repair loop.
+        missing = {
+            case.test_id
+            for case in audited.cases
+            if case.status == "unmapped"
+            and case.test_id in controls
+            and case.test_id not in attempted_controls
+            and not any(
+                note.startswith(case.test_id + UNMAPPED_TEST_NOTE)
+                for note in value.open_decisions
+            )
+        }
         connected = connect_test_prerequisites(value, audited.cases, set(holds))
         repaired = repair_test_placement(value, audited.cases, optional_holds=holds)
         validate_test_placement(value, audited.cases, allow_unmapped=True)
@@ -277,47 +754,28 @@ async def draft_implementation_plan(
                 message="Updated acceptance test assignments",
                 status="completed",
             )
-        test_dependencies = audited.cases
-        placed_tests = {task.task_id: task.test_ids for task in value.tasks}
-
-    def plan_review_subjects(value: TaskPlan) -> dict[str, tuple[str, str]]:
-        """Map planned work and prerequisites to the subjects that must be reviewed."""
-        owners: dict[tuple[str, str, str], list[str]] = {}
-        for task in value.tasks:
-            for criterion in task.source_criteria:
-                for outcome in criterion.acceptance_criteria:
-                    key = (criterion.requirement_id, criterion.source_quote, outcome)
-                    owners.setdefault(key, []).append(task.task_id)
-        expected = dict.fromkeys(
-            (criterion.requirement_id, criterion.source_quote, outcome)
-            for criterion in obligations.criteria
-            for outcome in criterion.acceptance_criteria
-        )
-        return {
-            **{
-                f"OBL-{index:03}": (
-                    ", ".join(owners[(req, quote, outcome)]),
-                    f'{req} · Source: "{quote}" · Task criterion: {outcome}',
+        if missing:
+            attempted_controls.update(missing)
+            invalid(
+                CONTROL_FEEDBACK
+                + "\n"
+                + render_prompt(
+                    "implementation_plan/drafting_messages",
+                    "repair_execution_controls",
+                    findings="\n".join(
+                        f"{c.test_id}: {c.reason}"
+                        for c in audited.cases
+                        if c.test_id in missing
+                    ),
                 )
-                for index, (req, quote, outcome) in enumerate(expected, start=1)
-            },
-            **{
-                case.test_id: (
-                    f"test_dependencies[{case.test_id}]",
-                    case.model_dump_json(),
-                )
-                for case in test_dependencies
-            },
-        }
+            )
 
     async def repair_prerequisites(value: TaskPlan, error: QualityReviewError) -> bool:
         """Repair prerequisite tasks without replacing unrelated implementation work."""
-        nonlocal repaired_audit
+        nonlocal repaired_audit, placement_review
         review = ArtifactQualityReview.model_validate_json(error.detail)
-        locations = {f"test_dependencies[{test_id}]" for test_id in test_ids}
-        if not review.findings or any(
-            f.location not in locations for f in review.findings
-        ):
+        targets = prerequisite_targets(value, review, test_ids)
+        if not targets:
             return False
         report_progress(
             progress,
@@ -325,36 +783,50 @@ async def draft_implementation_plan(
             step="test_prerequisites",
             message="Correcting test prerequisites without redrafting tasks",
         )
-        repaired_audit = await audit_test_dependencies(
+        scope = targets if test_dependencies else None
+        patch = await audit_test_dependencies(
             provider,
             request,
             value,
             usage,
             storage,
             review_with_plan=True,
+            case_ids=scope,
+            light_first_pass=small and len(value.tasks) <= 8,
             refresh_feedback=json.dumps(
                 {
                     "previous_mapping": [
-                        case.model_dump() for case in test_dependencies
+                        case.model_dump()
+                        for case in test_dependencies
+                        if scope is None or case.test_id in scope
                     ],
                     "findings": [finding.model_dump() for finding in review.findings],
                 }
             ),
         )
+        repaired_audit = merge_prerequisites(patch) if scope is not None else patch
+        if scope is not None:
+            placement_review = (value, value.model_copy(deep=True), review, scope)
         return True
 
     def prerequisite_source() -> tuple[AISource, ...]:
         """Provide the precise evidence needed to check implementation prerequisites."""
-        content = json.dumps([case.model_dump() for case in test_dependencies])
+        content = json.dumps(
+            [
+                review_prerequisite(case, cases[case.test_id])
+                for case in test_dependencies
+            ],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
         checked = (
             "Host validation checked each source_quote against its requirement section "
             "after collapsing whitespace. A contiguous span may cross Markdown "
             "line breaks. Read the current candidate when checking the meaning of each "
             "clause and task outcome.\n"
-            "This mapping lists the test assignments after dependency validation. "
-            "The separate prerequisite audit lists the capabilities each case needs. "
-            "Check whether those capabilities are correct against the original case.\n"
-            + json.dumps(placed_tests)
+            "Read assignments from tasks[].test_ids and check the prerequisite "
+            "audit against each original case. In test-prerequisites.json, "
+            "@expected refers to the full Expected result of that same TC ID."
         )
         return (
             AISource(
@@ -373,6 +845,26 @@ async def draft_implementation_plan(
             ),
         )
 
+    async def review_plan(value: TaskPlan, subjects: dict, shared: Callable) -> None:
+        """Use only task reviews that match the final capability definitions."""
+        nonlocal task_reviews, reviewed_tasks
+        current = value.model_copy(deep=True)
+        for task in current.tasks:
+            task.test_ids = []
+        pending = []
+        if reviewed_tasks != current:
+            task_reviews, reviewed_tasks = [], None
+        if len(current.tasks) >= 4 and reviewed_tasks is None:
+            # Placement can change dependencies or blockers. Refresh group
+            # evidence alongside the graph check on the final candidate.
+            pending = group_review_jobs(
+                provider, group_context, current, subjects, usage, storage
+            )
+            # A scoped correction cannot stand in for all task obligations.
+            if outcomes.keys() <= subjects.keys():
+                reviewed_tasks = current
+        await finish_review(task_reviews, shared, subjects, usage, pending=pending)
+
     plan = await reviewed_draft(
         provider,
         request,
@@ -382,11 +874,36 @@ async def draft_implementation_plan(
         progress,
         storage,
         stage="planning",
+        review_messages=evidence.review_messages,
+        initial_candidate=first_plan,
         max_attempts=5,
         recheck_rejected=_recheck_plan_rejection,
         review_sources=prerequisite_source,
-        coverage_subjects=plan_review_subjects,
+        original_documents=source_documents,
+        coverage_subjects=lambda value: _plan_review_subjects(
+            value, obligations, test_dependencies
+        ),
+        # Validation has already matched every ledger tuple to its exact
+        # source_criteria entry. Keep originals and the configured runtime.
+        review_request=replace(
+            request,
+            system_instruction=artifact_review_prompt("TaskPlan"),
+            messages=(
+                AIMessage(role="user", text=environment),
+                *evidence.generation_messages,
+                *control_messages,
+            ),
+            sources=(
+                *approved,
+                *source_documents,
+                *fixture_checks,
+                *((evidence.prior.source,) if evidence.prior else ()),
+            ),
+        ),
+        light_first_review=small,
         repair_review_evidence=repair_prerequisites,
+        review_subset=review_subset,
+        review_plan=review_plan if split_reviews else None,
     )
     bundle = PlanningBundle(
         prompt_version=request.prompt_version,
@@ -418,6 +935,6 @@ async def draft_implementation_plan(
         input_token_count=sum(i.input_token_count or 0 for i in usage),
         output_token_count=sum(i.output_token_count or 0 for i in usage),
         cached_input_token_count=sum(i.cached_input_token_count or 0 for i in usage),
-        latency_ms=sum(i.latency_ms for i in usage),
+        latency_ms=round((perf_counter() - started) * 1000),
         response_hash=hashlib.sha256(bundle.model_dump_json().encode()).hexdigest(),
     )

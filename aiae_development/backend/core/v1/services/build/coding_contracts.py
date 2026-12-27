@@ -46,12 +46,25 @@ class SourceLineEdit(BuildModel):
     replacement: str = Field(max_length=100_000)
 
 
+class CodingStep(BuildModel):
+    """Describe a small unit of work whose progress can be observed locally."""
+
+    objective: str = Field(min_length=1, max_length=160)
+    action: Literal["inspect", "edit", "check"]
+    paths: list[str] = Field(default_factory=list, max_length=8)
+    commands: list[int] = Field(default_factory=list, max_length=12)
+
+
 class CodingTurn(BuildModel):
     """Choose useful inspections, edits and provisioned checks in one model turn."""
 
     decision: Literal["continue", "finish", "blocked"]
-    rationale: str = Field(min_length=1, max_length=3000)
+    rationale: str = Field(
+        default="", max_length=3000, description="Required only for blocked decisions."
+    )
     memory: str = Field(default="", max_length=6000)
+    plan: list[CodingStep] = Field(default_factory=list, max_length=8)
+    handoff: str = Field(default="", max_length=600)
     reads: list[SourceRead] = Field(default_factory=list, max_length=12)
     searches: list[SourceSearch] = Field(default_factory=list, max_length=4)
     evidence_reads: list[EvidenceRead] = Field(default_factory=list, max_length=4)
@@ -66,6 +79,8 @@ class CodingTurn(BuildModel):
         """A turn cannot both replace a project and incrementally patch it."""
         if self.draft is not None and (self.patch is not None or self.line_edits):
             raise ValueError("Choose a new draft or an incremental patch, not both.")
+        if self.decision == "blocked" and not self.rationale.strip():
+            raise ValueError("Explain the missing input or tool that blocks the task.")
         if self.decision == "blocked" and (
             self.draft
             or self.patch
@@ -94,10 +109,22 @@ class CodingObservation(BuildModel):
     executor_sha256: str | None = None
 
 
+class PendingSourceWrite(BuildModel):
+    """Bind a turn to its intended project, including task ownership and file modes."""
+
+    sequence: int
+    action: Literal["draft", "patch"]
+    project_sha256: str
+
+
 class CodingSession(BuildModel):
     """Keep compact task memory and a bounded resumable tool journal."""
 
     memory: str = ""
+    plan: list[CodingStep] = Field(default_factory=list)
+    inspected: dict[str, str] = Field(default_factory=dict)
+    edited: dict[str, str] = Field(default_factory=dict)
+    pending_write: PendingSourceWrite | None = None
     progress_epoch_sha256: str | None = None
     progress_epoch_start: int = Field(default=0, ge=0)
     observations: list[CodingObservation] = Field(default_factory=list)

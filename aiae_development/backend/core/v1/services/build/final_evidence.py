@@ -10,7 +10,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.v1.services.build.final_testing import FinalTestReport
+from core.v1.services.build.final_testing import (
+    FinalTestReport,
+    require_matching_runtime,
+)
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.validation import files_hash
 from core.v1.services.lifecycle.artifact_reader import ReviewedArtifactReader
@@ -47,9 +50,13 @@ async def approved_final_report(
     report = FinalTestReport.model_validate_json(
         await ArtifactEvidenceService.read_verified(storage, obj)
     )
+    require_matching_runtime(report.check, bundle.checks[-1])
     approval = await session.scalar(
         select(Approval).where(
             Approval.subject_id == artifact.id,
+            Approval.system_version_id == version_id,
+            Approval.invalidated_at.is_(None),
+            Approval.superseded_by_id.is_(None),
             Approval.system_id == system_id,
             Approval.gate_key == "final_tests",
             Approval.status == "approved",

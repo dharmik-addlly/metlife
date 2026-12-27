@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 
@@ -30,9 +31,14 @@ def main() -> None:
     """Run one check in the sandbox and emit a single structured result line."""
     argv = json.loads(base64.b64decode(sys.argv[1], validate=True))
     project = Path("/work/project")
-    shutil.copytree(
-        "/project", project, symlinks=True, ignore=shutil.ignore_patterns(".git")
-    )
+    if sys.argv[2:] == ["--snapshot"]:
+        project.mkdir()
+        with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as source:
+            source.extractall(path=project, filter="data")
+    else:
+        shutil.copytree(
+            "/project", project, symlinks=True, ignore=shutil.ignore_patterns(".git")
+        )
     report = Path("/work/report.xml")
     argv = [part.replace("${REPORT}", str(report)) for part in argv]
     environment = os.environ | {

@@ -7,6 +7,7 @@ accounting, valid links and self-contained documents; sandbox/CSP enforce isolat
 import hashlib
 import json
 import re
+from collections import defaultdict
 from html.parser import HTMLParser
 from itertools import pairwise
 from typing import TYPE_CHECKING, Never
@@ -19,11 +20,9 @@ if TYPE_CHECKING:
 from core.v1.services.prototype.schemas import (
     PrototypeApplication,
     PrototypePlan,
-    PrototypeScreen,
 )
 from utils.v1.errors import ProviderUnavailableError
 
-STATES = {"normal", "empty", "loading", "invalid", "success", "error", "denied"}
 _VOID_ELEMENTS = {
     "area",
     "base",
@@ -47,10 +46,27 @@ PREVIEW_CSP = (
 )
 
 
-def invalid(detail: str) -> Never:
+def invalid(detail: str, *, browser_check: bool = False) -> Never:
     """Return actionable validation feedback to the bounded generation repair loop."""
-    error = ProviderUnavailableError("provider_invalid_response")
+    message = None
+    if browser_check:
+        message = "The prototype did not pass browser verification."
+        # Keep selectors, form values and generated text in the private repair detail.
+        match = re.search(
+            r"(?m)^Business interaction failed\. Check ([0-9]{1,3}): [^\n]*?, "
+            r"step ([0-9]{1,3}) \((click|fill|select|check|text|item_text|count|"
+            r"value|visible|idle_seconds) at ",
+            detail,
+        )
+        if match:
+            message = (
+                f"Prototype browser check {match[1]} failed at step {match[2]} "
+                f"({match[3]})."
+            )
+    error = ProviderUnavailableError("provider_invalid_response", message=message)
     error.detail = detail
+    if browser_check:
+        error.browser_check = True
     raise error
 
 
@@ -114,6 +130,66 @@ def bind_criterion_tasks(plan: PrototypePlan, tasks: TaskPlan | None) -> None:
                 screen.task_ids = sorted(set(screen.task_ids) | linked)
 
 
+def bind_shared_navigation(plan: PrototypePlan) -> None:
+    """Reuse an explicit shared section link between sibling screens only."""
+    screens = {screen.screen_id: screen for screen in plan.screens}
+    if plan.open_decisions or len(screens) != len(plan.screens):
+        return
+    entries = {journey.screen_ids[0] for journey in plan.journeys}
+    entries.update(
+        screen.screen_id
+        for screen in plan.screens
+        if any("password" in field.name.casefold() for field in screen.fields)
+    )
+    actions = [a for screen in plan.screens for a in screen.interactions]
+    links = {}
+    for journey in plan.journeys:
+        path = journey.screen_ids
+        if any(
+            key not in screens or journey.actor not in screens[key].roles
+            for key in path
+        ):
+            return
+        for i in range(2, len(path)):
+            parent, source, target = (screens[key] for key in path[i - 2 : i + 1])
+            if any(a.target_screen_id == target.screen_id for a in source.interactions):
+                continue
+            # A local action or sign-in transition cannot establish a shared
+            # menu. Require both siblings to be explicitly listed together.
+            if (
+                len(set(path[i - 2 : i + 1])) != 3
+                or entries.intersection(path[i - 2 : i + 1])
+                or parent.roles != source.roles
+                or source.roles != target.roles
+                or any(s.open_decisions for s in (parent, source, target))
+            ):
+                return
+            shared = [a for a in parent.interactions if a.shared_navigation]
+            if not any(
+                a.target_screen_id == source.screen_id and a.label == source.title
+                for a in shared
+            ):
+                return
+            matches = [
+                a
+                for a in actions
+                if a.target_screen_id == target.screen_id
+                or a.label.strip().casefold() == target.title.strip().casefold()
+            ]
+            if len(matches) != 1:
+                return
+            link = matches[0]
+            if (
+                link not in shared
+                or link.label != target.title
+                or link.target_screen_id != target.screen_id
+            ):
+                return
+            links[source.screen_id, target.screen_id] = link
+    for (source_id, _), link in links.items():
+        screens[source_id].interactions.append(link.model_copy())
+
+
 def bind_screen_coverage(plan: PrototypePlan) -> None:
     """Derive the review index from the inventory's requirement links."""
     screens_by_requirement: dict[str, list[str]] = {}
@@ -126,42 +202,113 @@ def bind_screen_coverage(plan: PrototypePlan) -> None:
         item.screen_ids = screens_by_requirement.get(item.requirement_id, [])
 
 
+_RECORD_ID = re.compile(r"""\[data-record-id\s*=\s*(['"]?)([\w.:-]+)\1\s*\]""")
+
+
+def browser_outcome_hints(plan: PrototypePlan) -> str:
+    """Point reviewers to ambiguous final assertions without deciding user intent."""
+    hints = []
+    for index, check in enumerate(plan.browser_checks):
+        action, result = check.steps[-2:]
+        if action.action != "click":
+            continue  # Multiple final assertions may already prove the outcome.
+        target = _RECORD_ID.search(action.selector)
+        if not target:
+            continue
+        observed = _RECORD_ID.search(result.selector)
+        if observed and target[2] != observed[2]:
+            reason = "different record"
+        elif result.action == "visible" and (
+            _RECORD_ID.fullmatch(result.selector.strip())
+            or action.selector == result.selector
+        ):
+            reason = "only the clicked record or control is visible"
+        elif result in check.steps[:-2]:
+            reason = "same assertion before and after"
+        else:
+            continue
+        hints.append(f"/browser_checks/{index} ({reason})")
+    return "\nCheck intended effects for " + ", ".join(hints) + "." if hints else ""
+
+
+def _browser_check_issues(plan: PrototypePlan) -> list[str]:
+    """Collect check limits and ambiguous table assertions in one repair."""
+    problems = []
+    if issues := plan.browser_check_issues():
+        problems.append(
+            "Fix browser check limits. "
+            + " ".join(issues)
+            + " Preserve every mandatory outcome. Shorten titles or remove redundant "
+            "actions, using a separate check for independent behaviour."
+        )
+    issues = []
+    for check in plan.browser_checks:
+        tables = {
+            match[1].strip()
+            for step in check.steps
+            if step.action == "count" and int(step.value) > 0
+            if (match := re.fullmatch(r"(.+?)(?:\s*>\s*|\s+)tr", step.selector.strip()))
+        }
+        for index, step in enumerate(check.steps, 1):
+            if step.action == "text" and step.selector.strip() in tables:
+                issues.append(f"{check.title}, step {index} ({step.selector})")
+    if issues:
+        problems.append(
+            "Patch browser_checks before rendering. Target the exact cell in the "
+            "counted rows instead of their container. Keep the row count and "
+            "verify the expected record qualifies from a fresh start. Include "
+            "any prerequisite actions in this check. Preserve the approved "
+            "filter thresholds. " + "; ".join(issues)
+        )
+    return problems
+
+
 def validate_plan(
     plan: PrototypePlan, requirement_ids: set[str], tasks: TaskPlan | None = None
 ) -> None:
     """Reject missing, duplicate, invented or inconsistently mapped requirements."""
+    problems = []
+    if broken := plan.invalid_routes():
+        problems.append(
+            f"Invalid screen routes for {', '.join(broken)}. Use unique local paths "
+            "like /items/detail with letters, digits, /, - and _ only."
+        )
     screen_ids = {item.screen_id for item in plan.screens}
     if len(screen_ids) != len(plan.screens) or len(
         {s.route for s in plan.screens}
     ) != len(plan.screens):
-        invalid("Screen IDs and routes must be unique.")
-    covered = [item.requirement_id for item in plan.coverage]
-    if len(covered) != len(set(covered)) or set(covered) != requirement_ids:
-        invalid(
+        problems.append("Screen IDs and routes must be unique.")
+    covered = {item.requirement_id for item in plan.coverage}
+    if len(covered) != len(plan.coverage) or covered != requirement_ids:
+        problems.append(
             f"Account for every requirement exactly once: {sorted(requirement_ids)}"
         )
+    screens_by_requirement: dict[str, set[str]] = defaultdict(set)
     for screen in plan.screens:
         if not set(screen.requirement_ids) <= requirement_ids:
-            invalid(f"{screen.screen_id} contains unknown requirement IDs.")
+            problems.append(f"{screen.screen_id} contains unknown requirement IDs.")
         if "normal" not in screen.states or len(screen.states) != len(
             set(screen.states)
         ):
-            invalid(f"{screen.screen_id}: include normal and unique applicable states.")
+            problems.append(
+                f"{screen.screen_id}: include normal and unique applicable states."
+            )
         for action in screen.interactions:
+            if action.shared_navigation and not action.target_screen_id:
+                problems.append(f"{screen.screen_id}: shared links need a destination.")
             if action.target_screen_id and action.target_screen_id not in screen_ids:
-                invalid(f"{screen.screen_id} links to an unknown screen.")
-    _validate_journeys(plan)
+                problems.append(f"{screen.screen_id} links to an unknown screen.")
+        for requirement in screen.requirement_ids:
+            screens_by_requirement[requirement].add(screen.screen_id)
+    problems.extend(_journey_issues(plan))
     if not plan.screens and plan.browser_checks:
-        invalid("A plan without screens cannot include browser interactions.")
+        problems.append("A plan without screens cannot include browser interactions.")
+    problems.extend(_browser_check_issues(plan))
     for item in plan.coverage:
-        mapped = {
-            s.screen_id
-            for s in plan.screens
-            if item.requirement_id in s.requirement_ids
-        }
+        mapped = screens_by_requirement[item.requirement_id]
         if item.disposition == "screens":
             if not item.screen_ids or set(item.screen_ids) != mapped:
-                invalid(
+                problems.append(
                     render_prompt(
                         "interactive_prototype/validation_messages",
                         "coverage_screen_ids_must_equal_the_inventory",
@@ -170,7 +317,7 @@ def validate_plan(
                     )
                 )
         elif item.screen_ids or mapped:
-            invalid(
+            problems.append(
                 render_prompt(
                     "interactive_prototype/validation_messages",
                     "disposition",
@@ -179,26 +326,27 @@ def validate_plan(
                     sorted=f"{sorted(mapped)}",
                 )
             )
+    if problems:
+        invalid("\n".join(dict.fromkeys(problems)))
     if tasks is not None:
         validate_criterion_coverage(plan, tasks)
         by_id = {task.task_id: task for task in tasks.tasks}
         linked = set()
         for screen in plan.screens:
+            screen_requirements = set(screen.requirement_ids)
             if not screen.task_ids or not set(screen.task_ids) <= by_id.keys():
                 invalid(
                     f"{screen.screen_id} must cite approved implementation task IDs."
                 )
             for task_id in screen.task_ids:
-                if not set(by_id[task_id].requirement_ids) & set(
-                    screen.requirement_ids
-                ):
+                if not screen_requirements.intersection(by_id[task_id].requirement_ids):
                     invalid(
                         f"{screen.screen_id} has inconsistent task/requirement links."
                     )
             covered_requirements = {
                 r for key in screen.task_ids for r in by_id[key].requirement_ids
             }
-            if not set(screen.requirement_ids) <= covered_requirements:
+            if not screen_requirements <= covered_requirements:
                 invalid(f"{screen.screen_id} requirements lack approved task links.")
             linked.update(screen.task_ids)
         required = {t.task_id for t in tasks.tasks if t.ui_impact == "screens"}
@@ -206,12 +354,12 @@ def validate_plan(
             invalid(f"Missing UI implementation tasks: {sorted(required - linked)}")
 
 
-def _validate_journeys(plan: PrototypePlan) -> None:
+def _journey_issues(plan: PrototypePlan) -> list[str]:
     """Connect each screen to a user's goal and an actual planned navigation path."""
     if bool(plan.screens) != bool(plan.journeys):
-        invalid(
+        return [
             "Include user journeys for visual plans. Leave journeys empty for no UI."
-        )
+        ]
     screens = {screen.screen_id: screen for screen in plan.screens}
     covered = set()
     problems = []
@@ -246,8 +394,7 @@ def _validate_journeys(plan: PrototypePlan) -> None:
         problems.append(
             f"Connect these planned screens to a user journey: {sorted(missing)}."
         )
-    if problems:
-        invalid("\n".join(problems))
+    return problems
 
 
 def validate_criterion_coverage(plan: PrototypePlan, tasks: TaskPlan) -> None:
@@ -328,18 +475,20 @@ class PreviewDocument(HTMLParser):
     """Inspect generated markup without interpreting or executing its JavaScript."""
 
     def __init__(self) -> None:
-        """Initialize document structure, preview state and navigation observations."""
+        """Initialize document structure and navigation observations."""
         super().__init__()
         self.issues: list[str] = []
         self.tags: set[str] = set()
-        self.states: set[str] = set()
         self.targets: set[str] = set()
         self.screen_targets: dict[str, set[str]] = {}
+        self.sidebar_targets: set[str] = set()
+        self.sidebar_depth = 0
         self.has_submit_navigation = False
+        self.login_screens: set[str] = set()
+        self.demo_screens: set[str] = set()
         self.elements: list[tuple[str, str | None]] = []
         self.screen_ids: list[str] = []
         self.initial_screen_ids: list[str] = []
-        self.review_hidden = False
         self.scripts: list[str] = []
         self.in_script = False
 
@@ -354,6 +503,8 @@ class PreviewDocument(HTMLParser):
             self.in_script = False
         for index in range(len(self.elements) - 1, -1, -1):
             if self.elements[index][0] == tag:
+                if self.sidebar_depth > index:
+                    self.sidebar_depth = 0
                 del self.elements[index:]
                 break
 
@@ -396,8 +547,6 @@ class PreviewDocument(HTMLParser):
                 self.issues.append(
                     "Preview resources and links must be self-contained."
                 )
-        if "data-preview-tools" in values and "hidden" in values:
-            self.review_hidden = True
         screen = values.get("data-screen-id")
         parent_screen = self.elements[-1][1] if self.elements else None
         if screen:
@@ -407,10 +556,32 @@ class PreviewDocument(HTMLParser):
             if "hidden" not in values:
                 self.initial_screen_ids.append(screen)
         owner = screen or parent_screen
+        if (
+            owner
+            and tag == "input"
+            and (values.get("type") or "").lower() == "password"
+            and (values.get("autocomplete") or "").lower() != "new-password"
+        ):
+            self.login_screens.add(owner)
+        if (
+            owner
+            and tag == "select"
+            and (
+                "data-demo-account" in values
+                or any(
+                    (values.get(key) or "").lower()
+                    in {"account", "account_id", "account-select", "demo-account"}
+                    for key in ("id", "name")
+                )
+            )
+        ):
+            self.login_screens.add(owner)
+        if owner and tag == "button" and "data-demo-account" in values:
+            self.demo_screens.add(owner)
         if tag not in _VOID_ELEMENTS:
             self.elements.append((tag, owner))
-        if value := values.get("data-preview-state"):
-            self.states.add(value)
+            if tag == "nav" and "data-primary-nav" in values and not owner:
+                self.sidebar_depth = len(self.elements)
         if value := values.get("data-screen-target"):
             if tag not in {"button", "a"} or (tag == "a" and not values.get("href")):
                 self.issues.append(
@@ -433,9 +604,11 @@ class PreviewDocument(HTMLParser):
                 self.has_submit_navigation = True
             if owner:
                 self.screen_targets.setdefault(owner, set()).add(value)
+            elif self.sidebar_depth:
+                self.sidebar_targets.add(value)
 
 
-def _inspect_document(html: str, *, require_review_controls: bool) -> PreviewDocument:
+def _inspect_document(html: str) -> PreviewDocument:
     """Collect markup checks without running any generated JavaScript."""
     if len(html.encode()) > 500_000:
         invalid("The HTML document exceeds the 500 KB preview limit.")
@@ -472,8 +645,8 @@ def _inspect_document(html: str, *, require_review_controls: bool) -> PreviewDoc
         )
     if not re.search(r"</html\s*>", html, re.I):
         parser.issues.append(
-            "The HTML document is incomplete. Return every planned screen and its "
-            "working interactions in one complete document ending with </html>."
+            "The HTML document is incomplete. Continue the unfinished section, "
+            "preserving existing screens and interactions. End with </html>."
         )
     if not re.search(r"</html\s*>\s*\Z", html, re.I):
         parser.issues.append(
@@ -490,66 +663,17 @@ def _inspect_document(html: str, *, require_review_controls: bool) -> PreviewDoc
                 "browser_alert_confirm_prompt_calls_are_unavailable",
             )
         )
-    if require_review_controls and parser.states != STATES:
-        parser.issues.append(
-            render_prompt(
-                "interactive_prototype/validation_messages",
-                "initial_html_must_contain_literal_data_preview",
-                states=f"{sorted(STATES - parser.states)}",
-                unexpected_states=f"{sorted(parser.states - STATES)}",
-                supported_states=", ".join(sorted(STATES)),
-            )
-        )
     return parser
 
 
-def validate_document(
-    html: str, *, require_review_controls: bool = True
-) -> PreviewDocument:
-    """Validate self-contained markup and return its declared UI controls."""
-    parser = _inspect_document(html, require_review_controls=require_review_controls)
-    if parser.issues:
-        invalid("\n".join(dict.fromkeys(parser.issues)))
-    return parser
-
-
-def validate_screen(screen: PrototypeScreen, plan: PrototypePlan) -> None:
-    """Check complete documents, state controls and valid cross-screen targets."""
-    known = {item.screen_id for item in plan.screens}
-    if screen.screen_id not in known:
-        invalid("HTML screen ID does not belong to the inventory.")
-    parser = validate_document(screen.html)
-    if not parser.targets <= known:
-        invalid(
-            f"Unknown screen links: {sorted(parser.targets - known)}. "
-            f"Valid targets: {sorted(known)}"
-        )
-    missing_controls = [
-        f"{spec.screen_id} ({spec.title}), action {action.label!r}: "
-        f'data-screen-target="{action.target_screen_id}"'
-        for spec in plan.screens
-        if spec.screen_id == screen.screen_id
-        for action in spec.interactions
-        if action.target_screen_id and action.target_screen_id not in parser.targets
-    ]
-    if missing_controls:
-        invalid(
-            render_prompt(
-                "interactive_prototype/validation_messages",
-                "implement_every_planned_cross_screen_navigation_control",
-                join_missing_controls="\n".join(missing_controls),
-            )
-        )
-
-
-def validate_application(
+def validate_navigation(
     application: PrototypeApplication,
     plan: PrototypePlan,
     *,
-    defer_rendered_navigation: bool = False,
-) -> list[tuple[str, str]]:
-    """Validate markup and return any transitions that still need a browser check."""
-    parser = _inspect_document(application.html, require_review_controls=False)
+    defer_rendered_navigation: bool,
+) -> tuple[list[tuple[str, str]], bool]:
+    """Recognize demo login from validated entry markup."""
+    parser = _inspect_document(application.html)
     # A shared click router can swallow the native submit before validation runs.
     if parser.has_submit_navigation and any(
         re.search(
@@ -581,11 +705,15 @@ def validate_application(
     if not parser.targets <= known:
         parser.issues.append("Application navigation points to an unknown screen.")
     unverified = [
-        (spec, action.label, action.target_screen_id)
+        (spec, action.label, action.target_screen_id, action.shared_navigation)
         for spec in plan.screens
         for action in spec.interactions
         if action.target_screen_id
-        and action.target_screen_id not in parser.screen_targets.get(spec.screen_id, ())
+        and (
+            action.shared_navigation
+            or action.target_screen_id
+            not in parser.screen_targets.get(spec.screen_id, ())
+        )
     ]
     scripts = "\n".join(parser.scripts)
     rendered_targets = (
@@ -598,8 +726,11 @@ def validate_application(
     missing_controls = [
         f"{spec.screen_id} ({spec.title}), action {label!r}: "
         f'data-screen-target="{target}"'
-        for spec, label, target in unverified
+        for spec, label, target, shared in unverified
         if target not in rendered_targets
+        and not (
+            defer_rendered_navigation and shared and target in parser.sidebar_targets
+        )
     ]
     if missing_controls:
         parser.issues.append(
@@ -615,4 +746,10 @@ def validate_application(
         )
     if parser.issues:
         invalid("\n".join(dict.fromkeys(parser.issues)))
-    return sorted({(spec.screen_id, target) for spec, _, target in unverified})
+    login = bool(
+        plan.journeys
+        and plan.journeys[0].screen_ids[0] in parser.login_screens & parser.demo_screens
+    )
+    return sorted(
+        {(spec.screen_id, target) for spec, _, target, _ in unverified}
+    ), login

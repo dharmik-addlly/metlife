@@ -10,14 +10,13 @@ from pathlib import Path
 from uuid import UUID
 
 from config.v1.code_change_config import CodeChangeConfig
-from core.v1.services.code_change.edit_transaction import apply_prepared, prepare_edits
+from core.v1.services.agents.runtime.concurrency import gather_ordered
 from core.v1.services.code_change.repository_utils import (
     _inside,
     checked_relative_path,
     git,
     git_bytes,
 )
-from model.api.v1.code_change import CodeEdit
 from utils.v1.errors import BadRequestError, ConflictError
 
 
@@ -97,21 +96,28 @@ class LocalRepository:
         return expected
 
     @staticmethod
-    def apply_edits(
-        worktree: Path, edits: list[CodeEdit], allowed: list[str]
-    ) -> list[dict[str, str]]:
-        """Update edits using the validated input."""
-        return apply_prepared(worktree, prepare_edits(worktree, edits, allowed))
-
-    @staticmethod
     async def diff(worktree: Path, allowed: list[str]) -> tuple[list[str], str]:
         """Build and return the repository diff for local."""
-        changed = await git("diff", "--name-only", "HEAD", cwd=worktree)
-        paths = [line for line in changed.splitlines() if line]
-        untracked = await git(
-            "ls-files", "--others", "--exclude-standard", cwd=worktree
+        changed, untracked = await gather_ordered(
+            (
+                git_bytes(
+                    "diff", "--no-renames", "--name-only", "-z", "HEAD", cwd=worktree
+                ),
+                git_bytes("ls-files", "--others", "-z", cwd=worktree),
+            )
         )
+        paths = [line.decode("utf-8") for line in changed.split(b"\0") if line]
         if untracked or any(path not in allowed for path in paths):
             raise ConflictError("Worktree contains a change outside approved paths.")
-        diff = await git("diff", "--no-ext-diff", "--binary", "HEAD", cwd=worktree)
-        return paths, diff
+        if not paths:
+            return paths, ""
+        raw = await git_bytes(
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--binary",
+            "HEAD",
+            cwd=worktree,
+        )
+        return paths, raw.decode("utf-8")

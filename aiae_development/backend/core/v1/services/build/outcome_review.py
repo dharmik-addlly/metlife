@@ -3,31 +3,53 @@
 be traced back to an observable criterion and the evidence checked.
 """
 
+import hashlib
 import json
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
-from typing import TypedDict
+from typing import Self, TypedDict
+
+from pydantic import Field, create_model, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from core.v1.services.agents.prompts import render_prompt
-from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AISource,
+)
+from core.v1.services.agents.runtime.schemas import TestCaseBaselineOutput
 from core.v1.services.build.checkpoint import save_snapshot
+from core.v1.services.build.coding_contracts import SourceRead
+from core.v1.services.build.coding_tools import read_source
+from core.v1.services.build.runtime_seeds import prompt_project
 from core.v1.services.build.schemas import (
     BuildBundle,
     BuildCheck,
     BuildProject,
+    BuildReview,
     TaskBuildExecution,
 )
-from core.v1.services.build.source_evidence import SourceEvidence
+from core.v1.services.build.source_evidence import INLINE_SOURCE_BUDGET, SourceEvidence
 from core.v1.services.build.structured_generation import request_digest
 from core.v1.services.build.validation import files_hash
+from core.v1.services.data_design.evidence import pack_rows
 from core.v1.services.planning.schemas import PlanningBundle
+from core.v1.services.requirements.baseline_contract import (
+    compact_scenario_rows,
+    saved_cases,
+)
+from core.v1.services.requirements.case_baseline import case_sections
+from core.v1.services.requirements.rendering import RequirementsRenderer
 from model.api.v1.code_change import (
     BuildOutcomeCheck,
     CodeReviewAssessment,
     CodeReviewFinding,
 )
+from utils.v1.errors import ProviderUnavailableError
 
 
 class Outcome(TypedDict):
@@ -35,6 +57,136 @@ class Outcome(TypedDict):
 
     criterion: str
     paths: list[str]
+
+
+def open_repair_outcomes(
+    reviews: tuple[BuildReview, ...],
+    project: BuildProject,
+    outcomes: dict[str, Outcome] | None = None,
+) -> dict[str, Outcome]:
+    """Carry material findings until a later review supplies resolution evidence."""
+    pending = {}
+    current_hash = files_hash(project.files) if reviews else None
+    sources = {file.path: file.content for file in project.files}
+    for review in reviews:
+        reported = set()
+        for finding in review.assessment.findings:
+            if finding.severity not in {"medium", "high"}:
+                continue
+            # An unsupported repair outcome produces a normal review finding.
+            # Keep its original obligation instead of nesting the same defect.
+            if (key := finding.evidence.partition(":")[0]) in pending:
+                reported.add(key)
+                continue
+            # The host already requires every approved outcome in this pass.
+            # Its mechanically generated missing-outcome finding adds no new
+            # obligation. Retain all independently worded source findings.
+            original = (outcomes or {}).get(finding.evidence.partition(":")[0])
+            if (
+                original
+                and finding.recommendation
+                == (
+                    "Implement and verify the approved outcome: "
+                    + original["criterion"]
+                )[:1200]
+            ):
+                continue
+            key = (
+                "REPAIR-"
+                + hashlib.sha256(finding.model_dump_json().encode()).hexdigest()[:16]
+            )
+            pending[key] = finding
+            reported.add(key)
+        for row in review.assessment.outcome_checks:
+            if (
+                review.project_sha256 == current_hash
+                and row.outcome_id not in reported
+                and row.status == "supported"
+                and row.quote
+                and row.quote in sources.get(row.path, "")
+            ):
+                pending.pop(row.outcome_id, None)
+    paths = [file.path for file in project.files if _implementation_path(file.path)]
+    return {
+        key: Outcome(
+            criterion=(
+                f"Verify resolution of the earlier {finding.severity} finding in "
+                f"{finding.path}. Evidence: {finding.evidence}\n"
+                f"Required correction: {finding.recommendation}\n"
+                "Cite current implementation that resolves it, including indirect "
+                "fixes or removal of the faulty path. An unrelated edit or passing "
+                "test alone does not close this finding."
+            ),
+            paths=paths,
+        )
+        for key, finding in pending.items()
+    }
+
+
+class _ReviewCitation(BuildOutcomeCheck, from_attributes=True):
+    """Ask for a bounded span and persist the original inclusive line contract."""
+
+    # Internal revalidation receives canonical rows, including previous reviews.
+    # Only line_start and line_count are advertised to the provider.
+    line_start: int | None = Field(default=None, ge=1, strict=True)
+    line_end: SkipJsonSchema[int | None] = Field(default=None, ge=1, strict=True)
+    line_count: int | None = Field(default=None, ge=1, le=12, strict=True, exclude=True)
+
+    @model_validator(mode="after")
+    def inclusive_end(self) -> Self:
+        """Translate the stated span exactly, leaving file bounds to source checks."""
+        if self.line_count is not None:
+            if self.line_start is None or self.line_end is not None:
+                raise ValueError("A line count requires only a starting line.")
+            self.line_end = self.line_start + self.line_count - 1
+            self.line_count = None
+        return self
+
+
+_REVIEW_SCHEMA = create_model(
+    CodeReviewAssessment.__name__,
+    __base__=CodeReviewAssessment,
+    outcome_checks=(list[_ReviewCitation], Field(default_factory=list)),
+)
+
+
+def _implementation_path(path: str) -> bool:
+    """Restrict application evidence to implementation files."""
+    return (
+        path.rpartition(".")[2]
+        in {"py", "js", "jsx", "ts", "tsx", "css", "html", "sql"}
+        and path != "prototype.html"
+        and not path.rsplit("/", 1)[-1].startswith("test_")
+        and not any(marker in path for marker in (".test.", ".spec."))
+        and not any(part in {"tests", "test", "__tests__"} for part in path.split("/"))
+    )
+
+
+def link_task_edits(
+    project: BuildProject,
+    baseline: BuildProject,
+    task_id: str,
+    protected_paths: frozenset[str],
+) -> BuildProject:
+    """Include changed application files in an existing task's review scope."""
+    task = next((item for item in project.tasks if item.task_id == task_id), None)
+    if task is None:
+        return project
+    prior = {file.path: file.content for file in baseline.files}
+    excluded = protected_paths.union(task.paths)
+    added = sorted(
+        file.path
+        for file in project.files
+        if file.path not in excluded
+        and _implementation_path(file.path)
+        and prior.get(file.path) != file.content
+    )
+    if not added:
+        return project
+    linked = task.model_copy(update={"paths": [*task.paths, *added]})
+    return project.model_copy(
+        update={"tasks": [linked if item is task else item for item in project.tasks]}
+    )
 
 
 def build_review_scope(
@@ -53,16 +205,7 @@ def build_review_scope(
         # The controller is reviewing inherited source before assigning its files
         # to this task. Supported outcomes must cite the actual application files.
         paths[scope.task_id] = [
-            file.path
-            for file in project.files
-            if file.path.rpartition(".")[2]
-            in {"py", "js", "jsx", "ts", "tsx", "css", "html", "sql"}
-            and file.path != "prototype.html"
-            and not file.path.rsplit("/", 1)[-1].startswith("test_")
-            and not any(marker in file.path for marker in (".test.", ".spec."))
-            and not any(
-                part in {"tests", "test", "__tests__"} for part in file.path.split("/")
-            )
+            file.path for file in project.files if _implementation_path(file.path)
         ]
     active = (
         {scope.task_id, *scope.completed_task_ids}
@@ -144,13 +287,15 @@ def inherited_outcomes(
         or review.evidence_sha256 != evidence_sha256
         or review.visual_sha256 != visual_sha256
         or assessment.verdict != "ready"
-        or assessment.findings
+        or any(item.severity != "low" for item in assessment.findings)
     ):
         return {}
+    flagged_paths = {item.path for item in assessment.findings}
     retained = {
         row.outcome_id: row.model_copy(deep=True)
         for row in assessment.outcome_checks
         if row.outcome_id in basis
+        and row.path not in flagged_paths
         and basis[row.outcome_id] == review.outcome_basis.get(row.outcome_id)
         and row.status == "supported"
     }
@@ -191,7 +336,10 @@ def validate_outcome_review(
             f"unknown: {unknown}; no duplicate IDs."
         )
     sources = {file.path: file.content for file in project.files}
-    invalid = {key: f"{key}: Missing: {missing}" for key in missing}
+    # The retry includes one issue for every pending ID. Repeating the full
+    # missing list in each issue made an incomplete assessment quadratic.
+    invalid = {key: f"Missing: {[key]}" for key in missing}
+    numbered: dict[str, list[str]] = {}
     if len(checks) != len(assessment.outcome_checks):
         seen: set[str] = set()
         for item in assessment.outcome_checks:
@@ -211,16 +359,24 @@ def validate_outcome_review(
                 )
                 continue
             if item.line_start is not None or item.line_end is not None:
-                lines = source.splitlines(keepends=True)
-                first, last = item.line_start, item.line_end or item.line_start
-                if (
-                    first is None
-                    or last is None
-                    or not 1 <= first <= last <= len(lines)
-                    or last - first >= 12
-                ):
+                if item.path not in numbered:
+                    numbered[item.path] = source.splitlines(keepends=True)
+                lines = numbered[item.path]
+                first = item.line_start
+                last = item.line_end if item.line_end is not None else first
+                if first is None or last is None:
+                    reason = "Missing start."
+                elif last < first:
+                    reason = "Reversed range."
+                elif first < 1 or last > len(lines):
+                    reason = "Outside file."
+                elif last - first >= 12:
+                    reason = "Range exceeds 12 lines."
+                else:
+                    reason = ""
+                if reason:
                     invalid[key] = (
-                        f"{key}: {item.path} has {len(lines)} lines. "
+                        f"{key}: {item.path} has {len(lines)} lines. {reason} "
                         "Use a valid inclusive range of 1–12 lines."
                     )
                     continue
@@ -246,17 +402,168 @@ def validate_outcome_review(
                 if item.path in sources
                 else next((p for p in paths if p in sources), next(iter(sources)))
             )
-            assessment.findings.append(
-                CodeReviewFinding(
-                    path=path,
-                    severity="medium",
-                    evidence=f"{key}: {item.rationale}"[:1200],
-                    recommendation=(
-                        "Implement and verify the approved outcome: "
-                        + outcomes[key]["criterion"]
-                    )[:1200],
-                )
+            finding = CodeReviewFinding(
+                path=path,
+                severity="medium",
+                evidence=f"{key}: {item.rationale}"[:1200],
+                recommendation=(
+                    "Implement and verify the approved outcome: "
+                    + outcomes[key]["criterion"]
+                )[:1200],
             )
+            # Citation retries can revalidate retained outcomes. One copy per
+            # finding leaves room for distinct defects in the bounded list.
+            if finding not in assessment.findings:
+                assessment.findings.append(finding)
+
+
+def _outcome_catalog(
+    catalog: dict[str, Outcome],
+) -> tuple[dict[str, list[str]], dict[str, dict[str, str]]]:
+    """Send each distinct set of allowed files once, including on citation retries."""
+    groups = {}
+    rows = {}
+    for key, outcome in catalog.items():
+        group = groups.setdefault(tuple(outcome["paths"]), f"P{len(groups) + 1}")
+        rows[key] = {"criterion": outcome["criterion"], "path_group": group}
+    return {group: list(paths) for paths, group in groups.items()}, rows
+
+
+def compact_review_json(text: str) -> str:
+    """Share repeated field names in the checked review's own typed records."""
+    packed = json.dumps(
+        pack_rows(json.loads(text)), ensure_ascii=False, separators=(",", ":")
+    )
+    return packed if len(packed.encode()) < len(text.encode()) else text
+
+
+def delta_sources(
+    sources: tuple[AISource, ...],
+    current: set[str],
+    executed: set[str],
+) -> tuple[AISource, ...]:
+    """Keep task checks verbatim and every prior check inline on a runtime delta."""
+    if not current or not current < executed:
+        return sources
+    cases = [s for s in sources if s.category == "test_case_baseline"]
+    if len(cases) != 1 or not isinstance(cases[0].content, str):
+        return sources
+    text = cases[0].content
+    if not text.startswith("## TC-"):
+        return sources
+    try:
+        sections = case_sections(text)
+        if sections.keys() != executed:
+            return sources
+        prior = {k: body for k, body in sections.items() if k not in current}
+        rows = saved_cases("".join(prior.values()))
+        if rows.keys() != prior.keys():
+            return sources
+        # Only canonical rows round-trip. Preserve legacy text, extra controls
+        # and any evidence the typed case renderer does not represent.
+        rendered = RequirementsRenderer.test_cases(
+            TestCaseBaselineOutput(cases=list(rows.values())),
+            {key for row in rows.values() for key in row.requirement_ids},
+            {key for row in rows.values() for key in row.scenario_ids},
+        )
+        restored = case_sections(rendered.markdown)
+        if any(
+            restored[key].rstrip("\n") != body.rstrip("\n")
+            for key, body in prior.items()
+        ):
+            return sources
+    except KeyError, ValueError, ProviderUnavailableError:
+        return sources
+    packed = "".join(body for key, body in sections.items() if key in current)
+    packed += "\nRegression cases in column order:\n" + json.dumps(
+        pack_rows([row.model_dump(mode="json") for row in rows.values()]),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    if len(packed.encode()) >= len(text.encode()):
+        return sources
+    return tuple(
+        replace(source, content=packed)
+        if source is cases[0]
+        else compact_scenario_rows(source)
+        for source in sources
+    )
+
+
+def _range_repair(
+    request: AIRequest,
+    evidence: SourceEvidence,
+    assessment: CodeReviewAssessment,
+    catalog: dict[str, Outcome],
+) -> AIRequest:
+    """Repair all bad line ranges together on the same reviewed source."""
+    rows = [row for row in assessment.outcome_checks if row.outcome_id in catalog]
+    if len(rows) != len(catalog) or {row.outcome_id for row in rows} != catalog.keys():
+        return request
+    if any(
+        row.status != "supported"
+        or row.line_start is None
+        or not row.path
+        or row.path not in catalog[row.outcome_id]["paths"]
+        or row.path in evidence.preserved
+        or not evidence.line_counts.get(row.path)
+        for row in rows
+    ):
+        return request
+    allowed = {path for outcome in catalog.values() for path in outcome["paths"]}
+    files = [f for f in evidence.project.files if f.path in allowed]
+    if not evidence.inline_source or len(evidence.inline_source) > INLINE_SOURCE_BUDGET:
+        cited = {row.path for row in rows}
+        files = [f for f in files if f.path in cited]
+    if sum(len(f.content) for f in files) > INLINE_SOURCE_BUDGET:
+        # A misplaced range in a large file should not replay the entire
+        # assessment. The reviewer can still read any other allowed lines.
+        anchors = dict.fromkeys(
+            (row.path, max(1, min(row.line_start, evidence.line_counts[row.path]) - 16))
+            for row in rows
+        )
+        excerpts = []
+        remaining = INLINE_SOURCE_BUDGET
+        next_line: dict[str, int] = {}
+        for path, start in sorted(anchors):
+            # Adjacent citations often have overlapping 48-line windows.
+            # Skip only lines actually returned, respecting read_source's cap.
+            first = max(start, next_line.get(path, 1))
+            if first >= start + 48 or first > evidence.line_counts[path]:
+                continue
+            page = read_source(
+                evidence.project,
+                SourceRead(path=path, start_line=first, line_count=start + 48 - first),
+            )
+            if not page.get("partial_line"):
+                next_line[path] = page.get("next_start_line", page["total_lines"] + 1)
+            remaining -= len(page["text"])
+            if remaining < 0:
+                return request
+            excerpts.append(page)
+        source = json.dumps(
+            {"excerpts": excerpts}, ensure_ascii=False, separators=(",", ":")
+        )
+    else:
+        snapshot = evidence.project.model_copy(
+            update={"files": files, "tasks": [], "limitations": []}
+        )
+        source = prompt_project(snapshot, number_lines=True)
+    message = render_prompt(
+        "build/model_generation_messages",
+        "citation_file",
+        prior=json.dumps([row.model_dump(exclude={"quote"}) for row in rows]),
+        source=source,
+    )
+    return replace(
+        request,
+        sources=(),
+        messages=(AIMessage(role="user", text=message), request.messages[-1]),
+        system_instruction=render_prompt(
+            "build/model_generation_messages", "citation_only"
+        ),
+        thinking_level="low",
+    )
 
 
 async def review_build_outcomes(
@@ -274,13 +581,16 @@ async def review_build_outcomes(
 
     def prompt(catalog: dict[str, Outcome], detail: str = "") -> AIRequest:
         """Include the current source, governance evidence and requested criteria."""
+        groups, rows = _outcome_catalog(catalog)
         message = render_prompt(
             "build/model_generation_messages",
             "review_build_outcomes",
-            outcome_catalog=json.dumps(catalog, ensure_ascii=False),
+            path_groups=json.dumps(groups, ensure_ascii=False),
+            outcome_catalog=json.dumps(rows, ensure_ascii=False),
         )
         return replace(
             request,
+            response_schema=_REVIEW_SCHEMA,
             messages=(*request.messages, AIMessage(role="user", text=message + detail)),
         )
 
@@ -296,7 +606,11 @@ async def review_build_outcomes(
                 "" if isinstance(error, InvalidOutcomeCitations) else str(error)
             ),
         )
-        return prompt({key: outcomes[key] for key in pending}, "\n" + instruction)
+        catalog = {key: outcomes[key] for key in pending}
+        scoped = prompt(catalog, "\n" + instruction)
+        if isinstance(error, InvalidOutcomeCitations) and assessed is not None:
+            return _range_repair(scoped, evidence, assessed, catalog)
+        return scoped
 
     def validate(response: CodeReviewAssessment) -> None:
         """Keep prior findings and validate every row against the same candidate."""
@@ -304,7 +618,8 @@ async def review_build_outcomes(
         check_paths(response)
         candidate = response
         if pending:
-            assert assessed is not None
+            if assessed is None:
+                raise RuntimeError("No prior assessment for the citation repair.")
             replacements = {row.outcome_id for row in response.outcome_checks}
             if not replacements <= pending.keys():
                 raise ValueError(
@@ -352,7 +667,7 @@ async def review_build_outcomes(
         digest = request_digest(
             full_request,
             provider,
-            policy="outcome-review-v2",
+            policy="outcome-review-v3",
             source=files_hash(evidence.project.files),
         )
         cache = cache_root / "outcome-reviews" / (digest + ".json")
@@ -362,8 +677,15 @@ async def review_build_outcomes(
             validate_outcome_review(cached, outcomes, evidence.project)
             if reusable(cached):
                 return cached
-    await evidence.generate(provider, full_request, validate, retry_request=retry)
-    assert assessed is not None
+    await evidence.generate(
+        provider,
+        full_request,
+        validate,
+        retry_request=retry,
+        lookup_cache=cache.with_suffix(".reads.json") if cache else None,
+    )
+    if assessed is None:
+        raise RuntimeError("Source review returned no validated assessment.")
     final = CodeReviewAssessment.model_validate(assessed.model_dump())
     if cache is not None and reusable(final):
         with suppress(OSError):

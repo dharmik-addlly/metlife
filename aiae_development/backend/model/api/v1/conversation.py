@@ -136,6 +136,7 @@ class MessageResponse(StrictResponse):
     question_answer_mode: QuestionAnswerMode | None
     question_source_references_text: str | None
     suggested_answers_text: str | None
+    recommended_answer: str | None = None
     is_required: bool | None
     artifact_ids: list[UUID] = Field(default_factory=list)
     output: MessageOutput | None = None

@@ -15,6 +15,48 @@ _TARGET = re.compile(r"^(SCR-\d{3,}) · ")
 _EXPLICIT_TARGET = re.compile(r"\bonly\b[^.!?\n]*?\b(?:in|on|for) (SCR-\d{3,})\b")
 
 
+def _comment_text(message: AIMessage) -> str:
+    """Remove only the host's review envelope before parsing a requested scope."""
+    body = message.text
+    header = re.match(r"^REVIEW COMMENT \[([^\n]+)\]\n", body)
+    if not header:
+        return body
+    prefix = render_prompt(
+        "shared/evidence_service_messages", "review_comment", id=header[1], body=""
+    )
+    return (
+        body.removeprefix(prefix) if body.startswith(prefix) else body[header.end() :]
+    )
+
+
+def keep_screen_plan(messages: tuple[AIMessage, ...]) -> bool:
+    """Validate the existing plan first for explicit HTML-only edits."""
+    for message in messages:
+        if (
+            message.role != "user"
+            or message.questions_with_replies
+            or message.decision_records
+        ):
+            return False
+        body = _comment_text(message).strip()
+        directive = re.match(
+            r"^(?:html only|keep the (?:reviewed )?screen plan unchanged)[.:\n]",
+            body,
+            re.IGNORECASE,
+        )
+        # Mixed instructions need the full plan reviewer. A scope label
+        # alone cannot settle a request about inventory or business rules.
+        if not directive or re.search(
+            r"\b(?:screens?|pages?|views?|routes?|journeys?|navigation|menus?|"
+            r"plans?|workflows?|requirements?|rules?|permissions?|roles?|"
+            r"acceptance|scenarios?|decisions?|SCR-\d+|REQ-\d+|TC-\d+)\b",
+            body[directive.end() :],
+            re.IGNORECASE,
+        ):
+            return False
+    return bool(messages)
+
+
 def affected_screens(
     messages: tuple[AIMessage, ...], previous: PrototypePlan
 ) -> set[str] | None:
@@ -24,20 +66,7 @@ def affected_screens(
     known = {screen.screen_id for screen in previous.screens}
     selected = set()
     for message in messages:
-        body = message.text
-        header = re.match(r"^REVIEW COMMENT \[([^\n]+)\]\n", body)
-        if header:
-            prefix = render_prompt(
-                "shared/evidence_service_messages",
-                "review_comment",
-                id=header[1],
-                body="",
-            )
-            body = (
-                body.removeprefix(prefix)
-                if body.startswith(prefix)
-                else body[header.end() :]
-            )
+        body = _comment_text(message)
         match = _TARGET.match(body)
         if not match:
             match = _EXPLICIT_TARGET.search(body)
@@ -102,6 +131,7 @@ class _ScreenMarkup(HTMLParser):
         self.screens: dict[str, str] = {}
         self.spans: list[tuple[int, int]] = []
         self.executable: list[str] = []
+        self.bindings: list[tuple[str, str, str | None]] = []
         self.feed(html)
 
     def _index(self) -> int:
@@ -111,6 +141,11 @@ class _ScreenMarkup(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         """Track the opening offset of each non-void element."""
+        self.bindings.extend(
+            (tag, key, value)
+            for key, value in attrs
+            if key in {"id", "data-screen-target", "href", "form"}
+        )
         if tag not in _VOID_ELEMENTS:
             self.stack.append((tag, dict(attrs).get("data-screen-id"), self._index()))
 

@@ -17,8 +17,8 @@ class ReviewFinding(StructuredOutput):
     item_key: str | None = Field(
         default=None,
         description=(
-            "Exact REQ or test-case identifier affected by this finding; null only "
-            "when the defect applies to the complete artifact."
+            "Exact affected identifier from this stage's review subjects. "
+            "Use null for a global or unassignable finding."
         ),
     )
     location: str = Field(min_length=1)
@@ -27,6 +27,14 @@ class ReviewFinding(StructuredOutput):
     correction: str = Field(min_length=1)
     severity: Literal["blocker", "material", "minor"]
     confidence: Literal["high", "medium", "low"]
+    repair_source_ids: list[str] | None = Field(
+        default=None,
+        exclude_if=lambda ids: ids is None,
+        description=(
+            "For a local correction, list every supplemental document "
+            "artifact ID needed. Use null if uncertain or all evidence is needed."
+        ),
+    )
 
 
 class CoverageCheck(StructuredOutput):
@@ -49,8 +57,13 @@ class CoverageCheck(StructuredOutput):
         default=None,
         min_length=1,
         description="Exact host-provided source reference for this coverage item, "
-        "when available. The host resolves it to the original code excerpt.",
+        "when available. The host resolves it to the original field or code excerpt.",
     )
+
+    @property
+    def coverage_correction(self) -> str:
+        """Keep inferred findings identifiable when a saved review is resumed."""
+        return f"Resolve the {self.status} coverage item without inventing policy."
 
 
 class DecisionCheck(StructuredOutput):
@@ -62,6 +75,15 @@ class DecisionCheck(StructuredOutput):
     status: Literal["consistent", "unsupported", "conflict"]
     explanation: str = Field(min_length=1)
 
+    @property
+    def decision_correction(self) -> str:
+        """Use the recorded answer or retain the open decision."""
+        return (
+            "Use the recorded answer when available. Keep behavior "
+            "conditional while a required decision is open. Revise: "
+            + self.candidate_assertion
+        )
+
 
 class ArtifactQualityReview(StructuredOutput):
     """Return only material correctness or completeness findings."""
@@ -69,6 +91,46 @@ class ArtifactQualityReview(StructuredOutput):
     coverage: list[CoverageCheck] = Field(min_length=1)
     decision_checks: list[DecisionCheck]
     findings: list[ReviewFinding]
+
+
+class SubjectVerdict(StructuredOutput):
+    """Judge one indexed claim whose exact location the host already knows."""
+
+    evidence: str = Field(min_length=1)
+    status: Literal["covered", "missing", "conflict", "unsupported"]
+    explanation: str = Field(min_length=1)
+
+
+class SubjectReview(StructuredOutput):
+    """Carry the same material findings and decisions with smaller coverage rows."""
+
+    coverage: list[SubjectVerdict] = Field(min_length=1)
+    decision_checks: list[DecisionCheck]
+    findings: list[ReviewFinding]
+
+    def expand(self) -> ArtifactQualityReview:
+        """Restore the canonical representation before the normal binding checks."""
+        return ArtifactQualityReview(
+            coverage=[
+                CoverageCheck(candidate_location=row.evidence, **row.model_dump())
+                for row in self.coverage
+            ],
+            decision_checks=self.decision_checks,
+            findings=self.findings,
+        )
+
+
+class CoverageCorrection(CoverageCheck):
+    """Replace one coverage row while retaining its source evidence."""
+
+    coverage_index: int = Field(ge=0)
+
+
+class ReviewCoveragePatch(StructuredOutput):
+    """Return only the requested citation corrections and missing verdicts."""
+
+    corrections: list[CoverageCorrection]
+    missing_coverage: list[CoverageCheck]
 
 
 class ScopedRepairReview(StructuredOutput):

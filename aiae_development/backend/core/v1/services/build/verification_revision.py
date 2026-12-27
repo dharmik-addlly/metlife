@@ -5,6 +5,7 @@ Preserve case identity, implementation isolation and explicit review evidence.
 
 import ast
 import json
+import re
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from uuid import NAMESPACE_URL, uuid5
@@ -38,7 +39,10 @@ from core.v1.services.build.model_generation import (
     generate_checked,
 )
 from core.v1.services.build.native_contract import cited_developer_test_names
-from core.v1.services.build.prompt_context import native_acceptance_instruction
+from core.v1.services.build.prompt_context import (
+    native_acceptance_instruction,
+    pack_build_sources,
+)
 from core.v1.services.build.schemas import (
     BuildBundle,
     BuildDiagnosis,
@@ -48,6 +52,7 @@ from core.v1.services.build.schemas import (
     VerificationSuite,
 )
 from core.v1.services.build.source_evidence import SourceEvidence
+from core.v1.services.build.task_scope import case_api_operation_counts
 from core.v1.services.build.validation import files_hash, validate_suite
 from core.v1.services.build.verification_generation import (
     verification_checkpoint,
@@ -55,16 +60,29 @@ from core.v1.services.build.verification_generation import (
 )
 from core.v1.services.build.verification_integrity import (
     fixed_due_date_fixtures,
+    manual_denial_case,
     missing_browser_reloads,
-    reject_duplicate_keys,
     reject_fixed_due_date_fixtures,
     reject_swallowed_http_setup,
     validate_case_links,
+    validate_fixture_literals,
     verification_case_citations,
     verification_case_references,
 )
 from core.v1.storage.local_artifact_storage import LocalArtifactStorage
 from model.api.v1.build_runtime import BuildRuntimeProfile
+from utils.v1.errors import BuildChecksFailedError
+
+
+class VerificationRepairDeclined(BuildChecksFailedError):
+    """No test edit is justified. Never expose raw model text as a user message."""
+
+    def __init__(self, explanation: str) -> None:
+        """Keep bounded evidence for diagnosis separate from the public error."""
+        super().__init__(
+            "Acceptance-test repair declined. The original checks remain unresolved."
+        )
+        self.explanation = explanation[:1200]
 
 
 class FixtureCorrectionRequired(Exception):
@@ -97,6 +115,8 @@ def reject_unsupported_control_paths(file: ProjectFile) -> None:
         "/restart",
         "/reset",
         "/clock/advance",
+        "/session-clock/freeze",
+        "/session-clock/advance",
         "/storage",
         "/storage/lock",
         "/storage/unlock",
@@ -189,46 +209,41 @@ async def review_fixture_corrections(
         "build/verification_revision_messages",
         "requested_fixture_corrections",
         suite_sha256=files_hash(suite.files),
-        obligations=json.dumps(
-            [
-                dict(**item.model_dump(), file=citations[item.criterion_id][0])
-                for item in obligations
-            ],
-            ensure_ascii=False,
-        ),
     )
-    case_references = verification_case_references(candidate, selected)
+    focus += render_prompt(
+        "build/verification_review_messages", "native_case_references"
+    )
+    case_references = verification_case_references(
+        candidate, selected, citations=by_case
+    )
     unindexed_cases = {
         case_id: {"path": path, "case_body": body}
         for case_id, (path, body) in by_case.items()
         if not case_references.get(case_id)
     }
-    if unindexed_cases:
-        scope = replace(
-            scope,
-            messages=(
-                *scope.messages,
-                AIMessage(
-                    role="user",
-                    text=render_prompt(
-                        "build/verification_revision_messages",
-                        "unindexed_case_citations",
-                        cases=json.dumps(unindexed_cases, ensure_ascii=False),
-                    ),
-                ),
-            ),
-        )
     references = {
         item.criterion_id: case_references[item.verification_case_id]
         for item in obligations
         if case_references.get(item.verification_case_id)
     }
-    if references:
-        focus += render_prompt(
-            "build/verification_review_messages",
-            "native_case_references",
-            references=json.dumps(references, ensure_ascii=False),
-        )
+    evidence = {
+        "obligations": [
+            dict(**item.model_dump(), file=citations[item.criterion_id][0])
+            for item in obligations
+        ],
+        "references": references,
+        "unindexed_cases": unindexed_cases,
+    }
+    scope = replace(
+        scope,
+        messages=(
+            *scope.messages,
+            AIMessage(
+                role="user",
+                text=json.dumps(evidence, ensure_ascii=False, separators=(",", ":")),
+            ),
+        ),
+    )
     if profile:
         focus += "\n\n" + native_acceptance_instruction(profile)
     storage = LocalArtifactStorage(
@@ -317,6 +332,94 @@ def check_inherited_fixtures(
         )
 
 
+def _click_targets(test: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    """Identify exact Playwright click targets, including local locator aliases."""
+    aliases = {}
+    for node in ast.walk(test):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if isinstance(target, ast.Name):
+                aliases.setdefault(target.id, []).append(node.value)
+    targets = set()
+    for node in ast.walk(test):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        if node.func.attr != "click":
+            continue
+        receiver = node.func.value
+        if isinstance(receiver, ast.Name) and receiver.id == "page" and node.args:
+            selector = node.args[0]
+        else:
+            if (
+                isinstance(receiver, ast.Name)
+                and len(aliases.get(receiver.id, [])) == 1
+            ):
+                receiver = aliases[receiver.id][0]
+            if not (
+                isinstance(receiver, ast.Call)
+                and isinstance(receiver.func, ast.Attribute)
+                and receiver.func.attr == "locator"
+                and receiver.args
+            ):
+                continue
+            selector = receiver.args[0]
+        if isinstance(selector, ast.JoinedStr):
+            text = "".join(
+                part.value if isinstance(part, ast.Constant) else "{id}"
+                for part in selector.values
+            )
+        elif isinstance(selector, ast.Constant) and isinstance(selector.value, str):
+            text = selector.value
+        else:
+            continue
+        if match := re.fullmatch(
+            r"""\[data-testid=(['"])([\w-]+(?:\{id\})?)\1\]""", text
+        ):
+            targets.add(match[2])
+    return targets
+
+
+def related_click_files(
+    suite: VerificationSuite, diagnosis: BuildDiagnosis, failed_names: list[str]
+) -> list[str]:
+    """Group only matching cited actions. A locator used for a read is unrelated."""
+    if not failed_names or "click" not in diagnosis.explanation.lower():
+        return []
+    names = {case.test_name for case in suite.cases}
+    targets = {}
+    cited = set()
+    for file in suite.files:
+        if not file.path.endswith(".py") or "data-testid" not in file.content:
+            continue
+        path = "verification/" + file.path
+        for test in ast.parse(file.content).body:
+            if (
+                not isinstance(test, (ast.FunctionDef, ast.AsyncFunctionDef))
+                or test.name not in names
+            ):
+                continue
+            clicks = _click_targets(test)
+            targets.setdefault(path, set()).update(clicks)
+            if test.name in failed_names and path in diagnosis.affected_paths:
+                cited.update(
+                    key
+                    for key in clicks
+                    if re.search(
+                        r"(?<![\w-])"
+                        + re.escape(key.removesuffix("{id}"))
+                        + r"(?![\w-])",
+                        diagnosis.explanation,
+                    )
+                )
+    if len(cited) != 1:
+        return []
+    return sorted(
+        path
+        for path, clicks in targets.items()
+        if path not in diagnosis.affected_paths and clicks & cited
+    )
+
+
 def inherited_test_diagnosis(
     suite: VerificationSuite, error: QualityReviewError
 ) -> BuildDiagnosis | None:
@@ -340,9 +443,26 @@ def inherited_test_diagnosis(
         ]
     )
     paths = {file.path for file in suite.files}
+    names = {case.test_name for case in suite.cases}
     affected = set()
     for location, _ in problems:
-        path = location.removeprefix("verification/").partition(":")[0]
+        # An assembly finding may cite the exact test(s) and the shared
+        # contract together. The contract itself is still immutable.
+        path = location.removesuffix(" and /contract").removeprefix("verification/")
+        if match := re.fullmatch(r"([^\s()]+) \(([\w, ]+)\)", path):
+            path, cited = match.groups()
+            cited_names = {name.strip() for name in cited.split(",")}
+            if not cited_names <= names or path not in paths:
+                return None
+            by_name = {
+                case.test_id for case in suite.cases if case.test_name in cited_names
+            }
+            if any(
+                owner != path
+                for owner, _ in verification_case_citations(suite, by_name).values()
+            ):
+                return None
+        path = path.partition(":")[0]
         if path not in paths:
             return None
         affected.add(path)
@@ -381,6 +501,45 @@ def _mapping_loops(
                     identity = (function.name, mapping, key, value)
                     loops[identity] = loop if identity not in loops else None
     return loops
+
+
+def reject_dropped_operations(
+    previous: VerificationSuite, revised: VerificationSuite
+) -> None:
+    """Keep each case's exercised mutations when correcting test setup."""
+    old_files = {file.path: file.content for file in previous.files}
+    new_files = {file.path: file.content for file in revised.files}
+    changed = {
+        path
+        for path in old_files.keys() | new_files.keys()
+        if old_files.get(path) != new_files.get(path)
+    }
+    text = "\n".join(
+        value
+        for path in changed
+        for value in (old_files.get(path, ""), new_files.get(path, ""))
+    )
+    current_names = {case.test_id: case.test_name for case in revised.cases}
+    affected = {
+        case.test_id
+        for case in previous.cases
+        if case.test_name in text or current_names.get(case.test_id) != case.test_name
+    }
+    if not affected:
+        return
+    original = case_api_operation_counts(previous, affected)
+    current = case_api_operation_counts(revised, affected)
+    for case_id, operations in original.items():
+        for operation, count in operations.items():
+            if operation.startswith(("GET ", "HEAD ", "OPTIONS ")):
+                continue
+            retained = current.get(case_id, {}).get(operation, 0)
+            if retained < count:
+                raise ValueError(
+                    f"Keep {operation} in {case_id}: {retained} of {count} "
+                    "call sites remain. Correct the setup without replacing the "
+                    "tested action with saved data."
+                )
 
 
 def reject_dropped_mapping_assertions(
@@ -444,6 +603,74 @@ def reject_dropped_mapping_assertions(
                             )
 
 
+def _manual_poll_repair(
+    previous: BuildBundle,
+    request: AIRequest,
+    authorized: dict[str, ProjectFile],
+    profile: BuildRuntimeProfile | None,
+) -> VerificationFileRepair | None:
+    """Isolate a diagnosed manual denial from a concurrent automatic transition."""
+    suite = previous.verification
+    check = previous.checks[-1]
+    diagnosis = previous.diagnoses[-1]
+    if (
+        not profile
+        or profile.id != "react-fastapi"
+        or not profile.acceptance_server
+        or len(authorized) != 1
+        or "SCHEDULER_POLL_INTERVAL_SECONDS" not in suite.contract
+        or check.verification_sha256 != files_hash(suite.files)
+        or check.project_sha256 != files_hash(previous.project.files)
+        or check.timed_out
+        or check.errors
+        or check.skipped
+        or "scheduler" not in diagnosis.explanation.lower()
+    ):
+        return None
+    file = next(iter(authorized.values()))
+    if not file.path.endswith(".py") or "aiae_between_polls" in file.content:
+        return None
+    matches = [
+        case
+        for case in suite.cases
+        if case.test_name in check.failed_test_names
+        and case.test_id in check.executed_test_ids
+        and case.test_name in file.content
+        and case.test_name in diagnosis.explanation
+    ]
+    if len(matches) != 1:
+        return None
+    case = matches[0]
+    if not manual_denial_case(request.sources, case.test_id):
+        return None
+    tree = ast.parse(file.content)
+    tests = [
+        fn
+        for fn in tree.body
+        if isinstance(fn, ast.FunctionDef) and fn.name == case.test_name
+    ]
+    if len(tests) != 1 or tests[0].decorator_list:
+        return None
+    test = tests[0]
+    body = ast.get_source_segment(file.content, test) or ""
+    if (
+        "/clock/advance" not in body
+        or "/restart" in body
+        or not re.search(r"\b(?:403|401)\b", body)
+        or not any(isinstance(n, ast.Assert) for n in ast.walk(test))
+    ):
+        return None
+    lines = file.content.splitlines(keepends=True)
+    lines.insert(test.lineno - 1, "import pytest\n\n@pytest.mark.aiae_between_polls\n")
+    return VerificationFileRepair(
+        files=[file.model_copy(update={"content": "".join(lines)})],
+        explanation=(
+            "Run the manual denial between scheduled polls. Preserve every clock "
+            "advance, authorization check and state assertion."
+        ),
+    )
+
+
 async def revise_verification(
     provider: AIProvider,
     request: AIRequest,
@@ -466,6 +693,7 @@ async def revise_verification(
         or not allowed <= original.keys()
     ):
         raise ValueError("QA revision requires exact diagnosed verification files.")
+    authorized = {path: original[path] for path in allowed}
     target_ids = {
         case.test_id
         for case in suite.cases
@@ -477,6 +705,8 @@ async def revise_verification(
         for path in allowed
     )
     scoped = verification_context(request, None if shared else target_ids)
+    if not shared:
+        scoped = pack_build_sources(scoped, executable_only=True)
     checked_developer_tests = []
     if (
         profile
@@ -520,42 +750,57 @@ async def revise_verification(
     target_names = {
         case.test_name for case in suite.cases if shared or case.test_id in target_ids
     }
-    evidence = json.dumps(
-        {
-            "diagnosis": diagnosis.model_dump(mode="json"),
-            "original_files": [original[path].model_dump() for path in sorted(allowed)],
-            **({"required_paths": sorted(allowed)} if require_all_paths else {}),
-            "original_cases": [
-                case.model_dump()
-                for case in suite.cases
-                if shared or case.test_id in target_ids
-            ],
-            "unchanged_contract": suite.contract,
-            "original_suite_sha256": files_hash(suite.files),
-            "actual_execution": check_feedback(previous.checks[-1]),
-            "checked_developer_test_files": checked_developer_tests,
-            "candidate_setup_evidence": json.loads(
-                SourceEvidence(previous.project).initial_context(
-                    setup_paths, diagnostics=setup_diagnostics
-                )
-            )["excerpts"]
-            if setup_paths
-            else [],
-            "previous_fixture_revisions": [
-                revision.model_dump(include={"changed_paths", "explanation"})
-                for revision in previous.verification_revisions[-8:]
-                if allowed.intersection(
-                    path.removeprefix("verification/")
-                    for path in revision.changed_paths
-                )
-            ],
-            "recent_case_failures": [
-                {"check_run": check.attempt + 1, "test_names": sorted(failed)}
-                for check in previous.checks[-8:]
-                if (failed := target_names.intersection(check.failed_test_names))
-            ],
-        }
-    )
+    evidence = {
+        "diagnosis": diagnosis.model_dump(mode="json"),
+        "original_files": [original[path].model_dump() for path in sorted(allowed)],
+        **({"required_paths": sorted(allowed)} if require_all_paths else {}),
+        "original_cases": [
+            case.model_dump()
+            for case in suite.cases
+            if shared or case.test_id in target_ids
+        ],
+        "original_suite_sha256": files_hash(suite.files),
+        "actual_execution": check_feedback(previous.checks[-1]),
+        "checked_developer_test_files": checked_developer_tests,
+        "candidate_setup_evidence": json.loads(
+            SourceEvidence(previous.project).initial_context(
+                setup_paths, diagnostics=setup_diagnostics
+            )
+        )["excerpts"]
+        if setup_paths
+        else [],
+        "previous_fixture_revisions": [
+            revision.model_dump(include={"changed_paths", "explanation"})
+            for revision in previous.verification_revisions[-8:]
+            if allowed.intersection(
+                path.removeprefix("verification/") for path in revision.changed_paths
+            )
+        ],
+        "recent_case_failures": [
+            {"check_run": check.attempt + 1, "test_names": sorted(failed)}
+            for check in previous.checks[-8:]
+            if (failed := target_names.intersection(check.failed_test_names))
+        ],
+    }
+
+    def repair_source(*, reviewing: bool) -> AISource:
+        """Only the writer needs a separate copy of the frozen public contract."""
+        contract = (
+            {"unchanged_contract_ref": "candidate-for-review.json#/contract"}
+            if reviewing
+            else {"unchanged_contract": suite.contract}
+        )
+        content = json.dumps(
+            evidence | contract, ensure_ascii=False, separators=(",", ":")
+        )
+        return AISource(
+            artifact_id=uuid5(NAMESPACE_URL, content),
+            display_name="diagnosed-qa-revision.json",
+            category="original_verification_and_diagnosis",
+            media_type="application/json",
+            content=content,
+        )
+
     instruction = load_agent_prompt(AgentPromptName.BUILD_VERIFICATION_REPAIR)
     if profile:
         instruction += "\n\n" + native_acceptance_instruction(profile)
@@ -573,21 +818,12 @@ async def revise_verification(
                 ),
             ),
         ),
-        sources=(
-            *scoped.sources,
-            AISource(
-                artifact_id=uuid5(NAMESPACE_URL, evidence),
-                display_name="diagnosed-qa-revision.json",
-                category="original_verification_and_diagnosis",
-                media_type="application/json",
-                content=evidence,
-            ),
-        ),
+        sources=(*scoped.sources, repair_source(reviewing=False)),
     )
 
     def assemble(value: VerificationFileRepair) -> VerificationSuite:
         """Replace only diagnosed fixtures while retaining untouched suite bytes."""
-        reject_duplicate_keys(value.files)
+        validate_fixture_literals(value.files)
         changed = {file.path: file for file in value.files}
         if len(changed) != len(value.files) or not changed.keys() <= allowed:
             raise ValueError("Correct only exact diagnosed test files; no new paths.")
@@ -612,9 +848,21 @@ async def revise_verification(
 
     async def validate(value: VerificationFileRepair) -> None:
         """Validate revised test identities and independently review affected cases."""
+        if not value.files and not value.edits:
+            if (
+                not {"files", "edits"} <= value.model_fields_set
+                or not value.explanation.strip()
+            ):
+                raise ValueError(
+                    "Decline explicitly with files=[], edits=[] and a reason."
+                )
+            raise VerificationRepairDeclined(value.explanation.strip())
+        value = value.expanded(authorized)
         revised = assemble(value)
         validate_suite(revised, cases, requirements, profile)
         validate_case_links(revised, request.sources)
+        if profile and profile.id == "react-fastapi":
+            reject_dropped_operations(suite, revised)
         # Unchanged files retain their reviewed bytes. Review every case affected by
         # these edits, without authorizing unrelated changes to the frozen suite.
         edited = {file.path for file in value.files}
@@ -634,7 +882,12 @@ async def revise_verification(
             if shared_fixture
             else set().union(*cases_by_file.values())
         )
-        scoped_request = verification_context(current, affected)
+        if revised.contract != suite.contract:
+            raise ValueError("A test repair cannot change the frozen public contract.")
+        scoped_request = verification_context(
+            replace(current, sources=(*scoped.sources, repair_source(reviewing=True))),
+            affected,
+        )
         if profile and profile.id == "react-fastapi":
             reject_fixed_due_date_fixtures(value.files, scoped_request.sources)
         await check_verification(
@@ -656,6 +909,7 @@ async def revise_verification(
             affected,
             requirements,
             profile,
+            review_checkpoint=path,
         )
 
     path = (
@@ -668,13 +922,21 @@ async def revise_verification(
     repair = None
     if path and path.is_file():
         try:
-            cached = VerificationFileRepair.model_validate_json(path.read_text())
+            cached = VerificationFileRepair.model_validate_json(
+                path.read_text()
+            ).expanded(authorized)
             assemble(cached)
             repair = cached
         except SyntaxError, ValueError:
             pass  # A previously reviewed correction may fail a newer integrity check.
     if repair is None:
-        repair = await generate_checked(provider, current, validate)
+        repair = _manual_poll_repair(previous, request, authorized, profile)
+        if repair is not None:
+            await validate(repair)
+        else:
+            repair = (await generate_checked(provider, current, validate)).expanded(
+                authorized
+            )
         if path:
             from core.v1.services.build.checkpoint import save_snapshot
 

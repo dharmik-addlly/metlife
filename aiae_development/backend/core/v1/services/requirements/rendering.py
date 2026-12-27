@@ -90,6 +90,11 @@ class RequirementsRenderer:
                     "",
                     f"- **Type:** {item.requirement_type}",
                     f"- **Priority:** {item.priority}",
+                    *(
+                        [f"- **AIAE recommendation:** {item.priority_recommendation}"]
+                        if item.priority_recommendation
+                        else []
+                    ),
                     f"- **Description:** {item.description}",
                     f"- **Evidence:** {evidence_label}",
                     "- **Implementation details:**",

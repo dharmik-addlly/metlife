@@ -10,10 +10,26 @@ draft supplies context for editing only.
 If a material rule is missing or sources disagree without an approved resolution,
 record the conflicting sources and decision needed in `unresolved_questions`. Use one
 answerable question per decision and omit duplicates. Stop only the dependent path.
+For assignment or delegation, distinguish the actor's role, the record they
+may change and the recipients they can choose. Check the scope before saving.
+An active recipient alone is insufficient. Use an existing answer for that
+operation. If the scope is missing, ask once and hold only the disputed write.
+For an assigned decision, identify the trusted pending assignment before the
+first review action. A field that records who decided after the fact cannot
+prove who was assigned. If no source supplies that assignment, preserve the
+pending record and ask for the missing authority source.
+
+For each record creation, including the creation branch of a combined save,
+use record_writes with operation create, entity_id and the exact field names
+set before saving, including generated values. Include the entity in output_ids.
+For permanent deletion use operation delete and the entity ID. Include the
+removed entity in output_ids. Do not treat an archive or ordinary edit as a
+deletion. Verify and save every required field at the relevant steps.
 
 ## Model the journey
 
 Trace the running application from its users' point of view before drawing any import path. Derive the set of journeys from the approved stories: who starts work, which record or workflow instance is created, which independent actions, events or timers advance it, where human decisions pause it, and how operators see and act on outcomes. Include the evidenced operational reads (work lists, detail views, reports and configuration) and the writes they depend on. Historical imports and synthetic seeding belong on a separate supporting branch only when in scope. They must not stand in for live intake, the operator workflow or runtime events. For a stateless application, show only the applicable request and result.
+Check the first run with no history. Create or identify the owner of a pending decision before writing its checkpoint. Use only records whose mandatory inputs exist on that path, including holds outside file imports. Show every required destination of an override.
 For resumable work, show the thread identity, checkpoint write and subsequent resume using the same business record. Trace pending work, scheduled re-entry, withdrawals or cancellations, and idempotent effects where required. Make clear what happens if the process restarts between the decision and its effect.
 
 Where the project documents an agent workflow, use the technical design to trace the application agents within the approved scope. Keep each documented agent or gate identifier in the relevant evidence locator. Describe the task, who performs it, what it reads, changes and passes on in everyday terms. Keep separate agents and human gates distinct. Preserve documented numbering gaps. An event handled by an API stays an API event.
@@ -27,6 +43,9 @@ Give each named scenario a traceable route from its trigger through the applicab
 - Give each step an everyday name and identify the responsible role or system in
   `actor`. Use null when ownership is unstated. Group internal bookkeeping with
   the action it supports. Keep a distinct confirmation if the person actually sees it.
+  Write one short description of the effect. Put branch conditions on the edges.
+  Use rules and failure_handling only for additional constraints or recovery
+  details. Leave them empty when the transitions already say everything.
 - Separate checks on input from record matching and permission checks. Keep consent,
   access, privacy, and audit obligations where they apply. Preserve exact limits,
   units, and boundaries. Show material failure conditions and what happens next.
@@ -62,6 +81,83 @@ Give each named scenario a traceable route from its trigger through the applicab
   filters and output of each. Surface missing approved mapping data on the dependent
   path instead of inventing fields or substituting a broader data set.
 
+## Make the diagram navigable
+
+Order the business views for the reviewer. Start with a short overview of the
+main business journey from trigger to result. Use the first journey itself if
+it already serves that purpose. Never create a second overview of the same path.
+Use short verb-led titles. Avoid document section numbers and technical IDs
+in titles unless they are business journey or gate identifiers. Check every entry into a protected operation, including
+direct links and resumed work. Route through the applicable session,
+ownership and confirmation checks before any effect. Show cross-cutting
+requirements such as device-specific behavior at the affected steps. Reuse the same denial or recovery outcome
+when the response and resulting state are identical. Keep different decisions,
+permissions, owners, consequences and restart points distinct.
+
+Before selecting paths, record two lists from the approved evidence.
+
+1. In required_views, name each business journey separately using its documented
+   ID and a short business name (maximum 90 characters). Use kind journey and put
+   the exact selecting condition and source step in required_branches for each.
+   A group of business requirements or a list of classifications in prose cannot
+   replace these choices. Also include separate agents, approvals,
+   recovery and operation views where applicable. In required_step_ids include
+   all agents in execution order for the agents view, every gate for approvals,
+   and each applicable restart destination for recovery. For recovery require the
+   actual branch for each saved work type. Include at least one overview when
+   there are steps.
+2. In scenario_paths include every application scenario exactly once. Start
+   at trigger_step_id. Put essential intermediate decisions, effects and
+   re-entry steps in required_step_ids. Reserve result_step_ids for the final
+   observable endpoints of this scenario. A wait, rejection or blocked state
+   is an endpoint only if the scenario ends there. When the scenario resumes,
+   connect correction to recheck, rejection to rework and renewed approval,
+   or hold to timer claim and release. Show duplicate attempts reaching a
+   no-change result where required. Preserve earlier counts during a hold.
+   Check every required step can reach a result without crossing another
+   endpoint. For a case with independent inputs or runs, put the first run in
+   the main fields and each other start with its own required steps and results
+   in additional_runs. Preserve one scenario ID. Avoid inventing a common
+   entry or joining independent runs. Stop at the specified outcome,
+   even if the business process normally continues. Omit external sign-offs.
+
+Build one complete graph. When the response schema omits workflows, make every
+route traceable through the graph's transitions. A later call will choose
+the named workflows. When the schema includes workflows, give each named journey a plain-language
+label. Keep any documented journey ID alongside the name so users can find it
+in the workflow menu. Cover registration, sign-in success and failure, session lifecycle
+and sign-out where specified. Use separate journeys or a combined authentication
+view. Omit an aggregate that only repeats existing journeys. Show any required
+landing screen directly after sign-in, including its applicable empty state.
+Show both directions of a reversible status change when supported. Keep
+authorization for protected operations visible where the operation is performed.
+Provide separate views of agent handoffs from start to finish, human approvals
+and restart recovery where applicable. Show every gate named by a view.
+Separate reporting, settings and other independent user tasks. Derive views from this project's
+evidence, including independent starts and recovery paths that a business
+reviewer needs to trace.
+
+For each view, choose the earliest applicable `entry_step_id` and list only its
+actual branches, each with the existing `from_step_id` and exact `condition`.
+Include shared prerequisites and the relevant results, holds, denials and
+returns. When a path continues in another workflow, list its last visible step in
+`handoff_step_ids`. Include only such endpoints with outgoing transitions in
+the complete graph. For every scenario show the actual path through a step
+citing its owning requirement. A final outcome alone cannot show a journey. An unrelated branch
+must not appear just because it leaves a shared step. Keep a view from becoming
+a copy of the complete diagram unless the whole application is that one flow.
+Express consequential decisions as graph transitions before selecting them for
+a view. Branch references cannot add behavior.
+
+Only named business workflows belong in required_views and workflows.
+Never generate a separate view, title or branch list for an acceptance case.
+Use scenario_paths only as internal step references for coverage checks.
+Classify every approved scenario with a path in the shared graph or in
+`non_flow_scenarios` with a specific evidence-based reason that it has no
+application path (for example, sign-off outside the application). A difficult
+or unresolved runtime path belongs in the graph with its supported outcome.
+Return an empty workflow list for a graph with no steps.
+
 ## Attach the evidence
 
 - Cite each step’s supporting artifact UUID and a specific source locator in
@@ -86,9 +182,17 @@ single diagram.
 
 ## Write one business workflow
 
-Before finalizing, walk each approved scenario from its entry event to its
-outcome. Check the connected steps for every required wait, decision and
-transition, including how the work resumes or ends.
+Walk each approved scenario from its entry event to its outcome. Where documented:
+
+- Draw a separate labeled branch for each classification rule, showing priority,
+  exact boundaries and any default before paths rejoin.
+- Send corrected permission data back through eligibility before tracking or
+  contact. After approval, repeat required identity and eligibility checks.
+  Follow the required reassessment sequence after a send or response, including
+  renewed intent analysis before scoring when documented.
+- Branch failed content checks to the supported stop or correction before review.
+- Route restart by saved work type. Pending approvals, scoring, handoffs and timers
+  each resume at their own evidenced next action. Only timed waits use a timer.
 
 Order steps in the sequence a person would normally follow. Start with the main
 customer task. Keep supporting triggers such as scheduled checks, permissions,
@@ -96,7 +200,7 @@ imports and recovery connected where work joins. State each step's purpose
 in a short verb phrase. Ask a plain question at each decision. Write one or two
 sentences explaining the information used, who does what and what changes.
 Use simple words, no underscores, entity IDs, database fields, framework names
-or abbreviations in user-facing labels. Keep exact values, units and limits in
+or abbreviations in step labels. Keep exact values, units and limits in
 plain-language rules. Use technical identifiers only in structured references.
 Explain different reasons for waiting separately. Show who can release each
 hold, how an expired wait resumes, and what happens if permission changes.

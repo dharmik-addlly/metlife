@@ -12,9 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.orm.util import AliasedClass
 
+from core.v1.services.agents.claim import current_claim
 from core.v1.services.agents.jobs.build_runs import is_build_execution
 from core.v1.services.agents.jobs.store import AgentRunStore
-from model.database.v1 import AgentRun, System
+from model.database.v1 import AgentRun, System, SystemVersion
 
 
 def _eligible(
@@ -28,9 +29,6 @@ def _eligible(
         & or_(
             run.lease_expires_at.is_(None),
             run.lease_expires_at <= now,
-            # Older workers used the lease column for a local generation retry.
-            run.lease_owner.is_(None)
-            & run.current_step.in_(("build_retry_scheduled", "stage_retry_scheduled")),
         ),
         (run.status == "running")
         & run.cancel_requested_at.is_(None)
@@ -59,6 +57,7 @@ class AgentRunQueue:
             select(AgentRun)
             .order_by(AgentRun.updated_at, AgentRun.created_at, AgentRun.id)
             .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
             .limit(1)
         )
         if chat_only is not None:
@@ -124,13 +123,52 @@ class AgentRunQueue:
             )
             .exists()
         )
+        # Project chat shares one checkpoint across stages and reviewers.
+        # A queued reply waits for the previous turn in that conversation.
+        if chat_only is not False:
+            chat_predecessor = (
+                select(sibling.id)
+                .where(
+                    sibling.system_id == AgentRun.system_id,
+                    sibling.conversation_id == AgentRun.conversation_id,
+                    sibling.id != AgentRun.id,
+                    sibling.action == "chat",
+                    or_(
+                        (sibling.status == "running")
+                        & (sibling.lease_expires_at >= now),
+                        _eligible(sibling, now, pending_context)
+                        & (
+                            tuple_(sibling.created_at, sibling.id)
+                            < tuple_(AgentRun.created_at, AgentRun.id)
+                        ),
+                    ),
+                )
+                .exists()
+            )
+            candidates = candidates.where(
+                or_(AgentRun.action != "chat", ~chat_predecessor)
+            )
+        # A delayed sibling can become eligible between two workers' snapshots.
+        # Serialize the short claim transaction per version, skipping busy projects.
+        if chat_only is not True:
+            candidates = candidates.join(
+                SystemVersion, SystemVersion.id == AgentRun.system_version_id
+            ).with_for_update(skip_locked=True, key_share=True)
         run = await session.scalar(
             candidates.where(
                 or_(AgentRun.action == "chat", ~prior_work & ~predecessor),
                 _eligible(AgentRun, now, pending_context),
             )
         )
-        if run is None:
+        # Recheck under a fresh READ COMMITTED snapshot in case the previous
+        # claim committed between this statement starting and locking the version.
+        if run is None or (
+            run.action != "chat"
+            and await session.scalar(
+                select(AgentRun.id).where(AgentRun.id == run.id, prior_work)
+            )
+            is not None
+        ):
             await session.rollback()
             return None
         recovered = run.status == "running"
@@ -170,10 +208,12 @@ class AgentRunQueue:
     ) -> bool:
         """Renew ownership only while the same worker still owns a running run."""
         now = datetime.now(UTC)
+        claim = current_claim.get()
         result = await session.execute(
             update(AgentRun)
             .where(
                 AgentRun.id == run_id,
+                *([AgentRun.attempt_count == claim[2]] if claim else []),
                 AgentRun.status == "running",
                 AgentRun.lease_owner == worker_id,
                 AgentRun.lease_expires_at > now,
@@ -183,6 +223,21 @@ class AgentRunQueue:
         )
         await session.commit()
         return bool(result.rowcount)
+
+    @staticmethod
+    async def release(session: AsyncSession, run: AgentRun, worker_id: str) -> None:
+        """Allow immediate recovery after a graceful shutdown has drained work."""
+        await session.execute(
+            update(AgentRun)
+            .where(
+                AgentRun.id == run.id,
+                AgentRun.status == "running",
+                AgentRun.lease_owner == worker_id,
+                AgentRun.attempt_count == run.attempt_count,
+            )
+            .values(lease_expires_at=datetime.now(UTC))
+        )
+        await session.commit()
 
     @staticmethod
     async def cancellation_requested(

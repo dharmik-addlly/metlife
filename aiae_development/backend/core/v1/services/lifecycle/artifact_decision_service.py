@@ -17,7 +17,7 @@ from core.v1.services.lifecycle.decision_records import (
     POLICY_REVIEW_EVENT,
     actor_approval,
     add_feedback,
-    invalidate_dependent_reviews,
+    invalidate_replaced_inputs,
     latest_artifact,
     policy_approval,
     record_review_decision,
@@ -25,12 +25,17 @@ from core.v1.services.lifecycle.decision_records import (
     require_fresh,
     set_item_status,
 )
+from core.v1.services.lifecycle.deliverable import (
+    PENDING_ARCHITECTURE_DECISIONS,
+    PENDING_TEST_DECISIONS,
+)
 from core.v1.services.lifecycle.evidence_queries import (
     approved_input,
     deliverable_stage,
     latest_artifact_object,
 )
 from core.v1.services.system.version_lock_service import SystemVersionLockService
+from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.build import StartBuildAction
 from model.api.v1.delivery_stage import StartSyntheticDataAction
@@ -90,7 +95,7 @@ async def _queue_next_stage(
         settings = BuildConfig()
         if not settings.AIAE_BUILD_ENABLED:
             return
-        if settings.AIAE_BUILD_TASK_DELIVERY_REQUIRED:
+        if settings.requires_delivery(system_id):
             if not GitHubConfig().GITHUB_AUTO_DELIVERY:
                 return
             connection_id = await session.scalar(
@@ -247,6 +252,7 @@ class ArtifactDecisionService:
         artifact_kind: str,
         gate_key: str,
         by_policy: bool = False,
+        storage: ArtifactStorage | None = None,
     ) -> RequirementsDecisionResponse:
         """Record an authorized decision and advance on approval."""
         scope = await ConversationScopeService.load_visible(
@@ -306,6 +312,13 @@ class ArtifactDecisionService:
                 for item in approvals
             ):
                 raise ConflictError("This baseline requires revision.")
+            if request.decision is ContextDecision.APPROVE:
+                for item in approvals:
+                    if item.scope_text in {
+                        PENDING_ARCHITECTURE_DECISIONS,
+                        PENDING_TEST_DECISIONS,
+                    }:
+                        raise ConflictError(item.scope_text)
             if by_policy:
                 approval, assignment = (
                     policy_approval(approvals, request.decision),
@@ -316,6 +329,22 @@ class ArtifactDecisionService:
                     session, principal.user_id, system_id, approvals, request.decision
                 )
             await require_fresh(session, artifact, approval, conversation_id)
+            if (
+                artifact_kind == "implementation_plan"
+                and request.decision is ContextDecision.APPROVE
+            ):
+                from core.v1.services.planning.preflight import require_plan_ready
+
+                if storage is None:
+                    raise ConflictError("Plan approval needs verified test inputs.")
+                await require_plan_ready(
+                    session,
+                    storage,
+                    system_id,
+                    version_id,
+                    artifact.id,
+                    approval.subject_hash,
+                )
             now = datetime.now(UTC)
             recorded = record_review_decision(
                 approvals, approval, assignment, request.decision, request.comment, now
@@ -345,6 +374,8 @@ class ArtifactDecisionService:
                     session, conversation_id, principal.user_id, request.comment or ""
                 )
             else:
+                if recorded:
+                    await invalidate_replaced_inputs(session, artifact, now)
                 if artifact_kind in {
                     "requirement_baseline",
                     "implementation_plan",
@@ -358,26 +389,6 @@ class ArtifactDecisionService:
                         "approved",
                     )
                 if artifact_kind == "requirement_baseline":
-                    prior_id = await session.scalar(
-                        select(Artifact.id)
-                        .join(Approval, Approval.subject_id == Artifact.id)
-                        .where(
-                            Artifact.system_id == system_id,
-                            Artifact.introduced_in_version_id == version_id,
-                            Artifact.kind == "requirement_baseline",
-                            Artifact.artifact_revision < artifact.artifact_revision,
-                            Approval.system_version_id == version_id,
-                            Approval.status == ApprovalStatus.APPROVED,
-                            Approval.invalidated_at.is_(None),
-                            Approval.superseded_by_id.is_(None),
-                        )
-                        .order_by(Artifact.artifact_revision.desc(), Artifact.id.desc())
-                        .limit(1)
-                    )
-                    if prior_id is not None:
-                        await invalidate_dependent_reviews(
-                            session, system_id, version_id, prior_id, artifact.id, now
-                        )
                     if artifact.artifact_revision > 1:
                         data_design_source_ids = await _refresh_source_selection(
                             session, system_id, version_id

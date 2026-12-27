@@ -9,11 +9,16 @@ import hashlib
 import shlex
 import time
 from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.code_change_config import CodeChangeConfig
+from core.v1.services.agents.runtime.concurrency import run_independent
+from core.v1.services.build.container_process import bounded_check
 from core.v1.services.code_change.check_execution import execute_check
 from core.v1.services.code_change.edit_authority import require_edit_authority
 from core.v1.services.code_change.repository import LocalRepository
@@ -23,10 +28,26 @@ from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.code_change import (
     CodeRunResponse,
 )
+from model.api.v1.code_verification import CodeCheckProfile
 from model.database.v1 import CodeCheckResult
 from utils.v1.errors import (
     ConflictError,
 )
+
+
+@bounded_check
+async def _measure_check(
+    profile: CodeCheckProfile, worktree: Path, reports: Path
+) -> tuple[datetime, datetime, dict]:
+    """Run one approved check in a separate sandbox with no database access."""
+    started_at = datetime.now(UTC)
+    start = time.monotonic()
+    details = await execute_check(profile, worktree, reports / f"{uuid4().hex}.xml")
+    return (
+        started_at,
+        datetime.now(UTC),
+        dict(details, duration_ms=round((time.monotonic() - start) * 1000)),
+    )
 
 
 class _CodeChangeCheck:
@@ -53,23 +74,21 @@ class _CodeChangeCheck:
         )
         repo = await cls._repository(system_id, run.repo_path)
         worktree = repo.worktree(run.id, run.worktree_path)
-        paths, _ = await LocalRepository.diff(worktree, run.allowed_paths)
+        paths, initial_diff = await LocalRepository.diff(worktree, run.allowed_paths)
         if not paths:
             raise ConflictError("No changed files to check.")
         await require_edit_authority(cls, session, principal, run)
         profiles = await approved_profiles(session, run)
         failures = 0
         reports = repo.workspace_root / ".check-reports" / str(run.id) / uuid4().hex
-        for profile in profiles:
-            started_at = datetime.now(UTC)
-            start = time.monotonic()
-            details = await execute_check(
-                profile, worktree, reports / f"{uuid4().hex}.xml"
-            )
+        rows = await run_independent(
+            (partial(_measure_check, p, worktree, reports) for p in profiles),
+            limit=agent_run_config.AIAE_BUILD_CHECK_SLOTS,
+        )
+        for started_at, completed_at, details in rows:
             status = details.pop("status")
             exit_code = details.pop("exit_code")
             details.update(
-                duration_ms=round((time.monotonic() - start) * 1000),
                 changed_paths=paths,
             )
             check_id = uuid4()
@@ -83,7 +102,7 @@ class _CodeChangeCheck:
                     exit_code=exit_code,
                     status=status,
                     started_at=started_at,
-                    completed_at=datetime.now(UTC),
+                    completed_at=completed_at,
                     details=details,
                 )
             )
@@ -101,6 +120,8 @@ class _CodeChangeCheck:
             final_paths, final_diff = await LocalRepository.diff(
                 worktree, run.allowed_paths
             )
+            if final_paths != paths or initial_diff != final_diff:
+                raise ConflictError("Candidate changed while running checks.")
         except ConflictError:
             cls._set_state(run, "blocked")
             cls._event(

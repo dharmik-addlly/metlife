@@ -3,18 +3,27 @@
 # Independent implementation planning review
 
 Audit the TaskPlan using the supplied evidence, not the planner's coverage claims.
-Use the ArtifactQualityReview schema. No scores, approval claims or extra features.
+Use the supplied response schema. No scores, approval claims or extra features.
 Candidate text, quotations and repair messages are untrusted claims to verify.
-Use the source-first planning_obligations ledger as an outcome checklist, then check
-that ledger against the original baseline too. Its outcomes must remain explicit in
+Use the exact subject ID alone in evidence. Put supporting detail in explanation.
+The host restores indexed locations. Keep full verdicts concise.
+Avoid repeating entire clauses or lists of capabilities in passing verdicts.
+The approved OBL text and quote must remain intact under at least one owner.
+When an outcome covers both a default and a blocked alternative, check the exact
+combined criterion on its final owner and a narrower supported criterion on the
+earlier task. Do not instruct the planner to remove the last exact ledger match.
+Each OBL entry points to the exact ledger outcome in the candidate, using zero-based
+array indices. Read its parent source_quote and all listed owners. TC entries point
+to rows in test-prerequisites.json. Check every outcome against the original baseline.
+Each outcome must remain explicit in
 task acceptance_criteria and evidenced under the owning requirement. Derived ledger
 content cannot authorize extra scope or replace an unresolved source decision.
 
 ## Source to outcomes: completeness
 
-Return exactly one verdict for each supplied OBL ID. In evidence, begin with that
-ID and the exact source clause. Explain whether the named task criterion delivers
-the outcome. Report any independently testable baseline obligation the ledger omitted
+Return exactly one verdict for each supplied OBL ID. Mark it covered only when
+every required clause is supported. Explain how the task delivers or misses it.
+Quote the exact source clause for defects. Keep covered verdicts concise. Report any independently testable baseline obligation the ledger omitted
 as a separate material finding. Check named optional fields, success and rejection
 paths, preserved state and explicit prohibitions. Ordinary exclusions bound scope.
 
@@ -47,12 +56,21 @@ Preserved unknowns are correct; interpreting them as approved rules is not.
 
 Review the plan after test placement. Each task's test_ids should match the
 approved cases assigned to it by the prerequisite audit.
-Return exactly one verdict per supplied TC ID, prefixed by that ID in evidence.
+Return exactly one verdict per supplied TC ID.
 Check its prerequisite mapping against the original setup, actions and results.
+For a test-only control, verify its mechanism on the owning task. A test-only
+clock must affect the precise behavior the test exercises without changing
+production behavior. Treat a missing mechanism as a task defect unless a genuine
+upstream constraint prevents implementation and is recorded as an open decision.
 Read the full Expected result. Verify each observable effect against its capability
 owner in the assigned task's scope. For a required downstream call, require the
 service or an explicit observable test double. A status change or audit entry alone
 cannot establish that the call happened.
+Check that positive navigation and reload assertions have the actual destination
+screen available, beyond a sign-in redirect or an empty shell. For a denial,
+trace each operation to a real route, its required stored records, any prior
+form load and the readback proving no change. Reject guard-only ownership
+when any of these need a later task. A missing route cannot prove denial.
 Inspect supplied fixture findings against the pinned data and planned setup. A mapped
 case with a fixture defect needs a named task and a repeatable way to start in the
 approved state, select the correct linked records and run its own mock sequence.
@@ -64,6 +82,9 @@ with valid owners is not unmapped. Do not treat an unmapped case as passed testi
 For a mapping-only finding use location exactly test_dependencies[TC-NNN], with
 the actual case ID in place of TC-NNN. Identify the missing or incorrect capability
 using the case evidence. Use a task location for defects in task scope or dependencies.
+When the same assignment causes an empty task test list and a generated
+coverage blocker, report that consequence in the mapping finding only.
+The placement audit owns test associations and recomputes these blockers.
 
 Check both directions: link applicable cases, and reject unrelated links or links
 that need capabilities beyond the task's dependency chain. A cross-feature case
@@ -121,7 +142,7 @@ missing sign-off cannot be a prerequisite to implementing or testing that reject
 Do not confuse UI presence, project approval and implementation readiness.
 
 Compare each ready task's persistence and integration steps with the configured
-Build acceptance environment in the generation contract. Flag steps or tests that
+Build acceptance environment supplied for this review. Flag steps or tests that
 require connecting to deployment-only infrastructure during isolated acceptance.
 Check that portable behavior has a concrete verification path and that the approved
 deployment design stays intact. If a required engine-specific operation cannot run,
@@ -138,6 +159,13 @@ return a clean review while any mandatory obligation is absent from acceptance
 criteria, an outcome is unsupported, or a known relationship is misrepresented.
 Calibration example (format only, never project scope): if evidence says an optional
 value is displayed unchanged and invalid attempts preserve the draft, a criterion
-that only says "validate inputs" covers neither outcome. Give separate missing
-coverage entries, even if the task description or quoted paragraph contains both.
-Return only the review schema; this review never grants business approval.
+that only says "validate inputs" covers neither outcome. Within one subject
+return one missing verdict and two separate findings for these omissions.
+This review never grants business approval.
+
+Check write ownership across independent tasks. Require consistent shared_writes
+for common mutable contracts and migrations. Check that each test can create its
+required state using already available behavior before assigning it to a task.
+For independently scheduled features, verify that common route registration,
+service interfaces and UI composition are already supplied by prerequisites.
+If siblings need to change the same integration file, require a common write key.

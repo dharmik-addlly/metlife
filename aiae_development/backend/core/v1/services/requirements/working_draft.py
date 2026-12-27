@@ -85,7 +85,6 @@ async def _base(
         scope = await ConversationScopeService.load_visible(
             session, principal, system_id, for_update=True
         )
-        await session.refresh(scope.system, with_for_update=True)
         if scope.system.working_version_id != version_id:
             raise ConflictError(
                 "The project version changed. Reopen Requirements and try again."

@@ -894,7 +894,7 @@ async def assignment_notifications(
         project = await session.get(System, event.system_id)
         if project is None or project.status in {"archived", "deleted"}:
             return
-        roles, admins, workspace = await membership(session, project)
+        roles, admins, _ = await membership(session, project)
         eligible = set(roles) | admins
     else:
         eligible = set(
@@ -1378,7 +1378,7 @@ async def available_href(
             .order_by(Artifact.artifact_revision.desc(), Artifact.id.desc())
             .limit(1)
         )
-        roles, admins, _ = await membership(session, project)
+        roles, _, _ = await membership(session, project)
         named = ids(approval.reviewer_ids)
         allowed = approval.required_role_key in roles.get(principal.user_id, set()) or (
             named and "reviewer" in roles.get(principal.user_id, set())
@@ -1389,7 +1389,7 @@ async def available_href(
             or (named and principal.user_id not in named)
         ):
             return None
-        label, path = SECTIONS[artifact.kind]
+        _, path = SECTIONS[artifact.kind]
         return f"/systems/{project.id}/{path}?version={artifact.artifact_revision}"
     if row.kind == "human_input_required":
         # Projection revalidates the current question batch or blocking build run.

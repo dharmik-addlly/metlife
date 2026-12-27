@@ -8,6 +8,9 @@ exact-version history before committing changes.
 import asyncio
 import re
 from collections import Counter, defaultdict
+from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import replace
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, func, or_, select
@@ -16,6 +19,7 @@ from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.claim import current_claim
 from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
@@ -26,19 +30,25 @@ from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
+    request_digest,
 )
 from core.v1.services.agents.runtime.decision_evidence import (
     answered_question_keys,
     question_key,
     substantive_answer,
 )
+from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
     ClarificationQuestionOutput,
 )
+from core.v1.services.agents.runtime.structured_response import validation_summary
 from core.v1.services.context.input_fingerprint import InputFingerprint
-from core.v1.services.context.large_source_evidence import LargeSourceEvidence
+from core.v1.services.context.large_source_evidence import (
+    LargeSourceEvidence,
+    PreparedDocuments,
+)
 from core.v1.services.context.prompt_budget import require_message_budget
 from core.v1.services.context.source_context_builder import (
     SourceContext,
@@ -50,6 +60,7 @@ from core.v1.services.lifecycle.decision_context import load_decision_messages
 from core.v1.services.lifecycle.execution_service import (
     ExecutionHandle,
     ExecutionService,
+    check_save_failure,
 )
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -97,6 +108,84 @@ _CITATION_ID = re.compile(
 )
 
 
+def _compact_initial_batch(
+    context: SourceContext, messages: tuple[AIMessage, ...]
+) -> bool:
+    """Limit lighter reasoning to text evidence that fits one preparation chunk."""
+    if context.sources_skipped or len(context.sources) > 2:
+        return False
+    size = sum(len(message.text.encode()) for message in messages)
+    for source in context.sources:
+        if not isinstance(source.content, str):
+            return False
+        size += len(source.content.encode())
+    return 0 < size <= gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES
+
+
+def _history_without_decisions(
+    messages: list[Message], decisions: tuple[AIMessage, ...]
+) -> list[Message]:
+    """Omit exact Q&A pairs already present in the ID-linked decision list."""
+    recorded = {entry for decision in decisions for entry in decision.decision_records}
+    if not recorded:
+        return messages
+    questions = {
+        m.id: m.body.strip()
+        for m in messages
+        if m.message_kind == MessageKind.CLARIFICATION_QUESTION
+    }
+    replies = [
+        m for m in messages if m.message_kind == MessageKind.CLARIFICATION_ANSWER
+    ]
+    counts = Counter(m.reply_to_message_id for m in replies)
+    omit = set()
+    for reply in replies:
+        question_id = reply.reply_to_message_id
+        # Keep incomplete, corrected and ambiguous exchanges in their original order.
+        if question_id not in questions or counts[question_id] != 1:
+            continue
+        if (str(reply.id), questions[question_id], reply.body.strip()) in recorded:
+            omit.update((question_id, reply.id))
+    return [m for m in messages if m.id not in omit]
+
+
+def _answer_options(
+    question: ClarificationQuestionOutput,
+) -> tuple[QuestionAnswerMode, str]:
+    """Only publish distinct choices that round-trip through newline storage."""
+    choices = question.suggested_answers
+    if (
+        question.answer_mode == QuestionAnswerMode.FREE_TEXT
+        or len(choices) < 2
+        or len({option.casefold() for option in choices}) != len(choices)
+        or any(
+            not option
+            or option.splitlines() != [option]
+            or not substantive_answer(option)
+            for option in choices
+        )
+        or len("\n".join(choices)) > 2000
+    ):
+        return QuestionAnswerMode.FREE_TEXT, ""
+    return question.answer_mode, "\n".join(choices)
+
+
+def _recommendation(
+    question: ClarificationQuestionOutput, mode: QuestionAnswerMode, options: str
+) -> str | None:
+    """Offer only a usable answer under the published question's answer mode."""
+    answer = question.recommended_answer
+    if not answer or not substantive_answer(answer) or len(answer.splitlines()) != 1:
+        return None
+    if mode != question.answer_mode or question_key(answer) == "other":
+        return None
+    if mode == QuestionAnswerMode.FREE_TEXT:
+        return answer
+    if mode == QuestionAnswerMode.SINGLE_CHOICE and answer in options.splitlines():
+        return answer
+    return None
+
+
 class ClarificationService:
     """Generate clarification questions and save their governed answers."""
 
@@ -113,6 +202,7 @@ class ClarificationService:
         *,
         progress: ProgressReporter | None = None,
         after_batch_id: UUID | None = None,
+        on_complete_text: Callable[[PreparedDocuments], None] | None = None,
     ) -> ClarificationBatchResponse:
         """Generate and persist a fresh question batch from Context evidence."""
         scope = await ConversationScopeService.load_visible(
@@ -184,32 +274,70 @@ class ClarificationService:
                 progress=progress,
                 progress_stage="clarification",
                 session=session,
+                on_complete_text=on_complete_text,
             )
-            report_progress(
-                progress,
-                stage="clarification",
-                step="drafting",
-                message="Finding questions that need your input",
+            model_request = ClarificationService._provider_request(
+                prepared_sources,
+                messages,
+                decisions,
+                follow_up=after_batch_id is not None,
             )
-            result = await provider.generate(
-                ClarificationService._provider_request(
-                    prepared_sources,
-                    messages,
-                    decisions,
-                    follow_up=after_batch_id is not None,
-                )
-            )
-            output = ClarificationService._clarification_output(result)
-        except BaseException as exc:
-            await ClarificationService._fail_provider(session, handle, exc)
+            claim = current_claim.get() if after_batch_id is None else None
 
-        try:
+            def empty_batch_key() -> str:
+                """Bind the interrupted first pass to this run and exact evidence."""
+                assert claim is not None
+                digest = request_digest(
+                    model_request,
+                    provider,
+                    run=str(claim[0]),
+                    actor=str(principal.user_id),
+                    conversation=str(conversation_id),
+                    inputs=input_hash,
+                )
+                return f"evidence/clarification/{digest}.json"
+
+            # Pay no checkpoint I/O on an uninterrupted first attempt. A saved
+            # empty batch is only a draft. Its independent review must still run.
+            saved = None
+            if claim and claim[2] > 1:
+                saved = await read_draft(storage, empty_batch_key(), model_request)
+            if (
+                saved is None
+                or ClarificationService._clarification_output(saved).questions
+            ):
+                report_progress(
+                    progress,
+                    stage="clarification",
+                    step="drafting",
+                    message="Finding questions that need your input",
+                )
+                result = await provider.generate(model_request)
+            else:
+                result = saved
+            output = ClarificationService._clarification_output(result)
             report_progress(
                 progress,
                 stage="clarification",
                 step="checking",
                 message="Checking the questions for accuracy",
             )
+            if after_batch_id is None and not output.questions:
+                try:
+                    result = await ClarificationService._review_empty_batch(
+                        provider, model_request, result
+                    )
+                    output = ClarificationService._clarification_output(result)
+                except ProviderUnavailableError:
+                    if claim and result is not saved:
+                        with suppress(OSError, BadRequestError):
+                            await save_draft(storage, empty_batch_key(), output)
+                    raise
+        except BaseException as exc:
+            await ClarificationService._fail_provider(session, handle, exc)
+
+        committing = False
+        try:
             await SystemVersionLockService.lock_exact(
                 session,
                 system_id,
@@ -322,7 +450,8 @@ class ClarificationService:
                     source_context.sources_skipped
                 ),
             )
-            await session.commit()
+            committing = True
+            await ExecutionService.commit_result(session, handle, batch_id)
             report_progress(
                 progress,
                 stage="clarification",
@@ -343,14 +472,31 @@ class ClarificationService:
                 ),
             )
             raise
-        except BaseException:
+        except BaseException as exc:
             await ClarificationService._fail_execution(
                 session,
                 handle,
                 error_code="persistence_failed",
                 result_summary="Clarification questions could not be saved.",
             )
+            check_save_failure(exc, committing=committing)
             raise
+
+    @staticmethod
+    def needs_follow_up(
+        request: ClarificationAnswersRequest, *, single_optional_question: bool
+    ) -> bool:
+        """Recheck required decisions, uncertain replies and newly supplied evidence.
+
+        A lone preference already has a documented fallback. Its answer still goes
+        through independent Context review against the original evidence.
+        """
+        if not single_optional_question or len(request.answers) != 1:
+            return True
+        answer = request.answers[0]
+        return bool(answer.artifact_ids) or not substantive_answer(
+            ClarificationService._answer_body(answer)
+        )
 
     @staticmethod
     async def save_answers(
@@ -475,6 +621,10 @@ class ClarificationService:
                 request.answers,
                 already_answered=frozenset(previous),
             )
+            if not replacing:
+                ClarificationService._check_answer_progress(
+                    questions, answers_by_question, current_messages
+                )
             artifacts = await ClarificationService._load_answer_artifacts(
                 session,
                 system_id,
@@ -648,6 +798,8 @@ class ClarificationService:
         follow_up: bool = False,
     ) -> AIRequest:
         """Build a bounded provider request from conversation history and sources."""
+        if follow_up:
+            messages = _history_without_decisions(messages, decisions)
         request_messages = tuple(
             AIMessage(
                 role=(
@@ -673,10 +825,13 @@ class ClarificationService:
             gemini_config.GEMINI_MAX_GROUNDING_BYTES,
         )
         instructions = load_agent_prompt(AgentPromptName.CLARIFICATION)
+        level = gemini_config.GEMINI_THINKING_LEVEL
         if follow_up:
             instructions += "\n\n" + render_prompt(
                 "context/clarification_service_messages", "check_submitted_answers"
             )
+        elif _compact_initial_batch(source_context, request_messages):
+            level = gemini_config.GEMINI_CLARIFICATION_THINKING_LEVEL
         return AIRequest(
             system_instruction=instructions,
             messages=request_messages,
@@ -684,7 +839,35 @@ class ClarificationService:
             response_schema=ClarificationBatchOutput,
             model=gemini_config.GEMINI_MODEL,
             prompt_version=gemini_config.GEMINI_CLARIFICATION_PROMPT_VERSION,
-            thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+            thinking_level=level,
+        )
+
+    @staticmethod
+    async def _review_empty_batch(
+        provider: AIProvider, request: AIRequest, initial: AIResult
+    ) -> AIResult:
+        """Check the same evidence once before advancing without owner input."""
+        instructions = render_prompt(
+            "context/clarification_service_messages", "review_empty_batch"
+        )
+        review = await provider.generate(
+            replace(
+                request,
+                system_instruction=f"{request.system_instruction}\n\n{instructions}",
+                prompt_version=f"{request.prompt_version}-review",
+                thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+            )
+        )
+        # Keep the final response hash and account for both calls in one execution.
+        return replace(
+            review,
+            input_token_count=(initial.input_token_count or 0)
+            + (review.input_token_count or 0),
+            output_token_count=(initial.output_token_count or 0)
+            + (review.output_token_count or 0),
+            cached_input_token_count=(initial.cached_input_token_count or 0)
+            + (review.cached_input_token_count or 0),
+            latency_ms=initial.latency_ms + review.latency_ms,
         )
 
     @staticmethod
@@ -696,7 +879,7 @@ class ClarificationService:
 
     @staticmethod
     def _answered_choice_topics(messages: list[Message]) -> set[tuple[str, str]]:
-        """Retain legacy choice decisions when the reply selected listed options."""
+        """Keep settled choices closed when the reply selected listed options."""
         replies = {
             item.reply_to_message_id: item.body
             for item in messages
@@ -743,7 +926,9 @@ class ClarificationService:
             key = question_key(question.question)
             if (
                 key in seen_questions
-                or topic in seen_topics
+                # Two required decisions can share a subject, e.g. recovery
+                # of the original record and retention of its history.
+                or (topic in seen_topics and not question.required)
                 or (topic, question.answer_mode) in answered_choices
             ):
                 continue
@@ -762,6 +947,7 @@ class ClarificationService:
         source_names: dict[str, str],
     ) -> Message:
         """Convert one generated question into a message ready for persistence."""
+        mode, options = _answer_options(question)
         references = []
         for reference in question.source_references:
             for line in reference.splitlines():
@@ -786,9 +972,10 @@ class ClarificationService:
             question_batch_id=batch_id,
             question_topic=question.topic,
             question_reason=question.reason,
-            question_answer_mode=question.answer_mode,
+            question_answer_mode=mode,
             question_source_references_text="\n".join(dict.fromkeys(references)),
-            suggested_answers_text="\n".join(question.suggested_answers),
+            suggested_answers_text=options,
+            recommended_answer=_recommendation(question, mode, options),
             is_required=question.required,
         )
 
@@ -807,6 +994,7 @@ class ClarificationService:
             suggested_answers=ClarificationService._lines(
                 message.suggested_answers_text
             ),
+            recommended_answer=message.recommended_answer,
             is_required=bool(message.is_required),
         )
 
@@ -886,9 +1074,43 @@ class ClarificationService:
                         source_references=question.source_references,
                         answer_mode=question.answer_mode,
                         suggested_answers=question.suggested_answers,
+                        recommended_answer=question.recommended_answer,
                     )
                 )
         return unresolved
+
+    @staticmethod
+    def _check_answer_progress(
+        questions: list[Message],
+        answers: dict[UUID, ClarificationAnswerItem],
+        history: list[Message],
+    ) -> None:
+        """Keep a repeated unanswered decision editable without another model call."""
+        replies = {
+            m.reply_to_message_id: m.body
+            for m in history
+            if m.message_kind == MessageKind.CLARIFICATION_ANSWER
+        }
+        unresolved = {
+            question_key(m.body)
+            for m in history
+            if m.message_kind == MessageKind.CLARIFICATION_QUESTION
+            and m.id in replies
+            and not substantive_answer(replies[m.id])
+        }
+        for question in questions:
+            answer = answers.get(question.id)
+            if (
+                question.is_required is not False
+                and answer
+                and not answer.artifact_ids
+                and not substantive_answer(ClarificationService._answer_body(answer))
+                and question_key(question.body) in unresolved
+            ):
+                raise BadRequestError(
+                    "Please answer this unresolved question or attach evidence. "
+                    f"{question.body}"
+                )
 
     @staticmethod
     def _validate_answer_set(
@@ -996,6 +1218,8 @@ class ClarificationService:
         exc: BaseException,
     ) -> None:
         """Record provider failure and re-raise it through the safe public contract."""
+        if isinstance(exc, ProviderUnavailableError):
+            exc.validation_input_hash = handle.input_hash
         error_code = (
             exc.error_code
             if isinstance(exc, ProviderUnavailableError)
@@ -1005,7 +1229,8 @@ class ClarificationService:
             session,
             handle,
             error_code=error_code,
-            result_summary="Clarification generation failed.",
+            result_summary=validation_summary(exc)
+            or "Clarification generation failed.",
         )
         if isinstance(exc, asyncio.CancelledError):
             raise exc

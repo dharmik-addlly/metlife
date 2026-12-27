@@ -5,12 +5,122 @@ uploaded sheets while keeping the current draft's unresolved questions intact.
 """
 
 import json
+import re
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from core.v1.services.agents.runtime.contracts import AISource
-from core.v1.services.data_design.schemas import DataSource, SourceField
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
+from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.data_design.rendering import DataDesignValidationError
+from core.v1.services.data_design.schemas import (
+    DataSource,
+    DataSourceCatalog,
+    SourceField,
+    SourceNameRevision,
+)
+
+
+@dataclass
+class SourceNameRepair:
+    """Hold an unapproved catalog in memory while repairing its origin labels."""
+
+    draft: dict
+    targets: dict[str, dict]
+
+    @classmethod
+    def from_failure(cls, error: Exception, output: object) -> SourceNameRepair | None:
+        """Recover a repair scope when the source name failure is identifiable."""
+        if isinstance(error, StructuredResponseError):
+            info = error.diagnostics
+            if (
+                info["category"] != "schema"
+                or info["schema"] != "DataSourceCatalog"
+                or not error.raw_response
+                # Diagnostics are capped at 20. A full list may hide other defects.
+                or not 0 < len(info["issues"]) < 20
+            ):
+                return None
+            indices = set()
+            for issue in info["issues"]:
+                match issue["path"]:
+                    case ["sources", int(index), "system_name"] if (
+                        issue["issue"] == "string_too_long"
+                    ):
+                        indices.add(index)
+                    case _:
+                        return None
+            # The provider already checked JSON syntax. The patched result must
+            # still pass the original schema before it can reach review or storage.
+            draft = json.loads(error.raw_response)
+            if not isinstance(draft, dict) or not isinstance(
+                draft.get("sources"), list
+            ):
+                return None
+        elif isinstance(error, QualityReviewError) and isinstance(
+            output, DataSourceCatalog
+        ):
+            if not error.review.findings or any(
+                "system_name" not in row.location for row in error.review.findings
+            ):
+                return None
+            draft = output.model_dump(mode="json")
+            locations = " ".join(row.location for row in error.review.findings)
+            indices = {
+                int(i)
+                for i in re.findall(r"sources(?:\[|/)(\d{1,5})(?:\]|/)", locations)
+            }
+            ids = set(re.findall(r"\bSRC-\d{3}\b", locations))
+            named = {i for i, src in enumerate(output.sources) if src.source_id in ids}
+            if len(named) != len(ids) or (named and indices and named != indices):
+                return None
+            indices.update(named)
+        else:
+            return None
+        rows = draft["sources"]
+        if (
+            not indices
+            or min(indices) < 0
+            or max(indices) >= len(rows)
+            or any(
+                not isinstance(row, dict)
+                or not isinstance(row.get("source_id"), str)
+                or not isinstance(row.get("gaps"), list)
+                for row in rows
+            )
+            or len({r["source_id"] for r in rows}) != len(rows)
+        ):
+            return None
+        return cls(draft, {rows[i]["source_id"]: rows[i] for i in sorted(indices)})
+
+    def apply(self, revision: SourceNameRevision) -> DataSourceCatalog:
+        """Keep the original sources, fields, ownership and evidence intact."""
+        updates = {row.source_id: row for row in revision.updates}
+        if (
+            len(updates) != len(revision.updates)
+            or updates.keys() != self.targets.keys()
+        ):
+            raise DataDesignValidationError(
+                "Correct each requested source name exactly once."
+            )
+        rows = []
+        for row in self.draft["sources"]:
+            if change := updates.get(row["source_id"]):
+                row = dict(
+                    row,
+                    system_name=change.system_name,
+                    gaps=list(dict.fromkeys([*row["gaps"], *change.gaps])),
+                )
+            rows.append(row)
+        if rows == self.draft["sources"]:
+            raise DataDesignValidationError(
+                "The source revision did not change the catalog."
+            )
+        return DataSourceCatalog.model_validate(
+            dict(self.draft, sources=rows), strict=True
+        )
 
 
 def _combine(primary: DataSource, supporting: DataSource) -> DataSource:

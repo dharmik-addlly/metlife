@@ -4,10 +4,12 @@ These schemas retain machine readable source, mapping, feasibility, flow and ent
 relationships so the frontend can visualize approved designs without parsing prose.
 """
 
-from typing import Literal
+import json
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import AfterValidator, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from core.v1.services.agents.runtime.schemas import StructuredOutput
 
@@ -55,6 +57,20 @@ class DataSourceCatalog(StructuredOutput):
     sources: list[DataSource]
     non_data_requirements: list[NonDataRequirement] = Field(default_factory=list)
     unresolved_questions: list[str]
+
+
+class SourceNameUpdate(StructuredOutput):
+    """Correct one origin label and record any new evidence gaps."""
+
+    source_id: str = Field(pattern=r"^SRC-[0-9]{3}$")
+    system_name: str = Field(min_length=1, max_length=160)
+    gaps: list[str]
+
+
+class SourceNameRevision(StructuredOutput):
+    """Return only changed source names, without regenerating field definitions."""
+
+    updates: list[SourceNameUpdate] = Field(min_length=1)
 
 
 class DataSourceInventoryDraft(StructuredOutput):
@@ -169,6 +185,14 @@ class DataFlowCitation(StructuredOutput):
     locator: str = Field(min_length=1, max_length=240)
 
 
+class RecordWrite(StructuredOutput):
+    """Identify fields set on a creation or the record removed by a delete."""
+
+    entity_id: str = Field(pattern=r"^ENT-[0-9]{3}$")
+    operation: Literal["create", "delete"]
+    fields: list[str] = Field(default_factory=list)
+
+
 class DataFlowStep(StructuredOutput):
     """Describe one ordered operation in the end to end data flow."""
 
@@ -179,6 +203,9 @@ class DataFlowStep(StructuredOutput):
     description: str = Field(min_length=1, max_length=800)
     input_ids: list[str]
     output_ids: list[str]
+    record_writes: list[RecordWrite] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
     rules: list[str]
     failure_handling: list[str]
     transitions: list[DataFlowTransition]
@@ -186,36 +213,251 @@ class DataFlowStep(StructuredOutput):
     evidence: list[DataFlowCitation] = Field(min_length=1)
 
 
-class DataFlowDesign(StructuredOutput):
-    """Return a connected start to finish flow with operating gaps."""
+class DataFlowBranchReference(StructuredOutput):
+    """Select an existing transition by its source step and exact condition."""
+
+    from_step_id: str = Field(pattern=r"^STEP-[0-9]{3}$")
+    condition: str = Field(min_length=1, max_length=500)
+
+
+def _menu_title(value: str, limit: int = 90) -> str:
+    """Shorten display text only, leaving step names and conditions intact."""
+    if len(value) <= limit:
+        return value
+    prefix = value[: limit - 1].rstrip()
+    return (prefix.rpartition(" ")[0] or prefix) + "…"
+
+
+FlowTitle = Annotated[str, Field(min_length=1), AfterValidator(_menu_title)]
+
+
+class DataFlowWorkflow(StructuredOutput):
+    """Show a named business workflow using the complete flow's transitions."""
+
+    label: Annotated[
+        str, Field(min_length=1), AfterValidator(lambda s: _menu_title(s, 120))
+    ]
+    entry_step_id: str = Field(pattern=r"^STEP-[0-9]{3}$")
+    branches: list[DataFlowBranchReference]
+    # Read old saved views without requesting them in new model responses.
+    scenario_ids: SkipJsonSchema[list[str]] = Field(default_factory=list)
+    handoff_step_ids: list[str] = Field(
+        default_factory=list, exclude_if=lambda ids: not ids
+    )
+
+
+class DataFlowScenarioExclusion(StructuredOutput):
+    """Explain why an approved acceptance scenario has no application path."""
+
+    scenario_id: str
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class FlowViewTarget(StructuredOutput):
+    """Name a required overview and the graph elements that distinguish it."""
+
+    label: FlowTitle
+    kind: Literal[
+        "journey", "authentication", "agents", "approvals", "recovery", "operation"
+    ]
+    required_step_ids: list[str] = Field(min_length=1)
+    required_branches: list[DataFlowBranchReference] = Field(default_factory=list)
+
+
+class ScenarioRun(StructuredOutput):
+    """One independent execution with its own trigger and outcomes."""
+
+    trigger_step_id: str
+    required_step_ids: list[str] = Field(
+        default_factory=list, exclude_if=lambda ids: not ids
+    )
+    result_step_ids: list[str] = Field(min_length=1)
+
+
+class ScenarioPath(StructuredOutput):
+    """Keep one case identity even when the case specifies several runs."""
+
+    # Preserve the original field order for saved route signatures.
+    scenario_id: str
+    trigger_step_id: str
+    required_step_ids: list[str] = Field(
+        default_factory=list, exclude_if=lambda ids: not ids
+    )
+    result_step_ids: list[str] = Field(min_length=1)
+    additional_runs: list[ScenarioRun] = Field(
+        default_factory=list,
+        exclude_if=lambda runs: not runs,
+        description="Only for independent starts or runs in the same approved case.",
+    )
+
+    def runs(self) -> tuple[ScenarioPath, ...]:
+        """Bind each independent run to the same approved case for validation."""
+        if not self.additional_runs:
+            return (self,)
+        return (
+            self.model_copy(update={"additional_runs": []}),
+            *(
+                ScenarioPath(scenario_id=self.scenario_id, **run.model_dump())
+                for run in self.additional_runs
+            ),
+        )
+
+
+class FlowGraph(StructuredOutput):
+    """Define operations and transitions before selecting views of them."""
 
     start_step_id: str | None = Field(pattern=r"^STEP-[0-9]{3}$")
     steps: list[DataFlowStep]
+    non_flow_scenarios: list[DataFlowScenarioExclusion] = Field(default_factory=list)
     non_data_requirements: list[NonDataRequirement] = Field(default_factory=list)
     unresolved_questions: list[str]
+    required_views: list[FlowViewTarget] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+    scenario_paths: list[ScenarioPath] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
 
 
-class EntityField(StructuredOutput):
-    """Define one field in the final logical entity model."""
+class DataFlowDesign(FlowGraph):
+    """Persist the complete graph and the selectable views of that graph."""
+
+    workflows: list[DataFlowWorkflow] | None = None
+
+    def journey_paths(self) -> dict[str, list[ScenarioPath]]:
+        """Bind paths to a journey only when its trigger identifies that journey."""
+        by_step: dict[str, set[str]] = {}
+        journeys = {
+            target.label for target in self.required_views if target.kind == "journey"
+        }
+        for target in self.required_views:
+            for step_id in target.required_step_ids:
+                by_step.setdefault(step_id, set()).add(target.label)
+        # Shared menus and session checks may start several different tasks.
+        routers = {s.step_id for s in self.steps if s.kind == "router"}
+        paths: dict[str, list[ScenarioPath]] = {}
+        for path in self.scenario_runs():
+            labels = by_step.get(path.trigger_step_id, set())
+            candidates = labels & journeys
+            if len(candidates) != 1 or path.trigger_step_id in routers:
+                continue
+            # A session check can belong to both sign-in and a business task.
+            # Require a task-specific landmark before binding that shared start.
+            if len(labels) > 1 and not any(
+                by_step.get(step_id) == candidates
+                for step_id in (*path.required_step_ids, *path.result_step_ids)
+            ):
+                continue
+            paths.setdefault(next(iter(candidates)), []).append(path)
+        return paths
+
+    def scenario_runs(self) -> list[ScenarioPath]:
+        """Enumerate actual executions without introducing extra case IDs."""
+        return [run for path in self.scenario_paths for run in path.runs()]
+
+    def business_flow(self) -> DataFlowDesign:
+        """Omit legacy case diagrams when revising or comparing a saved flow."""
+        if not self.workflows or not any(v.scenario_ids for v in self.workflows):
+            return self
+        return self.model_copy(
+            update={"workflows": [v for v in self.workflows if not v.scenario_ids]}
+        )
+
+    def prompt_json(self) -> str:
+        """Send branch IDs in prompts only. Keep saved branches intact."""
+        original = self.model_dump_json()
+        if not self.workflows:
+            return original
+        data = json.loads(original)
+        ids = {}
+        for step in data["steps"]:
+            for transition in step["transitions"]:
+                key = (step["step_id"], transition["condition"])
+                if key in ids:
+                    return original
+                transition["branch_id"] = ids[key] = len(ids) + 1
+        for view in data["workflows"]:
+            try:
+                view["branch_ids"] = [
+                    ids[item["from_step_id"], item["condition"]]
+                    for item in view.pop("branches")
+                ]
+            except KeyError:
+                # Structural repair must see invalid references exactly as returned.
+                return original
+        for target in data.get("required_views", ()):
+            if target["required_branches"]:
+                try:
+                    target["required_branch_ids"] = [
+                        ids[item["from_step_id"], item["condition"]]
+                        for item in target.pop("required_branches")
+                    ]
+                except KeyError:
+                    return original
+        data["branch_key"] = (
+            "Match each workflow's branch_ids and each target's required_branch_ids "
+            "to transition branch_id in this input only. Cite step fields."
+        )
+        packed = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+        return packed if len(packed) < len(original) else original
+
+
+class ApplicationWrite(StructuredOutput):
+    """Bind a new application-owned value to its existing store and flow."""
+
+    source_id: str = Field(pattern=r"^SRC-[0-9]{3}$")
+    step_ids: list[Annotated[str, Field(pattern=r"^STEP-[0-9]{3}$")]] = Field(
+        min_length=1
+    )
+
+
+class FieldDecision(StructuredOutput):
+    """ER decisions that cannot be copied from a mapping row."""
 
     name: str = Field(min_length=1, max_length=120)
-    data_type: str = Field(min_length=1, max_length=80)
-    required: bool | None
     primary_key: bool
     unique: bool
-    mapping_ids: list[str]
     data_classification: Literal[
         "public", "internal", "confidential", "restricted", "unknown"
     ]
     evidence_status: Literal["observed", "approved", "proposed", "unresolved"]
-    rationale: str = Field(min_length=1, max_length=500)
     source_references: list[str] = Field(default_factory=list)
 
 
-class Entity(StructuredOutput):
-    """Define one final logical entity and its governed fields."""
+class EntityField(FieldDecision):
+    """Define one field in the final logical entity model."""
+
+    data_type: str = Field(min_length=1, max_length=80)
+    required: bool | None
+    mapping_ids: list[str]
+    generated_by: ApplicationWrite | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    rationale: str = Field(min_length=1, max_length=500)
+
+
+class UniqueRule(StructuredOutput):
+    """The named fields together identify one record within an optional scope."""
+
+    fields: list[str] = Field(min_length=1)
+    condition: str | None = Field(default=None, min_length=1, max_length=240)
+
+
+class EntityRules(StructuredOutput):
+    """Identify an entity and its composite or conditional uniqueness rules."""
 
     entity_id: str = Field(pattern=r"^ENT-[0-9]{3}$")
+    entity_kind: Literal["record", "request", "export"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    unique_rules: list[UniqueRule] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+
+
+class Entity(EntityRules):
+    """Define one final logical entity and its governed fields."""
+
     name: str = Field(min_length=1, max_length=120)
     purpose: str = Field(min_length=1, max_length=500)
     fields: list[EntityField] = Field(min_length=1)
@@ -247,9 +489,13 @@ class Relationship(StructuredOutput):
         strict=True,
         description="Minimum to-side records per from-side record.",
     )
-    required: bool | None = Field(
+    required: SkipJsonSchema[bool | None] = Field(
         default=None, description="Legacy relationship flag without endpoint detail."
     )
+    on_delete: (
+        Literal["cascade", "restrict", "retain_parent", "retain_identifier", "set_null"]
+        | None
+    ) = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class MappingBlocker(StructuredOutput):
@@ -268,10 +514,9 @@ class RecoveryRecord(StructuredOutput):
     recovery_rule: str = Field(min_length=1, max_length=700)
 
 
-class EntityRelationshipDesign(StructuredOutput):
+class ModelDetails(StructuredOutput):
     """Return the final logical entity model and unresolved design decisions."""
 
-    entities: list[Entity]
     design_rationale: str = Field(
         min_length=1,
         description=(
@@ -284,6 +529,55 @@ class EntityRelationshipDesign(StructuredOutput):
     unresolved_questions: list[str]
     recovery_records: list[RecoveryRecord] = Field(default_factory=list)
     mapping_blockers: list[MappingBlocker] = Field(default_factory=list)
+
+
+class EntityRelationshipDesign(ModelDetails):
+    """Describe the logical entities, relationships, controls and open decisions."""
+
+    entities: list[Entity]
+
+
+class DataFlowRevision(StructuredOutput):
+    """Revise the steps affected by a review finding."""
+
+    steps: list[DataFlowStep]
+    remove_step_ids: list[str]
+    start_step_id: str | None = None
+    workflows: list[DataFlowWorkflow] | None = None
+    required_views: list[FlowViewTarget] | None = None
+    scenario_paths: list[ScenarioPath] | None = None
+    non_flow_scenarios: list[DataFlowScenarioExclusion] | None = None
+    non_data_requirements: list[NonDataRequirement] | None = None
+    unresolved_questions: list[str] | None = None
+
+
+class EntityFieldEdit(StructuredOutput):
+    """Insert or correct one field by stable entity ID and field name."""
+
+    entity_id: str = Field(pattern=r"^ENT-[0-9]{3}$")
+    field: EntityField
+
+
+class UniqueRuleEdit(StructuredOutput):
+    """Replace uniqueness rules on one entity without rewriting fields."""
+
+    entity_id: str = Field(pattern=r"^ENT-[0-9]{3}$")
+    unique_rules: list[UniqueRule]
+
+
+class DataModelRevision(StructuredOutput):
+    """Revise the entities and relationships affected by a review finding."""
+
+    entities: list[Entity]
+    relationships: list[Relationship]
+    remove_ids: list[str]
+    field_edits: list[EntityFieldEdit] = Field(default_factory=list)
+    rule_edits: list[UniqueRuleEdit] = Field(default_factory=list)
+    design_rationale: str | None = None
+    data_controls: list[str] | None = None
+    unresolved_questions: list[str] | None = None
+    recovery_records: list[RecoveryRecord] | None = None
+    mapping_blockers: list[MappingBlocker] | None = None
 
 
 __all__ = [
