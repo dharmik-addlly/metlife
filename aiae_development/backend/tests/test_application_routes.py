@@ -175,6 +175,9 @@ class ApplicationRouteTests(unittest.TestCase):
                 "/api/v1/systems/{system_id}/agent-runs/{run_id}/events/stream",
                 "GET",
             ),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}", "GET"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/events/stream", "GET"),
+            ("/api/v1/systems/{system_id}/code-runs/{run_id}/review", "GET"),
             ("/api/v1/systems/{system_id}/prototypes", "GET"),
             (
                 "/api/v1/systems/{system_id}/implementation-plans/{artifact_id}/tasks/{task_id}",

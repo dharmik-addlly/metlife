@@ -9,7 +9,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from config.v1.agent_run_config import agent_run_config
 from core.v1.api.agents.agent_stream_api import router
-from core.v1.integrations.gemini.dependency import get_ai_provider
+from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.runtime.controller import MemoryStore
 from core.v1.services.agents.runtime.schemas import (
@@ -142,7 +142,7 @@ class AgentLifecycleCase(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTes
         self.app.include_router(router, prefix="/systems")
         self.app.dependency_overrides[get_db] = self.database_override
         self.app.dependency_overrides[get_current_principal] = lambda: self.principal
-        self.app.dependency_overrides[get_ai_provider] = lambda: self.provider
+        self.app.dependency_overrides[get_agent_stream_provider] = lambda: self.provider
         self.app.dependency_overrides[get_artifact_storage] = lambda: self.storage
         self.app.dependency_overrides[get_agent_graph] = lambda: self.graph
         self.client = AsyncClient(

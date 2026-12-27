@@ -246,3 +246,25 @@ class AgentStreamResilienceTests(AgentStreamApiCase):
         self.assertEqual(len(chunks), 1)
         self.assertIn(b"event: clarification_started", chunks[0])
         self.assertTrue(closed)
+
+    async def test_code_stream_failure_identifies_run(self) -> None:
+        async def events() -> AsyncIterator[AgentStreamEvent]:
+            yield AgentStreamEvent(name="code_run_started", data={})
+            raise RuntimeError("secret provider failure")
+
+        run_id = uuid4()
+        prepared = PreparedAgentStream(
+            conversation_id=None,
+            run_id=run_id,
+            events=events(),
+            updates=None,
+        )
+        chunks = [
+            chunk
+            async for chunk in _event_body(StreamRequest(), prepared, self.system_id)
+        ]
+        failure = parse_sse(b"".join(chunks).decode())[-1]
+        self.assertEqual(failure[0], "workflow_failed")
+        self.assertEqual(failure[1]["run_id"], str(run_id))
+        self.assertNotIn("conversation_id", failure[1])
+        self.assertNotIn("secret", b"".join(chunks).decode())

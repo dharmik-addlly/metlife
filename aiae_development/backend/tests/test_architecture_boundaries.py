@@ -11,6 +11,7 @@ PUBLIC_SERVICE_PACKAGES = {
     "lifecycle",
     "notifications",
     "auth",
+    "code_change",
     "conversation",
     "source",
     "system",

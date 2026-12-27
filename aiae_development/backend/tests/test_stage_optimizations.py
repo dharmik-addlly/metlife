@@ -8,9 +8,8 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from config.v1.agent_run_config import agent_run_config
-from core.v1.api.agents.agent_run_api import stream_agent_run_events
+from core.v1.api.agents.code_change_api import stream_code_events
 from core.v1.services.agents.graph import manager
-from core.v1.services.agents.jobs import AgentRunService
 from core.v1.services.agents.jobs.worker_state import (
     AgentRunLeaseLost,
     AgentRunWorkerState,
@@ -24,6 +23,7 @@ from core.v1.services.build.container_process import (
     check_slots,
     image_inspections,
 )
+from core.v1.services.code_change import CodeChangeService
 from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 from core.v1.services.telemetry.observations import (
     ObservedProvider,
@@ -205,7 +205,7 @@ class StageOptimizations(unittest.IsolatedAsyncioTestCase):
             legacy.assert_not_called()
             await graph.disconnect()
 
-    async def test_agent_stream_releases_transactions_and_drains_pages(self):
+    async def test_code_stream_releases_transactions_and_drains_pages(self):
         session = SimpleNamespace(rollback=AsyncMock())
         request = SimpleNamespace(
             headers={"last-event-id": "5"},
@@ -218,21 +218,14 @@ class StageOptimizations(unittest.IsolatedAsyncioTestCase):
             )
 
         with (
+            patch.object(CodeChangeService, "read"),
             patch.object(
-                AgentRunService,
-                "read",
-                return_value=SimpleNamespace(action="start_build", event_sequence=206),
-            ),
-            patch.object(
-                AgentRunService,
-                "event_page",
-                side_effect=[
-                    ([row(i) for i in range(6, 206)], "running", 206),
-                    ([row(206)], "completed", 206),
-                ],
+                CodeChangeService,
+                "events",
+                side_effect=[[row(i) for i in range(6, 206)], [row(206)]],
             ) as fetch,
         ):
-            response = await stream_agent_run_events(
+            response = await stream_code_events(
                 uuid4(), uuid4(), request, None, session, after=0
             )
             async with asyncio.timeout(0.5), aclosing(response.body_iterator) as frames:
@@ -240,7 +233,7 @@ class StageOptimizations(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(
                         (await anext(frames)).startswith(f"id: {i}\n".encode())
                     )
-                    self.assertEqual(session.rollback.await_count, 1 if i < 206 else 2)
+                    self.assertEqual(session.rollback.await_count, 2 if i < 206 else 3)
             self.assertEqual([c.args[-1] for c in fetch.await_args_list], [5, 205])
 
     def test_long_paragraph_keeps_complete_decisions_and_source(self):

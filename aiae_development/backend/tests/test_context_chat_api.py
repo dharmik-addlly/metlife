@@ -14,7 +14,7 @@ from sqlalchemy import func, select, update
 
 from core.v1.api.agents.agent_run_api import router as agent_run_router
 from core.v1.api.agents.agent_stream_api import router as agent_stream_router
-from core.v1.integrations.gemini.dependency import get_ai_provider
+from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
@@ -1258,7 +1258,7 @@ class ContextChatServiceTests(
         app.include_router(agent_stream_router, prefix="/systems")
         app.dependency_overrides[get_db] = self.database_override
         app.dependency_overrides[get_current_principal] = lambda: self.principal
-        app.dependency_overrides[get_ai_provider] = lambda: provider
+        app.dependency_overrides[get_agent_stream_provider] = lambda: provider
         app.dependency_overrides[get_artifact_storage] = lambda: self.storage
         graph = AgentGraphManager(checkpointer=InMemorySaver())
         await graph.connect()
@@ -1350,7 +1350,7 @@ class ContextChatServiceTests(
         app.dependency_overrides[get_db] = self.database_override
         app.dependency_overrides[get_current_principal] = lambda: self.principal
         provider = InspectingProvider(self.session, result)
-        app.dependency_overrides[get_ai_provider] = lambda: provider
+        app.dependency_overrides[get_agent_stream_provider] = lambda: provider
         app.dependency_overrides[get_artifact_storage] = lambda: self.storage
         graph = AgentGraphManager(checkpointer=InMemorySaver())
         await graph.connect()

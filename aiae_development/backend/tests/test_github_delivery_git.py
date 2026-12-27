@@ -6,8 +6,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
+from core.v1.services.code_change.repository_utils import git_bytes
 from core.v1.services.github.delivery_git import publish_snapshot
-from core.v1.services.github.git_process import git_bytes
 from tests.test_build import project
 from utils.v1.errors import ConflictError
 

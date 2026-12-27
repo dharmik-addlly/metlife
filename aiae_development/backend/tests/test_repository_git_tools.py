@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
-from core.v1.services.github.git_process import git_bytes
+from core.v1.services.code_change.repository_utils import git_bytes
 from utils.v1.errors import ConflictError
 
 
