@@ -35,6 +35,7 @@ from core.v1.services.agents.runtime.schemas import (
     ContextPackageStatementOutput,
     GroundedChatOutput,
 )
+from core.v1.services.build.schemas import VerificationSuite
 from core.v1.services.prototype.schemas import PrototypeApplication
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import requirements_result
@@ -307,6 +308,35 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(excerpt.count(first), 1)
         self.assertLess(len(excerpt), len(html))
         self.assertEqual(_html_citation_context(html + first, rows), html + first)
+
+    async def test_escaped_suite_contract_requires_a_matching_quote(self):
+        suite = VerificationSuite(
+            contract="GET /tasks returns the signed-in user's tasks.",
+            files=[dict(path="test_tasks.py", content="def test_list(): pass")],
+            cases=[
+                dict(
+                    test_id="TC-001", requirement_ids=["REQ-001"], test_name="test_list"
+                )
+            ],
+        )
+        request = AIRequest("Review", (), (), type(suite), "test", "v1", "low")
+        provider = AsyncMock()
+        provider.generate.return_value = self._review_result(
+            [self._coverage("REQ-001", r"\\/contract", suite.contract)]
+        )
+        result = await review_artifact(
+            provider, request, suite, require_candidate_quotes=True
+        )
+        self.assertEqual(result.output.coverage[0].candidate_location, "/contract")
+        provider.generate.assert_awaited_once()
+
+        provider.generate.return_value = self._review_result(
+            [self._coverage("REQ-001", r"\/contract", suite.files[0].content)]
+        )
+        with self.assertRaises(InvalidReviewResponseError):
+            await review_artifact(
+                provider, request, suite, require_candidate_quotes=True
+            )
 
     async def test_prototype_pointer_resumes_locally_and_preserves_business_gaps(self):
         quote = "function hasPerm(p) {" + "/* check */" * 19 + "return user.has(p);}"

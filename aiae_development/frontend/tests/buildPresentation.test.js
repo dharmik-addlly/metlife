@@ -45,6 +45,27 @@ test("elapsed time includes recovery and setup without adding overlapping timers
   assert.equal(new Map(buildTaskTimings(evidence, logs)).has("Elapsed"), false);
 });
 
+test("task timings include an automatic retry and stop at the previous completion", () => {
+  const logs = [
+    ["task_implementation", 0], ["task_completed", 1000],
+    ["task_implementation", 2000], ["coding", 2200], ["checks", 67200],
+    ["diagnosis", 81200], ["completed", 97200], ["task_retry", 98000],
+    ["task_implementation", 98000], ["repair", 98200], ["checks", 106200],
+    ["review", 140200], ["sensitivity", 183200], ["completed", 208200],
+    ["task_delivery", 208200], ["task_completed", 224200],
+  ].map(([step, at], sequence) => ({
+    step, sequence, run_id: "run", at: new Date(at).toISOString(),
+  }));
+  const evidence = { stage_timings_ms: { checks: 34000, repair: 8000, review: 43000, sensitivity: 25000 } };
+  const rows = new Map(buildTaskTimings(evidence, logs));
+  assert.equal(rows.get("Elapsed"), 222200);
+  assert.equal(rows.get("Code generation"), 65000);
+  assert.equal(rows.get("Checks"), 48000);
+  assert.equal(rows.get("Diagnosis"), 16000);
+  assert.equal(rows.get("Review"), 68000);
+  assert.equal(rows.get("Delivery"), 16000);
+});
+
 test("fixture repair history connects each correction to its matching native rerun", () => {
   const value = {
     task_execution: { task_id: "TASK-007" },

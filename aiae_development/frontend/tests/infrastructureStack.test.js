@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aiNodeStatus, applicationRoute, requestRoutes, workflowLabels, runtimeBindings, azureDeploymentGroups, infrastructureLabel, infrastructureLabels, infrastructureStack, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "../src/Components/System/Lifecycle/infrastructureStack.js";
+import { aiNodeStatus, applicationRoute, architectureRoute, workflowLabels, runtimeBindings, azureDeploymentGroups, infrastructureLabel, infrastructureLabels, infrastructureStack, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "../src/Components/System/Lifecycle/infrastructureStack.js";
 
 const nodes = [
   { node_id: "front", label: "Web Frontend Client", technology: "React.js SPA" },
@@ -186,12 +186,9 @@ test("production traffic cannot follow the local shortcut to the API", () => {
   const edges = [["browser", "front", "Load locally"], ["browser", "gateway"], ["gateway", "network"],
     ["network", "front"], ["network", "api"], ["front", "api"], ["api", "prod"], ["api", "local"]]
     .map(([source, target, label]) => ({ source, target, label }));
-  const routes = requestRoutes(components, edges);
-  assert.deepEqual(routes, [
-    { label: "Production", path: ["browser", "gateway", "network", "front", "api", "prod"] },
-    { label: "Local acceptance", path: ["browser", "front", "api", "local"] },
-  ]);
-  assert.deepEqual(requestRoutes(components, edges.filter(({ target }) => target !== "prod")), [{ path: routes[1].path }]);
+  assert.deepEqual(architectureRoute(components, edges).path, ["browser", "gateway", "network", "front", "api", "prod"]);
+  assert.deepEqual(architectureRoute(components, edges.filter(({ target }) => target !== "prod")).path,
+    ["browser", "front", "api", "local"]);
 });
 
 test("old workflow labels lose repeated role prefixes only when still distinct", () => {

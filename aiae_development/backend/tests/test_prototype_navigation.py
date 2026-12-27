@@ -454,6 +454,38 @@ class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
     "Set AIAE_RUN_CONTAINER_TESTS=1 to run offline Chromium.",
 )
 class PrototypeNavigationTests(IsolatedAsyncioTestCase):
+    async def test_created_record_fields_are_checked_on_the_submitted_row(self):
+        html = """<!doctype html><html><head><title>Tasks</title></head><body>
+        <section data-screen-id="SCR-001">
+          <input id="title"><button id="save-row">Add</button>
+          <ul id="list"><li><span>Existing task</span><span>Pending</span></li></ul>
+        </section>
+        <script>
+        window.prototypePreview = {navigate() {}};
+        document.querySelector('#save-row').onclick = () => {
+          const row = document.createElement('li');
+          row.innerHTML = '<span></span><span>Pending</span>';
+          row.firstChild.textContent = document.querySelector('#title').value;
+          document.querySelector('#list').append(row);
+        };
+        </script></body></html>"""
+        check = {
+            "title": "New record",
+            "steps": [
+                {"action": "fill", "selector": "#title", "value": "New task"},
+                {"action": "click", "selector": "#save-row"},
+                {"action": "item_text", "selector": "#list", "value": "New task"},
+                {"action": "item_text", "selector": "#list", "value": "Pending"},
+            ],
+        }
+        await verify_rendered_navigation(html, [], checks=[check])
+        with self.assertRaisesRegex(ProviderUnavailableError, "step 4"):
+            await verify_rendered_navigation(
+                html.replace("<span></span><span>Pending", "<span></span><span>Done"),
+                [],
+                checks=[check],
+            )
+
     async def test_ninth_independent_journey_is_executed_and_reported(self):
         html = _HTML.replace(
             '<div id="rows"></div>',
