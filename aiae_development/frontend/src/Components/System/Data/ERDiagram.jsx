@@ -99,12 +99,12 @@ function RelationEdge({
 const edgeTypes = { relation: RelationEdge };
 
 // Fit after React Flow measures the canvas and its nodes.
-function FitWhenSettled({ layout, minimumZoom = 0.1, maximumZoom = 1.5 }) {
+function FitWhenSettled() {
   const { fitView } = useReactFlow();
   const pane = useStore((state) => state.domNode);
 
   useEffect(() => {
-    const fit = () => fitView({ padding: 0.1, minZoom: minimumZoom, maxZoom: maximumZoom });
+    const fit = () => fitView({ padding: 0.1, minZoom: 0.1, maxZoom: 1 });
     fit();
 
     // Follow the canvas's real size rather than guessing how long a dialog
@@ -113,12 +113,12 @@ function FitWhenSettled({ layout, minimumZoom = 0.1, maximumZoom = 1.5 }) {
     watcher?.observe(pane);
 
     return () => watcher?.disconnect();
-  }, [fitView, maximumZoom, minimumZoom, pane, layout]);
+  }, [fitView, pane]);
 
   return null;
 }
 
-function ERDCanvas({ nodes, edges, onRelation, layout, autoFit }) {
+function ERDCanvas({ nodes, edges, onRelation, autoFit }) {
   const container = useRef(null);
   return (
     <ReactFlowProvider>
@@ -147,7 +147,7 @@ function ERDCanvas({ nodes, edges, onRelation, layout, autoFit }) {
           className="bg-transparent"
         >
           <Background variant={BackgroundVariant.Dots} gap={18} size={1.5} color="var(--border)" />
-          {autoFit && <FitWhenSettled layout={layout} maximumZoom={1} />}
+          {autoFit && <FitWhenSettled />}
         </ReactFlow>
         <div className="absolute right-2 bottom-2 sm:right-4 sm:bottom-4">
           <DiagramControls />
@@ -206,8 +206,23 @@ function RecordField({ field, foreignKey, overview }) {
 function RecordNode({ data }) {
   const { entity, rows, foreignKeys, more, expanded, toggle, active, select, connected, large, kind } = data;
   const overview = useStore((s) => large && s.transform[2] < 0.8);
-  const { getNode, setViewport } = useReactFlow();
+  const { fitView, getNode, getViewport, setViewport } = useReactFlow();
   const pane = useStore((s) => s.domNode);
+  useEffect(() => {
+    // Small diagrams expand in place. Pan only enough to expose newly added
+    // rows, and refit only if the full table cannot fit at the current zoom.
+    if (!expanded || large || !pane) return;
+    const { x, y, zoom } = getViewport();
+    const top = getNode(entity.entity_id).position.y;
+    const overflow = y + (top + data.height) * zoom - pane.clientHeight;
+    if (overflow <= 0) return;
+    if (data.height * zoom > pane.clientHeight) {
+      void fitView({ padding: 0.1, minZoom: 0.1, maxZoom: zoom });
+    } else {
+      void setViewport({ x, y: y - overflow, zoom });
+    }
+  }, [data.height, entity.entity_id, expanded, fitView, getNode, getViewport, large, pane, setViewport]);
+
   function toggleFields() {
     toggle(entity.entity_id);
     if (expanded || !large || !pane) return;
@@ -280,7 +295,7 @@ function ModelExplorer({ value, byId }) {
   const contracts = nodes.filter((node) => node.data.kind !== "record").length;
   const connections = count + (count === 1 ? " relationship" : " relationships");
   return <>
-    <ERDCanvas layout={nodes.length <= 4 ? graph : null} nodes={nodes} edges={edges} onRelation={select} autoFit={nodes.length <= 4 || !expanded.size} />
+    <ERDCanvas nodes={nodes} edges={edges} onRelation={select} autoFit={nodes.length <= 4 || !expanded.size} />
     <p role="status" className="min-h-12 shrink-0 py-2 text-xs text-ink-2 [overflow-wrap:anywhere] sm:min-h-8">
       {activeId ? selection.name + " · " + connections + " · Select the table again to clear."
         : relation ? relationshipLabel(relation, byId) + " · " + titleizeKey(relation.cardinality) + " · " + titleizeKey(relation.status)

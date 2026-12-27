@@ -30,15 +30,16 @@
   key('Tab'); await pause();
   assert(!menu() && document.activeElement !== button('Help'), 'Tab did not leave the menu');
   await open('Account');
-  if (!menu().textContent.includes('Appearance')) {
-    [...menu().querySelectorAll('button')].find((el) => el.textContent === 'Theme').click(); await pause();
-  }
+  const appearance = menu().querySelector('[role="group"][aria-label="Appearance"]');
+  const modes = [...appearance.querySelectorAll('[role="menuitemradio"]')];
+  assert(modes.map(el => el.textContent.trim()).join(',') === 'System,Light,Dark', 'Appearance modes were lost');
+  const selected = modes.filter(el => el.getAttribute('aria-checked') === 'true');
+  assert(selected.length === 1, 'Expected a single selected mode');
+  selected[0].click(); await pause();
   assert(button('Account').getAttribute('aria-expanded') === 'true', 'Theme closed its parent menu');
-  assert(menu().textContent.includes('Appearance'), 'Theme controls were lost');
+  assert(menu().contains(appearance), 'Theme controls were lost');
   const bounds = menu().getBoundingClientRect();
-  const paletteHeading = [...menu().querySelectorAll('p')].find(el => el.textContent.trim() === 'Colour palette');
-  assert(paletteHeading && paletteHeading.getBoundingClientRect().bottom <= bounds.bottom,
-    'Palette list is hidden below the account menu viewport');
+  assert(appearance.getBoundingClientRect().bottom <= bounds.bottom, 'Appearance controls are hidden below the account menu viewport');
   assert(bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight, 'Menu escaped the viewport');
   await close('Account');
   return { passed: true, checks: ['no native select', 'keyboard opening and selected state', 'arrows/Home/End', 'Tab leaves menu', 'Escape and focus restoration', 'controlled Help/Account menus', 'theme stays open', 'viewport containment'] };

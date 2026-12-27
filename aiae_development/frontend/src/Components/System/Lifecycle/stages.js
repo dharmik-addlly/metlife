@@ -120,10 +120,6 @@ export function retryStageCommand(run, view) {
     : view.start ? {action: view.start} : null;
 }
 
-export function dataDesignStepActivity(activity, step) {
-  return activity.filter((entry) => dataDesignProgressSteps[entry.stage] === step);
-}
-
 export function describeRun(run) {
   if (!run) return "";
   if (run.status === "queued" && run.current_step === "build_retry_scheduled") {

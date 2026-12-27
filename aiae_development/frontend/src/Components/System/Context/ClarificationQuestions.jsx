@@ -22,6 +22,7 @@ import {
   answerFromDraft, answerOptions, clarificationSourceFiles, readClarificationList,
   fillRecommendations, selectedOptions, toggleOption, updatedAnswer,
 } from "./clarificationFields";
+import { clarificationSubmissionKey } from "../../../features/context/submissionKeys";
 import {
   useCreateAgentRunMutation,
   useLazyGetAgentRunQuery,
@@ -431,17 +432,16 @@ function ClarificationQuestionsContent({
     setError("");
     advanceAfterRun.current = contextDraftId ?? null;
     try {
+      const command = retry ? { action: "retry_current_step", conversation_id: conversationId } : {
+        action: "submit_answers",
+        conversation_id: conversationId,
+        question_batch_id: batch.batchId,
+        answers: editing ? edits : activeQuestions.map((q) => answerFromDraft(q, drafts[q.id])).filter(Boolean),
+        ...(editing ? { replaces_package_id: contextDraftId } : {}),
+      };
+      const idempotencyKey = await clarificationSubmissionKey(command, failedContextRun);
       const payload = await createAgentRun({
-        systemId,
-        idempotencyKey: createUuid(),
-        toastContext: { intentional: true },
-        command: retry ? { action: "retry_current_step", conversation_id: conversationId } : {
-          action: "submit_answers",
-          conversation_id: conversationId,
-          question_batch_id: batch.batchId,
-          answers: editing ? edits : activeQuestions.map((q) => answerFromDraft(q, drafts[q.id])).filter(Boolean),
-          ...(editing ? { replaces_package_id: contextDraftId } : {}),
-        },
+        systemId, command, idempotencyKey, toastContext: { intentional: true },
       }).unwrap();
       const run = unwrapApi(payload) ?? payload;
 
@@ -516,14 +516,7 @@ function ClarificationQuestionsContent({
         </div>
       )}
       {sourcesChanged && (
-        <section className="card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <p className="text-[13px] text-ink-2">{editing
-            ? "New documents were uploaded after these questions. Request changes from the Context review to include them."
-            : "New documents were uploaded. Prepare an updated Context Package to include them."}</p>
-          {editable && !editing && <button type="button" className="btn btn--secondary" onClick={() => startContext()}>
-            Prepare updated Context
-          </button>}
-        </section>
+        <SourcesChangedNotice editing={editing} editable={editable} onPrepare={() => startContext()} />
       )}
       <section className={`flex min-h-0 flex-1 flex-col overflow-hidden ${noQuestions ? "bg-canvas" : "bg-surface"}`}>
         <PageHeader compact localControls title={batch ? "Clarification questions" : "Prepare Context"}
@@ -672,6 +665,19 @@ function ClarificationQuestionsContent({
         <FilePreview key={previewId} file={previewFile} onClose={closePreview} />
       )}
     </div>
+  );
+}
+
+function SourcesChangedNotice({ editing, editable, onPrepare }) {
+  return (
+    <section className="card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+      <p className="text-[13px] text-ink-2">{editing
+        ? "New documents were uploaded after these questions. Request changes from the Context review to include them."
+        : "New documents were uploaded. Prepare an updated Context Package to include them."}</p>
+      {editable && !editing && <button type="button" className="btn btn--secondary" onClick={onPrepare}>
+        Prepare updated Context
+      </button>}
+    </section>
   );
 }
 

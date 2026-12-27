@@ -1,8 +1,8 @@
 import PreviewButton from "../../../util/PreviewButton";
 import { detailKey, reviewDetailTabs } from "../../../util/reviewWorkspace";
 import { showDockPane } from "../../../util/dockedPanels";
-import { useCallback, useContext, useEffect, useId, useState } from "react";
-import { BookOpenIcon, DocumentTextIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
+import { useCallback, useContext, useEffect, useId, useMemo, useState } from "react";
+import { BookOpenIcon, ChatBubbleLeftRightIcon, DocumentTextIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import RequirementEditor from "./RequirementEditor";
 import TestCaseEditor from "./TestCaseEditor";
@@ -15,6 +15,9 @@ import { requirementNotes } from "./requirementNotes";
 import { SettingsPanel, SettingsTable } from "../../settings/SettingsPanel";
 import { TabHeaderContext } from "../../Layout/TabHeaderContext";
 import { titleizeKey } from "../../../features/systems/systemMappers";
+import { useGetConversationQuery } from "../../../features/context/contextApi";
+import { isUsable } from "../../../util/intake";
+import { clarificationEvidence, clarificationSourceFiles, readClarificationList } from "../Context/clarificationFields";
 import { conversationBlocks } from "./conversationBlocks";
 import { savedRevisionLink } from "./stages";
 
@@ -84,7 +87,7 @@ function statementFromLine(line, aliases) {
     const reference = aliases.get(key);
     if (!reference) return key;
     if (!references.some(({ id }) => id === reference.id)) {
-      references.push({ ...reference, name: key });
+      references.push({ ...reference, alias: key });
     }
     return "";
   }));
@@ -120,21 +123,28 @@ function PermissionRow({ fields, references, evidenceProps }) {
   );
 }
 
-function EvidenceList({ evidence, files = [], onOpenFile, understandingId, understandingPath }) {
+function EvidenceList({ evidence, files = [], onOpenFile, understandingId, understandingPath, answers, onOpenAnswer, answerFallback = "Clarification answer" }) {
   return (
     <ul className="mt-2 flex min-w-0 max-w-full list-none flex-wrap gap-2 p-0">
-      {evidence.map(({ id, name }) => {
+      {evidence.map(({ id, name, alias }) => {
         const file = files.find((item) => item.id === id);
+        const answer = name === "Conversation answer" && answers?.get(id);
         const className = "inline-flex min-w-0 max-w-full items-start gap-1.5 rounded-md border border-line bg-surface px-2.5 py-1.5 text-left text-[13px] [overflow-wrap:anywhere]";
         const fileLabel = file && <>
           <DocumentTextIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="min-w-0 [overflow-wrap:anywhere]" title={file.name}>
-            {name.startsWith("[source ") ? name : file.name}
+            {alias ?? file.name}
           </span>
         </>;
         return (
           <li key={id} className="min-w-0 max-w-full">
-            {file?.href ? (
+            {answer ? (
+              <button type="button" aria-haspopup="dialog" onClick={() => onOpenAnswer(id)}
+                className={`${className} text-primary-ink hover:bg-blue-25`}>
+                <ChatBubbleLeftRightIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0">{answer.label}</span>
+              </button>
+            ) : file?.href ? (
               <Link to={file.href} className={`${className} text-primary-ink hover:bg-blue-25`}>
                 {fileLabel}
               </Link>
@@ -145,7 +155,7 @@ function EvidenceList({ evidence, files = [], onOpenFile, understandingId, under
             ) : id === understandingId && understandingPath ? (
               <Link to={understandingPath} className={`${className} text-primary-ink hover:bg-blue-25`}>Reviewed understanding</Link>
             ) : (
-              <span className={className}><span className="min-w-0">{name === "Conversation answer" ? "Clarification answer" : name}</span></span>
+              <span className={className}><span className="min-w-0">{name === "Conversation answer" ? answerFallback : name}</span></span>
             )}
           </li>
         );
@@ -231,8 +241,42 @@ function ReplyBlock({ block }) {
   return <p>{bold(block.text)}</p>;
 }
 
-export function ContextReviewDocument({ value, files = [], onOpenFile, understandingId, understandingPath }) {
+function AnswerDetails({ entry, files, onOpenFile, onClose }) {
+  const { answer, question, label } = entry;
+  const visible = files.filter((file) => isUsable(file) && (file.href || onOpenFile));
+  const cited = clarificationSourceFiles(
+    readClarificationList(question.question_source_references_text, question.source_references),
+    visible, question.created_at,
+  );
+  const attached = visible.filter((file) => answer.artifact_ids?.includes(file.artifactId));
+  return <Drawer title="Clarification answer" description={label} onClose={onClose} width={460}>
+    <div className="space-y-5 text-ui [overflow-wrap:anywhere]">
+      <div><h3 className="type-caption">Question</h3>
+        <p className="mt-1 font-medium">{question.body}</p></div>
+      <div className="rounded-ctl border border-line bg-n-25 p-3">
+        <h3 className="type-caption">Saved answer</h3>
+        <p className="mt-1 whitespace-pre-wrap">{answer.body}</p>
+      </div>
+      {question.question_reason && <div><h3 className="type-caption">Why we asked</h3>
+        <p className="mt-1">{question.question_reason}</p></div>}
+      {cited.length > 0 && <div><h3 className="type-caption">Question sources</h3>
+        <EvidenceList evidence={cited} files={cited} onOpenFile={onOpenFile} /></div>}
+      {attached.length > 0 && <div><h3 className="type-caption">Answer attachments</h3>
+        <EvidenceList evidence={attached} files={attached} onOpenFile={onOpenFile} /></div>}
+    </div>
+  </Drawer>;
+}
+
+export function ContextReviewDocument({ value, files = [], onOpenFile, understandingId, understandingPath, systemId, conversationId }) {
   const anchor = useId();
+  const [answerId, setAnswerId] = useState(null);
+  const { currentData, isFetching, isError, refetch } = useGetConversationQuery(
+    { systemId, conversationId },
+    { skip: !conversationId || !systemId || !/\[Conversation answer\s+\|/.test(value), refetchOnMountOrArgChange: true },
+  );
+  const messages = isError ? undefined : currentData?.messages?.items;
+  const answers = useMemo(() => clarificationEvidence(messages), [messages]);
+  const selectedAnswer = answers.get(answerId);
   const openable = new Set(files.filter((file) => file.href || onOpenFile).map((file) => file.id));
   if (understandingId && understandingPath) openable.add(understandingId);
   const blocks = value.split(/^##\s+/m).slice(1);
@@ -259,10 +303,18 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
     return <section className="card p-6"><ReviewDocument value={value} /></section>;
   }
   if (!sections.length) return null;
-  const evidenceProps = { files, onOpenFile, understandingId, understandingPath };
+  const evidenceProps = {
+    files, onOpenFile, understandingId, understandingPath, answers, onOpenAnswer: setAnswerId,
+    answerFallback: isFetching ? "Loading answer…" : "Answer unavailable",
+  };
 
   return (
     <div className="@container min-w-0">
+      {selectedAnswer && <AnswerDetails key={answerId} entry={selectedAnswer} files={files}
+        onOpenFile={onOpenFile} onClose={() => setAnswerId(null)} />}
+      {isError && <p role="alert" className="mb-3 text-ui text-danger-700">
+        Clarification answers could not be loaded. <button type="button" className="link" onClick={refetch}>Retry</button>
+      </p>}
       <div className="grid min-w-0 items-start gap-4 @min-[48rem]:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
         <nav aria-label="On this page" className="card min-w-0 p-4 @min-[48rem]:sticky @min-[48rem]:top-0 @min-[48rem]:max-h-[calc(100dvh-180px)] @min-[48rem]:overflow-y-auto">
           <p className="eyebrow">On this page</p>

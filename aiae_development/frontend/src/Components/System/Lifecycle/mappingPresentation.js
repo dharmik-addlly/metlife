@@ -55,35 +55,6 @@ const missingActions = new Map([
 
 const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 
-const citationId = /(?:^|\|\s*)([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(?![\da-f-])/i;
-const fileId = (file) => (file.artifactId ?? file.id).toLowerCase();
-
-function resolveMappingSources(references, files) {
-  const matches = new Map();
-  let incomplete = false;
-  for (const reference of references ?? []) {
-    const text = reference.trim();
-    const id = text.match(citationId)?.[1].toLowerCase();
-    const candidates = files.filter((file) => id ? fileId(file) === id : file.name.toLowerCase() === text.toLowerCase());
-    if (candidates.length === 1) matches.set(fileId(candidates[0]), candidates[0]);
-    else incomplete = true;
-  }
-  return { citations: [...matches.values()], incomplete };
-}
-
-export function mappingCitationGroups(rows, files) {
-  const groups = new Map();
-  const byRow = new Map();
-  for (const row of rows) {
-    if (!row.source_references?.length) continue;
-    const { citations, incomplete } = resolveMappingSources(row.source_references, files);
-    const key = JSON.stringify([incomplete, ...citations.map(fileId).sort()]);
-    if (!groups.has(key)) groups.set(key, { number: groups.size + 1, citations, incomplete });
-    byRow.set(row.mapping_id, groups.get(key).number);
-  }
-  return { groups: [...groups.values()], byRow };
-}
-
 const plainText = (text) => text
   .replace(/\bauthenticated (?=user|member|account)/gi, "signed-in ")
   .replace(/\bfor workspace data isolation\b/gi, "to keep each member’s data separate");

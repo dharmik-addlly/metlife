@@ -11,7 +11,7 @@ import { ArrowRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } f
 import axiosClient from "../../../app/api/axiosClient";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
 import { canEditSection } from "../../../features/context/reviewAuthority";
-import { createUuid } from "../../../util/createUuid";
+import { lifecycleSubmissionKey } from "../../../features/context/submissionKeys";
 import PageHeader from "../../Layout/PageHeader";
 import { LifecycleActionsContext } from "../../Layout/TabHeaderContext";
 import PrototypeReview, { PrototypeFeedbackActions } from "./PrototypeReview";
@@ -287,7 +287,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         systemId: system.id,
         command: payload,
         toastContext: { intentional: true, section: view.title },
-        idempotencyKey: createUuid(),
+        idempotencyKey: await lifecycleSubmissionKey(payload, artifact, state.runs),
       }).unwrap();
       if (payload.decision === "approve") setApprovalRunId(run.id);
       return true;
@@ -450,7 +450,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         caseActionsDisabled={isTestCases && busy}
         onRequestChanges={!showWorkingDraft && canRequestChanges ? openFeedback : undefined} />;
     } else if (typeof data === "string" && view.stage === "context") {
-      output = <ContextReviewDocument value={data} files={files} onOpenFile={onOpenFile}
+      output = <ContextReviewDocument key={retained.artifactId} value={data} files={files} onOpenFile={onOpenFile}
+        systemId={system.id} conversationId={retained.artifactId === artifactId ? artifact?.conversation_id : undefined}
         understandingId={state.artifacts.understanding?.artifact_id}
         understandingPath={`${base}/context/understanding`} />;
     } else if (typeof data === "string") {

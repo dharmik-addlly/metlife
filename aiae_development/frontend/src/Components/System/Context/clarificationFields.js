@@ -18,11 +18,13 @@ export function readClarificationList(value, fallback) {
   return items.length ? items : readList(fallback);
 }
 
-const artifactCitation = /^\[([^\n]+?)\s*\|\s*([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\]$/i;
+const artifactCitation = /^.+?\s*\|\s*([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i;
 
 function resolveClarificationCitation(reference, files) {
-  const link = reference.match(artifactCitation);
-  if (link) return files.find((file) => file.artifactId.toLowerCase() === link[2].toLowerCase());
+  // Saved questions can contain either "file | ID" or "[file | ID]".
+  const value = reference.startsWith("[") && reference.endsWith("]") ? reference.slice(1, -1).trim() : reference;
+  const link = value.match(artifactCitation);
+  if (link) return files.find((file) => file.artifactId.toLowerCase() === link[1].toLowerCase());
   const named = files.filter((file) => file.name.toLowerCase() === reference.toLowerCase());
   const isLocator = /^(?:(?:section|table|page|figure|rule)\s+\d|[a-z]+-\d)/i.test(reference);
   return named.length === 1 ? named[0] : isLocator && files.length === 1 ? files[0] : undefined;
@@ -33,6 +35,24 @@ export function clarificationSourceFiles(references, files, questionCreatedAt) {
   const available = files.filter((file) => file.artifactId && !(Date.parse(file.uploadedAt) > latest));
   return [...new Map(references.map((reference) => resolveClarificationCitation(reference, available))
     .filter(Boolean).map((file) => [file.artifactId, file])).values()];
+}
+
+/** Match the exact cited reply, including earlier batches and corrected answers. */
+export function clarificationEvidence(messages = []) {
+  const questions = messages.filter((message) => message.message_kind === "clarification_question")
+    .sort((a, b) => a.sequence_no - b.sequence_no);
+  const byId = new Map(questions.map((question, index) => [question.id, { question, number: index + 1 }]));
+  const answers = new Map();
+  for (const answer of messages) {
+    if (answer.message_kind !== "clarification_answer") continue;
+    const entry = byId.get(answer.reply_to_message_id ?? answer.question_id);
+    if (!entry) continue;
+    const { question, number } = entry;
+    if (question.question_batch_id && answer.question_batch_id && question.question_batch_id !== answer.question_batch_id) continue;
+    const topic = question.question_topic?.trim() || question.body;
+    answers.set(answer.id, { question, answer, label: `Q${number} · ${topic}` });
+  }
+  return answers;
 }
 
 function normalizeAnswer(draft) {

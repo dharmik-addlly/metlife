@@ -81,7 +81,13 @@ export function RunProgressPanel({ title, steps = [], message, terminal, onStop,
         <ol aria-label="Workflow progress" className="space-y-3.5" aria-live="polite" aria-relevant="additions text">
           {entries.map((entry) => <li key={entry.id} className="flex items-start gap-3 text-ui" aria-current={entry === current ? "step" : undefined}>
             <span className="mt-0.5 shrink-0" aria-hidden="true">{entry.status === "done" ? <CheckIcon className="size-4 text-success-700" /> : entry.status === "failed" ? <ExclamationTriangleIcon className="size-4 text-danger-700" /> : <Spinner size={16} />}</span>
-            <span className="min-w-0 flex-1 break-words">{entry.message}</span>
+            <div className="min-w-0 flex-1 break-words">
+              {entry.message}
+              {!terminal && entry.draftPreview && <details className="mt-2">
+                <summary className="cursor-pointer font-medium text-primary-ink">View draft pending review</summary>
+                <div className="mt-2 whitespace-pre-wrap text-ink-2">{entry.draftPreview}</div>
+              </details>}
+            </div>
             {entry.status !== "current" && <span className={`shrink-0 text-xs ${entry.status === "done" ? "text-success-700" : "text-danger-700"}`}>{entry.status === "done" ? "Done" : "Stopped"}</span>}
           </li>)}
         </ol>

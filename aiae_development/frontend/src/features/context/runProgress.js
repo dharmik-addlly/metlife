@@ -51,6 +51,9 @@ export function updateRunProgress(steps, sequence, payload, eventType = "workflo
     step, taskId, attempt, activityKey, status };
   const progress = stepProgress(payload);
   if (progress) entry.progress = progress;
+  if (step === "draft_ready" && typeof payload.draft_preview === "string") {
+    entry.draftPreview = payload.draft_preview;
+  }
   const previous = [];
   for (const item of steps) {
     if (taskId && item.taskId === taskId && item.stage === stage && item.attempt > attempt) return steps;

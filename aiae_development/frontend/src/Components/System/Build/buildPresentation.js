@@ -84,6 +84,9 @@ export function buildRunStatus(run, candidate, blockedTask, deliveryBlocked, all
   if (deliveryBlocked) return { label: "Delivery blocked", status: "blocked", tone: "warning" };
   if (candidate?.status === "checks_failed") return { label: "Build checks failed", status: "failed" };
   if (blockedTask || run?.status === "failed") return { label: "Build stopped", status: "blocked", tone: "warning" };
+  if (run?.status === "completed" && run.current_step === "no_applicable_revision") {
+    return { label: "Revision needs clarification", status: "blocked", tone: "warning" };
+  }
   return allComplete ? { label: "Build complete", status: "completed" } : { label: "Build not started", status: "not-started" };
 }
 

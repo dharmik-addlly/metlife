@@ -85,7 +85,6 @@ const SEMANTIC = {
     "danger-600": "#d42a1e",
     "danger-700": "#b02015",
     "solid-success": "var(--success-600)",
-    "solid-success-edge": "var(--success-700)",
     "solid-danger": "var(--danger-600)",
     "solid-danger-edge": "var(--danger-700)",
   },
@@ -104,7 +103,6 @@ const SEMANTIC = {
     "danger-600": "#d8918b",
     "danger-700": "#e5ada7",
     "solid-success": "#3c6b50",
-    "solid-success-edge": "#6b957b",
     "solid-danger": "#d1352b",
     "solid-danger-edge": "#f0675e",
   },
@@ -123,10 +121,7 @@ const SEMANTIC = {
    - Primary fills hold 4.7:1+ against white text in both modes. */
 function buildTokens(t, mode) {
   const dark = mode === "dark";
-  const { h, s } = t;
-  /* A theme whose light neutrals are warm paper can give dark mode its own tint
-     (`dnh`), so dark surfaces read as deep green or navy, not muddy brown. */
-  const nh = dark && t.dnh != null ? t.dnh : t.nh;
+  const { h, s, nh } = t;
   const o = {};
   const set = (k, v) => (o["--" + k] = v);
   const cap = (v) => Math.min(v, 96);
@@ -146,7 +141,6 @@ function buildTokens(t, mode) {
       500: solve(nh, 0, "#ffffff", 6.3, -1),
       600: solve(nh, 0, "#ffffff", 8.6, -1),
       700: H(nh, 0, 24),
-      800: H(nh, 0, 15.5),
       900: H(nh, 0, 9.5),
     };
   } else {
@@ -163,7 +157,6 @@ function buildTokens(t, mode) {
       500: "#a0a0ac",
       600: "#acacb7",
       700: "#c0c0ca",
-      800: "#dddde4",
       900: "#f3f3f6",
     };
   }
@@ -211,8 +204,6 @@ function buildTokens(t, mode) {
 
   /* Status colours (fixed) */
   Object.entries(SEMANTIC[mode]).forEach(([k, v]) => set(k, v));
-  set("solid-ai", "var(--primary)");
-  set("solid-ai-edge", "var(--primary-active)");
 
   /* Roles. Dark steps text one notch brighter than light does, because light
      type on a dark ground reads thinner than its contrast ratio suggests. */
@@ -254,12 +245,9 @@ function buildTokens(t, mode) {
   set("primary-shadow", rgba(shadowBase, 0.3));
   set("primary-shadow-hover", rgba(shadowBase, 0.34));
 
-  /* Chrome (top bar). The bar only goes dark in dark mode — a palette change
-     never darkens it in light mode. */
-  const deepBar = dark;
-  if (!deepBar) {
+  /* Chrome (top bar) */
+  if (!dark) {
     set("chrome-bg", "var(--n-0)");
-    set("chrome-bg-2", "var(--n-25)");
     set("chrome-text", "var(--n-900)");
     set("chrome-text-2", "var(--n-600)");
     set("chrome-line", "rgb(16 24 40 / 0.12)");
@@ -271,10 +259,8 @@ function buildTokens(t, mode) {
     set("chrome-bar", "var(--chrome-bg)");
     set("chrome-bar-blur", "none");
     set("chrome-shadow", "0 1px 0 rgb(16 24 40 / 0.05)");
-    set("chrome-focus", "var(--blue-600)");
   } else {
     set("chrome-bg", "var(--n-0)");
-    set("chrome-bg-2", "var(--n-0)");
     set("chrome-text", "var(--n-700)");
     set("chrome-text-2", "var(--n-600)");
     set("chrome-line", "var(--n-200)");
@@ -292,21 +278,11 @@ function buildTokens(t, mode) {
       "chrome-shadow",
       "0 1px 0 rgb(0 0 0 / 0.3), 0 4px 16px -6px rgb(0 0 0 / 0.4)",
     );
-    set("chrome-focus", "#75beff");
   }
 
   /* App-bar thread: the theme's primary into its AI accent. */
   set("thread-a", "var(--blue-500)");
   set("thread-b", "var(--ai-500)");
-
-  /* Sign-in brand panel, retinted to the theme's primary hue. */
-  const hs = Math.min(s * 0.85, 80);
-  const [y1, y2, y3] = dark ? [0.005, 0.02, 0.05] : [0.014, 0.04, 0.09];
-  set(
-    "hero-bg",
-    `radial-gradient(120% 90% at 100% 0%, ${rgba(lum(h, s, 0.16), 0.5)} 0%, ${rgba(lum(h, s, 0.16), 0)} 60%), ` +
-      `linear-gradient(160deg, ${lum(h, hs * 0.8, y1)} 0%, ${lum(h, hs, y2)} 55%, ${lum(h, hs, y3)} 100%)`,
-  );
 
   /* Elevation */
   if (!dark) {
@@ -322,7 +298,6 @@ function buildTokens(t, mode) {
       `0 16px 32px -8px ${rgba(sh, 0.18)}, 0 6px 12px -6px ${rgba(sh, 0.09)}`,
     );
     set("sh-xl", `0 28px 64px -12px ${rgba(sh, 0.28)}`);
-    set("edge", "inset 0 0 0 1px rgb(16 24 40 / 0.07)");
     set("input-focus", `0 0 0 3px ${rgba(b[600], 0.22)}`);
     set("avatar-bg", "var(--blue-100)");
     set("avatar-ink", "var(--blue-800)");
@@ -345,7 +320,6 @@ function buildTokens(t, mode) {
       "0 16px 32px -8px rgb(0 0 0 / 0.65), 0 6px 12px -6px rgb(0 0 0 / 0.45)",
     );
     set("sh-xl", "0 28px 64px -12px rgb(0 0 0 / 0.75)");
-    set("edge", "inset 0 0 0 1px rgb(255 255 255 / 0.08)");
     set("input-focus", `0 0 0 3px ${rgba(b[600], 0.2)}`);
     set("avatar-bg", "var(--blue-200)");
     set("avatar-ink", "var(--blue-900)");
@@ -355,7 +329,7 @@ function buildTokens(t, mode) {
 }
 
 /* Graphite is the only application palette. Appearance can still be light/dark. */
-const graphite = { id: "graphite", h: 212, s: 52, nh: 220, ns: 6 };
+const graphite = { h: 212, s: 52, nh: 220, ns: 6 };
 const decl = (map) => Object.entries(map).map(([key, value]) => `${key}:${value}`).join(";");
 
 /* Apply before React renders so an old palette preference cannot flash on load. */
