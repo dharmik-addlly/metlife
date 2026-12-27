@@ -111,6 +111,35 @@ class BrowserProbeStartupTests(TestCase):
         self.assertEqual(hint(outer + "{later(()=>{" + nested + "})}"), "")
         self.assertEqual(hint(outer + "{"), "")
 
+    def test_explicit_demo_role_preserves_account_id_and_resolves_label_overlap(self):
+        api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
+        with patch.dict(sys.modules, {"playwright.sync_api": api}):
+            choose = runpy.run_module("core.v1.services.prototype.browser_probe")[
+                "demo_account"
+            ]
+        frame = MagicMock()
+        alice, bob = MagicMock(), MagicMock()
+        alice.get_attribute.side_effect = {
+            "data-demo-account": "alice_owner",
+            "data-demo-role": "Registered User",
+        }.get
+        bob.get_attribute.side_effect = {"data-demo-account": "bob_empty"}.get
+        bob.inner_text.return_value = "Fill Bob Empty"
+        frame.locator.return_value.all.return_value = [bob, alice]
+        choose(frame, "SCR-001", "Registered User")
+        bob.inner_text.return_value = "Registered User"
+        choose(frame, "SCR-001", "Registered User")
+        self.assertEqual(alice.click.call_count, 2)
+        bob.click.assert_not_called()
+        bob.get_attribute.side_effect = {
+            "data-demo-account": "bob_empty",
+            "data-demo-role": "Registered User",
+        }.get
+        with self.assertRaisesRegex(RuntimeError, "No unique demo account"):
+            choose(frame, "SCR-001", "Registered User")
+        self.assertEqual(alice.click.call_count, 2)
+        bob.click.assert_not_called()
+
     def test_shared_link_keeps_actor_who_visited_target_before_origin(self):
         api = MagicMock(Error=RuntimeError, TimeoutError=TimeoutError)
         with patch.dict(sys.modules, {"playwright.sync_api": api}):
