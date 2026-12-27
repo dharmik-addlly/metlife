@@ -145,7 +145,9 @@ class FeatureRecoveryTests(unittest.IsolatedAsyncioTestCase):
             patch.object(drafting, "select_runtime", return_value=profile),
             patch.object(drafting, "image_identity", return_value="sha256:t"),
             patch.object(drafting, "runtime_seeds", return_value=[]),
-            patch.object(drafting, "format_project", side_effect=lambda app, *_: app),
+            patch.object(
+                drafting, "format_project", side_effect=lambda app, *_, **kw: app
+            ),
             patch.object(drafting, "validate_project"),
             patch.object(drafting, "_prepare_verification", return_value=(suite, [])),
             patch.object(

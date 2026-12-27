@@ -17,7 +17,7 @@ from core.v1.services.build.model_generation import check_verification
 from core.v1.services.build.native_contract import validate_native_project
 from core.v1.services.build.prompt_context import runtime_instruction
 from core.v1.services.build.runtime_selection import initial_request
-from core.v1.services.build.schemas import PlatformVerificationCase
+from core.v1.services.build.schemas import PlatformVerificationCase, ProjectFile
 from core.v1.services.build.validation import validate_suite
 from core.v1.services.build.verification_generation import draft_verification
 from core.v1.services.build.verification_integrity import (
@@ -37,6 +37,36 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class NativeReviewEvidenceTests(unittest.IsolatedAsyncioTestCase):
+    def test_lifespan_requires_entering_test_client_before_requests(self):
+        project = native_project("python")
+        profile = native_profile("python").model_copy(update={"id": "react-fastapi"})
+        project.runtime_id = profile.id
+        test = ProjectFile(
+            path="backend/tests/test_login.py",
+            content="""from fastapi.testclient import TestClient
+def make_client():
+    return TestClient(create_application())
+def test_login():
+    client = make_client()
+    assert client.get("/login").status_code == 200
+""",
+        )
+        project.files.extend(
+            [
+                ProjectFile(
+                    path="backend/fastapi_application.py",
+                    content="app = FastAPI(lifespan=startup)",
+                ),
+                test,
+            ]
+        )
+        with self.assertRaisesRegex(ValueError, "test_login.py:6:.*lifespan"):
+            validate_native_project(project, profile)
+        test.content = test.content.replace(
+            "    assert client", "    with client:\n        assert client"
+        )
+        validate_native_project(project, profile)
+
     def test_delegated_developer_test_cannot_pass_on_a_placeholder(self):
         candidate = native_project("python")
         test = next(file for file in candidate.files if file.path.startswith("tests/"))

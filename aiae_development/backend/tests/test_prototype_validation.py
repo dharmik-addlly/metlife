@@ -25,6 +25,65 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeValidationTests(unittest.TestCase):
+    def test_local_selector_overrides_shared_navigation_without_a_peer(self):
+        plan = prototype_plan()
+        action = plan.screens[0].interactions[0]
+        action.shared_navigation = True
+        selector = "[data-screen-id='SCR-001'] > button[data-action=review]"
+        plan.browser_checks = [
+            PrototypeBrowserCheck(
+                title="Review",
+                steps=[
+                    PrototypeBrowserStep(action="click", selector=selector),
+                    PrototypeBrowserStep(action="visible", selector="#result"),
+                ],
+            )
+        ]
+        bind_shared_navigation(plan)
+        self.assertFalse(action.shared_navigation)
+        self.assertEqual(plan.browser_checks[0].steps[0].selector, selector)
+        validate_plan(plan, {"REQ-001"})
+        plan.browser_checks[0].steps[0].selector = selector.replace(
+            "SCR-001", "SCR-999"
+        )
+        with self.assertRaises(ProviderUnavailableError) as error:
+            validate_plan(plan, {"REQ-001"})
+        self.assertIn("unknown screen SCR-999", error.exception.detail)
+
+    def test_native_dialog_button_values_are_checked_before_browser_start(self):
+        from core.v1.services.prototype.controls import assemble_controls
+
+        plan = prototype_plan()
+        plan.browser_checks = [
+            PrototypeBrowserCheck(
+                title="Confirm",
+                steps=[
+                    PrototypeBrowserStep(
+                        action="click", selector='[data-action="confirm"]'
+                    ),
+                    PrototypeBrowserStep(action="visible", selector="#result"),
+                ],
+            )
+        ]
+        app = application_output()
+        app.html = app.html.replace(
+            "</body>",
+            '<dialog><form method="dialog"><button data-action="confirm" '
+            'value="yes">Confirm</button></form></dialog><!--aiae:decision--></body>',
+        )
+        app = assemble_controls(app)
+        with self.assertRaises(ProviderUnavailableError) as error:
+            validate_navigation(app, plan, defer_rendered_navigation=True)
+        self.assertIn("previewDecision", error.exception.detail)
+        app.html = app.html.replace('value="yes"', 'value="accept"')
+        validate_navigation(app, plan, defer_rendered_navigation=True)
+        plan.browser_checks[0].steps[
+            0
+        ].selector = '[data-screen-id="SCR-001"] dialog button[data-action="confirm"]'
+        with self.assertRaises(ProviderUnavailableError) as error:
+            validate_navigation(app, plan, defer_rendered_navigation=True)
+        self.assertIn("outside SCR-001", error.exception.detail)
+
     def test_screen_scoped_action_is_reused_without_changing_the_browser_check(self):
         plan = prototype_plan()
         action = plan.screens[0].interactions[0]

@@ -47,6 +47,7 @@ class GeminiSchemaCompatibilityTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_flow_writer_cites_only_supplied_evidence_per_request(self):
         from core.v1.services.data_design.flow_draft import FlowPart
+        from core.v1.services.data_design.schemas import FlowGraph
 
         models = SimpleNamespace(
             generate_content=AsyncMock(
@@ -66,11 +67,24 @@ class GeminiSchemaCompatibilityTests(unittest.IsolatedAsyncioTestCase):
         original = provider_fixture.GeminiProviderTests.request()
         a, b = original.sources
         try:
-            for primary, prior in ((a, b), (b, a)):
+            for schema, primary, prior in (
+                (FlowPart, a, b),
+                (FlowPart, b, a),
+                (FlowGraph, a, b),
+            ):
+                if schema is FlowGraph:
+                    models.generate_content.return_value = FakeResponse(
+                        parsed={
+                            "start_step_id": None,
+                            "steps": [],
+                            "citations": [],
+                            "unresolved_questions": [],
+                        }
+                    )
                 await provider.generate(
                     replace(
                         original,
-                        response_schema=FlowPart,
+                        response_schema=schema,
                         sources=(
                             primary,
                             replace(primary, display_name="another section"),

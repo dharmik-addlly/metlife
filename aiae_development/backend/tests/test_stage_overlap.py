@@ -8,6 +8,10 @@ from unittest.mock import AsyncMock, patch
 from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIMessage
+from core.v1.services.agents.runtime.model_work import (
+    PendingPreparations,
+    pending_preparations,
+)
 from core.v1.services.agents.runtime.quality_review_models import SubjectReview
 from core.v1.services.delivery_stages.service import draft_dataset
 from core.v1.services.planning.drafting import (
@@ -24,11 +28,13 @@ from core.v1.services.prototype.generation import (
     _draft_in_parallel,
     _settled_case_count,
 )
+from core.v1.services.prototype.schemas import PrototypeBundle
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.build_fixture import build_evidence
 from tests.delivery_stage_results import dataset, er_model
 from tests.planning_results import task_plan
+from tests.prototype_fixture import prototype_plan
 from utils.v1.errors import ProviderUnavailableError
 
 OUTCOMES = "core.v1.services.planning.drafting.draft_planning_outcomes"
@@ -38,6 +44,12 @@ PROTOTYPE = "core.v1.services.prototype.generation.draft_prototype"
 
 class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
     async def test_prepared_tasks_rechecked_only_for_same_screen_and_fixture(self):
+        await self.check_prepared_tasks(interrupted=False)
+
+    async def test_cancelled_prerequisite_audit_retains_unpublished_task_draft(self):
+        await self.check_prepared_tasks(interrupted=True)
+
+    async def check_prepared_tasks(self, *, interrupted: bool):
         evidence = build_evidence(
             requirements={"REQ-001": "Only contact leads with confirmed consent."},
             cases={"TC-001": "REQ-001: Check permission before contact."},
@@ -59,11 +71,26 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
         outcomes = await draft_planning_outcomes(
             evidence, provider, self.storage, (), usage
         )
-        await prepare_planning_tasks(
-            provider, evidence, self.storage, (), usage, outcomes
-        )
+        if interrupted:
+            with (
+                patch(
+                    "core.v1.services.planning.drafting.audit_test_dependencies",
+                    side_effect=asyncio.CancelledError,
+                ),
+                self.assertRaises(asyncio.CancelledError),
+            ):
+                await prepare_planning_tasks(
+                    provider, evidence, self.storage, (), usage, outcomes
+                )
+        else:
+            await prepare_planning_tasks(
+                provider, evidence, self.storage, (), usage, outcomes
+            )
         self.assertIn(TaskPlan, [r.response_schema for r in provider.requests])
-        self.assertIn(TestPrerequisites, [r.response_schema for r in provider.requests])
+        self.assertEqual(
+            TestPrerequisites in [r.response_schema for r in provider.requests],
+            not interrupted,
+        )
         for change in ("", "html_prototype", "synthetic_dataset"):
             provider.requests.clear()
             provider.results.append(_agent_result(task_plan(), "t"))
@@ -93,8 +120,9 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
                 bool(change),
             )
             if not change:
-                self.assertNotIn(
-                    TestPrerequisites, [r.response_schema for r in provider.requests]
+                self.assertEqual(
+                    TestPrerequisites in [r.response_schema for r in provider.requests],
+                    interrupted,
                 )
 
     def setUp(self):
@@ -183,6 +211,62 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(await self.run_pair(self.evidence), self.result)
         self.assertTrue(drained.is_set())
         self.assertIn("paused", self.events[-1]["message"])
+
+    async def test_worker_retains_only_matching_task_audit_after_prototype(self):
+        for changed in (False, True):
+            with self.subTest(changed=changed):
+                await self.check_audit_handoff(changed)
+
+    async def check_audit_handoff(self, changed: bool):
+        self.events.clear()
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def prepare(*args):
+            args[-2].append(_agent_result(task_plan(), "t"))
+            entered.set()
+            await release.wait()
+
+        async def prototype(*args, **kwargs):
+            plan = prototype_plan()
+            kwargs["on_inventory"](plan)
+            await entered.wait()
+            output = PrototypeBundle(
+                prompt_version="test",
+                inputs=[],
+                plan=prototype_plan("Updated") if changed else plan,
+            )
+            return _agent_result(output, "p")
+
+        worker = PendingPreparations()
+        token = pending_preparations.set(worker)
+        try:
+            async with asyncio.timeout(3):
+                with (
+                    patch(PREPARE, return_value=dataset()),
+                    patch(OUTCOMES, return_value=object()),
+                    patch(
+                        "core.v1.services.planning.drafting.prepare_planning_tasks",
+                        prepare,
+                    ),
+                    patch(PROTOTYPE, prototype),
+                    patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3),
+                    patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "low"),
+                ):
+                    result = await self.run_pair(self.large_project(33))
+            self.assertEqual(result.input_token_count, 24)
+            self.assertEqual(result.output_token_count, 16)
+            self.assertEqual(len(worker.tasks), int(not changed))
+            if not changed:
+                pending = worker.tasks["prepare_planning_tasks"]
+                self.assertFalse(pending.done())
+                count = len(self.events)
+                release.set()
+                await worker.drain(completed=True)
+                self.assertEqual(len(self.events), count)
+        finally:
+            pending_preparations.reset(token)
+            await worker.drain(completed=False)
 
     async def test_failed_preparation_leaves_prototype_and_normal_retry_available(self):
         async def prototype(*args, **kwargs):

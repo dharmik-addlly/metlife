@@ -393,6 +393,52 @@ class RuntimeContractTests(unittest.TestCase):
             native_acceptance_instruction(native_profile("python-pytest")),
         )
 
+    def test_verifier_reuses_browser_but_closes_each_test_context(self):
+        from core.v1.services.build import profile_harness
+
+        browser = Mock()
+        contexts = [Mock(), Mock()]
+        browser.new_context.side_effect = contexts
+        playwright = Mock()
+        playwright.chromium.launch.return_value = browser
+        manager = Mock()
+        manager.__enter__ = Mock(return_value=playwright)
+        manager.__exit__ = Mock(return_value=False)
+
+        def collect(args, *, plugins):
+            runner = plugins[0]
+            launch = runner._aiae_chromium()
+            shared = next(launch)
+            for context in contexts:
+                fixture = runner.aiae_browser_context(shared, None)
+                self.assertIs(next(fixture), context)
+                fixture.close()
+                context.close.assert_called_once()
+            launch.close()
+            return 0
+
+        with (
+            patch.dict(
+                sys.modules,
+                {
+                    "pytest": SimpleNamespace(
+                        main=collect,
+                        hookimpl=lambda **_: lambda fn: fn,
+                        fixture=lambda fn=None, **_: fn or (lambda f: f),
+                    ),
+                    "playwright.sync_api": SimpleNamespace(
+                        sync_playwright=lambda: manager
+                    ),
+                },
+            ),
+            patch.object(sys, "argv", ["profile_harness.py", "pytest"]),
+            self.assertRaises(SystemExit) as exit_code,
+        ):
+            profile_harness._run_pytest("pytest")
+        self.assertEqual(exit_code.exception.code, 0)
+        playwright.chromium.launch.assert_called_once()
+        browser.close.assert_called_once()
+
     def test_visual_browser_retries_only_a_native_startup_crash_once(self):
         chromium = Mock()
         browser = object()

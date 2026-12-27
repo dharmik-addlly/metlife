@@ -114,6 +114,49 @@ class VerifierGroupsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cleanup.await_count, 2)
         return outcome
 
+    async def test_fixture_repair_reuses_only_matching_developer_evidence(self):
+        self.priority = ()
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(profile_runner, "run_container", self.run_container),
+            patch.object(profile_runner, "remove_container"),
+        ):
+            root = Path(directory)
+            project = native_project("python")
+            self.failures.add(self.names[0])
+            prior = await self.runner.check(project, self.suite, root, 0)
+            self.assertFalse(prior.passed)
+            self.failures.clear()
+            self.suite.files[0].content += "\n# revised fixture\n"
+            fresh = await self.runner.check(
+                project, self.suite, root, 1, developer_receipt=prior
+            )
+            self.assertTrue(fresh.passed, fresh.log)
+            self.assertIn("Reused developer reports from attempt 0", fresh.log)
+            self.assertIn("acceptance build", fresh.phase_timings_ms)
+            self.assertEqual(len(fresh.executed_test_ids), len(self.names))
+            self.assertEqual(fresh.tests_run, len(self.names) + 2)
+            for attempt, changes in enumerate(
+                (
+                    {"image_id": "other"},
+                    {"executor_sha256": "other"},
+                    {"runtime_sha256": "other"},
+                    {"project_sha256": "other"},
+                    {"test_reports": {}},
+                    {"skipped": 1},
+                ),
+                2,
+            ):
+                check = await self.runner.check(
+                    project,
+                    self.suite,
+                    root,
+                    attempt,
+                    developer_receipt=prior.model_copy(update=changes),
+                )
+                self.assertTrue(check.passed, check.log)
+                self.assertIn("checks", check.phase_timings_ms)
+
     async def test_slow_eleven_cases_split_on_their_own_timings(self):
         self.suite.cases = self.suite.cases[:11]
         self.priority = tuple(self.names[:11])

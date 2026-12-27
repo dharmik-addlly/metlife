@@ -221,6 +221,43 @@ class CaseScopeTests(unittest.TestCase):
             self.assertIn("nonmandatory technical", prompt)
             self.assertIn("Post-deployment:", prompt)
 
+    def test_owner_only_status_requires_independent_denial_and_preserves_other_cases(
+        self,
+    ):
+        draft = test_cases_result().output
+        case = draft.cases[0]
+        owner = case.requirement_ids[0]
+        draft.cases = [
+            case.model_copy(
+                update={
+                    "category": "permission",
+                    "title": "Prevent editing another user's record",
+                    "steps": ["Update User B's record title as User A."],
+                    "preconditions": ["Both accounts exist."],
+                }
+            )
+        ]
+        case = draft.cases[0]
+        scenarios = set(case.scenario_ids)
+        story = (
+            f"## {owner} · Record management\n"
+            "Users can manage only records belonging to their own account.\n"
+            "An owner can change its status or update its title.\n"
+        )
+        with self.assertRaises(ProviderUnavailableError) as error:
+            enforce_case_policy(draft, story, scenarios)
+        self.assertEqual(set(error.exception.item_reviews), {case.case_id})
+        self.assertIn("status changes", error.exception.detail)
+        enforce_case_policy(
+            draft, story.replace("change its status", "read it"), scenarios
+        )
+        enforce_case_policy(draft, story.replace("manage only", "manage"), scenarios)
+        case.steps.append("Check the response status code.")
+        with self.assertRaises(ProviderUnavailableError):
+            enforce_case_policy(draft, story, scenarios)
+        case.steps.append("Change the status of User B's record as User A.")
+        enforce_case_policy(draft, story, scenarios)
+
     def test_in_window_reminder_checks_each_recipient_and_accepts_boundary(self):
         draft = test_cases_result().output
         case = draft.cases[0]

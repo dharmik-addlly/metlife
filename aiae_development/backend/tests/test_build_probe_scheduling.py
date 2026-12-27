@@ -7,7 +7,11 @@ from types import SimpleNamespace
 
 from config.v1.build_config import RUNTIME_PROFILES_DIR
 from core.v1.services.build.checkpoint import BuildCheckpoint
-from core.v1.services.build.drafting import _can_overlap_probe, _review_with_probe
+from core.v1.services.build.drafting import (
+    _can_overlap_probe,
+    _probe_suite,
+    _review_with_probe,
+)
 from core.v1.services.build.native_contract import profile_hash
 from core.v1.services.build.schemas import BuildCheck, BuildReview
 from core.v1.services.build.validation import executor_identity, files_hash
@@ -65,6 +69,31 @@ class ProbeSchedulingTests(unittest.IsolatedAsyncioTestCase):
                 )
             ],
         )
+
+    def test_prefer_current_owner_without_losing_deferred_or_replayed_cases(self):
+        original = self.suite.cases[0]
+        inherited = original.model_copy(
+            update={"test_id": "TC-002", "requirement_ids": ["REQ-002"]}
+        )
+        later = original.model_copy(
+            update={"test_id": "TC-003", "requirement_ids": ["REQ-001"]}
+        )
+        self.suite.cases = [original, inherited, later]
+        task = SimpleNamespace(
+            requirement_ids=original.requirement_ids,
+            test_ids=[original.test_id, inherited.test_id],
+        )
+        scope = SimpleNamespace(task=task, previous=None)
+        preferred = _probe_suite(self.suite, scope)
+        self.assertEqual(preferred.cases, [original])
+        self.assertEqual(preferred.files, self.suite.files)
+        self.assertEqual(self.suite.cases, [original, inherited, later])
+        scope.previous = SimpleNamespace(status="checks_failed")
+        self.assertEqual(_probe_suite(self.suite, scope).cases, [original, inherited])
+        scope.previous = None
+        task.requirement_ids = ["REQ-003"]
+        self.assertEqual(_probe_suite(self.suite, scope).cases, [original, inherited])
+        self.assertIs(_probe_suite(self.suite, None), self.suite)
 
     def allowed(self):
         return _can_overlap_probe(

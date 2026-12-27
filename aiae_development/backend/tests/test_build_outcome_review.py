@@ -29,6 +29,56 @@ from tests.test_build_resilience import check
 
 
 class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
+    def test_later_review_keeps_callers_and_current_citations(self):
+        from core.v1.services.build.schemas import ProjectFile
+
+        prior = project()
+        prior.files.extend(
+            [
+                ProjectFile(path="shared.py", content="def helper(): pass\n"),
+                ProjectFile(path="caller.py", content="import routes\n"),
+                ProjectFile(path="notes.py", content="#Private note\n" * 500),
+            ]
+        )
+        receipt = check().model_copy(update={"project_sha256": files_hash(prior.files)})
+        review = BuildReview(
+            attempt=receipt.attempt,
+            project_sha256=receipt.project_sha256,
+            assessment=CodeReviewAssessment(
+                summary="Reviewed",
+                verdict="ready",
+                outcome_checks=[
+                    reviewed_outcome().model_copy(update={"line_start": 4})
+                ],
+            ),
+        )
+        previous = BuildBundle(
+            prompt_version="review",
+            inputs=[],
+            status="checks_passed",
+            project=prior,
+            verification=verification(),
+            checks=[receipt],
+            reviews=[review],
+            model_calls=1,
+            latency_ms=0,
+            workspace_key="review",
+        )
+        current = prior.model_copy(deep=True)
+        current.files.append(
+            ProjectFile(path="routes.py", content="from shared import helper\n")
+        )
+        evidence = SourceEvidence(current, inline_budget=INLINE_SOURCE_BUDGET)
+        seed = evidence.review_context(previous, {"routes.py"}, {"routes.py"})
+        self.assertIsNotNone(seed)
+        self.assertIn("import routes", seed)
+        self.assertIn("def helper", seed)
+        self.assertIn("4:  start(", seed)
+        self.assertNotIn("#Private note", seed)
+        self.assertEqual(evidence.line_counts["notes.py"], 500)
+        prior.files[0].content += "# stale\n"
+        self.assertIsNone(evidence.review_context(previous, {"routes.py"}, set()))
+
     async def test_test_finding_requires_test_source_and_business_requires_app(self):
         candidate = project()
         path = candidate.files[1].path

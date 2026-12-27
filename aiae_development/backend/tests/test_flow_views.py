@@ -98,6 +98,7 @@ from core.v1.services.data_design.rendering import (
 from core.v1.services.data_design.schemas import (
     DataFlowDesign,
     DataFlowScenarioExclusion,
+    FlowGraph,
     FlowViewTarget,
     RecordWrite,
     ScenarioPath,
@@ -116,6 +117,21 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class FlowViewTests(unittest.IsolatedAsyncioTestCase):
+    def test_shared_citations_expand_independently_and_reject_invalid_indices(self):
+        graph = flow_result().output
+        data = graph.model_dump(exclude={"workflows"})
+        citation = data["steps"][0]["evidence"][0]
+        for step in data["steps"]:
+            step["evidence"] = [1]
+        data["citations"] = [citation]
+        expanded = FlowGraph.model_validate(data).expand()
+        self.assertEqual(expanded.steps[0].evidence, expanded.steps[1].evidence)
+        self.assertIsNot(expanded.steps[0].evidence[0], expanded.steps[1].evidence[0])
+        for bad in (0, 2, True, "1"):
+            data["steps"][0]["evidence"] = [bad]
+            with self.assertRaises(ValueError):
+                FlowGraph.model_validate(data)
+
     def setUp(self):
         self.cases = [f"REQ-001-SC-{i:02}" for i in range(1, 110)]
         baseline = "## REQ-001 · Contact eligibility\n" + "\n".join(
@@ -196,8 +212,17 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
             if self.truncate:
                 self.assertTrue(req.recovery)
                 self.assertIn("short", req.messages[-1].text.lower())
+            graph = self.graph.model_dump(exclude={"workflows"})
+            citations = []
+            for step in graph["steps"]:
+                refs = []
+                for evidence in step["evidence"]:
+                    if evidence not in citations:
+                        citations.append(evidence)
+                    refs.append(citations.index(evidence) + 1)
+                step["evidence"] = refs
             return _agent_result(
-                schema.model_validate(self.graph.model_dump(exclude={"workflows"})), "g"
+                schema.model_validate({**graph, "citations": citations}), "g"
             )
         if schema is FlowViewRevision:
             self.assertIn("missing refusal branch", req.messages[-1].text)

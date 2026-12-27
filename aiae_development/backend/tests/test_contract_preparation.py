@@ -13,6 +13,10 @@ from unittest.mock import AsyncMock, patch
 from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIMessage
+from core.v1.services.agents.runtime.model_work import (
+    PendingPreparations,
+    pending_preparations,
+)
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import VerificationSuite
 from core.v1.services.build.verification_generation import (
@@ -180,6 +184,26 @@ class ContractPreparationTests(unittest.IsolatedAsyncioTestCase):
         await self.build()
         self.assertEqual(self.provider.generate.await_count, 3)
         self.assertEqual(self.review.await_count, 2)
+
+    async def test_worker_finishes_admitted_review_without_replaying_on_build(self):
+        pending = PendingPreparations()
+        release = asyncio.Event()
+
+        async def review(*args, **kwargs):
+            self.ready.set()
+            await release.wait()
+
+        self.review.side_effect = review
+        with pending_preparations.set(pending):
+            result = await self.plan()
+            self.assertEqual(result.output, "plan")
+            self.assertFalse(pending.tasks["prepare_build_contract"].done())
+            release.set()
+            await pending.drain(completed=True)
+        await self.build()
+        self.assertEqual(self.review.await_count, 1)
+        self.assertEqual(self.provider.generate.await_count, 3)
+        self.assertEqual(self.check_suite.await_count, 3)
 
     async def test_changed_decisions_and_image_require_fresh_contracts(self):
         await self.plan()

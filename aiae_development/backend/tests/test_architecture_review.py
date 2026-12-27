@@ -1088,6 +1088,39 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
                 ArchitectureRevision,
             )
 
+    def test_reference_repair_preserves_original_indices_and_revalidates_coverage(self):
+        draft = azure_architecture()
+        edge = draft.views[0].edges[0]
+        original = edge.model_copy()
+        edge.target = "missing"
+        draft.coverage[0].node_ids = ["missing"]
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            validate_architecture(draft, {"REQ-001"})
+        feedback = failure.exception.detail
+        req = request(source("requirement_baseline"))
+        repair = architecture_repair_request(req, draft, [feedback])
+        context = json.loads(repair.messages[-2].text)
+        self.assertEqual(context["affected_edges"][0]["index"], 0)
+        self.assertEqual(context["coverage"][0]["node_ids"], ["missing"])
+        self.assertLess(len(repair.messages[-2].text), len(draft.model_dump_json()))
+        self.assertEqual(repair.thinking_level, gemini_config.GEMINI_THINKING_LEVEL)
+        revision = ArchitectureRevision(
+            patches=[
+                dict(
+                    kind="infrastructure", remove_edge_indices=[0], add_edges=[original]
+                )
+            ],
+            coverage_updates=[azure_architecture().coverage[0]],
+        )
+        merged = apply_architecture_revision(draft, revision)
+        validate_architecture(merged, {"REQ-001"})
+        self.assertEqual(merged.views[1], draft.views[1])
+        self.assertEqual(merged.technology_stack, draft.technology_stack)
+        fallback = architecture_repair_request(
+            req, draft, [feedback, "Further changes"]
+        )
+        self.assertEqual(fallback.messages[-2].text, draft.model_dump_json())
+
     def test_repair_narrows_known_sources_only(self):
         baseline, flow, doc, other = map(
             source, ["requirement_baseline", "data_flow_design", "doc", "other"]

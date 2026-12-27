@@ -16,6 +16,44 @@ from core.v1.services.build.verification_integrity import (
 
 
 class VerificationIntegrityTests(unittest.TestCase):
+    def test_closed_http_client_is_caught_before_freezing(self):
+        source = """import httpx
+def test_sign_in():
+    client = httpx.Client()
+    with client:
+        assert client.get("/first").is_success
+    with client:
+        assert client.get("/second").is_success
+"""
+        file = ProjectFile(path="test_login.py", content=source)
+        with self.assertRaisesRegex(ValueError, "test_login.py:6: HTTP client"):
+            validate_fixture_literals([file])
+        file.content = source.replace(
+            '    with client:\n        assert client.get("/second',
+            "    client = httpx.Client()\n    with client:\n"
+            '        assert client.get("/second',
+        )
+        validate_fixture_literals([file])
+
+    def test_sign_in_helper_cannot_return_already_open_httpx_client_to_with(self):
+        file = ProjectFile(
+            path="test_sign_in.py",
+            content="""import httpx
+def signed_in():
+    client = httpx.Client()
+    response = client.post("/login")
+    assert response.is_success
+    return client
+def test_task():
+    with signed_in() as client:
+        assert client.get("/tasks").is_success
+""",
+        )
+        with self.assertRaisesRegex(ValueError, "test_sign_in.py:8: HTTP client"):
+            validate_fixture_literals([file])
+        file.content = file.content.replace("    return client", "    yield client")
+        validate_fixture_literals([file])
+
     def test_status_only_setup_cannot_supply_a_json_record(self):
         text = """def test_record(assert_http_setup):
     lead = assert_http_setup(request("東京"), 201, step="Capture")

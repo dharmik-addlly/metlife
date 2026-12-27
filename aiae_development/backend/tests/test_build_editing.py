@@ -15,6 +15,7 @@ from core.v1.services.build.editing import (
     DiagnosedSourceEdits,
     FeaturePatch,
     FileEdit,
+    MissingFeatureFiles,
     ProjectRepair,
     apply_repair,
     repair_diagnosed_source,
@@ -116,19 +117,42 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
                 AIMessage(role="assistant", text=prompt_project(app)),
             ),
         )
-        for problem in ("ambiguous", "missing", "additional_failure"):
+        for problem in (
+            "ambiguous",
+            "missing",
+            "additional_failure",
+            "wrong_path",
+            "duplicate",
+            "protected",
+        ):
             bad = good.model_copy(deep=True)
             if problem == "ambiguous":
                 bad.edits[0].old_text = "= 1"
             else:
                 bad.new_files = []
+                if problem == "additional_failure":
+                    bad.edits[0].old_text = "stale"
             provider = AsyncMock()
             replies = [_agent_result(bad, "bad")]
-            if problem == "additional_failure":
-                stale = good.model_copy(deep=True)
-                stale.edits[0].old_text = "stale"
-                replies.append(_agent_result(stale, "stale"))
-            provider.generate.side_effect = [*replies, _agent_result(good, "good")]
+            if problem != "ambiguous":
+                files = [test_file]
+                if problem == "wrong_path":
+                    files = [test_file.model_copy(update={"path": "tests/other.py"})]
+                elif problem == "duplicate":
+                    files.append(test_file)
+                replies.append(
+                    _agent_result(MissingFeatureFiles(new_files=files), "files")
+                )
+            if problem == "protected":
+                good_retry = good.model_copy(deep=True)
+                good_retry.new_files = []
+                good_retry.tasks[0].paths = ["app.py"]
+            else:
+                good_retry = good
+            provider.generate.side_effect = [
+                *replies,
+                _agent_result(good_retry, "good"),
+            ]
             validate = AsyncMock()
             result = await repair_project(
                 provider,
@@ -137,15 +161,23 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
                 validate,
                 selected_cases={"TC-099"},
                 allowed_tasks={"TASK-099": {"REQ-099"}},
+                protected_paths=frozenset({test_file.path})
+                if problem == "protected"
+                else frozenset(),
             )
             first, retry, *fallback = [
                 call.args[0] for call in provider.generate.await_args_list
             ]
-            if problem == "additional_failure":
+            if problem not in ("ambiguous", "missing"):
                 self.assertEqual(len(fallback), 1)
+                self.assertIs(fallback[0].response_schema, FeaturePatch)
                 self.assertIn("OTHER", str(fallback[0].messages))
             else:
                 self.assertFalse(fallback)
+            self.assertIs(
+                retry.response_schema,
+                FeaturePatch if problem == "ambiguous" else MissingFeatureFiles,
+            )
             self.assertEqual(retry.sources, first.sources)
             self.assertIn("OTHER", str(first.messages))
             self.assertNotIn("OTHER", str(retry.messages))
@@ -159,6 +191,8 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
             )
             validate.assert_awaited_once_with(result)
             self.assertEqual(result.files[0].content, "first = 1\nsecond = 2\n")
+            self.assertEqual(test_file in result.files, problem != "protected")
+            self.assertEqual(result.tasks[-1], good_retry.tasks[0])
             self.assertEqual(app.files[0].content, "first = 1\nsecond = 1\n")
 
     async def test_new_feature_requires_mapping_in_first_response_only(self):

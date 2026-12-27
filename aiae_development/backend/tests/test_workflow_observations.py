@@ -11,6 +11,12 @@ from uuid import uuid4
 
 from core.v1.services.agents.runtime.concurrency import gather_ordered, run_independent
 from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.agents.runtime.model_work import (
+    PendingPreparations,
+    defer_preparation,
+    pending_preparations,
+    preparation_scope,
+)
 from core.v1.services.agents.runtime.quality_review_models import ReviewCoveragePatch
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.delivery_stages.schemas import ArchitectureDesign
@@ -122,6 +128,58 @@ class OrderedCallTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ObservationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_worker_drains_only_admitted_calls_and_records_their_usage(self):
+        started, release = asyncio.Event(), asyncio.Event()
+        pending = PendingPreparations()
+        journal = WorkflowObservations()
+        request = AIRequest("Review", (), (), ArchitectureDesign, "test", "v1", "low")
+
+        async def generate(request):
+            started.set()
+            await release.wait()
+            return _agent_result(architecture(), "ok")
+
+        source = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+        provider = ObservedProvider(source, journal)
+
+        async def prepare():
+            with preparation_scope.set("prepare_build_contract"):
+                await provider.generate(request)
+                await provider.generate(request)
+
+        with pending_preparations.set(pending):
+            task = asyncio.create_task(prepare(), name="prepare_build_contract")
+            await asyncio.wait_for(started.wait(), 2)
+            self.assertTrue(defer_preparation(task))
+            release.set()
+            await pending.drain(completed=True)
+        self.assertTrue(task.cancelled())
+        self.assertEqual(source.generate.await_count, 1)
+        self.assertEqual(len(pending.events), 1)
+        self.assertIs(pending.events[0]["observation"], journal.rows[0])
+        self.assertEqual(journal.rows[0]["status"], "completed")
+        self.assertGreater(journal.tokens, 0)
+
+    async def test_failed_workflow_cancels_preparation_and_waits_for_cleanup(self):
+        started = asyncio.Event()
+        cleaned = asyncio.Event()
+
+        async def prepare():
+            try:
+                started.set()
+                await asyncio.Future()
+            finally:
+                await asyncio.sleep(0)
+                cleaned.set()
+
+        pending = PendingPreparations()
+        with pending_preparations.set(pending):
+            task = asyncio.create_task(prepare(), name="prepare_planning_tasks")
+            await started.wait()
+            self.assertTrue(defer_preparation(task))
+            await pending.drain(completed=False)
+        self.assertTrue(cleaned.is_set())
+
     async def test_file_lookups_do_not_shorten_diagnosis_after_timeout(self):
         from core.v1.services.agents.runtime.contracts import AIMessage
         from core.v1.services.build.schemas import BuildDiagnosis

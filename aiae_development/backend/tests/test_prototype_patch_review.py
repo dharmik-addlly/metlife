@@ -62,6 +62,43 @@ def proof(key, quote):
 
 
 class ScreenReviewSourceTests(unittest.TestCase):
+    def test_browser_repair_keeps_affected_checks_and_shared_handlers(self):
+        plan = prototype_plan()
+        plan.browser_checks = [
+            PrototypeBrowserCheck(
+                title=name,
+                steps=[
+                    dict(
+                        action="click", selector=f'[data-screen-id="{screen}"] #{name}'
+                    ),
+                    dict(action="visible", selector="#result"),
+                ],
+            )
+            for screen, name in (("SCR-001", "review"), ("SCR-002", "save"))
+        ]
+        inventory = source("prototype_screen_plan", plan.model_dump_json())
+        request = AIRequest(
+            "Build", (), (inventory,), PrototypeApplication, "test", "v1", "low"
+        )
+        app = application_output()
+        app.html = app.html.replace(
+            "Confirmation</h1>", "Confirmation</h1>" + "details" * 300
+        )
+        finding = (
+            "Business interaction failed. Check 1: review, "
+            "step 1 (click at #review): timeout"
+        )
+        repair = _application_repair(request, app, [finding], finding)
+        selected = json.loads(repair.sources[0].content)["browser_checks"]
+        self.assertEqual([item["check_number"] for item in selected], [1])
+        self.assertIn("<!-- omitted SCR-002 -->", repair.messages[-1].text)
+        self.assertIn("prototypePreview", repair.messages[-1].text)
+        self.assertNotIn("details" * 300, repair.messages[-1].text)
+        self.assertEqual(len(plan.browser_checks), 2)
+        repeated = _application_repair(request, app, [finding, finding], finding)
+        self.assertEqual(repeated.sources, (inventory,))
+        self.assertIn("details" * 300, repeated.messages[-1].text)
+
     def test_read_only_plan_rows_keep_all_fields_and_order(self):
         def unpack(value):
             if isinstance(value, list):
@@ -465,9 +502,9 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
         complete = partial.model_copy(deep=True)
         complete.screens[1].title = "Confirm submission"
         complete.screens[1].interactions.append(
-            partial.screens[0].interactions[0].model_copy(
-                update={"label": "Confirm", "target_screen_id": None}
-            )
+            partial.screens[0]
+            .interactions[0]
+            .model_copy(update={"label": "Confirm", "target_screen_id": None})
         )
         provider = AsyncMock()
         provider.generate.side_effect = [
