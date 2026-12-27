@@ -185,7 +185,7 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
           `- Formal answer: [Conversation answer | ${scopeId}]`,
         ].join("\n") });
       }
-      if (api.endsWith("/repository-connection")) return json({ connected: true });
+      if (api.endsWith("/github")) return json({ connected: stage === "build", pat_enabled: true, build_repository_required: true });
       if (api.endsWith("/build/task-activity")) return json({ tasks: [{
         task_id: "TASK-001", title: "Assign leads", description: "Save the selected owner.",
         status: recovered ? "completed" : "in_progress", requirement_ids: ["REQ-001"],
@@ -301,6 +301,13 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     await page.getByRole("button", { name: "Approve Context package" }).click();
     await page.waitForURL("**/requirements/review");
 
+    stage = "planning";
+    runs = [{ id: "plan-run", current_stage: "planning", action: "start_planning", status: "running" }];
+    await page.goto(`${origin}${base}/plan/plan`);
+    await page.getByRole("link", { name: "Connect GitHub for build" }).click();
+    await page.getByLabel("GitHub personal access token").waitFor();
+    assert.ok(page.url().endsWith("/settings#system-settings-repository"));
+
     // The intervening approved deliverables are represented by the build stage
     // fixture. The test observes one build run across recovery and completion.
     stage = "build";
@@ -380,7 +387,7 @@ test("task validation shows the saved failure and clears it after a successful r
       if (api.endsWith("/events/stream") || api === "/notifications/events") {
         return route.fulfill({ contentType: "text/event-stream", body: "" });
       }
-      if (api.endsWith("/repository-connection")) return json({ connected: true });
+      if (api.endsWith("/github")) return json({ connected: true });
       if (api.endsWith("/build/task-activity")) return json({ tasks: [{
         task_id: "TASK-001", title: "Assign leads", description: "Save the selected owner.",
         status: retryPassed ? "completed" : "awaiting_repair",

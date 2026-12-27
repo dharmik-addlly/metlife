@@ -5,7 +5,7 @@ import json
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -15,11 +15,16 @@ from core.v1.integrations.gemini.schema_compatibility import compact_schema
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
+    InvalidReviewResponseError,
     QualityReviewError,
     _require_review_pass,
     _review_candidate,
+    review_artifact,
 )
-from core.v1.services.agents.runtime.quality_review_models import SubjectReview
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArchitectureSubjectReview,
+    SubjectReview,
+)
 from core.v1.services.data_design.evidence import (
     compact_flow_sources,
     indexed_flow_prompt,
@@ -57,6 +62,10 @@ from core.v1.services.delivery_stages.service import (
 from core.v1.services.delivery_stages.validation import validate_architecture
 from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.requirements.baseline_contract import scenario_heading_ids
+from core.v1.services.telemetry.observations import (
+    ObservedProvider,
+    WorkflowObservations,
+)
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.delivery_stage_results import azure_architecture
@@ -117,6 +126,90 @@ def finding(source_ids):
 
 
 class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_mixed_review_binds_components_and_verifies_requirement_quotes(self):
+        design = large_design()
+        design.views[1].nodes = design.views[1].nodes[:2]
+        design.views[1].edges = design.views[1].edges[:1]
+        subjects = architecture_review_subjects(design)
+        verdict = ArchitectureSubjectReview(
+            coverage=[
+                dict(evidence=key, status="covered", explanation="Supported.")
+                for key in subjects
+            ],
+            requirements=[
+                dict(
+                    evidence="REQ-001",
+                    candidate_location="/views/0/nodes/0/responsibility",
+                    candidate_quote=design.views[0].nodes[0].responsibility,
+                    status="covered",
+                    explanation="The API checks access.",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        provider = AsyncMock()
+        journal = WorkflowObservations()
+        original = request(source("requirement_baseline"))
+
+        async def check():
+            provider.generate.return_value = _agent_result(verdict, "review")
+            return await review_artifact(
+                ObservedProvider(provider, journal),
+                original,
+                design,
+                coverage_subjects=subjects,
+                required_coverage_ids={"REQ-001"},
+                require_candidate_quotes=True,
+                enforce_source_inventory=False,
+                retry_invalid_response=False,
+            )
+
+        result = await check()
+        sent = provider.generate.call_args.args[0]
+        self.assertIs(sent.response_schema, ArchitectureSubjectReview)
+        self.assertEqual(sent.coverage_subject_ids, tuple(subjects))
+        self.assertEqual(journal.rows[0]["step"], "ArtifactQualityReview")
+        self.assertEqual(journal.rows[0]["covered_items"], len(subjects) + 1)
+        self.assertEqual(result.output.coverage[-1], verdict.requirements[0])
+        for row in result.output.coverage[:-1]:
+            self.assertEqual(
+                (row.candidate_location, row.candidate_quote), subjects[row.evidence]
+            )
+        verdict.requirements[0].candidate_quote = "An invented grant"
+        with self.assertRaises(InvalidReviewResponseError):
+            await check()
+
+    async def test_review_uses_exact_claim_pointers_without_repeating_claims(self):
+        draft = azure_architecture()
+        subjects = architecture_review_subjects(draft)
+        original = request(source("requirement_baseline"))
+        sent = []
+
+        async def capture(current):
+            sent.append(current)
+            raise ProviderUnavailableError("provider_unavailable")
+
+        for claims in (subjects, {**subjects, "EXTRA": ("unknown", "Extra scope")}):
+            with self.assertRaises(ProviderUnavailableError):
+                await review_artifact(
+                    SimpleNamespace(generate=capture),
+                    original,
+                    draft,
+                    coverage_subjects=claims,
+                    required_coverage_ids={"REQ-001"},
+                    require_candidate_quotes=True,
+                    review_instruction="Review",
+                )
+        actual = sent[0].messages[-2].text
+        for key, (_, claim) in subjects.items():
+            self.assertIn(key, actual)
+            self.assertNotIn(claim, actual)
+        self.assertIn("/views/0/nodes/0/responsibility", actual)
+        self.assertIn("Extra scope", sent[1].messages[-2].text)
+        self.assertEqual(sent[0].sources, sent[1].sources)
+        self.assertIn("REQ-001", sent[0].messages[-1].text)
+
     async def test_compact_draft_expands_before_review_without_changing_evidence(self):
         design = azure_architecture()
         source_text = "Only the application can write records."

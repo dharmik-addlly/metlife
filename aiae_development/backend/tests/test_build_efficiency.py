@@ -102,6 +102,52 @@ def gate_failure():
 
 
 class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_lint_repair_uses_numbered_sites_and_keeps_full_read_access(self):
+        candidate = project()
+        candidate.files[0].content += "\n# unrelated body\n" * 80
+        candidate.files.append(
+            candidate.files[0].model_copy(
+                update={
+                    "path": "frontend/src/App.tsx",
+                    "content": "const a = 1;\nconst b = a as number;\n",
+                }
+            )
+        )
+        result = gate_failure().model_copy(
+            update={"project_sha256": files_hash(candidate.files)}
+        )
+        result.log += (
+            "/work/project/frontend/src/App.tsx\n  2:11  error  Unnecessary assertion\n"
+        )
+
+        async def generate(sent):
+            data = dict(
+                category="application",
+                explanation="Fix lint",
+                evidence="Unnecessary assertion",
+                affected_paths=["frontend/src/App.tsx"],
+            )
+            if provider.generate.await_count == 1:
+                self.assertIn("2: const b = a as number", sent.messages[-1].text)
+                self.assertNotIn("unrelated body", sent.messages[-1].text)
+                data["source_requests"] = {
+                    "reads": [{"path": "app.py", "start_line": 50, "line_count": 2}]
+                }
+            else:
+                self.assertIn("unrelated body", sent.messages[-1].text)
+            return _agent_result(sent.response_schema.model_validate(data), "diagnosis")
+
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=generate))
+        await diagnose_failure(
+            provider,
+            initial_request(build_evidence()),
+            candidate,
+            result,
+            verification(),
+            check_repair=AsyncMock(),
+        )
+        self.assertEqual(provider.generate.await_count, 2)
+
     async def test_manifest_load_and_qa_overlap_and_failure_drains_the_other(self):
         for failed in ("image", "qa"):
             with self.subTest(failed=failed):

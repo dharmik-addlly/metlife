@@ -77,6 +77,33 @@ class GitHubPATTests(GitHubDatabaseCase):
             uuid4(),
         )
 
+    async def test_planning_connection_checks_repository_without_starting_build(self):
+        self.system.current_stage = LifecycleStage.PLANNING
+        await self.session.commit()
+        with patch("core.v1.services.github.connections.BuildConfig") as build:
+            build.return_value.AIAE_BUILD_ENABLED = True
+            build.return_value.requires_delivery.return_value = True
+            status = await GitHubService.status(
+                self.session, self.principal, self.system.id, self.settings
+            )
+            self.assertTrue(status.build_repository_required)
+            self.assertFalse(status.connected)
+            self.assertTrue((await self.connect()).connected)
+            build.return_value.requires_delivery.return_value = False
+            status = await GitHubService.status(
+                self.session, self.principal, self.system.id, self.settings
+            )
+            self.assertFalse(status.build_repository_required)
+            self.assertTrue(status.connected)
+        self.assertIsNone(
+            await self.session.scalar(
+                select(AgentRun.id).where(
+                    AgentRun.system_id == self.system.id,
+                    AgentRun.action == "start_build",
+                )
+            )
+        )
+
     async def test_late_connection_queues_approved_plan_once(self):
         system = await self.session.get(System, self.system.id)
         system.current_stage = LifecycleStage.BUILD

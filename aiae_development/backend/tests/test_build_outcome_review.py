@@ -192,6 +192,78 @@ class BuildOutcomeReviewTests(unittest.IsolatedAsyncioTestCase):
             "Source assessment", provider.generate.await_args.args[0].messages[-1].text
         )
 
+    async def test_delta_prefetches_checked_lines_once_and_allows_other_reads(self):
+        source, suite = project(), verification()
+        request = initial_request(build_evidence())
+        scope = TaskBuildExecution(
+            task_id="TASK-001",
+            title="Endpoint",
+            requirement_ids=["REQ-001"],
+            active_test_ids=["TC-001"],
+            completed_task_ids=[],
+            pending_test_ids=[],
+        )
+        sources = []
+        for item in request.sources:
+            if item.category == "implementation_plan":
+                plan = json.loads(item.content)
+                plan["plan"]["tasks"][0]["acceptance_criteria"] = [
+                    "Send the status",
+                    "Return the response",
+                ]
+                item = replace(item, content=json.dumps(plan))
+            sources.append(item)
+        sources.append(
+            AISource(
+                uuid4(),
+                "task.json",
+                "build_task_scope",
+                "application/json",
+                scope.model_dump_json(),
+            )
+        )
+        request = replace(request, sources=tuple(sources))
+        initial = CodeReviewAssessment(
+            summary="Source review",
+            verdict="ready",
+            outcome_checks=[
+                reviewed_outcome().model_copy(update={"line_start": 4, "line_end": 5}),
+                reviewed_outcome().model_copy(
+                    update={"outcome_id": "TASK-001-OUT-002", "line_start": 5}
+                ),
+            ],
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(initial, "source")
+        draft, _ = await review_candidate(provider, request, source, None, suite)
+        result = check()
+        result.project_sha256 = files_hash(source.files)
+        result.verification_sha256 = files_hash(suite.files)
+
+        async def reconcile(sent):
+            message = sent.messages[0].text
+            self.assertIn("4:  start('200 OK', [])", message)
+            self.assertEqual(message.count("5:  return [b'ok']"), 1)
+            self.assertNotIn("Serve a minimal test endpoint", message)
+            response = dict(summary="Actual checks", verdict="ready")
+            if len(sent.messages) == 1:
+                response["source_requests"] = dict(
+                    reads=[dict(path="app.py", start_line=1, line_count=1)]
+                )
+            else:
+                self.assertIn("Serve a minimal test endpoint", sent.messages[1].text)
+            return _agent_result(sent.response_schema.model_validate(response), "delta")
+
+        provider.generate.side_effect = reconcile
+        reviewed, ready = await review_candidate(
+            provider, request, source, result, suite, source_review=draft
+        )
+        self.assertTrue(ready)
+        self.assertEqual(
+            reviewed.assessment.outcome_checks, draft.assessment.outcome_checks
+        )
+        self.assertEqual(provider.generate.await_count, 3)
+
     def test_delta_keeps_permission_checks_and_all_prior_steps_inline(self):
         def case(n):
             return (

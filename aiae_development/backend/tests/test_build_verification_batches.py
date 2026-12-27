@@ -62,6 +62,53 @@ CONTRACT_DETAILS = dict(
 
 
 class VerificationBatchTests(unittest.IsolatedAsyncioTestCase):
+    def test_qa_preview_packing_preserves_all_browser_actions_and_legacy_evidence(self):
+        from core.v1.services.build.verification_generation import _compact_qa_preview
+        from tests.prototype_fixture import prototype_plan
+
+        preview = next(
+            s
+            for s in initial_request(build_evidence()).sources
+            if s.category == "html_prototype"
+        )
+        plan = prototype_plan().model_dump(mode="json", exclude={"criterion_coverage"})
+        plan["browser_checks"] = [
+            {
+                "title": "Confirm contact",
+                "steps": [
+                    {"action": "click", "selector": "#confirm", "value": None},
+                    {"action": "text", "selector": "#result", "value": "Confirmed"},
+                ]
+                * 6,
+            }
+        ]
+        source = replace(
+            preview, content=json.dumps({"plan": plan}, separators=(",", ":"))
+        )
+        compact = _compact_qa_preview(source)
+        self.assertLess(len(compact.content), len(source.content))
+        self.assertEqual(compact.artifact_id, source.artifact_id)
+        self.assertEqual(_compact_qa_preview(compact), compact)
+        self.assertEqual(json.loads(source.content)["plan"], plan)
+
+        def unpack(item):
+            if isinstance(item, list):
+                return [unpack(value) for value in item]
+            if not isinstance(item, dict):
+                return item
+            if item.keys() == {"columns", "rows"}:
+                return [
+                    dict(zip(item["columns"], unpack(row), strict=True))
+                    for row in item["rows"]
+                ]
+            return {key: unpack(value) for key, value in item.items()}
+
+        self.assertEqual(unpack(json.loads(compact.content)["plan"]), plan)
+        legacy = replace(
+            source, content=json.dumps({"plan": {**plan, "unknown": "retain"}})
+        )
+        self.assertIs(_compact_qa_preview(legacy), legacy)
+
     async def asyncSetUp(self):
         reviewer = patch(
             "core.v1.services.build.verification_generation.review_artifact",

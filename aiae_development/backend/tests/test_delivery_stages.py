@@ -1018,6 +1018,53 @@ class DeliveryStageTests(unittest.TestCase):
 
 
 class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
+    def test_setup_payload_keeps_exact_case_fields_and_unknown_text(self):
+        from core.v1.services.agents.runtime.schemas import TestCaseBaselineOutput
+        from core.v1.services.delivery_stages.fixture_groups import _setup_evidence
+        from core.v1.services.requirements.rendering import RequirementsRenderer
+
+        cases = TestCaseBaselineOutput(
+            cases=[
+                dict(
+                    case_id=f"TC-{i:03d}",
+                    requirement_ids=["REQ-001"],
+                    scenario_ids=["REQ-001-SC-01"],
+                    title=f"Case {i}",
+                    category="boundary",
+                    mandatory=True,
+                    audience="technical",
+                    business_workflow=None,
+                    preconditions=["Exactly 3 records exist."],
+                    steps=["Inspect the records."],
+                    expected_result="Three remain.",
+                )
+                for i in range(1, 7)
+            ]
+        )
+        text = RequirementsRenderer.test_cases(
+            cases, {"REQ-001"}, {"REQ-001-SC-01"}
+        ).markdown
+        source = replace(self.source, content=text)
+        packed = _setup_evidence(source)
+        self.assertLess(len(packed.content), len(text))
+        table = json.loads(packed.content)["evidence"]
+        rows = [dict(zip(table["columns"], row, strict=True)) for row in table["rows"]]
+        self.assertEqual(rows, [c.model_dump(mode="json") for c in cases.cases])
+        self.assertEqual(source.content, text)
+        part = replace(
+            source,
+            content=text.removeprefix("# Acceptance Test Case Baseline\n\n") + "\n\n",
+        )
+        self.assertEqual(_setup_evidence(part).content, packed.content)
+        for changed in (
+            text.replace(
+                "- **Category:**", "- **Rule:** Extra policy\n- **Category:**"
+            ),
+            text.replace("Case 1", "Case 1\nCaution"),
+        ):
+            legacy = replace(source, content=changed)
+            self.assertEqual(_setup_evidence(legacy), legacy)
+
     def setUp(self):
         self.data = dataset()
         self.ids = [f"TC-{i:03}" for i in range(1, 50)]
@@ -1584,6 +1631,30 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
             batch["tables"]["ENT-002"],
             {"columns": ["lead_id", "score"], "rows": {"2": [7, 45]}},
         )
+
+    async def test_fixture_locations_select_exact_setup_or_stored_cell(self):
+        async def review(request):
+            result = await self.review(request)
+            index = next(
+                m.text
+                for m in request.messages
+                if "Candidate field references:" in m.text
+            )
+            self.assertIn("directly into candidate_location", index)
+            refs = json.loads(index.split("Candidate field references: ")[1])
+            fields = {path: key for key, path in refs.items()}
+            for row in result.output.coverage:
+                if row.evidence.startswith("TC-003:"):
+                    row.candidate_location = "/tables/ENT-002/rows/3/2"
+                    row.candidate_quote = "Product 3"
+                elif row.candidate_location in fields:
+                    row.candidate_location = fields[row.candidate_location]
+                    row.candidate_quote = None
+            return result
+
+        self.provider.generate.side_effect = review
+        await self.run_review()
+        self.assertEqual(self.provider.generate.await_count, 3)
 
     async def test_unloaded_record_retries_only_its_case_with_original_row_keys(self):
         patches = []

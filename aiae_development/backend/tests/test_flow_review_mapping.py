@@ -13,7 +13,11 @@ from core.v1.services.data_design.evidence import (
     compact_review_mapping,
     flow_prompt_sources,
 )
-from core.v1.services.data_design.flow_views import FlowViewRevision, RoutePlanRevision
+from core.v1.services.data_design.flow_views import (
+    FlowViewRevision,
+    RoutePlanRevision,
+    draft_graph,
+)
 from core.v1.services.data_design.generation import _revise_design
 from tests.agent_stream_results import _agent_result
 from tests.test_data_design_lifecycle import flow_result, mapping_result
@@ -120,6 +124,19 @@ class FlowReviewMappingTests(unittest.IsolatedAsyncioTestCase):
         table["rows"][0].append("other")
         item = replace(source, content=json.dumps(data))
         self.assertIs(compact_review_mapping(item), item)
+
+    async def test_graph_writer_keeps_all_mapping_exceptions_in_compact_form(self):
+        graph = flow_result().output
+        evidence = self.mapping(exceptions=True)
+        request = AIRequest("Flow", (), (evidence,), type(graph), "fake", "v1", "low")
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(graph, "graph"))
+        )
+        await draft_graph(provider, request, None, None)
+        sent = provider.generate.await_args.args[0]
+        self.assertEqual(sent.sources, (compact_review_mapping(evidence),))
+        self.assertLess(len(sent.sources[0].content), len(evidence.content))
+        self.assertEqual(request.sources, (evidence,))
 
     async def test_graph_and_route_corrections_share_only_mapping_values(self):
         graph = flow_result().output

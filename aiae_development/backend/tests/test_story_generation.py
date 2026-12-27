@@ -63,6 +63,7 @@ from core.v1.services.requirements.story_generation import (
     repair_case_delta,
 )
 from core.v1.services.requirements.story_scope import (
+    compact_sources,
     covers_inventory,
     explicit_context_ids,
     simple_baseline,
@@ -168,6 +169,24 @@ class StoryProvider:
 
 
 class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_story_writers_share_status_labels_and_keep_full_review_evidence(
+        self,
+    ):
+        context = self._context_with_rules([f"Rule {i}." for i in range(20)])
+        provider = StoryProvider()
+        await generate_stories(provider, replace(self.request(), sources=(context,)))
+        for sent in provider.requests:
+            if sent.response_schema is RequirementOutput:
+                body = sent.sources[0].content
+                self.assertLess(len(body), len(compact_sources((context,))[0].content))
+                self.assertIn("Supported", body)
+                self.assertIn("**Assumption:**", body)
+                self.assertIn("Rule 19.", body)
+                self.assertIn("## Source register", body)
+                self.assertIn("brief.docx", body)
+            if sent.response_schema is ArtifactQualityReview:
+                self.assertIn("- **Supported:** Rule 19.", sent.sources[0].content)
+
     def request(self):
         return AIRequest(
             "Ground stories in evidence.",
@@ -2500,11 +2519,13 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         keys = {f"REQ-{n:03}" for n in range(1, 4)}
         scenarios = {f"{key}-SC-01" for key in keys} | {"REQ-002-SC-02"}
         calls = []
+        scopes = []
         sample = test_cases_result().output.cases[0]
 
         async def draft(request):
             message = request.messages[-1].text
             calls.append(message)
+            scopes.append(request.sources[0].content)
             assigned = re.findall(r"REQ-\d+-SC-\d+", message)
             if len(assigned) == 2 and "REQ-003-SC-01" in assigned:
                 assigned.remove("REQ-003-SC-01")
@@ -2521,13 +2542,30 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
 
         provider = AsyncMock()
         provider.generate.side_effect = draft
+        baseline = AISource(
+            uuid4(),
+            "baseline",
+            "requirement_baseline",
+            "text/markdown",
+            "# Requirement Story Baseline\n"
+            + "".join(
+                f"## {key} · Example\n- **Type:** functional\n"
+                f"### Acceptance scenarios\n### {key}-SC-01 · Positive · Example\n"
+                f"- **Then:** {key} completed\n"
+                for key in sorted(keys)
+            ),
+        )
         with patch(
             "core.v1.services.requirements.story_generation.simple_case_design",
             return_value=True,
         ):
             output = await generate_cases(
                 provider,
-                replace(self.request(), response_schema=TestCaseBaselineOutput),
+                replace(
+                    self.request(),
+                    response_schema=TestCaseBaselineOutput,
+                    sources=(baseline,),
+                ),
                 keys,
                 scenarios,
             )
@@ -2539,6 +2577,11 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(
             any("ONLY for REQ-003." in item and "REQ-001" not in item for item in calls)
         )
+        retry = scopes[
+            next(i for i, text in enumerate(calls) if "ONLY for REQ-003." in text)
+        ]
+        self.assertIn("REQ-003 completed", retry)
+        self.assertNotIn("REQ-001 completed", retry)
 
     def test_review_patch_keeps_linked_and_shared_evidence(self):
         text = "# Requirement Story Baseline\n" + "".join(

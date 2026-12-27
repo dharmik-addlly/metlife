@@ -8,6 +8,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
@@ -58,6 +59,11 @@ from tests.prototype_fixture import application_output, prototype_plan
 from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 
+TOGGLE_FAILURE = (
+    "Business interaction failed. Check 6: Toggle, step 4 (text at #status): "
+    "Expected Completed."
+)
+
 
 def html_patch(app, old, new):
     return _agent_result(
@@ -77,6 +83,89 @@ def plan_patch(plan, **changes):
 
 
 class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_small_browser_repair_uses_one_complete_suite(self):
+        from core.v1.services.prototype.browser_review import precheck_failed_journeys
+
+        checks = [{"steps": [{}] * 8} for _ in range(8)]
+        finding = "Business interaction failed. Check 6: toggle failed"
+        with patch(
+            "core.v1.services.prototype.browser_review._run_batch", return_value=(0, "")
+        ) as run:
+            await precheck_failed_journeys("html", checks, finding, "image")
+            run.assert_not_awaited()
+            await precheck_failed_journeys("html", checks * 2, finding, "image")
+            run.assert_awaited_once()
+
+    def test_repeated_browser_failure_changes_repair_strategy(self):
+        from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+
+        plan = AISource(
+            uuid4(), "plan", "prototype_screen_plan", "application/json", "{}"
+        )
+        request = AIRequest(
+            load_agent_prompt(AgentPromptName.PROTOTYPE_APPLICATION),
+            (),
+            (plan,),
+            PrototypeApplication,
+            "fixture",
+            "v1",
+            "low",
+        )
+        app = PrototypeApplication(
+            html="<!doctype html><html><body>" + "Pending " * 12 + "</body></html>"
+        )
+        failure = TOGGLE_FAILURE
+        first = _application_repair(request, app, [failure], failure)
+        second = _application_repair(request, app, [failure, failure], failure)
+        self.assertLess(
+            len(first.system_instruction), len(request.system_instruction) // 2
+        )
+        self.assertEqual(first.sources, (plan,))
+        self.assertIn(app.html, first.messages[-1].text)
+        self.assertIn("starting state", second.messages[-3].text)
+        self.assertNotEqual(first.messages, second.messages)
+        self.assertEqual(
+            second.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+        )
+
+    async def test_repeated_browser_step_survives_checkpoint_resume(self):
+        plan = AISource(
+            uuid4(), "plan", "prototype_screen_plan", "application/json", "{}"
+        )
+        request = AIRequest(
+            "Prototype", (), (plan,), PrototypeApplication, "fixture", "v1", "low"
+        )
+        app = application_output()
+        finding = TOGGLE_FAILURE
+        storage = MemoryArtifactStorage()
+
+        async def run(provider):
+            await reviewed_draft(
+                provider,
+                request,
+                lambda _: invalid(finding, browser_check=True),
+                "Review",
+                [],
+                None,
+                storage,
+                prototype_scope="step",
+                max_attempts=1,
+            )
+
+        first = LifecycleProvider([_agent_result(app, "html")])
+        second = LifecycleProvider([html_patch(app, "</body>", "<!-- edit --></body>")])
+        third = AsyncMock()
+        third.generate.side_effect = ProviderUnavailableError("provider_unavailable")
+        for provider in (first, second, third):
+            with self.assertRaises(ProviderUnavailableError):
+                await run(provider)
+        self.assertEqual(second.requests[0].thinking_level, "low")
+        restored = third.generate.await_args.args[0]
+        self.assertIn("starting state", restored.messages[-3].text)
+        self.assertEqual(
+            restored.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+        )
+
     async def test_only_selected_controls_are_inlined_before_validation_and_repair(
         self,
     ):
@@ -521,13 +610,41 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
                 dict(action="visible", selector="#item"),
             ],
         )
-        for field in ("browser_checks", "update_checks"):
+        for field in ("browser_checks", "update_checks", "add_checks"):
             plan_patch(plan, **{field: [check] * 16})
             with self.assertRaisesRegex(ValueError, field):
                 plan_patch(plan, **{field: [check] * 17})
         for field in ("title", "summary", "design_guidance", "coverage"):
             with self.assertRaisesRegex(ValueError, field):
                 plan_patch(plan, **{field: [] if field == "coverage" else ""})
+
+    def test_add_and_correct_checks_without_rewriting_the_full_plan(self):
+        plan = prototype_plan()
+        check = PrototypeBrowserCheck(
+            title="Open",
+            steps=[
+                dict(action="click", selector="#open"),
+                dict(action="visible", selector="#item"),
+            ],
+        )
+        plan.browser_checks = [check]
+        updated = check.model_copy(deep=True)
+        updated.steps[-1].selector = "#product"
+        added = check.model_copy(deep=True, update={"title": "Cancel"})
+        added.steps[0].selector = "#cancel"
+        patch = plan_patch(plan, update_checks=[updated], add_checks=[added])
+        result = apply_plan_revision(plan, patch)
+        self.assertEqual(result.browser_checks, [updated, added])
+        self.assertEqual(plan.browser_checks, [check])
+        for edits in (
+            dict(add_checks=[added], browser_checks=[]),
+            dict(add_checks=[added, added]),
+            dict(add_checks=[added.model_copy(update={"title": " open "})]),
+        ):
+            with self.assertRaises(ProviderUnavailableError):
+                apply_plan_revision(plan, plan_patch(plan, **edits))
+        with self.assertRaises(ProviderUnavailableError):
+            apply_plan_revision(result, patch)
 
     async def test_filter_check_patches_plan_before_rendering_html(self):
         plan = prototype_plan()

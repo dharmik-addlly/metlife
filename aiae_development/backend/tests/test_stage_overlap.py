@@ -13,6 +13,7 @@ from core.v1.services.delivery_stages.service import draft_dataset
 from core.v1.services.planning.drafting import (
     draft_implementation_plan,
     draft_planning_outcomes,
+    prepare_planning_tasks,
 )
 from core.v1.services.planning.schemas import (
     PlanningObligations,
@@ -36,6 +37,66 @@ PROTOTYPE = "core.v1.services.prototype.generation.draft_prototype"
 
 
 class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
+    async def test_prepared_tasks_rechecked_only_for_same_screen_and_fixture(self):
+        evidence = build_evidence(
+            requirements={"REQ-001": "Only contact leads with confirmed consent."},
+            cases={"TC-001": "REQ-001: Check permission before contact."},
+        )
+        evidence = replace(
+            evidence,
+            additional=tuple(
+                replace(
+                    row, source=replace(row.source, content=dataset().model_dump_json())
+                )
+                if row.source.category == "synthetic_dataset"
+                else row
+                for row in evidence.additional
+                if row.source.category != "implementation_plan"
+            ),
+        )
+        provider = LifecycleProvider([_agent_result(task_plan(), "t")])
+        usage = []
+        outcomes = await draft_planning_outcomes(
+            evidence, provider, self.storage, (), usage
+        )
+        await prepare_planning_tasks(
+            provider, evidence, self.storage, (), usage, outcomes
+        )
+        self.assertIn(TaskPlan, [r.response_schema for r in provider.requests])
+        self.assertIn(TestPrerequisites, [r.response_schema for r in provider.requests])
+        for change in ("", "html_prototype", "synthetic_dataset"):
+            provider.requests.clear()
+            provider.results.append(_agent_result(task_plan(), "t"))
+            updated = replace(
+                evidence,
+                additional=tuple(
+                    replace(
+                        row,
+                        source=replace(
+                            row.source,
+                            content=row.source.content.replace(
+                                "Workspace", "New workspace"
+                            ).replace("user1@example.test", "new@example.test"),
+                        ),
+                    )
+                    if row.source.category == change
+                    else row
+                    for row in evidence.additional
+                ),
+            )
+            result = await draft_implementation_plan(
+                provider, updated, storage=self.storage
+            )
+            self.assertEqual(len(result.output.plan.tasks), 2)
+            self.assertEqual(
+                any(r.response_schema is TaskPlan for r in provider.requests),
+                bool(change),
+            )
+            if not change:
+                self.assertNotIn(
+                    TestPrerequisites, [r.response_schema for r in provider.requests]
+                )
+
     def setUp(self):
         self.storage = MemoryArtifactStorage()
         self.provider = LifecycleProvider([])
@@ -343,11 +404,69 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
                 agent_run_config, "AIAE_PREPARE_PLANNING_OUTCOMES", False
             ):
                 await self.run_pair(self.large_project())
-            await self.run_pair(self.large_project(32))
+            await self.run_pair(self.large_project(16))
             outcomes.assert_not_awaited()
             self.assertEqual(data.await_count, 3)
             await self.run_pair(self.large_project(33))
             outcomes.assert_awaited_once()
+
+    async def test_mid_size_outcomes_wait_only_for_fixture_sensitive_budget(self):
+        project = self.large_project(25)
+        baseline = "\n".join(
+            f"## REQ-{i:03} · Rule {i}\nCheck the approved outcome."
+            for i in range(1, 6)
+        )
+        project = replace(project, source=replace(project.source, content=baseline))
+
+        async def prototype(*args, **kwargs):
+            await asyncio.sleep(0)
+            return self.result
+
+        with (
+            patch(PREPARE),
+            patch(OUTCOMES) as outcomes,
+            patch(PROTOTYPE, prototype),
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3),
+            patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "medium"),
+            patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "high"),
+        ):
+            await self.run_pair(project)
+            await self.run_pair(self.large_project(32))
+            outcomes.assert_not_awaited()
+            with (
+                patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "low"),
+                patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "medium"),
+            ):
+                await self.run_pair(project)
+            outcomes.assert_awaited_once()
+
+    async def test_spare_capacity_prepares_multi_requirement_outcomes_below_case_limit(
+        self,
+    ):
+        evidence = self.large_project(31)
+        source = replace(
+            evidence.source,
+            content="\n".join(
+                f"## REQ-{i:03} · Rule {i}\nVerify the approved outcome."
+                for i in range(1, 8)
+            ),
+        )
+        finished = asyncio.Event()
+
+        async def prepare(*args):
+            finished.set()
+
+        async def prototype(*args, **kwargs):
+            await asyncio.wait_for(finished.wait(), 1)
+            return self.result
+
+        with (
+            patch(PREPARE),
+            patch(OUTCOMES, prepare),
+            patch(PROTOTYPE, prototype),
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3),
+        ):
+            await self.run_pair(replace(evidence, source=source))
 
     async def test_new_decision_or_document_invalidates_the_early_outcomes(self):
         evidence = self.large_project()

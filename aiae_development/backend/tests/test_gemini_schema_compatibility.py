@@ -31,6 +31,20 @@ class Bounded(BaseModel):
 
 
 class GeminiSchemaCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    def test_fixture_review_requires_a_pointer_or_draft_key_in_the_location(self):
+        for schema, row in (
+            (ArtifactQualityReview, "CoverageCheck"),
+            (ReviewCoveragePatch, "CoverageCorrection"),
+        ):
+            wire = compact_schema(schema, fixture_review=True)
+            field = wire["$defs"][row]["properties"]["candidate_location"]
+            self.assertRegex("Ra63f3e5e85-4", field["pattern"])
+            self.assertRegex("/tables/ENT-001/rows/1/2", field["pattern"])
+            self.assertNotRegex("ref", field["pattern"])
+            self.assertNotRegex("Ra63f3e5e85-", field["pattern"])
+            plain = schema.model_json_schema()["$defs"][row]["properties"]
+            self.assertNotIn("pattern", plain["candidate_location"])
+
     async def test_flow_writer_cites_only_supplied_evidence_per_request(self):
         from core.v1.services.data_design.flow_draft import FlowPart
 

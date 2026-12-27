@@ -74,6 +74,8 @@ from core.v1.services.data_design.flow_views import (
     _workflow,
     check_route_plan,
     complete_required_decisions,
+    complete_router_journey,
+    draft_graph,
     select_views,
 )
 from core.v1.services.data_design.generation import (
@@ -1115,6 +1117,64 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         target.required_step_ids = ["STEP-001", "STEP-003"]
         self.assertIsNone(_closed_view(self.graph, target, [], steps))
 
+    async def test_first_graph_binds_only_unavoidable_journey_entries(self):
+        self.cases = self.cases[:9]
+        graph = self.graph
+        graph.scenario_paths = graph.scenario_paths[:9]
+        start, end = graph.steps
+        start.kind = "router"
+        end.input_ids = start.input_ids
+        end.output_ids = start.output_ids
+        start.input_ids = start.output_ids = []
+        start.transitions[0].condition = "View consent"
+        for number, label in [(3, "Edit consent"), (4, "Settings")]:
+            step_id = f"STEP-{number:03}"
+            graph.steps.append(end.model_copy(update={"step_id": step_id}))
+            start.transitions.append(
+                start.transitions[0].model_copy(
+                    update={"condition": label, "to_step_id": step_id}
+                )
+            )
+        target = graph.required_views[0]
+        target.kind = "journey"
+        target.required_step_ids.append("STEP-003")
+        graph.required_views.append(
+            FlowViewTarget(
+                kind="operation",
+                label="Settings",
+                required_step_ids=["STEP-001", "STEP-004"],
+                required_branches=[dict(from_step_id="STEP-001", condition="Settings")],
+            )
+        )
+        result = await self.draft()
+        self.assertEqual(self.calls, {"FlowGraph": 1})
+        self.assertEqual(result.steps, graph.steps)
+        self.assertEqual(result.scenario_paths, graph.scenario_paths)
+        self.assertEqual(result.required_views[1], graph.required_views[1])
+        self.assertEqual(
+            [b.condition for b in result.required_views[0].required_branches],
+            ["View consent", "Edit consent"],
+        )
+        self.assertEqual(target.required_branches, [])
+
+    def test_missing_journey_branch_stays_unresolved_if_choice_is_ambiguous(self):
+        graph = self.graph
+        start, end = graph.steps
+        start.kind = "router"
+        target = graph.required_views[0]
+        target.kind = "journey"
+        second = start.transitions[0].model_copy(update={"condition": "Resume"})
+        start.transitions.append(second)
+        # Both choices reach the target. Neither is mandatory.
+        self.assertIs(complete_router_journey(graph), graph)
+        for invalid in [start.step_id, "STEP-999"]:
+            second.to_step_id = invalid
+            self.assertIs(complete_router_journey(graph), graph)
+        second.to_step_id = "STEP-003"
+        graph.steps.append(end.model_copy(update={"step_id": second.to_step_id}))
+        target.required_step_ids = [end.step_id]
+        self.assertIs(complete_router_journey(graph), graph)
+
     def test_router_projects_complete_disjoint_entries_without_a_selector(self):
         start, end = self.graph.steps
         start.kind = "router"
@@ -1590,6 +1650,44 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(WorkflowValidationError) as error:
             check_route_plan(self.graph, set(self.cases))
         self.assertIn("cannot reach", error.exception.detail)
+
+    def test_first_draft_packs_scenarios_while_review_keeps_original_text(self):
+        baseline, *approved = self.request.sources
+        text = "# Requirement Story Baseline\n## REQ-001 · Consent\n" + "".join(
+            f"### {case} · Positive · Consent\n\n"
+            "- **Coverage status:** covered\n"
+            "- **Coverage rationale:** Authorized contact\n"
+            "- **Given:** Signed in\n"
+            "- **When:** Confirming consent\n"
+            "- **Then:** Save approval\n\n"
+            for case in self.cases[:4]
+        )
+        baseline = replace(baseline, content=text)
+        request = replace(self.request, sources=(baseline, *approved))
+        inputs = _DesignInputs(
+            request, FLOW_SPEC, self.evidence, {"REQ-001"}, set(self.cases[:4])
+        )
+        compact = inputs.initial_request().sources[0].content
+        self.assertLess(len(compact), len(text))
+        self.assertEqual(
+            compact.count(
+                '["covered","Authorized contact","Signed in",'
+                '"Confirming consent","Save approval"]'
+            ),
+            4,
+        )
+        for case in self.cases[:4]:
+            self.assertIn(f"### {case} · Positive · Consent", compact)
+        self.assertEqual(inputs.review_request.sources[0], baseline)
+        self.assertEqual(inputs.evidence_sources[0], baseline)
+        recovered = _DesignInputs(
+            replace(request, recovery=True),
+            FLOW_SPEC,
+            self.evidence,
+            {"REQ-001"},
+            set(self.cases[:4]),
+        )
+        self.assertEqual(recovered.initial_request().sources[0], baseline)
 
     def test_graph_and_route_errors_keep_all_patch_ids_and_graph_evidence(self):
         inputs = _DesignInputs(
@@ -2399,6 +2497,20 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         await self.draft()
         self.assertEqual(self.calls["FlowGraph"], 2)
         self.assertEqual(self.calls[labels[0]], 2)
+
+    async def test_first_graph_checks_permissions_from_each_entry(self):
+        self.generate = AsyncMock(wraps=self.generate)
+        await draft_graph(self, self.request, self.storage, str(self.scope))
+
+        self.generate.assert_awaited_once()
+        request = self.generate.await_args.args[0]
+        instructions = " ".join(request.messages[-1].text.split())
+        self.assertIn("every protected read or write", instructions)
+        self.assertIn("trace each independent entry", instructions)
+        self.assertIn("route denial", instructions)
+        self.assertIn("direct edit must check the active session", instructions)
+        self.assertIn("Omit any extra overview", instructions)
+        self.assertIn("nonempty required_branches", instructions)
 
     async def test_truncation_changes_request_without_dropping_coverage(self):
         self.truncate = True
@@ -3673,6 +3785,71 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             _permission_sections((replace(source, content="No rows"),)), ()
         )
+
+    async def test_long_graph_with_few_cases_packs_each_review_without_extra_calls(
+        self,
+    ):
+        graph = self.graph
+        graph.scenario_paths = graph.scenario_paths[:12]
+        start, end = graph.steps
+        graph.steps = [
+            start,
+            *[
+                start.model_copy(deep=True, update={"step_id": f"STEP-{i:03}"})
+                for i in range(3, 18)
+            ],
+            end,
+        ]
+        for step, target in zip(graph.steps[:-1], graph.steps[1:], strict=True):
+            step.transitions[0].to_step_id = target.step_id
+        baseline, *others = self.request.sources
+        baseline = replace(
+            baseline, content=baseline.content.split("### " + self.cases[12])[0]
+        )
+        original = graph.model_dump_json()
+        calls = []
+
+        async def generate(req):
+            keys = json.loads(req.messages[-1].text.split("Required coverage IDs: ")[1])
+            calls.append(set(keys))
+            candidate = json.loads(req.sources[-1].content)["evidence"]
+            table = candidate["steps"]
+            steps = [
+                dict(zip(table["columns"], row, strict=True)) for row in table["rows"]
+            ]
+            self.assertEqual(
+                [s["step_id"] for s in steps], [s.step_id for s in graph.steps]
+            )
+            self.assertEqual(
+                [s["rules"] for s in steps], [s.rules for s in graph.steps]
+            )
+            coverage = [
+                dict(
+                    evidence=key,
+                    candidate_location="/steps/0/description",
+                    candidate_quote=start.description,
+                    status="covered",
+                    explanation="Checked",
+                )
+                for key in keys
+            ]
+            return _agent_result(
+                dict(coverage=coverage, findings=[], decision_checks=[]), "review"
+            )
+
+        result = await review_flow(
+            SimpleNamespace(generate=generate),
+            replace(self.request, sources=(baseline, *others)),
+            graph,
+            required_coverage_ids={"REQ-001", *self.cases[:12]},
+            focus="Check",
+            storage=None,
+            require_candidate_quotes=True,
+            enforce_source_inventory=False,
+        )
+        self.assertCountEqual(calls, [{"REQ-001"}, set(self.cases[:12])])
+        self.assertEqual(len(result.output.coverage), 13)
+        self.assertEqual(graph.model_dump_json(), original)
 
     async def test_split_reviews_pack_rows_without_changing_writes_or_citations(self):
         graph = self.graph

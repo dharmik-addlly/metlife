@@ -25,8 +25,10 @@ from core.v1.services.requirements.case_design import case_design_sources
 from core.v1.services.requirements.rendering import RequirementsRenderer
 from core.v1.services.requirements.story_generation import (
     _case_batches,
+    _case_sources,
     case_review_focus,
     case_review_scope,
+    case_review_sources,
     group_case_review,
     independent_case_owners,
     patch_review_level,
@@ -91,6 +93,33 @@ def sources(graph, mapping, model):
 
 
 class CaseScopeTests(unittest.TestCase):
+    def test_case_evidence_keeps_exact_scenario_fields_and_sensitive_controls(self):
+        fields = ("specified", "Check owner access", "User A", "Open a task", "Denied")
+        labels = ("Coverage status", "Coverage rationale", "Given", "When", "Then")
+        rows = "".join(
+            f"- **{key}:** {value}\n" for key, value in zip(labels, fields, strict=True)
+        )
+        text = "# Requirement Story Baseline\n" + "".join(
+            f"## REQ-{i:03} · Owner\n- **Type:** functional\n"
+            f"### Acceptance scenarios\n### REQ-{i:03}-SC-01 · Permission · Access\n\n"
+            + rows
+            for i in range(1, 4)
+        )
+        source = AISource(uuid4(), "BRD", "requirement_baseline", "text/markdown", text)
+        (packed,) = _case_sources((source,), {"REQ-001"})
+        self.assertLess(len(packed.content), len(text))
+        self.assertEqual(
+            [
+                json.loads(line)
+                for line in packed.content.splitlines()
+                if line.startswith("[")
+            ],
+            [list(fields)] * 3,
+        )
+        self.assertEqual(packed.content.count("· Permission · Access"), 3)
+        self.assertEqual(case_review_sources((source,), None, None), (packed,))
+        self.assertEqual(source.content, text)
+
     def test_pairing_small_stories_keeps_the_largest_draft_independent(self):
         scenarios = {
             f"REQ-{i:03}": set(map(str, range(count)))

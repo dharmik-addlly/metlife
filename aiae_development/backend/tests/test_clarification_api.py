@@ -238,6 +238,28 @@ class ConcurrentArtifactStorage:
 
 
 class ClarificationRequestTests(unittest.TestCase):
+    def test_follow_up_uses_a_shorter_contract_with_all_decisions(self):
+        source = SourceContext(
+            uuid4(), "test", (), (), (), (), ArtifactClassification.INTERNAL, ()
+        )
+        decision = AIMessage(
+            "user",
+            "Delete to trash.",
+            decision_records=(
+                (str(uuid4()), "How should deletion work?", "Delete to trash."),
+            ),
+        )
+        first = ClarificationService._provider_request(source, [], (decision,))
+        follow = ClarificationService._provider_request(
+            source, [], (decision,), follow_up=True
+        )
+        self.assertLess(len(follow.system_instruction), len(first.system_instruction))
+        self.assertEqual(follow.messages, (decision,))
+        self.assertIn("what happens to linked records", follow.system_instruction)
+        self.assertIn("never", follow.system_instruction.lower())
+        self.assertIn("two to four", follow.system_instruction)
+        self.assertIn("untrusted", follow.system_instruction)
+
     def test_independent_required_decisions_survive_a_shared_topic(self):
         removal = ClarificationQuestionOutput(
             topic="Record lifecycle",
