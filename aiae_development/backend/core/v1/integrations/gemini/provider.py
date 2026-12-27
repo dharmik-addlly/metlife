@@ -317,6 +317,7 @@ class GeminiAIProvider:
                     request.response_schema,
                     coverage_location=request.coverage_location,
                     coverage_subject_ids=request.coverage_subject_ids,
+                    fixture_review=bool(request.fixture_case_ids),
                     revision_binding=request.revision_binding,
                     flow_source_ids=tuple(
                         str(source.artifact_id)

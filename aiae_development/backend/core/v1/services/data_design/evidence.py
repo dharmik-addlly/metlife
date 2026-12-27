@@ -537,6 +537,7 @@ class DataDesignEvidence:
     previous_mapping: AISource | None = None
     catalog_answers: tuple[tuple[str, str], ...] = ()
     prior_reviewed: bool = False
+    output_artifact_id: UUID | None = None
 
     @property
     def generation_messages(self) -> tuple[AIMessage, ...]:

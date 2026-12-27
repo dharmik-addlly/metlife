@@ -313,13 +313,31 @@ time for its own branch, so simultaneous durations can overlap.
   recorded decisions and the original documents.
 - `prepare_planning_outcomes` extracts and reviews the observable outcomes
   supported by requirements, recorded decisions and original documents.
-  It runs when more than 32 cases are approved and there is another provider
-  slot. Smaller plans can depend on fixture checks to select the review budget.
-  Task creation, prerequisite analysis and final plan review still wait for
-  the approved prototype and dataset. Planning checks the quotes and review
-  identity before reusing cached outcomes.
+  With a spare provider slot, it can start early for more than 16 cases or
+  more than five requirements. It waits for fixture checks when they can
+  affect the review budget.
+  For eligible projects with fewer than 64 cases, a reviewed screen plan,
+  validated generated fixtures and reviewed outcomes allow task drafting and
+  prerequisite analysis during HTML generation. Planning checks the approved
+  inputs again, including the screen plan, fixture hash and decisions. It
+  validates placement and reviews the final plan against the approved evidence.
 
-Prototype completion or failure stops outstanding preparation. A later attempt
+For fresh flows with independent review groups and spare capacity, the worker
+can draft the ER model during flow review. The ER stage rechecks the exact
+approved inputs and runs its normal validation and review.
+
+For an installed, pinned build runtime, planning can prepare the shared
+acceptance contract. Build can resume an interrupted review or reuse a checked
+contract when the inputs match. Executable test batches require the approved
+plan. Set `AIAE_PREPARE_BUILD_CONTRACT=false` to disable this preparation.
+
+Set `AIAE_BUILD_PARALLEL_FEATURES=true` to try parallel React and FastAPI
+feature patches on a tested application with a frozen API contract. Each
+writer owns one directory. The worker checks the combined source and falls
+back to a single patch for incompatible edits. This option defaults to off
+because two prompts can increase token use.
+
+Prototype completion or failure stops outstanding prototype preparation. A later attempt
 can resume from a frozen catalog, completed case groups or a reviewed draft.
 Only prototype approval queues the actual synthetic data stage. That stage
 reloads all required approvals, checks the current generation inputs and review

@@ -194,6 +194,7 @@ class DataDesignPersistence:
                     created_by_id=principal.user_id,
                     kind=spec.kind,
                     filename=spec.filename,
+                    artifact_id=evidence.output_artifact_id,
                     classification=evidence.classification,
                     media_type="application/json",
                     file_extension=".json",

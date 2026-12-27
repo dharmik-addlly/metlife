@@ -483,6 +483,39 @@ class PrototypeBrowserAvailabilityTests(IsolatedAsyncioTestCase):
     "Set AIAE_RUN_CONTAINER_TESTS=1 to run offline Chromium.",
 )
 class PrototypeNavigationTests(IsolatedAsyncioTestCase):
+    async def test_dialog_cancel_then_confirm_in_sandbox(self):
+        from core.v1.services.prototype.controls import assemble_controls
+        from core.v1.services.prototype.schemas import PrototypeApplication
+
+        html = """<!doctype html><html><head><title>Tasks</title></head><body>
+        <section data-screen-id="SCR-001">
+          <h1>Tasks</h1><button id="remove">Remove task</button>
+          <dialog aria-label="Remove task"><form method="dialog">
+            <button id="cancel" value="cancel">Cancel</button>
+            <button id="accept" value="accept">Delete</button>
+          </form></dialog>
+        </section>
+        <!--aiae:decision-->
+        <script>
+        window.prototypePreview = {navigate() {}};
+        const remove = document.querySelector('#remove');
+        remove.onclick = async () => {
+          if (await previewDecision(document.querySelector('dialog'))) remove.remove();
+        };
+        </script></body></html>"""
+        app = assemble_controls(PrototypeApplication(html=html))
+        steps = [
+            {"action": "click", "selector": "#remove"},
+            {"action": "click", "selector": "#cancel"},
+            {"action": "visible", "selector": "#remove"},
+            {"action": "click", "selector": "#remove"},
+            {"action": "click", "selector": "#accept"},
+            {"action": "count", "selector": "#remove", "value": "0"},
+        ]
+        await verify_rendered_navigation(
+            app.html, [], checks=[{"title": "Cancel and confirm", "steps": steps}]
+        )
+
     async def test_created_record_fields_are_checked_on_the_submitted_row(self):
         html = """<!doctype html><html><head><title>Tasks</title></head><body>
         <section data-screen-id="SCR-001">

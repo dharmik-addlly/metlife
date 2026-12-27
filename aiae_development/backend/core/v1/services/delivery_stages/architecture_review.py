@@ -37,6 +37,7 @@ from core.v1.services.agents.runtime.quality_review import (
 from core.v1.services.data_design.complexity import simple_design
 from core.v1.services.data_design.evidence import (
     FLOW_SCENARIO_SECTIONS,
+    compact_review_mapping,
     design_prompt_sources,
     scope_flow_baseline,
 )
@@ -96,7 +97,7 @@ def architecture_sources_for_prompt(
 ) -> tuple[AISource, ...]:
     """Keep stable inputs first for prefix caching."""
     packed = (
-        compact_scenario_rows(s, keep_headings=True)
+        compact_scenario_rows(compact_review_mapping(s), keep_headings=True)
         for s in design_prompt_sources(sources, messages)
     )
     # The same prefix survives a change in the supplemental documents required

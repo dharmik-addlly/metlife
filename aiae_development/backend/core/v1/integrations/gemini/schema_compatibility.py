@@ -13,6 +13,7 @@ def compact_schema(
     *,
     coverage_location: str | None = None,
     coverage_subject_ids: tuple[str, ...] = (),
+    fixture_review: bool = False,
     revision_binding: tuple[str, str] | None = None,
     flow_source_ids: tuple[str, ...] = (),
 ) -> dict | None:
@@ -68,12 +69,18 @@ def compact_schema(
         if verdict is not None:
             verdict["properties"]["evidence"]["enum"] = list(coverage_subject_ids)
             changed = True
-    if coverage_location is not None and isinstance(result, dict):
+    if (coverage_location is not None or fixture_review) and isinstance(result, dict):
         # Constrain only coverage rows. Findings and decision checks still
         # need locations precise enough for the next edit.
         for name in ("CoverageCheck", "CoverageCorrection"):
             row = result.get("$defs", {}).get(name)
             if row is not None:
-                row["properties"]["candidate_location"]["enum"] = [coverage_location]
+                location = row["properties"]["candidate_location"]
+                if coverage_location is not None:
+                    location["enum"] = [coverage_location]
+                else:
+                    # Require a field key or pointer in the mandatory slot. The
+                    # host still verifies the draft, case ownership and quote.
+                    location["pattern"] = r"^(R[0-9a-f]{10}-[1-9][0-9]*|/.+)$"
                 changed = True
     return result if changed else None

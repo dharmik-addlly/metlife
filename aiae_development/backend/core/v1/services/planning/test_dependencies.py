@@ -45,6 +45,7 @@ from core.v1.services.requirements.case_baseline import case_requirement_links
 from core.v1.services.requirements.case_baseline import case_sections as case_sections
 from core.v1.storage.artifact_storage import ArtifactStorage
 
+AUDIT_BATCH_SIZE = 16
 TEST_PLACEMENT_FEEDBACK = (
     "Move each integration case to the task that completes its required capabilities "
     "or repair the dependency graph. Preserve its business assertions."
@@ -582,7 +583,7 @@ def _audit_batches(sections: dict[str, str], width: int) -> list[tuple[str, ...]
             links[key].add(other)
             links[other].add(key)
 
-    count = min(width, ceil(len(sections) / 16))
+    count = min(width, ceil(len(sections) / AUDIT_BATCH_SIZE))
     if not any(links.values()):
         return list(batched(sections, ceil(len(sections) / count), strict=False))
 
@@ -654,7 +655,7 @@ def _audit_parts(
         return parts
 
     parts = partition(width)
-    widest = min(slots, ceil(len(sections) / 16))
+    widest = min(slots, ceil(len(sections) / AUDIT_BATCH_SIZE))
     if (
         review_with_plan
         and len(sections) >= 64
@@ -821,7 +822,7 @@ async def audit_test_dependencies(
             refresh_feedback=refresh_feedback,
         )
 
-    if case_ids is not None or refresh_feedback or len(sections) <= 16:
+    if case_ids is not None or refresh_feedback or len(sections) <= AUDIT_BATCH_SIZE:
         return await audit(audit_request, text, usage)
     # Size batches from the actual executable text, excluding the duplicate UAT copy.
     body = str(executable_cases(baseline).content)

@@ -827,6 +827,7 @@ class ClarificationService:
         instructions = load_agent_prompt(AgentPromptName.CLARIFICATION)
         level = gemini_config.GEMINI_THINKING_LEVEL
         if follow_up:
+            instructions = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
             instructions += "\n\n" + render_prompt(
                 "context/clarification_service_messages", "check_submitted_answers"
             )

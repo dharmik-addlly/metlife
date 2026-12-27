@@ -29,6 +29,7 @@ class AgentRunConfig(BaseSettingsWrapper):
     AIAE_AGENT_WORKFLOW_LANES: int = Field(default=2, ge=1, le=4)
     AIAE_PREPARE_SYNTHETIC_DATA: bool = True
     AIAE_PREPARE_PLANNING_OUTCOMES: bool = True
+    AIAE_PREPARE_BUILD_CONTRACT: bool = True
     AIAE_AGENT_RUN_POLL_SECONDS: float = Field(default=1.0, gt=0)
     AIAE_AGENT_RUN_LEASE_SECONDS: int = Field(default=120, ge=30)
 

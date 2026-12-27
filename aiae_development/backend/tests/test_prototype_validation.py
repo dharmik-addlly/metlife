@@ -15,6 +15,8 @@ from core.v1.services.prototype.schemas import (
     PrototypePlan,
 )
 from core.v1.services.prototype.validation import (
+    bind_shared_navigation,
+    complete_scoped_actions,
     validate_navigation,
     validate_plan,
 )
@@ -23,6 +25,51 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeValidationTests(unittest.TestCase):
+    def test_screen_scoped_action_is_reused_without_changing_the_browser_check(self):
+        plan = prototype_plan()
+        action = plan.screens[0].interactions[0]
+        action.shared_navigation = True
+        peer = plan.screens[0].model_copy(deep=True, update={"screen_id": "SCR-003"})
+        plan.screens.append(peer)
+        selector = '[data-screen-id="SCR-001"] [data-action="review"]'
+        plan.browser_checks = [
+            PrototypeBrowserCheck(
+                title="Review",
+                steps=[
+                    PrototypeBrowserStep(action="click", selector=selector),
+                    PrototypeBrowserStep(action="visible", selector="#result"),
+                ],
+            )
+        ]
+        bind_shared_navigation(plan)
+        self.assertFalse(action.shared_navigation)
+        self.assertFalse(peer.interactions[0].shared_navigation)
+        self.assertEqual(plan.browser_checks[0].steps[0].selector, selector)
+        app = application_output()
+        button = (
+            '<button type="button" data-action="review" '
+            'data-screen-target="SCR-002">Review</button>'
+        )
+        app.html = app.html.replace(
+            '<button data-screen-target="SCR-002">Review</button>', button
+        ).replace(
+            "</body>",
+            '<section data-screen-id="SCR-003" hidden>'
+            "<h1>Details</h1></section></body>",
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            validate_navigation(app, plan, defer_rendered_navigation=True)
+        patched = complete_scoped_actions(plan, app.html)
+        self.assertIn("<h1>Details</h1>" + button, patched)
+        self.assertEqual(complete_scoped_actions(plan, patched), patched)
+        app.html = patched
+        validate_navigation(app, plan, defer_rendered_navigation=True)
+        ambiguous = app.html.replace(
+            button, button.replace("type=", 'id="fixed" type='), 1
+        )
+        ambiguous = ambiguous.replace("<h1>Details</h1>" + button, "<h1>Details</h1>")
+        self.assertEqual(complete_scoped_actions(plan, ambiguous), ambiguous)
+
     def test_missing_assignment_hint_needs_an_explicit_plan_requirement(self):
         plan = prototype_plan()
         action = plan.screens[0].interactions[0]

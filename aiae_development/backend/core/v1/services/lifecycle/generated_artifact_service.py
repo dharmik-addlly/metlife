@@ -49,6 +49,7 @@ class GeneratedArtifactMetadata:
     classification: ArtifactClassification
     media_type: str = "text/markdown"
     file_extension: str = ".md"
+    artifact_id: UUID | None = None
 
 
 class GeneratedArtifactService:
@@ -171,7 +172,7 @@ class GeneratedArtifactService:
             + 1
         )
         artifact = Artifact(
-            id=uuid4(),
+            id=metadata.artifact_id or uuid4(),
             system_id=metadata.system_id,
             introduced_in_version_id=metadata.system_version_id,
             origin_message_id=None,
