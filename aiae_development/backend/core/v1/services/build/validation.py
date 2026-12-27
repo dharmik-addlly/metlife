@@ -56,6 +56,8 @@ def _generation_policy(before_correction_review: bool) -> str:
         "coding_tools.py",
         "diagnosis.py",
         "source_evidence.py",
+        "runtime_seeds.py",
+        "client_preflight.py",
         "drafting.py",
         "editing.py",
         "model_generation.py",

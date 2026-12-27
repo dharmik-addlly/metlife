@@ -50,7 +50,12 @@ from core.v1.services.build.task_revision import (
     revision_draft_seed,
     revision_selection,
 )
-from core.v1.services.build.task_scope import RequestedSourceChange, TaskBuildScope
+from core.v1.services.build.task_scope import (
+    PreparedCodingContract,
+    RequestedSourceChange,
+    TaskBuildScope,
+    coding_contract,
+)
 from core.v1.services.build.validation import (
     files_hash,
     input_manifest,
@@ -608,6 +613,28 @@ def _approved_task_plan(evidence: ApprovedEvidence) -> PlanningBundle:
     return plan
 
 
+def _prepare_next_contract(
+    bundle: BuildBundle, successor: ImplementationTask
+) -> PreparedCodingContract | None:
+    """Precompute only the approved case context, without touching Git or the DB."""
+    execution = bundle.task_execution
+    if not execution:
+        return None
+    suite = bundle.verification
+    active = (set(execution.active_test_ids) | set(successor.test_ids)) & {
+        case.test_id for case in suite.cases
+    }
+    try:
+        return PreparedCodingContract(
+            PreparedCodingContract.digest(suite),
+            frozenset(active),
+            coding_contract(suite, active),
+        )
+    except ValueError, SyntaxError, RecursionError, KeyError:
+        # The normal generation path will validate the actual merged inputs.
+        return None
+
+
 async def draft_task_series(
     session: AsyncSession,
     principal: CurrentPrincipal,
@@ -780,6 +807,7 @@ async def draft_task_series(
             )
 
     bundles, delivered = [], []
+    prepared_contract = None
     retried: set[str] = set()
     failed_artifacts: set[str] = set()
     deferred: dict[str, tuple[int, DomainError]] = {}
@@ -1044,6 +1072,7 @@ async def draft_task_series(
                     qa_seed = head_qa
                 scope = TaskBuildScope(
                     task=ready,
+                    prepared_contract=prepared_contract,
                     completed_task_ids=tuple(completed),
                     previous=previous,
                     previous_artifact_id=str(prior.artifact_id)
@@ -1238,6 +1267,7 @@ async def draft_task_series(
             receipt = {"status": "not_requested"}
             delivery: Literal["merged", "not_requested"] = "not_requested"
             already_delivered = False
+            prepared_contract = None
             if use_git:
                 receipt = await delivery_status(
                     session, principal, system_id, artifact_id
@@ -1251,7 +1281,7 @@ async def draft_task_series(
                         message="Delivering checked source to development",
                         task_id=ready.task_id,
                     )
-                    receipt = await deliver_build(
+                    delivery_job = deliver_build(
                         session,
                         principal,
                         system_id,
@@ -1262,6 +1292,30 @@ async def draft_task_series(
                         task=True,
                         automated_delivery=after_plan_approval,
                     )
+                    successor = (
+                        next(
+                            (
+                                t
+                                for t in scheduled
+                                if ready.task_id in t.depends_on
+                                and set(t.depends_on) <= {*completed, ready.task_id}
+                                and t.task_id not in records
+                                and task_is_runnable(t)
+                            ),
+                            None,
+                        )
+                        if not revision
+                        else None
+                    )
+                    if successor is None:
+                        receipt = await delivery_job
+                    else:
+                        receipt, prepared_contract = await asyncio.gather(
+                            delivery_job,
+                            asyncio.to_thread(
+                                _prepare_next_contract, bundle, successor
+                            ),
+                        )
                 if receipt.get("status") != "merged":
                     raise ConflictError(
                         ready.task_id + " passed checks but its PR did not merge; "

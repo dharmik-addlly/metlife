@@ -21,6 +21,43 @@ preparation_scope: ContextVar[str | None] = ContextVar(
 )
 
 
+class PendingPreparations:
+    """Keep admitted work inside the owning worker's provider and journal lifetime."""
+
+    def __init__(self) -> None:
+        self.tasks: dict[str, asyncio.Task] = {}
+        self.events: list[dict] = []
+
+    async def drain(self, *, completed: bool) -> None:
+        if not self.tasks:
+            return
+        tasks = list(self.tasks.values())
+        try:
+            if completed:
+                await asyncio.wait(tasks, timeout=45)
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+
+pending_preparations: ContextVar[PendingPreparations | None] = ContextVar(
+    "pending_preparations", default=None
+)
+
+
+def defer_preparation(task: asyncio.Task) -> bool:
+    """Transfer an unfinished preparation to the worker, if it owns the stream."""
+    pending = pending_preparations.get()
+    if pending is None or task.done() or not task.get_name().startswith("prepare_"):
+        return False
+    if task.get_name() in pending.tasks:
+        return False
+    pending.tasks[task.get_name()] = task
+    return True
+
+
 @dataclass
 class _PendingCall:
     """A running request and the metadata needed to record its usage."""

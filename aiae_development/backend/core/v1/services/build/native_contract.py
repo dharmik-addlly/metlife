@@ -14,6 +14,7 @@ from xml.etree.ElementTree import ParseError
 from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import fromstring
 
+from core.v1.services.build.client_preflight import client_issues
 from core.v1.services.build.schemas import BuildProject, ProjectFile, VerificationSuite
 from core.v1.services.build.verification_integrity import reject_placeholder_assertions
 from model.api.v1.build_runtime import BuildRuntimeProfile
@@ -63,9 +64,16 @@ def validate_native_project(
             + str(profile.developer_test_globs)
         )
     if profile.id == "react-fastapi":
+        lifespan = any(
+            file.path == "backend/fastapi_application.py"
+            and "lifespan=" in file.content
+            for file in project.files
+        )
         for file in project.files:
             if file.path.startswith("backend/") and file.path.endswith(".py"):
                 issues.extend(_fastapi_response_unions(file.path, file.content))
+                if file.path.startswith("backend/tests/"):
+                    issues.extend(client_issues(file, lifespan=lifespan))
     delegated_tests = [
         file
         for file in project.files

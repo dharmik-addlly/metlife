@@ -27,6 +27,10 @@ def __getattr__(name: str) -> object:
     """Load orchestration only when requested, keeping readers independent of
     GitHub.
     """
+    if name == "prepare_build_contract":
+        from core.v1.services.build.contract_preparation import prepare_build_contract
+
+        return prepare_build_contract
     if name == "BuildGenerationService":
         from core.v1.services.build.generation import BuildGenerationService
 
@@ -78,6 +82,7 @@ __all__ = [
     "handover_package",
     "handover_zip",
     "prepare_handover_uat",
+    "prepare_build_contract",
     "project_build_decisions",
     "read_build_task_activity",
     "spreadsheet_preview",

@@ -21,12 +21,21 @@ from time import perf_counter, time_ns
 from typing import BinaryIO
 
 if __package__:
-    from .profile_harness import _check_groups, _run_group
+    from .profile_harness import (
+        _check_groups,
+        _frontend_install,
+        _parallel_developer_tests,
+        _run_group,
+        _venv_setup,
+    )
 else:
     # The isolated interpreter mounts the trusted controller outside the project.
     controller = runpy.run_path("/profile_harness.py")
     _check_groups = controller["_check_groups"]
     _run_group = controller["_run_group"]
+    _venv_setup = controller["_venv_setup"]
+    _frontend_install = controller["_frontend_install"]
+    _parallel_developer_tests = controller["_parallel_developer_tests"]
 
 
 def test_failure_diagnostics(
@@ -145,15 +154,21 @@ def run_batch(resources: ExitStack) -> None:
                 "Diagnostic command is outside the provisioned tool policy"
             )
         actions.append({**command, "offset": offset})
+    parallel = not payload.get("diagnostics")
+    parallel_tests = parallel and _parallel_developer_tests(profile)
+    test_data = {}
     if any(command["stage"] == "test" for command in actions):
         # Setup may seed the application. Preserve those records across retries
         # while discarding test writes, including writes from a failed suite.
         seed_data = work / "data"
         if seed_data.is_symlink():
             raise RuntimeError("Developer data directory cannot be a symlink")
-        test_data = resources.enter_context(TemporaryDirectory(dir=work))
-        shutil.copytree(seed_data, test_data, dirs_exist_ok=True, symlinks=True)
-        environment["AIAE_DATA_DIR"] = test_data
+        # Each concurrent suite gets its own copy of the setup data.
+        lanes = {command["cwd"] for command in actions if command["stage"] == "test"}
+        for lane in lanes if parallel_tests else {"."}:
+            directory = resources.enter_context(TemporaryDirectory(dir=work))
+            shutil.copytree(seed_data, directory, dirs_exist_ok=True, symlinks=True)
+            test_data[lane] = directory
 
     def execute(command: dict, output: BinaryIO | None = None) -> int:
         """Keep each command's diagnostic text with its own receipt."""
@@ -165,6 +180,17 @@ def run_batch(resources: ExitStack) -> None:
         cwd = (project / command["cwd"]).resolve()
         if not cwd.is_relative_to(project.resolve()):
             raise RuntimeError("Command cwd escaped the candidate")
+        # Only the initial provisioning batch can copy the image's pinned
+        # dependencies. A later explicit setup must preserve the warm venv.
+        if profile["id"] == "react-fastapi" and not old:
+            if command["stage"] == "setup":
+                argv = _venv_setup(argv, project)
+            elif command["stage"] == "install" and command["cwd"] == "frontend":
+                argv = _frontend_install(argv, cwd)
+        command_env = environment
+        if command["stage"] == "test":
+            lane = command["cwd"] if parallel_tests else "."
+            command_env = environment | {"AIAE_DATA_DIR": test_data[lane]}
         start = perf_counter()
         command_started_ns = time_ns()
         # New commands have their own process group. The host removes the whole
@@ -172,7 +198,7 @@ def run_batch(resources: ExitStack) -> None:
         with subprocess.Popen(
             argv,
             cwd=cwd,
-            env=environment,
+            env=command_env,
             start_new_session=True,
             stdout=output,
             stderr=subprocess.STDOUT if output else None,
@@ -201,20 +227,21 @@ def run_batch(resources: ExitStack) -> None:
             print(receipt, flush=True)
         else:
             output.write(("\n" + receipt + "\n").encode())
-        if code and command["stage"] == "test":
+        if code and command["stage"] == "test" and not parallel_tests:
             for diagnostic in test_failure_diagnostics(profile, command_started_ns):
                 print("AIAE_CODING_TEST_FAILURE=" + json.dumps(diagnostic), flush=True)
         return code
 
     # Only provisioned commands may overlap. Ad hoc diagnostics retain their
     # requested order, even when they are labelled as static checks.
-    parallel = not payload.get("diagnostics")
     for group in _check_groups(
         actions,
         parallel and profile.get("parallel_static_checks", False),
         parallel_installs=parallel and profile.get("parallel_installs", False),
+        parallel_tests=parallel_tests,
     ):
         stage = group[0]["stage"]
+        batch_start_ns = time_ns()
         if quality_failure and stage not in {"lint", "typecheck"}:
             break
         if len(group) == 1:
@@ -234,6 +261,9 @@ def run_batch(resources: ExitStack) -> None:
                     shutil.copyfileobj(output, sys.stdout.buffer)
                 sys.stdout.buffer.flush()
         code = next((result for result in results if result), 0)
+        if code and stage == "test" and parallel_tests:
+            for diagnostic in test_failure_diagnostics(profile, batch_start_ns):
+                print("AIAE_CODING_TEST_FAILURE=" + json.dumps(diagnostic), flush=True)
         if code and stage in {"lint", "typecheck"}:
             quality_failure = quality_failure or code
         elif code:

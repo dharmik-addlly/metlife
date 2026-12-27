@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable, Collection, Iterable
 from contextlib import suppress
 from dataclasses import replace
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from pydantic import BaseModel, Field, ValidationError, create_model
 
@@ -31,14 +31,20 @@ from core.v1.services.build.coding_tools import (
     search_source,
 )
 from core.v1.services.build.prompt_context import stable_build_prefix
-from core.v1.services.build.runtime_seeds import host_preserved_file, prompt_project
+from core.v1.services.build.runtime_seeds import (
+    host_preserved_file,
+    numbered_files,
+    prompt_project,
+)
 from core.v1.services.build.schemas import (
+    BuildBundle,
     BuildDiagnosis,
     BuildModel,
     BuildProject,
     ProjectFile,
 )
 from core.v1.services.build.structured_generation import generate_checked
+from core.v1.services.build.validation import files_hash
 
 # Bound the entire numbered snapshot, including paths and task metadata.
 INLINE_SOURCE_BUDGET = 96_000
@@ -424,6 +430,7 @@ class SourceEvidence:
         }
 
         self.inline_source = ""
+        self.selective_review = False
         if (
             inline_budget
             and sum(
@@ -436,6 +443,95 @@ class SourceEvidence:
             numbered = prompt_project(self.snapshot, number_lines=True)
             if len(numbered) <= inline_budget:
                 self.inline_source = numbered
+
+    def review_context(
+        self, previous: BuildBundle, changed: set[str], owned: set[str]
+    ) -> str | None:
+        """Seed later reviews with current code and exact earlier citation sites.
+
+        The complete source remains available to reads and searches. Previous
+        locations are hints only. Every active outcome needs a new assessment.
+        """
+        if not self.inline_source or not previous.reviews or not previous.checks:
+            return None
+        check, review = previous.checks[-1], previous.reviews[-1]
+        if (
+            previous.status != "checks_passed"
+            or not check.passed
+            or review.assessment.verdict != "ready"
+            or check.attempt != review.attempt
+            or check.project_sha256 != review.project_sha256
+            or check.project_sha256 != files_hash(previous.project.files)
+            or not review.assessment.outcome_checks
+        ):
+            return None
+        old = {f.path: f for f in previous.project.files}
+        current = {f.path: f for f in self.project.files}
+        included = ((changed | owned) & current.keys()) - self.preserved
+        if not included:
+            return None
+        # Keep direct imports and callers as well as the changed code. This
+        # conservative match also catches relative imports and re-exports.
+        modules = {
+            path: PurePosixPath(path).stem
+            for path in current
+            if path.endswith((".py", ".ts", ".tsx", ".js", ".jsx"))
+            and PurePosixPath(path).stem != "__init__"
+        }
+        touched = {modules[path] for path in included if path in modules}
+        dependencies = set()
+        for path in modules:
+            imports = re.findall(
+                r"(?m)^[ \t]*(?:from|import|export)\b[^\n]+",
+                current[path].content,
+            )
+            names = set(re.findall(r"[\w-]+", "\n".join(imports)))
+            if path in included:
+                dependencies.update(names)
+            elif names & touched:
+                included.add(path)
+        included.update(path for path, name in modules.items() if name in dependencies)
+        lines: dict[str, set[int]] = {}
+        for row in review.assessment.outcome_checks:
+            path = row.path
+            if (
+                path in included
+                or path in self.preserved
+                or path not in current
+                or old.get(path) != current[path]
+                or row.status != "supported"
+                or not row.line_start
+            ):
+                continue
+            end = row.line_end or row.line_start
+            if (
+                row.line_start <= end <= self.line_counts[path]
+                and end - row.line_start < 12
+            ):
+                lines.setdefault(path, set()).update(range(row.line_start, end + 1))
+        files = [file for file in self.project.files if file.path in included]
+        snapshot = self.project.model_copy(update={"files": numbered_files(files)})
+        sites = {}
+        for path, numbers in lines.items():
+            source = current[path].content.splitlines()
+            sites[path] = [f"{n}: {source[n - 1]}" for n in sorted(numbers)]
+        context = json.dumps(
+            {
+                "file_lines": self.line_counts,
+                "current_files": snapshot.model_dump(),
+                "previous_citation_lines": sites,
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        if len(context.encode()) >= len(self.inline_source.encode()):
+            return None
+        self.selective_review = True
+        return (
+            "Review all outcomes. The selected files include changed code and "
+            "related callers. Prior citation locations are hints only. "
+            "Use source_requests for omitted code needed to trace behavior.\n" + context
+        )
 
     def initial_context(
         self,
@@ -570,6 +666,7 @@ class SourceEvidence:
         lookup_cache: Path | None = None,
     ) -> BaseModel:
         """Resolve source requests before running the existing decision validators."""
+        prefer_targeted_read = prefer_targeted_read or self.selective_review
         schema = _evidence_schema(request.response_schema)
         seen: set[str] = set()
         searchable = self.snapshot.model_copy(

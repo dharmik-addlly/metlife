@@ -120,6 +120,18 @@ class SubjectReview(StructuredOutput):
         )
 
 
+class ArchitectureSubjectReview(SubjectReview):
+    """Keep requirement quotations separate from host-bound component verdicts."""
+
+    requirements: list[CoverageCheck] = Field(min_length=1)
+
+    def expand(self) -> ArtifactQualityReview:
+        """Restore the complete coverage ledger before binding or validation."""
+        review = super().expand()
+        review.coverage.extend(self.requirements)
+        return review
+
+
 class CoverageCorrection(CoverageCheck):
     """Replace one coverage row while retaining its source evidence."""
 

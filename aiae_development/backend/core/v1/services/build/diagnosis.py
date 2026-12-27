@@ -41,6 +41,7 @@ from core.v1.services.build.schemas import (
 from core.v1.services.build.source_evidence import (
     INLINE_SOURCE_BUDGET,
     SourceEvidence,
+    _compiler_locations,
     page_design_sources,
 )
 from core.v1.services.build.structured_generation import (
@@ -897,21 +898,34 @@ async def diagnose_failure(
         # Keep every active test available when the failure is ambiguous, but
         # page supplementary designs instead of resending them on every read.
         context, artifacts = page_design_sources(context, include_prototype=True)
-    evidence = SourceEvidence(
-        project,
-        verification=() if combined else verification.files,
-        inline_budget=INLINE_SOURCE_BUDGET if static_failure and combined else 0,
-        artifacts=artifacts,
-        relevant_files=relevant_files,
-    )
+    # A verified static failure with exact compiler sites can start with the
+    # numbered excerpts. The same source tools still expose the full project.
     diagnostics = "\n".join(
         [
             check_data["log"],
             *(item["failure"] or item["message"] or "" for item in failures),
         ]
     )
+    sites = []
+    if (
+        static_failure
+        and combined
+        and result.project_sha256 == files_hash(project.files)
+    ):
+        sites = _compiler_locations(project.files, diagnostics)
+    evidence = SourceEvidence(
+        project,
+        verification=() if combined else verification.files,
+        inline_budget=INLINE_SOURCE_BUDGET
+        if static_failure and combined and not sites
+        else 0,
+        artifacts=artifacts,
+        relevant_files=relevant_files,
+    )
     source_context = evidence.initial_context(
-        (), diagnostics=diagnostics, failing_tests=sorted(reported)
+        (path for path, _ in sites),
+        diagnostics=diagnostics,
+        failing_tests=sorted(reported),
     )
     diagnosis_request = replace(
         context,

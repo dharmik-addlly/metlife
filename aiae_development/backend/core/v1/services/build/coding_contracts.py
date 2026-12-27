@@ -6,7 +6,7 @@ prescribing a language, application structure or business implementation.
 
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from core.v1.services.build.editing import ProjectRepair
 from core.v1.services.build.schemas import BuildModel, BuildProject
@@ -73,6 +73,26 @@ class CodingTurn(BuildModel):
     line_edits: list[SourceLineEdit] = Field(default_factory=list, max_length=80)
     commands: list[int] = Field(default_factory=list, max_length=20)
     diagnostics: list[RuntimeCommand] = Field(default_factory=list, max_length=4)
+
+    @field_validator("plan", mode="before")
+    @classmethod
+    def split_long_steps(cls, plan: object) -> object:
+        """Preserve every planned path and validate the resulting steps normally."""
+        if not isinstance(plan, list) or len(plan) > 8:
+            return plan
+        steps = []
+        for step in plan:
+            paths = step.get("paths") if isinstance(step, dict) else None
+            if not isinstance(paths, list) or len(paths) <= 8:
+                steps.append(step)
+                continue
+            if len(paths) > 64:
+                return plan
+            steps.extend(
+                {**step, "paths": paths[start : start + 8]}
+                for start in range(0, len(paths), 8)
+            )
+        return steps
 
     @model_validator(mode="after")
     def unambiguous_action(self) -> CodingTurn:

@@ -14,12 +14,14 @@ from config.v1.agent_run_config import agent_run_config
 from core.v1.services.agents.graph import AgentGraphManager
 from core.v1.services.agents.runtime.budget import ProjectBudget
 from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.runtime.model_work import pending_preparations
 from core.v1.services.agents.runtime.state import BuildRetryOrigin
 from core.v1.services.agents.workflow.code_commands import CodeCommandPreparer
 from core.v1.services.agents.workflow.code_stream import CodeStreamPreparer
 from core.v1.services.agents.workflow.context import ContextInvocation
 from core.v1.services.agents.workflow.conversation_lock import ConversationExecutionLock
 from core.v1.services.agents.workflow.events import AgentEventFormatter
+from core.v1.services.agents.workflow.progress_events import progress_event
 from core.v1.services.agents.workflow.types import AgentStreamEvent as AgentStreamEvent
 from core.v1.services.agents.workflow.types import PreparedAgentStream
 from core.v1.services.context.refresh import prepare_refresh
@@ -369,6 +371,7 @@ class AgentWorkflowService(
             """Persist request observations even when generation raises or is
             cancelled.
             """
+            pending = pending_preparations.get() if agent_run_id is not None else None
             try:
                 async with AsyncExitStack() as cleanup:
                     close_updates = getattr(updates, "aclose", None)
@@ -388,7 +391,16 @@ class AgentWorkflowService(
                         if event.name in {"workflow_progress", "workflow_observation"}:
                             observations.progress(event.data)
                         yield event
+                if pending:
+                    await pending.drain(completed=True)
+                    for data in pending.events:
+                        if late := progress_event(
+                            {"__progress__": data}, system_id, conversation_id
+                        ):
+                            yield late
             except BaseException:
+                if pending:
+                    await pending.drain(completed=False)
                 # The graph can still be running a node when an event is yielded.
                 # Close it before touching the transaction it shares with this stream.
                 await session.rollback()

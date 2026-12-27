@@ -32,6 +32,10 @@ by an assigned action, obtain two IDs from separate successful creations and
 compare them. Prove this once in the creating story, never in every consumer.
 For a reversible status, exercise both directions on a saved record. Where
 supported, extend an existing journey through creation, update and deletion.
+For an ownership restriction, compare the allowed operations with the denial
+case. Attempt each protected operation separately as an otherwise authorized
+peer, including status changes when supported. Check each denial and read the
+same record as its owner to confirm the original values and existence.
 Reuse its record identity. Avoid repeating setup or actions across checks.
 Before returning each case, compare its executable steps with its business steps
 and expected results. If any require a browser refresh, explicitly reload the
@@ -152,6 +156,10 @@ Check both directions of supported status changes, approved value limits,
 and the precise inactivity boundary when specified. Check denial with otherwise
 valid inputs and the intended rejection reason. For server-side sign-out require
 proof of invalidation in addition to the visible navigation outcome.
+For ownership restrictions, compare peer denial steps with every protected
+operation in the approved rule. A denied title edit or deletion does not prove
+that a peer cannot change status. Require a separate attempt, the rejection
+reason and owner readback of the original status wherever that rule applies.
 Independently compare the candidate to the original material where supplied. Check
 that an evidenced end-to-end journey proves ordered prerequisites, routing, creation
 of reviewer work and the final outcome using the same record. A single node call

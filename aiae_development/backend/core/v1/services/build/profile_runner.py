@@ -5,6 +5,7 @@ that network; the same isolated project environment retains its installed packag
 """
 
 import asyncio
+import base64
 import hashlib
 import json
 from collections.abc import Callable
@@ -60,6 +61,18 @@ def _acceptance_lanes(
     return lanes
 
 
+def parallel_acceptance(names: list[str], durations: dict[str, float]) -> bool:
+    """Use measured cases when representative, otherwise retain the size cutoff."""
+    known = {name: durations[name] for name in names if name in durations}
+    if len(known) < 2 or len(known) * 2 < len(names):
+        return len(names) >= 12
+    default = median(known.values())
+    lanes = _acceptance_lanes(names, (), known)
+    # The shorter lane is the time we can hide. Leave room for extra
+    # container setup, server startup and contention on a two-core host.
+    return min(sum(known.get(name, default) for name in lane) for lane in lanes) >= 5
+
+
 class ProfileBuildRunner:
     """Run trusted profile commands without prescribing the application language."""
 
@@ -87,6 +100,7 @@ class ProfileBuildRunner:
         priority_cases: tuple[str, ...] = (),
         case_durations: dict[str, float] | None = None,
         on_verification: Callable[[], None] | None = None,
+        developer_receipt: BuildCheck | None = None,
     ) -> BuildCheck:
         """Collect actual setup, build, native test and cleanup evidence."""
         selected = verification.model_copy(
@@ -111,6 +125,11 @@ class ProfileBuildRunner:
         base = workspace / f"attempt-{attempt}"
         isolated = bool(self.profile.acceptance_server)
         developer_reports = base / "developer-reports"
+        names = [case.test_name for case in selected.cases]
+        if case_durations:
+            case_durations = {
+                name: case_durations[name] for name in names if name in case_durations
+            }
         # Each verifier needs its own server, database, clock and reset controls.
         # Small runs and fault probes are cheaper in one container.
         split = (
@@ -121,7 +140,7 @@ class ProfileBuildRunner:
             and self.profile.acceptance_filter_args == ["-k", "${TEST_NAMES}"]
             and self.profile.acceptance_filter_joiner == " or "
             and not negative_control
-            and len(selected.cases) >= 12
+            and parallel_acceptance(names, case_durations or {})
         )
 
         def stage() -> None:
@@ -164,6 +183,14 @@ class ProfileBuildRunner:
         name = "aiae-build-" + uuid4().hex
         verification_sha = files_hash(verification.files)
         executor_sha = executor_identity()
+        reused = ""
+        if isolated and not negative_control and developer_receipt:
+            reused = self._developer_evidence(
+                developer_receipt,
+                files_hash(project.files),
+                verification_sha,
+                executor_sha,
+            )
         started = perf_counter()
         phase_timings = {}
         log, exit_code, timed_out = "", 1, False
@@ -187,17 +214,19 @@ class ProfileBuildRunner:
         setup_commands = list(commands)
         commands.append(
             (
-                "checks",
+                "acceptance build" if reused else "checks",
                 [
                     *controller,
-                    "probe"
+                    "acceptance_build"
+                    if reused
+                    else "probe"
                     if negative_control
                     else "task"
                     if case_ids is not None
                     else "checks",
                     *(
                         [case.test_name for case in selected.cases]
-                        if negative_control or case_ids is not None
+                        if not reused and (negative_control or case_ids is not None)
                         else []
                     ),
                 ],
@@ -214,7 +243,6 @@ class ProfileBuildRunner:
             and self.profile.dependency_network == "none"
             else "checks"
         )
-        names = [case.test_name for case in selected.cases]
         split_reports: list[str] = []
         preflight_name = name + "-imports"
         import_key = hashlib.sha256(
@@ -293,6 +321,17 @@ class ProfileBuildRunner:
                     if exit_code or timed_out:
                         log += "\n" + output
                         break
+                    # Both developer checks and secondary provisioning passed.
+                    # With no separate priority group, overlap the primary
+                    # server launch too. Later failures still invalidate review.
+                    if (
+                        phase == "start candidate HTTP server"
+                        and on_verification is not None
+                        and len(set(priority_cases).intersection(names))
+                        in (0, len(names))
+                    ):
+                        on_verification()
+                        on_verification = None
                 if verifying and secondary is None and on_verification is not None:
                     on_verification()
                 if split and phase == secondary_start:
@@ -349,6 +388,14 @@ class ProfileBuildRunner:
                 log += f"\nPhase: {phase}\n" + output
                 if timed_out or exit_code:
                     break
+                if reused and phase == "acceptance build":
+                    assert developer_receipt is not None
+                    log += "\nReused developer reports from attempt "
+                    log += f"{developer_receipt.attempt}\n"
+                    log += reused
+                    _write_developer_results(
+                        developer_reports, reused, self.profile.developer_reports
+                    )
                 if isolated and phase == "checks":
                     _write_developer_results(
                         developer_reports, output, self.profile.developer_reports
@@ -498,6 +545,60 @@ class ProfileBuildRunner:
             phase_timings_ms=phase_timings,
             **summary,
         )
+
+    def _developer_evidence(
+        self, prior: BuildCheck, source: str, verification: str, executor: str
+    ) -> str:
+        """Reuse passing developer JUnit only after a verification-only repair."""
+        if (
+            self.profile.id != "react-fastapi"
+            or self.profile.dependency_network != "none"
+            or prior.purpose != "baseline"
+            or prior.acceptance_boundary != "isolated_http"
+            or prior.runtime_id != self.profile.id
+            or prior.runtime_sha256 != profile_hash(self.profile)
+            or prior.image_id != self.image_id
+            or prior.executor_sha256 != executor
+            or prior.project_sha256 != source
+            or prior.verification_sha256 == verification
+            or prior.timed_out
+            or prior.errors
+            or prior.skipped
+            or not prior.failed_test_names
+            or prior.failures != len(prior.failed_test_names)
+            or "checks" not in prior.phase_timings_ms
+            or "independent acceptance" not in prior.phase_timings_ms
+        ):
+            return ""
+        records = []
+        try:
+            for path in self.profile.developer_reports:
+                raw = prior.test_reports[f"developer/{path}"].encode()
+                if len(raw) > 120_000:
+                    return ""
+                tree = fromstring(raw)
+                if tree.tag not in {"testsuite", "testsuites"} or not list(
+                    tree.iter("testcase")
+                ):
+                    return ""
+                if any(
+                    tree.find(f".//{tag}") is not None
+                    for tag in ("failure", "error", "skipped")
+                ):
+                    return ""
+                records.append(
+                    "AIAE_NATIVE_REPORT="
+                    + json.dumps(
+                        {
+                            "kind": "developer",
+                            "path": path,
+                            "content": base64.b64encode(raw).decode(),
+                        }
+                    )
+                )
+        except KeyError, ValueError, ParseError, DefusedXmlException:
+            return ""
+        return "\n".join(records)
 
     async def _verify_groups(
         self,

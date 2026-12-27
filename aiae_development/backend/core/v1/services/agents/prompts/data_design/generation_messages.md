@@ -124,6 +124,10 @@ Correct this section only. Preserve the assigned IDs. {issue}
 <!-- Purpose: Separate the complete graph from the route selections. -->
 <!-- prompt: flow_graph -->
 This call produces the shared graph only. Follow all business and evidence rules.
+List each distinct artifact UUID and locator pair once in citations. Use the
+one-based positions of those entries in each step's evidence array. For example,
+evidence [1, 3] cites the first and third entries. Use every listed citation.
+For an empty graph return an empty citations list.
 Do not output workflow views or duplicate shared steps for each scenario. Later
 calls can only select existing branches. Include every distinct trigger, ordered
 choice, permission check, denial, failure, retry, handoff and outcome needed

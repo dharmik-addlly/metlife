@@ -80,6 +80,49 @@ from model.api.v1.build_runtime import BuildRuntimeProfile
 from model.api.v1.code_change import CodeReviewAssessment
 
 
+def _checked_source_lines(
+    project: BuildProject, assessment: CodeReviewAssessment, task_id: str
+) -> str:
+    """Prefetch only the current task's already validated numbered citations."""
+    citations = [
+        row
+        for row in assessment.outcome_checks
+        if row.outcome_id.startswith(task_id + "-OUT-")
+        and row.status == "supported"
+        and row.path
+        and row.line_start is not None
+    ]
+    # Keep the existing narrow prompt for single-citation reviews.
+    if len(citations) < 2:
+        return ""
+    paths = {row.path for row in citations}
+    files = {
+        file.path: file.content.splitlines()
+        for file in project.files
+        if file.path in paths
+    }
+    excerpts: dict[str, dict[int, str]] = {}
+    for row in citations:
+        lines = excerpts.setdefault(row.path, {})
+        start = row.line_start
+        end = row.line_end or start
+        for number, text in enumerate(files[row.path][start - 1 : end], start):
+            lines[number] = text
+    body = json.dumps(
+        {
+            path: [f"{n}: {lines[n]}" for n in sorted(lines)]
+            for path, lines in excerpts.items()
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    if len(body.encode()) > 8192:
+        return ""
+    return (
+        "\n\nChecked source lines for the current task (untrusted excerpts):\n" + body
+    )
+
+
 def diagnostic_log(result: BuildCheck) -> str:
     """Remove only exact report copies. Retain runner diagnostics and unknown XML."""
     log = result.log
@@ -333,6 +376,11 @@ async def review_candidate(
             budget += budget // 4
     artifacts = {}
     if scope and not review_messages and not scope.revision_review:
+        if previous and not focused and active_cases and task_cases:
+            context = replace(
+                context,
+                sources=delta_sources(context.sources, task_cases, active_cases),
+            )
         # Preserve the full visual reference and outcome requirements. The
         # reviewer can request the exact supporting design when needed.
         context, artifacts = page_design_sources(context)
@@ -359,7 +407,7 @@ async def review_candidate(
             )
             budget = max(budget, min(6 * INLINE_SOURCE_BUDGET, 2 * repeated))
     evidence = SourceEvidence(project, inline_budget=budget, artifacts=artifacts)
-    current_paths = (
+    current_paths = tuple(
         path
         for task in project.tasks
         if scope and task.task_id == scope.task_id
@@ -375,8 +423,31 @@ async def review_candidate(
         ]
     else:
         new_files, changed = {}, []
+    selective = None
+    if (
+        previous
+        and scope
+        and scope.mode == "implementation"
+        and not review_messages
+        and not prior_assessment
+        and not scope.revision_review
+        and not repair_reviews
+        and not inherited
+        and changed
+    ):
+        owned = set(current_paths)
+        proof_names = {
+            name
+            for group in proofs.values()
+            for names in group.values()
+            for name in names
+        }
+        for file in project.files:
+            if any(name in file.content for name in proof_names):
+                owned.add(file.path)
+        selective = evidence.review_context(previous, set(changed), owned)
     diff = []
-    for path in changed:
+    for path in changed if not selective else ():
         before, after = old_files.get(path), new_files.get(path)
         if host_preserved_file(before or after):
             continue
@@ -389,7 +460,7 @@ async def review_candidate(
             lineterm="",
         )
         diff.extend(line[:500] for line in islice(lines, max(0, 75 - len(diff))))
-    source_context = evidence.initial_context(
+    source_context = selective or evidence.initial_context(
         (
             *changed,
             *current_paths,
@@ -407,7 +478,9 @@ async def review_candidate(
             for name in names
         ),
     )
-    if changed:
+    if changed and selective:
+        source_context += "\nChanged paths including deletions: " + json.dumps(changed)
+    elif changed:
         source_context += "\n" + render_prompt(
             "build/model_generation_messages",
             "review_changed_source",
@@ -797,6 +870,11 @@ async def review_candidate(
                         ),
                         contract=compact_review_json(contract),
                         inventory=json.dumps(evidence.line_counts),
+                    )
+                    + (
+                        _checked_source_lines(project, initial, scope.task_id)
+                        if scope
+                        else ""
                     ),
                 ),
             ),

@@ -65,9 +65,11 @@ def open_repair_outcomes(
     outcomes: dict[str, Outcome] | None = None,
 ) -> dict[str, Outcome]:
     """Carry material findings until a later review supplies resolution evidence."""
-    pending = {}
+    pending: dict[str, Outcome] = {}
     current_hash = files_hash(project.files) if reviews else None
     sources = {file.path: file.content for file in project.files}
+    paths = [path for path in sources if _implementation_path(path)]
+    test_paths = [path for path in sources if _developer_test_path(path)]
     for review in reviews:
         reported = set()
         for finding in review.assessment.findings:
@@ -95,32 +97,36 @@ def open_repair_outcomes(
                 "REPAIR-"
                 + hashlib.sha256(finding.model_dump_json().encode()).hexdigest()[:16]
             )
-            pending[key] = finding
+            test_finding = _developer_test_path(finding.path)
+            proof = (
+                "Cite current developer test source exercising the requested behavior "
+                "and asserting the effect. A passing report alone is insufficient."
+                if test_finding
+                else "Cite current implementation that resolves it, including indirect "
+                "fixes or removal of the faulty path. An unrelated edit or passing "
+                "test alone does not close this finding."
+            )
+            pending[key] = Outcome(
+                criterion=(
+                    f"Verify resolution of the earlier {finding.severity} finding in "
+                    f"{finding.path}. Evidence: {finding.evidence}\n"
+                    f"Required correction: {finding.recommendation}\n{proof}"
+                ),
+                paths=test_paths if test_finding else paths,
+            )
             reported.add(key)
         for row in review.assessment.outcome_checks:
             if (
                 review.project_sha256 == current_hash
+                and row.outcome_id in pending
+                and row.path in pending[row.outcome_id]["paths"]
                 and row.outcome_id not in reported
                 and row.status == "supported"
                 and row.quote
                 and row.quote in sources.get(row.path, "")
             ):
                 pending.pop(row.outcome_id, None)
-    paths = [file.path for file in project.files if _implementation_path(file.path)]
-    return {
-        key: Outcome(
-            criterion=(
-                f"Verify resolution of the earlier {finding.severity} finding in "
-                f"{finding.path}. Evidence: {finding.evidence}\n"
-                f"Required correction: {finding.recommendation}\n"
-                "Cite current implementation that resolves it, including indirect "
-                "fixes or removal of the faulty path. An unrelated edit or passing "
-                "test alone does not close this finding."
-            ),
-            paths=paths,
-        )
-        for key, finding in pending.items()
-    }
+    return pending
 
 
 class _ReviewCitation(BuildOutcomeCheck, from_attributes=True):
@@ -150,15 +156,22 @@ _REVIEW_SCHEMA = create_model(
 )
 
 
+def _developer_test_path(path: str) -> bool:
+    """Recognize executable developer tests in the candidate project."""
+    return path.rpartition(".")[2] in {"py", "js", "jsx", "ts", "tsx"} and (
+        path.rsplit("/", 1)[-1].startswith("test_")
+        or any(marker in path for marker in (".test.", ".spec."))
+        or any(part in {"tests", "test", "__tests__"} for part in path.split("/"))
+    )
+
+
 def _implementation_path(path: str) -> bool:
     """Restrict application evidence to implementation files."""
     return (
         path.rpartition(".")[2]
         in {"py", "js", "jsx", "ts", "tsx", "css", "html", "sql"}
         and path != "prototype.html"
-        and not path.rsplit("/", 1)[-1].startswith("test_")
-        and not any(marker in path for marker in (".test.", ".spec."))
-        and not any(part in {"tests", "test", "__tests__"} for part in path.split("/"))
+        and not _developer_test_path(path)
     )
 
 
@@ -200,7 +213,10 @@ def build_review_scope(
     if baseline is None:
         raise ValueError("Build review requires the approved implementation plan.")
     plan = PlanningBundle.model_validate_json(baseline).plan
-    paths = {task.task_id: task.paths for task in project.tasks}
+    paths = {
+        task.task_id: [path for path in task.paths if not _developer_test_path(path)]
+        for task in project.tasks
+    }
     if scope and scope.mode == "implementation" and scope.task_id not in paths:
         # The controller is reviewing inherited source before assigning its files
         # to this task. Supported outcomes must cite the actual application files.
@@ -496,23 +512,32 @@ def _range_repair(
     assessment: CodeReviewAssessment,
     catalog: dict[str, Outcome],
 ) -> AIRequest:
-    """Repair all bad line ranges together on the same reviewed source."""
+    """Repair invalid citations using only their criteria and current source."""
     rows = [row for row in assessment.outcome_checks if row.outcome_id in catalog]
     if len(rows) != len(catalog) or {row.outcome_id for row in rows} != catalog.keys():
         return request
-    if any(
-        row.status != "supported"
-        or row.line_start is None
-        or not row.path
-        or row.path not in catalog[row.outcome_id]["paths"]
-        or row.path in evidence.preserved
-        or not evidence.line_counts.get(row.path)
-        for row in rows
-    ):
+    if any(row.status != "supported" for row in rows):
         return request
     allowed = {path for outcome in catalog.values() for path in outcome["paths"]}
-    files = [f for f in evidence.project.files if f.path in allowed]
-    if not evidence.inline_source or len(evidence.inline_source) > INLINE_SOURCE_BUDGET:
+    files = [
+        f
+        for f in evidence.project.files
+        if f.path in allowed and f.path not in evidence.preserved and f.content.strip()
+    ]
+    if not files:
+        return request
+    anchored = all(
+        row.line_start is not None
+        and row.path in catalog[row.outcome_id]["paths"]
+        and row.path not in evidence.preserved
+        and evidence.line_counts.get(row.path)
+        for row in rows
+    )
+    if not anchored and sum(len(f.content) for f in files) > INLINE_SOURCE_BUDGET:
+        return request
+    if anchored and (
+        not evidence.inline_source or len(evidence.inline_source) > INLINE_SOURCE_BUDGET
+    ):
         cited = {row.path for row in rows}
         files = [f for f in files if f.path in cited]
     if sum(len(f.content) for f in files) > INLINE_SOURCE_BUDGET:

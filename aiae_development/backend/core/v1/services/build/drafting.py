@@ -20,6 +20,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from pydantic import BaseModel
 
 from config.v1.build_config import BuildConfig
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
@@ -83,6 +84,7 @@ from core.v1.services.build.native_contract import (
     profile_hash,
 )
 from core.v1.services.build.outcome_review import link_task_edits
+from core.v1.services.build.profile_runner import parallel_acceptance
 from core.v1.services.build.prompt_context import (
     prototype_context,
     source_gate_context,
@@ -124,6 +126,7 @@ from core.v1.services.build.task_handoff import TaskSourceHandoff
 from core.v1.services.build.task_scope import (
     RequestedSourceChange,
     TaskBuildScope,
+    coding_api_operations,
     coding_contract,
     coding_task,
     missing_route_declarations,
@@ -551,6 +554,19 @@ def _review_retry_feedback(
     )
 
 
+def _acceptance_history(
+    state: BuildCheckpoint, task_scope: TaskBuildScope | None
+) -> dict[str, float]:
+    """Carry predecessor timings through failed checks that never reached QA."""
+    durations = {}
+    if task_scope and task_scope.previous:
+        for check in task_scope.previous.checks:
+            durations.update(acceptance_durations(check.test_reports))
+    for check in state.checks:
+        durations.update(acceptance_durations(check.test_reports))
+    return durations
+
+
 async def _run_build_checks(
     state: BuildCheckpoint,
     runner: DockerBuildRunner,
@@ -561,6 +577,7 @@ async def _run_build_checks(
     *,
     task_scope: TaskBuildScope | None = None,
     source_review: Callable[[], Awaitable[tuple[BuildReview, bool]]] | None = None,
+    case_durations: dict[str, float] | None = None,
 ) -> BuildReview | None:
     """Run the required regression once on each candidate, including repairs."""
     assert state.project is not None
@@ -692,17 +709,13 @@ async def _run_build_checks(
         priority_cases = tuple(dict.fromkeys((*priority_cases, *affected)))
     report("checks", message)
     args = (state.project, verification, workspace, run_index)
-    history = state.checks or (
-        task_scope.previous.checks if task_scope and task_scope.previous else []
-    )
-    durations = {}
     if (
-        runner.profile
+        case_durations is None
+        and runner.profile
         and runner.profile.id == "react-fastapi"
-        and len(active_case_ids or ()) >= 12
+        and active_case_ids
     ):
-        for check in history:
-            durations.update(acceptance_durations(check.test_reports))
+        case_durations = _acceptance_history(state, task_scope)
     pending = None
 
     def start_review() -> None:
@@ -715,9 +728,10 @@ async def _run_build_checks(
     try:
         result = await runner.check(
             *args,
+            **({"developer_receipt": prior} if fixture_batch else {}),
             **({"case_ids": active_case_ids} if active_case_ids is not None else {}),
             **({"priority_cases": priority_cases} if priority_cases else {}),
-            **({"case_durations": durations} if durations else {}),
+            **({"case_durations": case_durations} if case_durations else {}),
             **({"on_verification": start_review} if source_review else {}),
         )
         state.checks.append(result)
@@ -1461,15 +1475,20 @@ async def _stop_verification(task: asyncio.Task[VerificationSuite]) -> None:
 def _probe_suite(
     verification: VerificationSuite, scope: TaskBuildScope | None
 ) -> VerificationSuite:
-    """Keep every frozen file but challenge only the current task's assigned cases."""
+    """Prefer cases owned by this task, retaining deferred and surviving controls."""
     if not scope:
         return verification
     assigned = set(scope.task.test_ids)
-    return verification.model_copy(
-        update={
-            "cases": [case for case in verification.cases if case.test_id in assigned]
-        }
-    )
+    cases = [case for case in verification.cases if case.test_id in assigned]
+    owners = set(scope.task.requirement_ids)
+    # A prerequisite may defer every owned case to a later task. A repair must
+    # also keep any earlier surviving control available for its mandatory replay.
+    if not scope.previous or scope.previous.status != "checks_failed":
+        preferred = [
+            case for case in cases if owners.intersection(case.requirement_ids)
+        ]
+        cases = preferred or cases
+    return verification.model_copy(update={"cases": cases})
 
 
 def _can_overlap_probe(
@@ -2189,6 +2208,12 @@ async def _draft_build(
     if task_scope and not active_case_ids:
         raise ValueError("Task has no executable native acceptance cases.")
     task_instruction = _task_instruction(task_scope, task_metadata, full_plan)
+    prepared = task_scope.prepared_contract if task_scope else None
+    contract_text = (
+        prepared.text
+        if prepared and prepared.matches(verification, active_case_ids)
+        else coding_contract(verification, active_case_ids)
+    )
     source_change = task_scope.requested_source_change if task_scope else None
     source_guidance = (
         render_prompt(
@@ -2219,7 +2244,7 @@ async def _draft_build(
                 text=render_prompt(
                     "build/drafting_messages",
                     "follow_this_independent_verification_contract",
-                    exclude_files=coding_contract(verification, active_case_ids),
+                    exclude_files=contract_text,
                 ),
             ),
             # Contract refreshes replace message zero. Keep the task and any
@@ -2638,11 +2663,17 @@ async def _draft_build(
                     ),
                 )
 
-                async def canonicalize(value: BuildProject) -> BuildProject:
+                async def canonicalize(
+                    value: BuildProject, *, validate_lint: bool = False
+                ) -> BuildProject:
                     """Attach protected assets and format source before validation."""
                     value = attach_runtime_seeds(value, seeds)
                     value = await format_project(
-                        value, profile, image_id, settings.AIAE_BUILD_ROOT
+                        value,
+                        profile,
+                        image_id,
+                        settings.AIAE_BUILD_ROOT,
+                        validate_lint=validate_lint,
                     )
                     return reuse_approved_preview(value, evidence)
 
@@ -2650,7 +2681,9 @@ async def _draft_build(
                     value: BaseModel, *, for_repair: bool = False
                 ) -> None:
                     """Verify structured repairs against the formatted product."""
-                    product = await canonicalize(BuildProject.model_validate(value))
+                    product = await canonicalize(
+                        BuildProject.model_validate(value), validate_lint=True
+                    )
                     validate_project(product, plan, profile)
                     if (
                         for_repair
@@ -2715,6 +2748,15 @@ async def _draft_build(
                         """Patch the saved candidate without changing verification."""
                         protected = protected_paths | {"prototype.html"}
                         feedback = AIMessage(role="user", text=instruction)
+                        # Give direct feature patches the same one-time route hint
+                        # as tool-assisted edits, before a full native check.
+                        validate_patch = (
+                            _finish_validator(
+                                validate_repair, profile, checked_suite, selected_cases
+                            )
+                            if selected_cases
+                            else validate_repair
+                        )
                         try:
                             return await repair_project(
                                 provider,
@@ -2730,10 +2772,24 @@ async def _draft_build(
                                     ),
                                 ),
                                 project,
-                                validate_repair,
+                                validate_patch,
                                 allowed_tasks=allowed_tasks,
                                 protected_paths=protected,
                                 selected_cases=selected_cases,
+                                parallel_feature=bool(
+                                    settings.AIAE_BUILD_PARALLEL_FEATURES
+                                    and selected_cases
+                                    and profile.id == "react-fastapi"
+                                    and task_scope
+                                    and task_scope.task.ui_impact == "screens"
+                                    and not source_change
+                                    and not evidence.review_messages
+                                    and gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+                                    >= 2
+                                    and coding_api_operations(
+                                        checked_suite, selected_cases
+                                    )
+                                ),
                                 repair_checkpoint=workspace
                                 / f"{checkpoint}-{state.attempt}.json",
                             )
@@ -3223,6 +3279,11 @@ async def _draft_build(
                     state.checks.append(passing_check)
                 else:
                     early_review = None
+                    durations = (
+                        _acceptance_history(state, task_scope)
+                        if profile.id == "react-fastapi" and active_case_ids
+                        else {}
+                    )
                     if (
                         task_metadata
                         and task_metadata.mode == "implementation"
@@ -3230,7 +3291,15 @@ async def _draft_build(
                         and inherited_plan is plan
                         and not evidence.review_messages
                         and not task_metadata.revision_review
-                        and len(active_case_ids or ()) >= 12
+                        and active_case_ids
+                        and parallel_acceptance(
+                            [
+                                case.test_name
+                                for case in verification.cases
+                                if case.test_id in active_case_ids
+                            ],
+                            durations,
+                        )
                     ):
 
                         async def early_review(
@@ -3278,6 +3347,7 @@ async def _draft_build(
                         report,
                         task_scope=task_scope,
                         source_review=early_review,
+                        case_durations=durations,
                     )
                     provisional = completed_review or provisional
                 _retain_source_findings(state, provisional)

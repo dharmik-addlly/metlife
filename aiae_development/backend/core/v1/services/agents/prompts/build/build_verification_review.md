@@ -100,6 +100,10 @@ that public errors and captured logs do not expose submitted secrets. Apply thes
 where the approved contract includes credentials or revocable sessions.
 For a permission denial, check that the same enrolled actor can first perform an
 allowed operation. An unknown account or expired login exercises authentication.
+For ownership controls, verify each protected operation named in the case has
+its own denial assertion. Check the owner's original values after the attempts,
+including status for a denied transition. A shared endpoint does not prove every
+operation is guarded.
 Build malformed semantic inputs using valid transport bytes and prove the request or
 invocation executed. A fixture exception before application execution proves nothing.
 Assert rejected writes preserve state and valid input still succeeds.

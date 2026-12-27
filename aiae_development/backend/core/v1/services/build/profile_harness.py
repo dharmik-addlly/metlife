@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from email.message import Message
     from typing import IO
 
-    from playwright.sync_api import Browser, BrowserType, Page
+    from playwright.sync_api import Browser, BrowserContext, BrowserType, Page
 
 ACCEPTANCE_CONTROL_PORT = 8001
 APP_STARTUP_SECONDS = 20
@@ -608,6 +608,16 @@ def require_http_setup(
     return payload
 
 
+def _parallel_developer_tests(profile: dict) -> bool:
+    """Only the provisioned pytest and Vitest suites have separate reports."""
+    return (
+        profile["id"] == "react-fastapi"
+        and profile.get("parallel_static_checks", False)
+        and profile.get("build_cpus", 1) >= 2
+        and profile["developer_reports"] == ["backend.xml", "frontend.xml"]
+    )
+
+
 def _check_groups(
     commands: list[dict],
     parallel: bool,
@@ -731,6 +741,31 @@ def _run_pytest(phase: str) -> None:
         def assert_developer_result(self) -> Callable[[str, str], None]:
             """Supply a source-bound assertion for a named developer result."""
             return assert_passed_developer_result
+
+        @pytest.fixture(scope="session")
+        def _aiae_chromium(self) -> Iterator[Browser]:
+            """Launch only for browser cases, once in this isolated verifier."""
+            from playwright.sync_api import sync_playwright
+
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(
+                    headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"]
+                )
+                try:
+                    yield browser
+                finally:
+                    browser.close()
+
+        @pytest.fixture
+        def aiae_browser_context(
+            self, _aiae_chromium: Browser, isolated_application: None
+        ) -> Iterator[BrowserContext]:
+            """Use fresh storage, cookies and pages after each application reset."""
+            context = _aiae_chromium.new_context()
+            try:
+                yield context
+            finally:
+                context.close()
 
         @pytest.fixture
         def assert_http_setup(self) -> Callable[..., dict | None]:
@@ -1048,12 +1083,7 @@ def main() -> None:
         parallel_installs=profile.get("parallel_installs", False),
         # The provisioned pytest and Vitest commands have independent work
         # directories and JUnit reports. Keep the build gate ahead of both.
-        parallel_tests=(
-            profile["id"] == "react-fastapi"
-            and profile.get("parallel_static_checks", False)
-            and profile.get("build_cpus", 1) >= 2
-            and profile["developer_reports"] == ["backend.xml", "frontend.xml"]
-        ),
+        parallel_tests=_parallel_developer_tests(profile),
     ):
         if static_failed and group[0]["stage"] not in {"lint", "typecheck"}:
             break

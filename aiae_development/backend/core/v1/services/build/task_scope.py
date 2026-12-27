@@ -4,6 +4,7 @@ Preserve frozen acceptance identities and separate pending work.
 """
 
 import ast
+import hashlib
 import json
 import re
 from collections import Counter
@@ -530,6 +531,22 @@ def coding_contract(
 
 
 @dataclass(frozen=True)
+class PreparedCodingContract:
+    """Bind read-only preparation to the complete reviewed suite and active cases."""
+
+    suite_digest: str
+    case_ids: frozenset[str]
+    text: str
+
+    @staticmethod
+    def digest(suite: VerificationSuite) -> str:
+        return hashlib.sha256(suite.model_dump_json().encode()).hexdigest()
+
+    def matches(self, suite: VerificationSuite, active: set[str] | None) -> bool:
+        return self.case_ids == active and self.suite_digest == self.digest(suite)
+
+
+@dataclass(frozen=True)
 class RequestedSourceChange:
     """Bind a reviewer's source correction to the complete rejected application."""
 
@@ -565,6 +582,7 @@ class TaskBuildScope:
     requalify_integrated_source: bool = False
     agent_run_id: UUID | None = None
     delivery_base_artifact_id: str | None = None
+    prepared_contract: PreparedCodingContract | None = None
 
     @property
     def failed_on_inherited_source(self) -> bool:

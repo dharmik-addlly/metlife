@@ -81,6 +81,9 @@ implementation stories. Every requirement must cite that approved package.
 Identify the starting business state and who can observe the outcome. When a gate
 or permission blocks an action, preserve the evidenced record or effect that
 stays unchanged.
+Where an ownership rule covers multiple actions, name each in the denial
+scenario, including status transitions if supported. Keep separate checks for
+the denied operations even when they share a record or endpoint.
 
 - Derive scenario types and counts from each requirement's actual obligations and
   risks. Include positive, negative, boundary, edge, failure, consent, permission or

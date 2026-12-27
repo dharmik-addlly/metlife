@@ -33,6 +33,10 @@ from core.v1.services.agents.jobs.worker_state import (
     AgentRunWorkerState,
 )
 from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.runtime.model_work import (
+    PendingPreparations,
+    pending_preparations,
+)
 from core.v1.services.agents.runtime.state import BuildRetryOrigin
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.auth.auth_service import AuthService
@@ -434,10 +438,11 @@ class AgentRunWorker(AgentRunWorkerState):
                     "_build_retry_checkpoint_id": origin.checkpoint_id,
                 }
                 await session.commit()
-            async with self._progress_scope():
-                async for event in prepared.events:
-                    await self._record_event(run_id, event.name, event.data)
-                    waiting = waiting or event.name in _WAITING_EVENTS
+            with pending_preparations.set(PendingPreparations()):
+                async with self._progress_scope():
+                    async for event in prepared.events:
+                        await self._record_event(run_id, event.name, event.data)
+                        waiting = waiting or event.name in _WAITING_EVENTS
         finally:
             await prepared.aclose()
         await self._complete(run_id, waiting=waiting)

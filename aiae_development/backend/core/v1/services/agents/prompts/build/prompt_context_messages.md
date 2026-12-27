@@ -48,6 +48,11 @@ The selected offline QA image already provisions `playwright.sync_api` and
 headless Chromium. Use them against `AIAE_ACCEPTANCE_URL` when a case requires
 browser behavior. Keep a real browser reload and a post-reload UI assertion
 when the approved case requires them. HTTP requests can set up test data.
+In isolated pytest, request the aiae_browser_context fixture and call
+aiae_browser_context.new_page(). Each test receives a fresh context in the
+worker's Chromium process. Let pytest close the context. Use a separate context
+when a case needs two isolated identities. Wait for the required locator or
+response instead of networkidle. Preserve all approved assertions and reloads.
 Use this runtime contract to assess dependency availability, including when an
 earlier finding claimed that Playwright was unavailable.
 <!-- /prompt -->

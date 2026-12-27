@@ -44,6 +44,7 @@ from core.v1.services.agents.runtime.decision_evidence import (
 )
 from core.v1.services.agents.runtime.evidence_scope import compact_context_citations
 from core.v1.services.agents.runtime.quality_review_models import (
+    ArchitectureSubjectReview,
     ArtifactQualityReview,
     CoverageCheck,
     ReviewCoveragePatch,
@@ -260,10 +261,13 @@ def _prototype_screen_pointer(location: str) -> bool:
 
 def candidate_pointer(location: str, candidate_type: str) -> str:
     """Accept a JSON fragment qualified by the exact type under review."""
-    if candidate_type == "VerificationSuite" and re.fullmatch(
-        r"[A-Za-z][A-Za-z0-9 _-]* \(/contract\)"
-        r"(?: [A-Za-z0-9 _-]+(?:\.\.[A-Za-z0-9_-]+)?)?",
-        location,
+    if candidate_type == "VerificationSuite" and (
+        location in {r"\/contract", r"\\/contract"}
+        or re.fullmatch(
+            r"[A-Za-z][A-Za-z0-9 _-]* \(/contract\)"
+            r"(?: [A-Za-z0-9 _-]+(?:\.\.[A-Za-z0-9_-]+)?)?",
+            location,
+        )
     ):
         # The assembled suite can describe its partitions around one explicit
         # pointer. Evidence still has to match the contract itself.
@@ -1767,6 +1771,30 @@ def _check_source_inventory(
     raise error
 
 
+def _subject_inventory(
+    output: BaseModel,
+    subjects: dict[str, tuple[str, str]],
+    locations: dict[str, object],
+) -> str:
+    """Point to exact claims already present in the complete candidate."""
+    original = json.dumps(subjects, ensure_ascii=False)
+    if type(output).__name__ != "ArchitectureDesign":
+        return original
+    views = {view.kind: i for i, view in enumerate(output.views)}
+    pointers = {}
+    for key, (location, claim) in subjects.items():
+        kind, _, path = location.partition(".")
+        if kind not in views:
+            return original
+        path = re.sub(r"\[(\d+)\]", r"/\1", path).replace(".", "/")
+        pointer = f"/views/{views[kind]}/{path}"
+        if locations.get(pointer) != claim:
+            return original
+        pointers[key] = pointer
+    indexed = json.dumps(pointers, ensure_ascii=False, separators=(",", ":"))
+    return indexed if len(indexed.encode()) < len(original.encode()) else original
+
+
 def _coverage_request(
     review_request: AIRequest,
     output: BaseModel,
@@ -1803,33 +1831,44 @@ def _coverage_request(
             ),
         )
     if coverage_subjects:
+        inventory = _subject_inventory(output, coverage_subjects, locations)
+        if (
+            type(output).__name__ == "ArchitectureDesign"
+            and require_candidate_quotes
+            and required_ids
+            and len(coverage_subjects) >= 16
+            and all(key.startswith("ARCH-") for key in coverage_subjects)
+        ):
+            # Only the component locations are host-bound. Every requirement
+            # still needs independent proof from an actual candidate field.
+            schema = ArchitectureSubjectReview
+            message = render_prompt(
+                "shared/quality_review_messages",
+                "architecture_subjects",
+                ensure_ascii_false=inventory,
+            )
+        else:
+            schema = SubjectReview if compact else ArtifactQualityReview
+            message = render_prompt(
+                "shared/quality_review_messages",
+                "compact_subjects"
+                if compact
+                else "for_each_subject_independently_judge_whether_its",
+                ensure_ascii_false=inventory,
+            )
         review_request = replace(
             review_request,
-            response_schema=SubjectReview if compact else ArtifactQualityReview,
+            response_schema=schema,
             # Constrain short, host-defined claim lists on the wire. Large
             # ledgers keep the existing grammar and the same strict local checks.
             coverage_subject_ids=(
                 tuple(coverage_subjects)
-                if compact
+                if schema is not ArtifactQualityReview
                 and len(coverage_subjects) <= 128
                 and all(re.fullmatch(r"[\w-]{1,80}", k) for k in coverage_subjects)
                 else ()
             ),
-            messages=(
-                *review_request.messages,
-                AIMessage(
-                    role="user",
-                    text=render_prompt(
-                        "shared/quality_review_messages",
-                        "compact_subjects"
-                        if compact
-                        else "for_each_subject_independently_judge_whether_its",
-                        ensure_ascii_false=json.dumps(
-                            coverage_subjects, ensure_ascii=False
-                        ),
-                    ),
-                ),
-            ),
+            messages=(*review_request.messages, AIMessage(role="user", text=message)),
         )
     if required_ids:
         checklist: list[str] | dict[str, list[str]] = sorted(required_ids)
@@ -1856,7 +1895,9 @@ def _coverage_request(
                     role="user",
                     text=render_prompt(
                         "shared/quality_review_messages",
-                        "provide_a_distinct_coverage_evidence_entry_for",
+                        "architecture_requirements"
+                        if review_request.response_schema is ArchitectureSubjectReview
+                        else "provide_a_distinct_coverage_evidence_entry_for",
                         sorted_required_ids=json.dumps(checklist),
                     ),
                 ),
@@ -1979,7 +2020,13 @@ async def review_artifact(
         references = json.dumps(
             list(refs) if field_index else refs, separators=(",", ":")
         )
-        if requirements:
+        if evidence_scope:
+            text = render_prompt(
+                "synthetic_test_data/fixture_messages",
+                "fixture_field_references",
+                references=references,
+            )
+        elif requirements:
             text = render_prompt(
                 "shared/quality_review_messages",
                 "requirement_field_references",
