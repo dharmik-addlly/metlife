@@ -338,14 +338,13 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ProviderSelectionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_installed_factory_is_selected_and_closed_for_each_workflow(self):
-        factory = AsyncMock(side_effect=[AsyncMock(), AsyncMock()])
-        entry = Mock()
-        entry.load.return_value = factory
-        self.addCleanup(dependency._provider_factory.cache_clear)
+    async def test_provider_closed_for_each_workflow(self):
         with (
-            patch.object(agent_run_config, "AIAE_AGENT_PROVIDER", "example"),
-            patch.object(dependency, "entry_points", return_value=[entry]) as lookup,
+            patch.object(dependency.gemini_config, "GEMINI_ENABLED", True),
+            patch.object(dependency.gemini_config, "GOOGLE_CLOUD_PROJECT", "test"),
+            patch.object(
+                dependency, "GeminiAIProvider", side_effect=[AsyncMock(), AsyncMock()]
+            ),
         ):
             providers = []
             for _ in range(2):
@@ -355,13 +354,12 @@ class ProviderSelectionTests(unittest.IsolatedAsyncioTestCase):
                 await stream.aclose()
                 provider.aclose.assert_awaited_once()
             self.assertIsNot(*providers)
-            lookup.assert_called_once_with(group="aiae.providers", name="example")
 
-    async def test_missing_or_ambiguous_provider_fails_closed(self):
-        with patch.object(agent_run_config, "AIAE_AGENT_PROVIDER", "missing"):
-            for matches in ([], [Mock(), Mock()]):
-                with (
-                    patch.object(dependency, "entry_points", return_value=matches),
-                    self.assertRaises(ProviderUnavailableError),
-                ):
-                    await anext(dependency.get_ai_provider())
+    async def test_unconfigured_provider_fails_closed(self):
+        for enabled, project in [(False, "test"), (True, "")]:
+            with (
+                patch.object(dependency.gemini_config, "GEMINI_ENABLED", enabled),
+                patch.object(dependency.gemini_config, "GOOGLE_CLOUD_PROJECT", project),
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                await anext(dependency.get_ai_provider())

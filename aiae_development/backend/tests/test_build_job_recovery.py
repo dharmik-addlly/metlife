@@ -524,6 +524,63 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         )
         self.assertEqual(len(list(messages)), 1)
 
+    async def test_manual_retry_joins_build_backoff_and_cancellation_stays_terminal(
+        self,
+    ):
+        """Retry cannot evade the active Build's delay or its cancellation."""
+        run = await self.submit()
+        self.draft.side_effect = ProviderUnavailableError("provider_unavailable")
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        eligible_at = run.lease_expires_at
+        self.assertEqual((run.status, run.attempt_count), ("queued", 1))
+        self.assertGreater(eligible_at, datetime.now(UTC))
+        retry = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            RetryCurrentStepAction(
+                action="retry_current_step", conversation_id=run.conversation_id
+            ),
+            uuid4(),
+        )
+        self.assertTrue(retry.reused)
+        self.assertEqual(retry.id, run.id)
+        self.assertEqual(run.lease_expires_at, eligible_at)
+        system_id, run_id = self.system.id, run.id
+        self.assertFalse(await self.worker.run_once())
+        self.assertEqual(self.draft.await_count, 1)
+        await AgentRunService.cancel(
+            self.session, self.principal, system_id, run_id
+        )
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "cancelled")
+        self.assertFalse(await self.worker.run_once())
+        self.assertEqual(self.draft.await_count, 1)
+
+    async def test_manual_retry_joins_compound_build_revision_recovery(self):
+        """An audited request-changes command remains the single repair owner."""
+        run = await self.submit_build_revision()
+        self.draft.side_effect = ProviderUnavailableError("provider_unavailable")
+        await self.worker.run_once()
+        await self.session.refresh(run)
+        self.assertEqual(run.status, "queued")
+        self.assertIsNotNone(await recorded_build_revision(self.session, run))
+        calls = self.draft.await_count
+        retry = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            RetryCurrentStepAction(
+                action="retry_current_step", conversation_id=run.conversation_id
+            ),
+            uuid4(),
+        )
+        self.assertTrue(retry.reused)
+        self.assertEqual(retry.id, run.id)
+        self.assertFalse(await self.worker.run_once())
+        self.assertEqual(self.draft.await_count, calls)
+
     async def test_saved_source_correction_resumes_once_without_a_user_retry(self):
         run = await self.submit()
         self.draft.side_effect = SavedBuildRepairError("provider_invalid_response")

@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from core.v1.api.agents.agent_stream_api import router
-from core.v1.integrations.gemini.dependency import get_agent_stream_provider
+from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.graph import get_agent_graph
 from core.v1.services.auth import get_current_principal
 from core.v1.storage.artifact_storage import AsyncReadable, StoredArtifactObject
@@ -141,7 +141,7 @@ class AgentStreamApiCase(unittest.IsolatedAsyncioTestCase):
         self.app.dependency_overrides[get_current_principal] = lambda: self.principal
         self.session = SimpleNamespace(rollback=AsyncMock())
         self.app.dependency_overrides[get_db] = lambda: self.session
-        self.app.dependency_overrides[get_agent_stream_provider] = lambda: object()
+        self.app.dependency_overrides[get_ai_provider] = lambda: object()
         self.app.dependency_overrides[get_artifact_storage] = lambda: object()
 
     async def _post(

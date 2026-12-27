@@ -26,9 +26,9 @@ from core.v1.services.telemetry.observations import (
     ObservedProvider,
     WorkflowObservations,
 )
-from scripts.benchmark_review_loop import fixture
 from tests.agent_stream_results import _agent_result
 from tests.delivery_stage_results import architecture
+from tests.review_loop_fixture import fixture
 from utils.v1.errors import ProviderUnavailableError
 
 

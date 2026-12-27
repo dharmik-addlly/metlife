@@ -26,7 +26,7 @@ from core.v1.services.prototype.draft_cache import (
     _resume_application_review,
     reviewed_draft,
 )
-from core.v1.services.prototype.parallel_repair import screen_groups
+from core.v1.services.prototype.parallel_repair import repair_screens, screen_groups
 from core.v1.services.prototype.patch_review import (
     ApplicationRejection,
     _prototype_patch_scope,
@@ -44,6 +44,7 @@ from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.prototype_fixture import application_output, prototype_plan
 from tests.test_prototype_drafting import html_patch, plan_patch
+from utils.v1.errors import ProviderUnavailableError
 
 
 def source(category, content):
@@ -263,6 +264,159 @@ class PrototypePatchReviewTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Display copy", original.args[1].sources[-1].content)
             self.assertNotIn("Display copy", corrected.args[1].sources[-1].content)
             self.assertIn("1. Submit", corrected.args[1].sources[-1].content)
+
+    async def test_parallel_repair_resume_keeps_finished_groups_after_rebase_timeout(
+        self,
+    ):
+        failure = self.broad_review()
+        groups = screen_groups(failure)
+        storage = MemoryArtifactStorage()
+        provider = AsyncMock()
+        conflicting = html_patch(self.app, ">Draft<input", ">New<input")
+        final = html_patch(self.updated, "<h1>Confirmation</h1>", "<h1>Done</h1>")
+        provider.generate.side_effect = [
+            self.patch,
+            conflicting,
+            ProviderUnavailableError("provider_timeout"),
+        ]
+
+        async def run(usage):
+            return await repair_screens(
+                provider,
+                self.app,
+                failure,
+                groups,
+                lambda base, note: _application_repair(
+                    self.request, base, [note], None
+                ),
+                usage,
+                storage=storage,
+                scope="project",
+            )
+
+        with self.assertRaises(ProviderUnavailableError):
+            await run([])
+        self.assertEqual(provider.generate.await_count, 3)
+        provider.generate.reset_mock()
+        provider.generate.side_effect = [final]
+        usage = []
+        result, revision = await run(usage)
+        self.assertEqual(result, apply_revision(self.updated, final.output))
+        self.assertIsNone(revision)
+        provider.generate.assert_awaited_once()
+        self.assertEqual(usage, [final])
+        self.assertFalse(storage.values)
+        # A completed batch cannot be replayed after semantic review rejects it.
+        provider.generate.reset_mock()
+        provider.generate.side_effect = [self.patch, conflicting, final]
+        await run([])
+        self.assertEqual(provider.generate.await_count, 3)
+
+    async def test_parallel_repair_checkpoint_requires_exact_inputs_and_valid_content(
+        self,
+    ):
+        failure = self.broad_review()
+        groups = screen_groups(failure)
+        original = MemoryArtifactStorage()
+        provider = AsyncMock()
+        conflicting = html_patch(self.app, ">Draft<input", ">New<input")
+        final = html_patch(self.updated, "<h1>Confirmation</h1>", "<h1>Done</h1>")
+
+        async def run(storage, request, review, scope):
+            return await repair_screens(
+                provider,
+                self.app,
+                review,
+                groups,
+                lambda base, note: _application_repair(request, base, [note], None),
+                [],
+                storage=storage,
+                scope=scope,
+            )
+
+        provider.generate.side_effect = [
+            self.patch,
+            conflicting,
+            ProviderUnavailableError("provider_timeout"),
+        ]
+        with self.assertRaises(ProviderUnavailableError):
+            await run(original, self.request, failure, "project")
+        self.assertEqual(len(original.values), 1)
+        changed_review = failure.model_copy(deep=True)
+        changed_review.findings[0].correction += " Include the record reference."
+        changed_source = replace(
+            self.request,
+            sources=(
+                replace(self.request.sources[0], content="Updated approved rules"),
+                *self.request.sources[1:],
+            ),
+        )
+        for request, review, scope, corrupt in (
+            (replace(self.request, model="other"), failure, "project", False),
+            (replace(self.request, prompt_version="v2"), failure, "project", False),
+            (changed_source, failure, "project", False),
+            (self.request, changed_review, "project", False),
+            (self.request, failure, "other-project", False),
+            (self.request, failure, "project", True),
+        ):
+            with self.subTest(request=request, scope=scope, corrupt=corrupt):
+                storage = MemoryArtifactStorage()
+                storage.values.update(original.values)
+                if corrupt:
+                    key = next(iter(storage.values))
+                    checkpoint = json.loads(storage.values[key])
+                    checkpoint["hash"] = "invalid"
+                    storage.values[key] = json.dumps(checkpoint).encode()
+                provider.generate.reset_mock()
+                provider.generate.side_effect = [self.patch, conflicting, final]
+                result, _ = await run(storage, request, review, scope)
+                self.assertEqual(result, apply_revision(self.updated, final.output))
+                self.assertEqual(provider.generate.await_count, 3)
+
+    async def test_reviewed_draft_resumes_parallel_rebase_after_timeout(self):
+        failure = self.broad_review()
+        keys = set.union(*screen_groups(failure))
+        final = html_patch(self.updated, "<h1>Confirmation</h1>", "<h1>Done</h1>")
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(self.app, "app"),
+            self.patch,
+            html_patch(self.app, ">Draft<input", ">New<input"),
+            ProviderUnavailableError("provider_timeout"),
+            final,
+        ]
+        check = AsyncMock()
+        storage = MemoryArtifactStorage()
+
+        async def run():
+            return await reviewed_draft(
+                provider,
+                self.request,
+                check,
+                "Review",
+                [],
+                None,
+                storage,
+                required_coverage_ids=keys,
+                prototype_scope="project",
+                max_attempts=2,
+            )
+
+        with patch(
+            "core.v1.services.prototype.draft_cache.review_artifact",
+            side_effect=[
+                QualityReviewError(failure),
+                _agent_result(self.passed, "ok"),
+            ],
+        ) as review:
+            with self.assertRaises(ProviderUnavailableError):
+                await run()
+            result = await run()
+        self.assertEqual(result, apply_revision(self.updated, final.output))
+        self.assertEqual(provider.generate.await_count, 5)
+        self.assertEqual(check.await_count, 2)
+        self.assertEqual(review.await_count, 2)
+        self.assertEqual(review.await_args.args[2], result)
 
     def test_browser_repair_retains_an_alternating_failure_on_the_same_screen(self):
         navigation = (

@@ -5,7 +5,6 @@ from pydantic import TypeAdapter, ValidationError
 
 from model.api.v1.context import (
     AgentStreamRequest,
-    BuildCodeAction,
     DecideContextPackageAction,
     DecideRequirementsAction,
     DecideTestCasesAction,
@@ -51,7 +50,6 @@ class AgentActionContractTests(unittest.TestCase):
             ({"action": "start_context"}, StartContextAction),
             ({"action": "start_requirements"}, StartRequirementsAction),
             ({"action": "start_data_design"}, StartDataDesignAction),
-            ({"action": "build_code", "run_id": str(uuid4())}, BuildCodeAction),
             (
                 {
                     "action": "submit_answers",

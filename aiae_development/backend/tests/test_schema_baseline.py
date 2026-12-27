@@ -1,6 +1,7 @@
 """Verify the AIAE baseline on disposable PostgreSQL databases."""
 
 import asyncio
+import hashlib
 import os
 import subprocess
 import sys
@@ -424,8 +425,6 @@ class SchemaBaselineTests(unittest.TestCase):
             c.execute("SELECT state FROM code_runs").fetchone(), ("created",)
         )
 
-        from utils.v1.connections.signals import code_key
-
         (uid,) = c.execute("SELECT id FROM code_runs").fetchone()
         insert = """INSERT INTO code_run_events
             (id,run_id,sequence,event_type,payload,correlation_id,created_at)
@@ -441,7 +440,8 @@ class SchemaBaselineTests(unittest.TestCase):
                 for index in (1, 2):
                     c.execute(insert, (uuid4(), uid, index, uuid4()))
             hints = list(listener.notifies(timeout=1, stop_after=2))
-            self.assertEqual([hint.payload for hint in hints], [code_key(uid)])
+            key = "code:" + hashlib.sha256(uid.bytes).hexdigest()
+            self.assertEqual([hint.payload for hint in hints], [key])
 
     def test_agent_commit_hints_exclude_rollbacks_and_heartbeats(self):
         from utils.v1.connections.signals import run_key

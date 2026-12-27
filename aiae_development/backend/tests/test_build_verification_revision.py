@@ -18,13 +18,22 @@ from core.v1.services.build.schemas import (
     VerificationFileRepair,
     VerificationRevision,
 )
+from core.v1.services.build.task_scope import (
+    case_api_operation_counts,
+    coding_contract,
+)
 from core.v1.services.build.validation import files_hash
+from core.v1.services.build.verification_generation import (
+    _verification_policy,
+    verification_policy_identity,
+)
 from core.v1.services.build.verification_revision import (
     VerificationRepairDeclined,
     _manual_poll_repair,
     check_inherited_fixtures,
     inherited_test_diagnosis,
     reject_dropped_mapping_assertions,
+    reject_dropped_operations,
     reject_unsupported_control_paths,
     related_click_files,
     revise_verification,
@@ -38,6 +47,170 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class VerificationRevisionTests(unittest.IsolatedAsyncioTestCase):
+    def test_operation_guard_changes_invalidate_qa_policy_for_new_workers(self):
+        baseline = _verification_policy()
+        loaded_policy = verification_policy_identity()
+        read_bytes = Path.read_bytes
+        for name in ("verification_revision.py", "task_scope.py"):
+            with self.subTest(name=name):
+
+                def changed_source(path, changed_name=name):
+                    """Emulate a later guard edit without modifying disk files."""
+                    original = read_bytes(path)
+                    return (
+                        original + b"\n# changed guard"
+                        if path.name == changed_name
+                        else original
+                    )
+
+                with patch.object(Path, "read_bytes", changed_source):
+                    self.assertNotEqual(_verification_policy(), baseline)
+                    self.assertEqual(verification_policy_identity(), loaded_policy)
+
+    def test_fixture_repair_cannot_replace_campaign_start_with_saved_id(self):
+        original = verification(
+            "def test_home():\n"
+            "    campaign = client.post('/api/campaigns')\n"
+            "    assert campaign.status_code == 201\n"
+        )
+        original.contract = "POST /api/campaigns"
+        revised = original.model_copy(deep=True)
+        revised.files[0].content = "def test_home():\n    assert campaign_id\n"
+        with self.assertRaisesRegex(ValueError, "POST /api/campaigns in TC-001"):
+            reject_dropped_operations(original, revised)
+        revised.files[0].content = original.files[0].content.replace(
+            "campaign", "batch", 1
+        )
+        reject_dropped_operations(original, revised)
+
+    def test_fixture_repair_preserves_repeated_campaign_actions(self):
+        for helper in (False, True):
+            with self.subTest(helper=helper):
+                action = "client.post('/api/campaigns')"
+                setup = ""
+                if helper:
+                    setup = f"def start_campaign():\n    return {action}\n"
+                    action = "start_campaign()"
+                original = verification(
+                    setup + "def test_home():\n"
+                    f"    first = {action}\n"
+                    f"    second = {action}\n"
+                    "    assert first != second\n"
+                )
+                original.contract = "POST /api/campaigns"
+                revised = original.model_copy(deep=True)
+                revised.files[0].content = original.files[0].content.replace(
+                    f"second = {action}", "second = 'saved_campaign'"
+                )
+                with self.assertRaisesRegex(ValueError, "POST /api/campaigns.*TC-001"):
+                    reject_dropped_operations(original, revised)
+
+    def test_fixture_repair_cannot_hide_a_removed_action_in_unused_code(self):
+        original = verification(
+            "def test_home():\n"
+            "    result = client.post('/api/campaigns')\n"
+            "    assert result.status_code == 201\n"
+        )
+        original.contract = "POST /api/campaigns"
+        for body in (
+            "    def unused():\n        client.post('/api/campaigns')\n",
+            "    if False:\n        client.post('/api/campaigns')\n",
+        ):
+            with self.subTest(body=body):
+                revised = original.model_copy(deep=True)
+                revised.files[0].content = (
+                    "def test_home():\n" + body + "    assert saved_id\n"
+                )
+                with self.assertRaisesRegex(ValueError, "POST /api/campaigns.*TC-001"):
+                    reject_dropped_operations(original, revised)
+
+    def test_fixture_repair_preserves_operations_omitted_from_contract_text(self):
+        original = verification(
+            "def test_home():\n"
+            "    result = client.post('/api/campaigns')\n"
+            "    assert result.status_code == 201\n"
+        )
+        revised = original.model_copy(deep=True)
+        revised.files[0].content = "def test_home():\n    assert saved_id\n"
+        with self.assertRaisesRegex(ValueError, "POST /api/campaigns.*TC-001"):
+            reject_dropped_operations(original, revised)
+
+    def test_fixture_repair_can_extract_setup_without_losing_operations(self):
+        original = verification(
+            "def test_home():\n"
+            "    first = client.post('/api/campaigns')\n"
+            "    second = client.post('/api/campaigns')\n"
+            "    assert first != second\n"
+        )
+        revised = original.model_copy(deep=True)
+        revised.files[0].content = (
+            "def start_campaign():\n    return client.post('/api/campaigns')\n"
+            "def test_home():\n"
+            "    first = start_campaign()\n"
+            "    second = start_campaign()\n"
+            "    assert first != second\n"
+        )
+        reject_dropped_operations(original, revised)
+        revised.files[
+            0
+        ].content += "def unused():\n    return client.delete('/api/campaigns')\n"
+        reject_dropped_operations(revised, original)
+
+    def test_fixture_repair_cannot_move_action_to_another_case(self):
+        original = verification(
+            "def test_home():\n"
+            "    assert client.post('/api/campaigns').status_code == 201\n"
+            "def test_other():\n"
+            "    assert client.get('/api/campaigns').status_code == 200\n"
+        )
+        original.cases.append(
+            original.cases[0].model_copy(
+                update={"test_id": "TC-002", "test_name": "test_other"}
+            )
+        )
+        revised = original.model_copy(deep=True)
+        revised.files[0].content = (
+            original.files[0]
+            .content.replace("test_home", "test_temp")
+            .replace("test_other", "test_home")
+            .replace("test_temp", "test_other")
+        )
+        with self.assertRaisesRegex(ValueError, "POST /api/campaigns.*TC-001"):
+            reject_dropped_operations(original, revised)
+
+    def test_recursive_setup_cannot_claim_preserved_operation_counts(self):
+        original = verification(
+            "def test_home():\n"
+            "    assert client.post('/api/campaigns').status_code == 201\n"
+        )
+        suite = verification(
+            "def setup():\n    setup()\n    client.post('/api/campaigns')\n"
+            "def test_home():\n    setup()\n    assert saved_id\n"
+        )
+        with self.assertRaisesRegex(ValueError, "recursive helper setup"):
+            reject_dropped_operations(original, suite)
+
+    def test_recursive_setup_omits_optional_coding_hints_without_blocking_build(self):
+        suite = verification(
+            "def prepare(depth):\n"
+            "    if depth:\n        return prepare(depth - 1)\n"
+            "    return client.post('/api/campaigns')\n"
+            "def test_home():\n    assert prepare(2).status_code == 201\n"
+        )
+        suite.contract = "POST /api/campaigns"
+        contract = json.loads(coding_contract(suite, None))
+        self.assertNotIn("active_case_api_operations", contract)
+        self.assertEqual(contract["contract"], suite.contract)
+        self.assertIn("TC-001", json.dumps(contract["cases"]))
+        with self.assertRaisesRegex(ValueError, "recursive helper prepare"):
+            case_api_operation_counts(suite)
+
+    def test_optional_coding_hints_still_reject_missing_case_declarations(self):
+        suite = verification("def unrelated():\n    return None\n")
+        suite.contract = "POST /api/campaigns"
+        with self.assertRaisesRegex(ValueError, "TC-001"):
+            coding_contract(suite, None)
+
     def test_fixture_edits_use_one_snapshot_and_reject_ambiguous_changes(self):
         file = ProjectFile(path="test_case.py", content="red red blue green\n")
 

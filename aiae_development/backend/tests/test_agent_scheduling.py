@@ -36,7 +36,6 @@ from core.v1.services.requirements.story_generation import (
     _routine_draft,
     generate_chunk,
 )
-from scripts.benchmark_agent_latency import trial
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result, requirements_result
 from tests.test_coding_workspace import coding_project
@@ -270,12 +269,6 @@ class SchedulingTests(unittest.IsolatedAsyncioTestCase):
                     1,
                 )
             mocks["image_identity"].assert_not_awaited()
-
-    async def test_offline_benchmark_covers_completion_without_credentials(self):
-        for width in (1, 2):
-            output = await trial(None, width, 7)
-            self.assertTrue(output["verified"])
-            self.assertEqual(output["calls"], [])
 
 
 class MemoryAndModelTests(unittest.IsolatedAsyncioTestCase):

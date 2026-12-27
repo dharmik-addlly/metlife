@@ -22,19 +22,19 @@ from core.v1.services.build.coding_contracts import (
     SourceRead,
 )
 from core.v1.services.build.coding_tools import read_source
-from core.v1.services.build.drafting import _review_with_probe
+from core.v1.services.build.drafting import _finish_validator, _review_with_probe
 from core.v1.services.build.native_contract import acceptance_durations, profile_hash
 from core.v1.services.build.profile_harness import _check_groups, _run_group
 from core.v1.services.build.profile_runner import _acceptance_lanes
 from core.v1.services.build.runtime_selection import same_runtime
-from core.v1.services.build.schemas import ProjectFile
+from core.v1.services.build.schemas import BuildReview, ProjectFile
 from core.v1.services.build.source_evidence import INLINE_SOURCE_BUDGET, SourceEvidence
 from core.v1.services.build.task_scope import (
     coding_task,
     missing_route_declarations,
     missing_task_operations,
 )
-from core.v1.services.build.validation import source_contract
+from core.v1.services.build.validation import files_hash, source_contract
 from core.v1.services.build.verification_strength import _challenge_suite
 from core.v1.services.planning.schemas import TaskCriterion
 from tests.build_fixture import build_evidence
@@ -43,6 +43,59 @@ from tests.test_build import project, verification
 
 
 class ConcurrentReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_untouched_review_target_warns_once_on_matching_source(self):
+        from unittest.mock import AsyncMock
+
+        app = project()
+        changed = app.model_copy(deep=True)
+        changed.files[1].content += "\n# Updated test\n"
+        review = BuildReview(
+            attempt=1,
+            project_sha256=files_hash(app.files),
+            assessment={
+                "summary": "Missing permission check",
+                "verdict": "needs_attention",
+                "findings": [
+                    {
+                        "severity": "high",
+                        "path": "app.py",
+                        "evidence": "Missing guard",
+                        "recommendation": "Check permissions",
+                    }
+                ],
+            },
+        )
+        validate = AsyncMock()
+        inputs = (validate, build_test_profile(), verification(), set())
+        guard = _finish_validator(*inputs, reviewed=app, review=review)
+        with self.assertRaisesRegex(ValueError, "unchanged files: app.py"):
+            await guard(changed)
+        await guard(changed)
+        self.assertEqual(validate.await_count, 2)
+        await _finish_validator(*inputs, reviewed=changed, review=review)(changed)
+        await _finish_validator(*inputs, reviewed=app, review=review)(project(403))
+
+    async def test_route_warning_only_once_and_validation_still_runs(self):
+        from unittest.mock import AsyncMock
+
+        profile = build_test_profile().model_copy(update={"id": "react-fastapi"})
+        suite = verification("def test_home():\n    client.post('/api/items')\n")
+        suite.contract = "POST /api/items"
+        app = project()
+        app.files.append(
+            ProjectFile(
+                path="backend/api.py",
+                content='@router.get("/api/items")\ndef read(): pass\n',
+            )
+        )
+        validate = AsyncMock()
+        guard = _finish_validator(validate, profile, suite, {"TC-001"})
+        with self.assertRaisesRegex(ValueError, "POST /api/items"):
+            await guard(app)
+        await guard(app)
+        self.assertEqual(validate.await_count, 2)
+        self.assertIs(_finish_validator(validate, profile, suite, set()), validate)
+
     async def test_model_call_retains_cached_input_without_inventing_zero(self):
         from dataclasses import replace
         from unittest.mock import AsyncMock

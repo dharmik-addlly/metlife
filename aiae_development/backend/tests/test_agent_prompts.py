@@ -50,12 +50,6 @@ class AgentPromptTests(unittest.TestCase):
             (AgentPromptName.DATA_MAPPING, "data mapping"),
             (AgentPromptName.DATA_FLOW, "data flow"),
             (AgentPromptName.DATA_MODEL, "entity relationship"),
-            (AgentPromptName.CODE_CONTEXT, "repository context"),
-            (AgentPromptName.CODE_PLAN, "code plan"),
-            (AgentPromptName.CODE_CODING, "code coding"),
-            (AgentPromptName.CODE_BUILD, "code build"),
-            (AgentPromptName.CODE_REPAIR, "code repair"),
-            (AgentPromptName.CODE_REVIEW, "code review"),
         )
         for name, role_text in cases:
             with self.subTest(name=name):
@@ -101,12 +95,6 @@ class AgentPromptTests(unittest.TestCase):
                 "all valid rows across versions",
                 "approved flow already resolves",
             ),
-            AgentPromptName.CODE_CONTEXT: ("`RepositorySelection`", "git grep"),
-            AgentPromptName.CODE_PLAN: ("pinned commit",),
-            AgentPromptName.CODE_CODING: ("one `CodeEdit` per file",),
-            AgentPromptName.CODE_BUILD: ("`likely_cause`",),
-            AgentPromptName.CODE_REPAIR: ("one edit per file",),
-            AgentPromptName.CODE_REVIEW: ("`needs_attention`",),
         }
         for name, fragments in required.items():
             prompt = load_agent_prompt(name)
@@ -159,8 +147,6 @@ class AgentPromptTests(unittest.TestCase):
             AgentPromptName.PROTOTYPE,
             AgentPromptName.PROTOTYPE_APPLICATION,
             AgentPromptName.BUILD,
-            AgentPromptName.CODE_CODING,
-            AgentPromptName.CODE_REPAIR,
         ):
             with self.subTest(role=role):
                 prompt = load_agent_prompt(role)

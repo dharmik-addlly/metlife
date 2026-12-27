@@ -2,7 +2,7 @@
 
 import unittest
 
-from core.v1.services.prototype.application_revision import ScreenRoute
+from core.v1.services.prototype.application_revision import ScreenRoute, assignment_hint
 from core.v1.services.prototype.preview import (
     render_preview,
     render_screen_tour,
@@ -23,6 +23,23 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PrototypeValidationTests(unittest.TestCase):
+    def test_missing_assignment_hint_needs_an_explicit_plan_requirement(self):
+        plan = prototype_plan()
+        action = plan.screens[0].interactions[0]
+        html = "<p>Assigned to me</p><script>review.reviewer_id = user.id</script>"
+        self.assertFalse(assignment_hint(plan, html))
+        action.behavior = "Check exact assignment before approval"
+        self.assertIn(action.label, assignment_hint(plan, html))
+        self.assertFalse(
+            assignment_hint(plan, "<script>review.owner === user.id</script>")
+        )
+        self.assertTrue(
+            assignment_hint(
+                plan, "<script>show(lead.owner, ref.assigned_advisor)</script>"
+            )
+        )
+        self.assertFalse(assignment_hint(plan, "<p>Static record</p>"))
+
     def test_plan_returns_multiple_independent_repairs_in_one_pass(self):
         plan = prototype_plan()
         plan.screens[0].states = []

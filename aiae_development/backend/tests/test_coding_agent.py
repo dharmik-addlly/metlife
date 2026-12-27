@@ -18,6 +18,8 @@ from core.v1.services.build.coding_agent import (
     _formatter_excerpt,
     _recent_tool_results,
     _repeated_batch,
+    _restore_inspected_pages,
+    _turn_message,
     code_with_tools,
     rejected_edit_feedback,
 )
@@ -50,6 +52,43 @@ from utils.v1.errors import ConflictError
 
 
 class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
+    def test_scoped_inspection_retains_current_anchors_after_large_command_output(self):
+        source = project()
+        page = read_source(source, SourceRead(path="app.py", line_count=2))
+        session = CodingSession(
+            observations=[
+                CodingObservation(
+                    sequence=i,
+                    source_sha256=files_hash(source.files),
+                    decision="continue",
+                    observations_json=json.dumps(value),
+                    latency_ms=0,
+                )
+                for i, value in enumerate(
+                    [{"reads": [page]}, {"execution": {"output": "a" * 3800}}]
+                )
+            ]
+        )
+        recent = _recent_tool_results(session, source, budget=4096)
+        _restore_inspected_pages(recent, session, source, 4096, required=True)
+        turn = _turn_message(
+            {"recent_tool_results": recent},
+            prefix_bytes=1000,
+            target_bytes=1500,
+            show_lines=True,
+        )
+        self.assertEqual(json.loads(turn.text)["inspected_lines"], {"app.py": [[1, 2]]})
+        source.files[0].content += "\n"
+        recent = _recent_tool_results(session, source, budget=4096)
+        _restore_inspected_pages(recent, session, source, 4096, required=True)
+        self.assertFalse(
+            any(
+                read.get("text")
+                for row in recent
+                for read in row["observations"].get("reads", [])
+            )
+        )
+
     def test_normal_tool_turns_can_omit_narration_but_blockers_need_a_reason(self):
         for decision in ("continue", "finish"):
             self.assertEqual(CodingTurn(decision=decision).rationale, "")

@@ -31,9 +31,9 @@ from core.v1.services.telemetry.observations import (
     ObservedProvider,
     WorkflowObservations,
 )
-from scripts.benchmark_review_loop import Reviewer, fixture, sample
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
+from tests.review_loop_fixture import Reviewer, fixture, sample
 
 
 class ReviewEfficiencyTests(unittest.IsolatedAsyncioTestCase):

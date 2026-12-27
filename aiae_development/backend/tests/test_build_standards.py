@@ -70,8 +70,6 @@ class DevelopmentStandardsTests(unittest.TestCase):
         standards = load_agent_prompt(AgentPromptName.BUILD_STANDARDS)
         for role in (
             AgentPromptName.BUILD,
-            AgentPromptName.CODE_CODING,
-            AgentPromptName.CODE_REPAIR,
         ):
             self.assertIn(standards, load_agent_prompt(role))
         self.assertNotIn(standards, load_agent_prompt(AgentPromptName.BUILD_REVIEW))

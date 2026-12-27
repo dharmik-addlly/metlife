@@ -46,6 +46,11 @@ from core.v1.services.build.native_contract import (
     _fastapi_response_unions,
     profile_hash,
 )
+from core.v1.services.build.outcome_review import (
+    build_review_scope,
+    open_repair_outcomes,
+    validate_outcome_review,
+)
 from core.v1.services.build.prompt_context import (
     runtime_instruction,
     verification_context,
@@ -2689,6 +2694,20 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
             ),
             "blocked review",
         )
+        resolved_outcomes = [reviewed_outcome()]
+        if review:
+            assessed = blocked_review.output.model_copy(deep=True)
+            obligations, _, _ = build_review_scope(
+                initial_request(build_evidence()), before, None
+            )
+            validate_outcome_review(assessed, obligations, before)
+            prior = BuildReview(
+                attempt=0, project_sha256=files_hash(before.files), assessment=assessed
+            )
+            resolved_outcomes.extend(
+                reviewed_outcome().model_copy(update={"outcome_id": key})
+                for key in open_repair_outcomes((prior,), after, obligations)
+            )
         provider = RecordingProvider(
             [
                 _agent_result(verification(), "qa"),
@@ -2709,7 +2728,7 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                     CodeReviewAssessment(
                         summary="Reviewed",
                         verdict="ready",
-                        outcome_checks=[reviewed_outcome()],
+                        outcome_checks=resolved_outcomes,
                     ),
                     "q",
                 ),

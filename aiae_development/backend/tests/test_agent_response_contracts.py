@@ -65,9 +65,7 @@ from core.v1.services.prototype.application_revision import (
 from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
 from core.v1.services.requirements.story_generation import StoryPlan, StoryPlanPatch
 from model.api.v1.build_runtime import BuildRuntimeSelection
-from model.api.v1.code_change import CodeBuildAssessment, CodePlan, CodeReviewAssessment
-from model.api.v1.code_context import RepositorySelection
-from model.api.v1.code_edit import CodeEditProposal
+from model.api.v1.code_change import CodeReviewAssessment
 
 CONTRACTS = {
     AgentPromptName.SHARED_EVIDENCE_CONTRACT: (),
@@ -143,12 +141,6 @@ CONTRACTS = {
     AgentPromptName.BUILD_SENSITIVITY_REVIEW: (VerificationControlReview,),
     AgentPromptName.BUILD_READINESS: (ReadinessAssessment,),
     AgentPromptName.BUSINESS_UAT_SCOPE: (UATScope,),
-    AgentPromptName.CODE_CONTEXT: (RepositorySelection,),
-    AgentPromptName.CODE_PLAN: (CodePlan,),
-    AgentPromptName.CODE_CODING: (CodeEditProposal,),
-    AgentPromptName.CODE_REPAIR: (CodeEditProposal,),
-    AgentPromptName.CODE_BUILD: (CodeBuildAssessment,),
-    AgentPromptName.CODE_REVIEW: (CodeReviewAssessment,),
 }
 
 

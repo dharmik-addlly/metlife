@@ -713,7 +713,7 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
     async def test_single_pdf_uses_complete_text_only_when_it_fits(self):
         from config.v1.metiq_config import gemini_config
         from core.v1.services.context.large_source_evidence import LargeSourceEvidence
-        from scripts.benchmark_document_scale import document, register_document
+        from tests.source_pdf_fixture import document, register_document
 
         provider = AsyncMock()
         storage = MemoryArtifactStorage()
