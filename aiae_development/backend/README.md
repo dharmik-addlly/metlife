@@ -241,10 +241,7 @@ The `/api/v1` foundation includes:
   replayable progress, idempotent submission, and crash recovery; and
 - prompt-generated implementation tasks with requirement links, prerequisites and exact-version reviews; and
 - prompt-generated HTML prototypes with complete requirement accounting, detailed
-  screens, isolated previews, saved revisions and exact-version role reviews; and
-- a local code-change pilot with version-bound planning, Technical Owner plan
-  approval, isolated Git worktrees, hash-checked edits, local checks, events,
-  and diff review through `agent-stream` and code-run read endpoints.
+  screens, isolated previews, saved revisions and exact-version role reviews.
 
 The API has no public workspace creation, registration, OTP or refresh-token endpoint.
 GitHub PAT connection is available under each system's `/github/pat` route. The
@@ -432,7 +429,7 @@ existing checkpoints on their original executor. Apply `alembic upgrade head`
 before starting the API and worker. The small-project budget
 is opt-in through `AIAE_SMALL_BUDGET_VERSION_IDS`. Keep
 `AIAE_AGENT_NATIVE_ONLY=false` while legacy conversations or writers remain.
-See [the environment settings](.env.sample) for engine and provider selection.
+See [the environment settings](.env.sample) for engine and Gemini configuration.
 The controller limits each invocation to 64 steps and 86,400 seconds by default.
 
 Use the durable run API for Context and Requirements work that must survive a lost
