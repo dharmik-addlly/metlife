@@ -20,6 +20,7 @@ cd aiae_development/backend
 cp .env.sample .env
 # Set POSTGRES_PASSWORD in .env to your local PostgreSQL password.
 uv sync --locked
+uv run python -m alembic upgrade head
 uv run uvicorn fastapi_application:application --env-file .env --reload --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 5
 ```
 
@@ -60,6 +61,18 @@ identical checked candidate and diagnosis pauses after its first unsuccessful
 retry. A busy Build conversation uses short delays before retrying its lock.
 The worker releases a cancelled request and keeps its saved artifacts and
 review history.
+
+For a Build task that passes its tests but needs code review changes, the
+worker can patch the checked source directly. The findings must match the
+saved source and verification suite. Projects with more than 200,000 source
+characters, excluding host-managed locks and the prototype, use paged tools
+for the initial repair. Changes still go through checks and independent review.
+
+`AIAE_BUILD_AGENT_REPAIR_TURNS` defaults to 12 tool turns per repair attempt
+on an already checked task. When the worker reaches this limit, it checks
+valid saved edits or tries a focused patch. The initial implementation has
+its own stall detection. This setting is neither a time limit nor a cap on
+all model calls for a task.
 
 ### Check the API
 
@@ -104,6 +117,14 @@ the same absolute paths to AIAE and the Docker daemon. To use the bundled
 React/FastAPI profile, set
 `AIAE_BUILD_PROFILES_FILE=/app/core/v1/services/build/runtime_profiles/react-fastapi.json`
 and enable Build.
+
+For multiple operator-provisioned stacks, replace the single file setting with
+`AIAE_BUILD_PROFILE_FILES=["core/v1/services/build/runtime_profiles/profiles.json","core/v1/services/build/runtime_profiles/react-fastapi.json"]`.
+Use the same files for the API and workers. Each file contains a JSON array
+of profiles with unique IDs. Planning sees the available alternatives. Build
+selects a compatible profile and verifies the project in its container.
+Adding a language requires a provisioned image, tool policy and native checks.
+
 
 Run migrations with the operations image before starting the API and worker.
 Give the API and worker a database role that enforces row-level security. The
@@ -177,7 +198,7 @@ asyncio.run(seed())
 PY
 ```
 
-The handover schema has 30 application tables plus the four LangGraph-managed
+The schema has 37 application tables plus the four LangGraph-managed
 checkpoint tables. It retains execution and model telemetry, code checks and
 their bounded output, artifact lineage, retention policies, and deletion
 approval evidence.
@@ -229,9 +250,9 @@ The API has no public workspace creation, registration, OTP or refresh-token end
 GitHub PAT connection is available under each system's `/github/pat` route. The
 governed lifecycle currently
 includes data-source selection, mapping and feasibility, data flow, entity relationship
-design and detailed test cases, then implementation Planning in `planning`, HTML
-Prototype in `solution_design`, and Build. Planning approval advances to Prototype;
-prototype approval advances to `build`. Lead journeys, timers,
+design, solution architecture, detailed test cases, Interactive Prototype,
+Synthetic Test Data, Implementation Planning, Build and final testing.
+Lead journeys, timers,
 dormant-lead workers, deployment, and production monitoring remain outside the
 current implementation.
 
@@ -253,8 +274,8 @@ does not change approval requirements or previously saved artifacts.
 
 ## Implementation Planning
 
-After Data Design and the detailed test baseline are approved, submit `start_planning`
-through `agent-runs` or `agent-stream`. `planning_obligations.md` first extracts a
+Synthetic data approval queues `start_planning`. Planning requires the approved
+prototype and dataset alongside the upstream baselines. `planning_obligations.md` first extracts a
 source-first outcome ledger, reviewed against the baseline using
 `planning_obligations_review.md`.
 `implementation_plan_agent.md` then derives tasks,
@@ -274,17 +295,44 @@ task counts, grouping and readiness decisions. Safe disabled controls/guards can
 implemented while the external effect stays unavailable. Ledger extraction and review
 add model calls and latency; completed reviewed steps use the existing evidence-bound
 cache. Legacy bundles without an outcome ledger remain readable.
-The prototype inventory carries those quoted obligations through `criterion_coverage`.
 
 The run pauses at `waiting_for_planning_approval`. Business Owner and Technical Owner
 approve the exact plan with `decide_planning`; request changes with feedback before
-`revise_planning`. Approved plans advance to `solution_design`. Read history at
+`revise_planning`. Approved plans advance to `build`. Read history at
 `GET /api/v1/systems/{system_id}/implementation-plans` and an immutable bundle at
 `.../{artifact_id}`. Open `/systems/SYSTEM_UUID/planning` in the frontend.
 
-Prototype generation requires that approved plan and verifies its source manifest still
-matches current requirements/data design. Each planned screen cites task IDs as well as
-requirement IDs; a UI task may have several screens and related tasks may share a view.
+## Parallel draft preparation
+
+After test case approval, the prototype worker can prepare two independent
+drafts while generating the first prototype. They share the worker's provider
+limit and write only to the draft cache. Each progress event reports elapsed
+time for its own branch, so simultaneous durations can overlap.
+
+- `prepare_synthetic_data` uses approved requirements, the ER model, test cases,
+  recorded decisions and the original documents.
+- `prepare_planning_outcomes` extracts and reviews the observable outcomes
+  supported by requirements, recorded decisions and original documents.
+  It runs when more than 32 cases are approved and there is another provider
+  slot. Smaller plans can depend on fixture checks to select the review budget.
+  Task creation, prerequisite analysis and final plan review still wait for
+  the approved prototype and dataset. Planning checks the quotes and review
+  identity before reusing cached outcomes.
+
+Prototype completion or failure stops outstanding preparation. A later attempt
+can resume from a frozen catalog, completed case groups or a reviewed draft.
+Only prototype approval queues the actual synthetic data stage. That stage
+reloads all required approvals, checks the current generation inputs and review
+contract, validates the rows and coverage again, and saves the dataset for
+its own review. A changed input, decision or review comment changes the draft key.
+An upload takes the existing validation path.
+
+For a sequential comparison set both `AIAE_PREPARE_SYNTHETIC_DATA=false` and
+`AIAE_PREPARE_PLANNING_OUTCOMES=false`. The switches also work independently.
+Prototype revisions, review comments, unanswered requirement questions, explicit
+test holds, a single provider slot, configured token limits and small-budget
+projects use sequential generation. The worker checks recorded answers against
+the question text in the approved baseline.
 
 ## HTML Prototype
 
@@ -294,7 +342,7 @@ actual CSS excerpts rather than implying the model can see an unsupplied referen
 Backend-only briefs may return zero screens, with an explicit review notice instead
 of an invented product interface.
 The backend requires the current approved Context Package, requirement baseline, mapping,
-data flow, ER design, test cases and implementation plan. It generates an inventory first, then one
+data flow, ER design, architecture and test cases. It generates an inventory first, then one
 connected HTML application with shared navigation, design and in-memory drafts.
 The Markdown prompt derives the layout and views for each domain; CRM components
 are not defaults. Completed reviewed drafts are cached by exact
@@ -326,7 +374,7 @@ Open `/systems/SYSTEM_UUID/prototype` in the frontend to use a backend project d
 `comment`. Business Owner and Technical Owner decisions apply to the exact artifact
 and inputs. `request_changes` requires feedback; `revise_prototype` creates another
 immutable version using that feedback and the prior preview. Only complete approvals
-advance to Build. A retry after persistence reuses the saved artifact instead of
+advance to Synthetic Test Data. A retry after persistence reuses the saved artifact instead of
 creating another version. Generated screens run in a sandbox without platform
 credentials, network calls or persistent browser storage.
 The preview iframe allows local form events (including nested legacy previews).
@@ -376,6 +424,17 @@ Package revision action before the revised package can be approved.
 
 ### Durable agent runs
 
+See the [execution and recovery guide](core/v1/services/agents/README.md)
+for the stage order, parallel work, retry boundaries and timing measurements.
+
+New threads default to the native Python controller. The thread router keeps
+existing checkpoints on their original executor. Apply `alembic upgrade head`
+before starting the API and worker. The small-project budget
+is opt-in through `AIAE_SMALL_BUDGET_VERSION_IDS`. Keep
+`AIAE_AGENT_NATIVE_ONLY=false` while legacy conversations or writers remain.
+See [the environment settings](.env.sample) for engine and provider selection.
+The controller limits each invocation to 64 steps and 86,400 seconds by default.
+
 Use the durable run API for Context and Requirements work that must survive a lost
 browser connection or API restart. Submission returns `202 Accepted` immediately:
 
@@ -391,7 +450,8 @@ Start the worker separately from the API as shown in [Run the agent worker](#run
 Read current status at `GET /api/v1/systems/{system_id}/agent-runs/{run_id}`.
 Replay progress at `GET .../{run_id}/events`, or follow it over SSE at
 `GET .../{run_id}/events/stream`. The SSE event ID is a durable sequence cursor;
-clients can reconnect with `Last-Event-ID`. The renewable worker lease only detects
+clients can reconnect with `Last-Event-ID`. The `X-AIAE-Event-Sequence` response
+header gives the connection-time sequence. The renewable worker lease only detects
 abandoned work and imposes no overall generation deadline. The existing
 `agent-stream` endpoint remains available for synchronous clients.
 The requester or a workspace admin can cancel a queued or running command with
@@ -425,13 +485,13 @@ answers and include only recent casual turns in model requests. Previously saved
 Understanding artifacts remain available as read-only evidence.
 Local derived evidence cache files expire after `EVIDENCE_CACHE_RETENTION_DAYS`;
 authoritative uploaded artifacts are outside that cleanup path.
-The large-corpus workflow has no application deadline, document-count ceiling, or
-aggregate character ceiling. Per-upload safety checks and per-request chunk sizes
+The large-corpus workflow has no aggregate document-count or character ceiling.
+The native controller applies the configured execution deadline. Per-upload safety checks and per-request chunk sizes
 remain because stored artifacts and model calls still have finite technical bounds.
 
-Alembic manages only the AIAE application tables. The LangGraph checkpointer
-creates and upgrades its own `checkpoint_migrations`, `checkpoints`,
-`checkpoint_blobs`, and `checkpoint_writes` tables during application startup.
+Alembic manages the AIAE application tables including `agent_heads`. Development
+startup initializes the legacy checkpoint tables. In production run
+`uv run python -m scripts.setup_checkpointer` before starting either process.
 
 ## Source Intake
 
@@ -471,6 +531,17 @@ Build uses the shared `build_*.md` prompts in
 [`core/v1/services/agents/prompts/build/`](core/v1/services/agents/prompts/build/) and the
 `AIAE_BUILD_*` worker settings in [`.env.sample`](.env.sample). It requires an
 explicitly configured runtime profile.
+
+The coding agent can split an approved task into inspection, edit and check
+steps and revise them during the same run. Checked build bundles carry short
+task handoffs forward. Each coding turn receives up to five relevant handoffs
+whose files and task mappings still match. Set `AIAE_BUILD_AGENT_CONTEXT_TOKENS`
+(default 32,000) to adjust the estimated prompt budget for recent tool results.
+Required evidence and the latest check status can exceed this target.
+
+During repairs the built-in React/FastAPI profile can defer repeating unchanged
+component lint checks. Finishing still requires exact-source checks. Acceptance
+runs prioritize new and affected cases and retain the full cumulative suite.
 
 ## Dockerfiles
 
