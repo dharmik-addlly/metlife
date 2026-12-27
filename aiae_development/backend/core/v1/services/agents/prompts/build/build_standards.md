@@ -62,13 +62,20 @@ Handle user actions in events. Use Effects to synchronize external systems,
 with complete dependencies, cleanup and protection against stale responses.
 Clear previous feedback on submit. Render the saved record from the response
 or await its refresh before announcing success. Preserve refresh failures.
-Keep loading, failure and confirmed zero distinct. Test delayed responses.
+Keep loading, failure and confirmed zero distinct. Test delayed responses and
+verify that required list containers stay visible when empty.
 Use supported React event types and void handlers that handle async errors.
 In TypeScript, narrow unknown JSON at the API boundary. Share transport,
 controls and hooks where behavior repeats. Choose modules by responsibility.
-Test user interactions and observable results using available matchers.
+Avoid redundant type assertions. In fetch mocks, match method and URL and
+return a fresh Response per request. For session changes, clear private state
+on sign-out and isolate it by account. Test account switches and failed logout.
+Handle logout failures according to the contract before reporting success.
+Use keyed components or event handlers for resets to avoid synchronous state
+updates in Effects. Test user interactions with available matchers.
 
-For FastAPI, keep handlers thin. Compose routers, inject request-scoped sessions
+For FastAPI, keep handlers thin. Register each approved method and path on the
+mounted router and verify the combined prefix. Inject request-scoped sessions
 and authorization dependencies, and own shared resources in lifespan. Validate
 inputs with typed Pydantic models where appropriate. Define public response
 models that exclude private fields. For mixed direct Starlette responses use

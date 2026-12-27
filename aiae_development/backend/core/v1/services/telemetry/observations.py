@@ -36,6 +36,7 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.agents.runtime.model_work import ModelWork, preparation_scope
 from core.v1.services.agents.runtime.quality_review_models import (
+    ArchitectureSubjectReview,
     ArtifactQualityReview,
     SubjectReview,
 )
@@ -458,7 +459,7 @@ class ObservedProvider:
         try:
             step = (
                 "ArtifactQualityReview"
-                if request.response_schema is SubjectReview
+                if request.response_schema in (SubjectReview, ArchitectureSubjectReview)
                 else request.response_schema.__name__
             )
             async with (
@@ -649,6 +650,8 @@ class ObservedProvider:
             )
             if isinstance(result.output, (ArtifactQualityReview, SubjectReview)):
                 coverage = result.output.coverage
+                if isinstance(result.output, ArchitectureSubjectReview):
+                    coverage = [*coverage, *result.output.requirements]
                 row.update(
                     review_items=len(coverage),
                     covered_items=sum(c.status == "covered" for c in coverage),

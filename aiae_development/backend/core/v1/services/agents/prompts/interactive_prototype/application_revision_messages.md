@@ -184,8 +184,10 @@ for approved removal. Omit unchanged fields. To fix a browser test, supply only
 that test in update_checks with its exact existing title and corrected steps.
 For read-only access, exercise navigation, visible data and zero enabled writes.
 For language switching, assert a translated dynamic result after an interaction.
-Use browser_checks only to change the set or order of tests or correct duplicate
-or overlong titles. Never supply both. Preserve unaffected journeys and checks.
+Append missing tests in add_checks with distinct new titles. Combine add_checks
+and update_checks in one patch and omit every unchanged test. Use browser_checks
+alone for deletion, reordering, or correcting duplicate or overlong titles.
+Preserve unaffected journeys and checks.
 Keep IDs stable. For a presentation-only change that leaves the plan valid, return only the hash. Each check starts from fresh sample state with its own authorized
 actor, setup and exact assertions. For a filter, prove which record is excluded
 before it qualifies and which cell identifies it after it qualifies. Use a

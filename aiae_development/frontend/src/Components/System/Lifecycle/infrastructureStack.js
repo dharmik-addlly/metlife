@@ -131,17 +131,12 @@ export function applicationRoute(nodes, edges, environment) {
   return routes.sort((a, b) => b.length - a.length)[0] ?? [];
 }
 
-export function requestRoutes(nodes, edges) {
+export function architectureRoute(nodes, edges) {
   const stores = nodes.filter((node) => routeRole(node) === "database");
-  if (stores.some((node) => local.test(node.label)) && stores.some((node) => production.test(node.label))) {
-    const deployed = applicationRoute(nodes, edges, "production");
-    const acceptance = applicationRoute(nodes, edges, "local");
-    if (deployed.length && acceptance.length) {
-      return [{ label: "Production", path: deployed }, { label: "Local acceptance", path: acceptance }];
-    }
-    return [{ path: deployed.length ? deployed : acceptance }];
-  }
-  return [{ path: applicationRoute(nodes, edges) }];
+  const mixed = stores.some((node) => local.test(node.label)) && stores.some((node) => production.test(node.label));
+  if (!mixed) return { path: applicationRoute(nodes, edges), mixed };
+  const deployed = applicationRoute(nodes, edges, "production");
+  return { path: deployed.length ? deployed : applicationRoute(nodes, edges, "local"), mixed };
 }
 
 export function workflowLabels(nodes) {

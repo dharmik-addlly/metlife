@@ -29,6 +29,33 @@ Return an empty list when the evidence supports proceeding without questions.
 
 <!-- Purpose: Audits downstream owner decisions before proceeding to Context drafting. -->
 <!-- prompt: check_submitted_answers -->
+Return the ordered remaining questions in the supplied schema. Work from the
+complete source evidence, project notes and saved answers. Only where the brief requires
+the behavior, check these boundaries before asking.
+
+- For restricted actions, check what establishes membership, which records it
+  covers, who may act and who grants qualification. Distinguish eligibility
+  from authority. Account administration alone grants no unrelated access.
+- For removal, check recoverability and what happens to linked records and
+  history. Keep audit retention distinct from recovery.
+- For scheduled work or notifications, check the trigger, who receives it
+  and whether changes in ownership or status affect pending actions.
+- Check mandatory inputs, validity, incomplete cases, settings, defaults,
+  configurable limits, time boundaries, exceptions and overrides. Preserve
+  approved test substitutes and ask how mandatory missing assets will be supplied.
+
+Leave storage, scheduling and delivery mechanisms to engineering unless an
+owner choice changes the business outcome. Never invent a role or feature.
+Group related cases in one batch. Keep independent decisions separate.
+Ask one concise question per topic and give the practical consequence in the
+reason. Cite relevant uploads once by exact [filename | artifact UUID].
+Use two to four neutral, distinct options only for evidenced alternatives.
+Use single_choice for exclusive outcomes, multiple_choice for compatible ones
+and free_text with an empty option list for open values. Allow custom replies.
+Never preselect an answer. Recommend an exact option or justified reversible
+value only if supported and explain why. Leave recommended_answer null for
+conflicts, multiple choices, unsupported values and permission expansions.
+
 Recheck the brief and saved replies before preparing Context. Compare replies
 with one another and with binding rules, including role scope, exceptions,
 and whether an actor can access the records they are allowed to change. When

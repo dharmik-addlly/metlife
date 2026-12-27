@@ -146,6 +146,9 @@ Combine related risks within the same journey. Cover applicable cases only.
 - For editable records, change a field, leave, return and assert the unsaved
   input with action "value" before saving. Cancel a destructive action, verify
   the record remains, then confirm removal through visible controls.
+- For shared navigation, target the control in nav[data-primary-nav] in every
+  browser check. If a selector places the action inside a screen, declare it
+  as a local action and use a matching control in each required screen.
 - Switch accounts with an unsaved draft. Verify the new user's blank field
   with action "value" and value "" and verify isolation of saved records.
 - For inactivity, use "idle_seconds" on a visible protected element with

@@ -16,6 +16,10 @@ The complete design needs {count} coverage rows, one per ID in this list
 Budget space for every row and every connection. Use short rationales.
 Connect every node within each applicable view using explicit edges with existing
 endpoint IDs. A connected view with N nodes needs at least N minus one edges.
-Keep the technology inventory consistent with those connections. During repair
-preserve correct rows and return only the requested changes.
+For each default Azure service, start component_ids with its infrastructure
+node ID. Add only actual consumers with a direct edge to or from that node.
+A path through another node does not count. Check this especially for the
+virtual network. Copy artifact quotes as short contiguous spans from one
+field, including any intervening IDs and parentheses. During repair preserve
+correct rows and return only the requested changes.
 <!-- /prompt -->

@@ -4,6 +4,7 @@ Keep all decisions, business rules and original links in the approved context.
 """
 
 import re
+from dataclasses import replace
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.evidence_scope import compact_context_citations
@@ -109,6 +110,28 @@ def small_story_inventory(request: AIRequest) -> set[str]:
 def compact_sources(sources: tuple[AISource, ...]) -> tuple[AISource, ...]:
     """Keep every fact and alias only repeated citations in approved Context."""
     return tuple(map(compact_context_citations, sources))
+
+
+def writer_sources(sources: tuple[AISource, ...]) -> tuple[AISource, ...]:
+    """Share the default status on a canonical Context copy for one story."""
+    if len(sources) != 1 or sources[0].category != "context_package":
+        return sources
+    source = sources[0]
+    text = source.content
+    if not isinstance(text, str) or text.count("- **Supported:** ") < 10:
+        return sources
+    try:
+        if saved_package(text) is None:
+            return sources
+    except ValueError:
+        return sources
+    body, register, citations = text.partition(_REGISTER)
+    header = "All unlabelled bullets before the source register are **Supported**."
+    compact = re.sub(r"(?m)^- \*\*Supported:\*\* ", "- ", body)
+    compact = compact.replace(
+        "# Context Package\n", f"# Context Package\n\n{header}\n", 1
+    )
+    return (replace(source, content=compact + register + citations),)
 
 
 def covers_inventory(ids: set[str], outcomes: list[str]) -> bool:

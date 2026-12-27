@@ -175,6 +175,9 @@ update state and then navigate. A delegated navigation click handler must skip
 form submitters before calling preventDefault or navigating.
 If the journey starts at sign-in, provide a labelled `data-demo-account`
 button that fills the approved form with synthetic values without submitting.
+Keep its account ID consistent with browser selectors and the credential lookup.
+Use `data-demo-role` for the journey actor's name. If several buttons have the
+same role, exactly one account ID must match the actor name to resolve the tie.
 Validate the required credentials on submit by click or Enter. For password
 sign-in, a wrong password must leave the form open with a visible error.
 Keep controls required by the plan's `browser_checks` reachable in their planned order.

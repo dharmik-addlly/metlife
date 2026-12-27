@@ -56,7 +56,25 @@ Earlier checks raised the following findings. Verify whether each still applies 
 
 <!-- Purpose: Requests one evidence verdict per named subject based on its status, responsibility, or connection. -->
 <!-- prompt: for_each_subject_independently_judge_whether_its -->
-For each subject, independently judge whether its citations support every required clause. Return exactly one coverage entry with the exact subject ID alone in evidence. Report distinct omissions in separate findings for that subject. Use the subject ID as candidate_location and focus the explanation on the citations and claim. For these named citation-only subjects, leave candidate_quote null as an exception to the general quotation rule. Coverage subjects: {ensure_ascii_false}
+For each subject, inspect its candidate row and independently judge whether its citations support every required clause. Return exactly one coverage entry with the exact subject ID alone in evidence. Report distinct omissions in separate findings for that subject. Use the subject ID as candidate_location and focus the explanation on the citations and claim. For these named citation-only subjects, leave candidate_quote null as an exception to the general quotation rule. Coverage subjects: {ensure_ascii_false}
+<!-- /prompt -->
+
+<!-- Purpose: Keep full requirement evidence while binding component claims locally. -->
+<!-- prompt: architecture_subjects -->
+Return one verdict per ARCH subject in coverage. Inspect each complete row and
+its citations. Use the exact ARCH ID alone in evidence. The host binds its
+location and claim. Preserve all decision checks and findings, including
+cross-component omissions.
+Coverage subjects: {ensure_ascii_false}
+<!-- /prompt -->
+
+<!-- Purpose: Keep each unbound architectural consequence independently cited. -->
+<!-- prompt: architecture_requirements -->
+Put each listed REQ verdict in requirements. Start evidence with the exact ID.
+Check each clause, prerequisite and outcome. For covered behavior select the
+supplied candidate reference or give the exact field and a verbatim quote.
+Split verdicts where proof or status differs. Include other unbound checks here.
+Required coverage IDs: {sorted_required_ids}
 <!-- /prompt -->
 
 ## Provide a distinct coverage evidence entry for

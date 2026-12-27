@@ -169,10 +169,10 @@ a shared test, cite the actual record that establishes the starting condition.
 <!-- prompt: batch_review -->
 Review only the assigned test IDs. Give one short verdict per ID, starting
 evidence with that exact ID. Combine setup and record checks in that verdict.
-Use the case's own execution_input or reason reference when it supports the
-claim. For stored strings use the plain cell path as candidate_location
-(e.g. /tables/ENT-001/rows/1/0), exact cell text as candidate_quote and null
-candidate_reference. Reserve "ref" for supplied keys. For numeric-only rows quote the matching column
+For setup proof put the supplied field key itself in candidate_location.
+For stored strings use the cell path as candidate_location
+(e.g. /tables/ENT-001/rows/1/0) and exact cell text as candidate_quote.
+For numeric-only rows quote the matching column
 name at /tables/ENT-001/columns/0 using the actual entity and column offset.
 Identify the original row number, column and numeric value in the explanation.
 Use null candidate_reference in both cases. Never quote a number as a string.
@@ -191,6 +191,17 @@ together. Avoid reporting defects based on records outside the selected seed.
 For case-specific findings set item_key to its exact test ID. Cite its
 /scenario_coverage/TC-... pointer for setup errors. Reserve null for global
 issues. Give the entity ID, row number and affected field for repairs.
+<!-- /prompt -->
+
+<!-- Purpose: Keep the proof selector in one required field for fixture reviews. -->
+<!-- prompt: fixture_field_references -->
+For each covered case, read its selected records and setup. If its own
+execution_input or reason proves the claim, copy the complete key from this
+index directly into candidate_location and leave both candidate_reference
+and candidate_quote null. Otherwise use the exact JSON pointer and a verbatim
+quote from an eligible field. A prerequisite about an existing record needs
+proof from the stored data. For gaps use the expected JSON pointer.
+Candidate field references: {references}
 <!-- /prompt -->
 
 <!-- Purpose: Keeps the full seeded population separate from the actor-visible subset. -->

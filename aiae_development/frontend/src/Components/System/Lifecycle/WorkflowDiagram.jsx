@@ -10,7 +10,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { titleizeKey } from "../../../features/systems/systemMappers";
-import { aiNodeStatus, requestRoutes, workflowLabels, azureDeploymentGroups, infrastructureLabels, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack, runtimeBindings } from "./infrastructureStack";
+import { aiNodeStatus, architectureRoute, workflowLabels, azureDeploymentGroups, infrastructureLabels, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack, runtimeBindings } from "./infrastructureStack";
 import ArchitectureMap, { ArchitectureCard } from "./ArchitectureMap";
 import Dropdown from "../../../util/Dropdown";
 import InfoButton from "../../../util/InfoButton";
@@ -381,8 +381,8 @@ export function ArchitectureDiagram({ value }) {
   const tabs = value.views.map((item) => ({ id: item.kind, label: architectureName(item) }));
   const infrastructure = activeKind === "infrastructure";
   const topology = infrastructure ? infrastructureTopology(value, view) : null;
-  const paths = infrastructure ? requestRoutes(view.nodes, view.edges ?? []) : [];
-  const dense = view.nodes.length > 8 || paths.length > 1;
+  const route = infrastructure ? architectureRoute(view.nodes, view.edges ?? []) : { path: [] };
+  const dense = view.nodes.length > 8 || route.mixed;
   const applicationNodes = dense ? view.nodes : topology?.applicationNodes ?? view.nodes;
   const vertical = canvasWidth < (infrastructure && applicationNodes.length >= 4 ? 745 : 620);
   const aiExplanation = noRuntimeAi(view);
@@ -407,7 +407,7 @@ export function ArchitectureDiagram({ value }) {
   const diagram = dense ? null : withDeployment(layoutGraph(cards,
     infrastructure ? primaryInfrastructureConnections(applicationNodes, edges) : edges, vertical, 112),
     groups, vertical, canvasWidth);
-  const overview = dense && <ArchitectureMap paths={paths} name={architectureName(view)} key={activeKind} cards={cards} edges={edges} groups={groups}
+  const overview = dense && <ArchitectureMap requestPath={route.path} name={architectureName(view)} key={activeKind} cards={cards} edges={edges} groups={groups}
     width={canvasWidth} />;
   return <section ref={canvasContainer} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label="Solution architecture">
     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">

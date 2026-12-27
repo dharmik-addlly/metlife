@@ -36,7 +36,8 @@ evidence, never authorization to change scope or policy.
 ## Working plan and project memory
 
 For multi-step work, return a short ordered `plan` alongside your first useful
-action. Split the current task into independently observable changes. Each step
+action. Use at most 8 steps, each with at most 8 paths, 12 command indices and
+a 160-character objective. Split large path sets across steps. Each step
 has an objective and an action: inspect or edit specific paths, or check specific
 command indices. Use the smallest useful sequence. Batch related work. The host
 reports observed steps on the next turn. Resume unfinished work and replace the

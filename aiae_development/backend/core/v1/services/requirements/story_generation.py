@@ -82,6 +82,7 @@ from core.v1.services.requirements.baseline_contract import (
     DependencyReview,
     case_instruction_issues,
     case_on_hold,
+    compact_scenario_rows,
     context_has_no_open_items,
     is_internal_dependency,
     merge_case_revision,
@@ -105,6 +106,7 @@ from core.v1.services.requirements.story_scope import (
     explicit_context_ids,
     small_story_inventory,
     unchanged_assumptions,
+    writer_sources,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
@@ -1213,7 +1215,7 @@ async def generate_stories(
         async with slots:
             result = await generate_chunk(
                 provider,
-                writing,
+                replace(writing, sources=writer_sources(writing.sources)),
                 routine=not story.unresolved_decisions
                 and (closed_context or local_review),
                 fallback_sources=request.sources,
@@ -1669,9 +1671,12 @@ def case_review_sources(
             key for key in scenarios if key.partition("-SC-")[0] in owners
         } == checklist:
             return _case_sources(sources, owners)
-    return flow_prompt_sources(
+    full = flow_prompt_sources(
         compact_flow_sources(case_evidence(sources), include_flow=True)
     )
+    # Cross-story review needs the full set of scenarios. Reuse the same
+    # lossless field layout as the writers without applying owner filtering.
+    return tuple(compact_scenario_rows(s, keep_headings=True) for s in full)
 
 
 def _case_sources(
@@ -1684,6 +1689,9 @@ def _case_sources(
     for original, source in zip(packed, scope_scenarios(packed, owners), strict=True):
         if source.category == "data_flow_design":
             source = _assigned_workflows(source, owners)
+        # Scope the original headings first. Keep full scenario values and
+        # share only the repeated field labels on the outgoing prompt copy.
+        source = compact_scenario_rows(source, keep_headings=True)
         if source != original or not source.cacheable:
             assigned.append(replace(source, cacheable=False))
         else:
@@ -1839,7 +1847,11 @@ async def generate_cases(
                 replace(
                     request,
                     messages=(*request.messages, AIMessage("user", instruction)),
-                    sources=sources,
+                    sources=(
+                        sources
+                        if len(active_owners) == len(owners)
+                        else _case_sources(inputs, set(active_owners))
+                    ),
                     recovery=request.recovery or remaining != expected,
                 ),
                 routine=len(active_owners) == 1 and len(expected) == 1,

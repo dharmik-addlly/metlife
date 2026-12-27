@@ -46,7 +46,6 @@ export function ArchitectureCard({ data, sourcePosition, targetPosition, isConne
   </>;
 }
 
-const emptyPath = [];
 const cardWidth = 240;
 const cardHeight = 92;
 const pitchX = cardWidth + 94;
@@ -237,10 +236,8 @@ function prepareMap(cards, edges, groups, columns, requestPath) {
   return { nodes: items.map(diagramNode), routes, rows };
 }
 
-export default function ArchitectureMap({ cards, edges, groups, name, width, paths }) {
+export default function ArchitectureMap({ cards, edges, groups, name, width, requestPath }) {
   const [active, setActive] = useState(null);
-  const [selected, setSelected] = useState(0);
-  const requestPath = (paths[selected] ?? paths[0])?.path ?? emptyPath;
   const columns = width < 700 ? 1 : 3;
   const { nodes, routes, rows } = useMemo(() => prepareMap(cards, edges, groups, columns, requestPath),
     [cards, edges, groups, columns, requestPath]);
@@ -267,18 +264,13 @@ export default function ArchitectureMap({ cards, edges, groups, name, width, pat
   const zoom = Math.min(1, Math.max(0.4, (width - 12) / (diagramWidth + 96)));
   return <figure className="shrink-0 overflow-hidden rounded-ctl border border-line bg-surface"
     aria-label={name + " diagram"}>
-    <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-2 text-xs text-ink-2">
-      {paths.length > 1 && <div role="group" aria-label="Highlight request path" className="inline-flex rounded-ctl border border-line p-0.5">
-        {paths.map(({ label }, index) => <button type="button" key={label} aria-pressed={selected === index}
-          className="rounded-ctl px-3 py-1.5 font-medium hover:bg-ai-25 aria-pressed:bg-ai-50 aria-pressed:text-ai-700"
-          onClick={() => setSelected(index)}>{label}</button>)}
-      </div>}
+    <figcaption className="border-b border-line px-5 py-2 text-xs text-ink-2">
       <span>{requestPath.length ? "Solid arrows show the request path." : "Follow the arrows down."} Hover or focus a box to trace its connections. Click for a short description.</span>
     </figcaption>
     <div className="architecture-map [&_.react-flow__handle]:opacity-0" style={{ height: Math.ceil(diagramHeight * zoom) + 110 }}
       onFocus={(event) => setActive(event.target.dataset.architectureNode ?? null)}
       onBlur={() => setActive(null)}>
-      <ReactFlow key={width + "-" + selected} nodes={nodes} edges={connections} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+      <ReactFlow key={width} nodes={nodes} edges={connections} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         defaultViewport={{ x: (width - diagramWidth * zoom) / 2, y: 44, zoom }}
         minZoom={0.15} nodesDraggable={false} nodesConnectable={false} nodesFocusable={false}
         autoPanOnNodeFocus={false} edgesFocusable={false} elementsSelectable={false} proOptions={{ hideAttribution: true }}

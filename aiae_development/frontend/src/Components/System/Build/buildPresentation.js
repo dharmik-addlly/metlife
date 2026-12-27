@@ -8,37 +8,48 @@ export function duration(milliseconds) {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
+const stages = [
+  ["Setup", ["readiness", "environment", "image", "verification"]],
+  ["Code generation", ["coding", "coding_tools", "generating"]],
+  ["Recovery", ["recovery"]],
+  ["Checks", ["checks"]],
+  ["Diagnosis", ["diagnosis"]],
+  ["Repairs", ["repair", "verification_revision", "verification_repair"]],
+  ["Review", ["review", "sensitivity", "verification_review"]],
+];
+
 export function buildTaskTimings({ stage_timings_ms: timings = {} }, logs = []) {
-  const stages = [
-    ["Setup", ["readiness", "environment", "image", "verification"]],
-    ["Code generation", ["coding", "coding_tools", "generating"]],
-    ["Recovery", ["recovery"]],
-    ["Checks", ["checks"]],
-    ["Diagnosis", ["diagnosis"]],
-    ["Repairs", ["repair", "verification_revision", "verification_repair"]],
-    ["Review", ["review", "sensitivity", "verification_review"]],
-  ];
-  const rows = stages.map(([label, keys]) => [
-    label, keys.reduce((total, key) => total + (timings[key] ?? 0), 0),
-  ]);
+  let elapsed, deliveryTime;
   const completed = logs.findLast(event => event.step === "task_completed");
   if (completed) {
-    const sameAttempt = event => event.run_id === completed.run_id &&
-      event.earlier_attempt === completed.earlier_attempt && event.sequence < completed.sequence;
-    const start = logs.findLast(event => event.step === "task_implementation" && sameAttempt(event));
-    const delivery = logs.findLast(event => event.step === "task_delivery" && sameAttempt(event));
+    const run = logs.filter(event => event.run_id === completed.run_id &&
+      event.earlier_attempt === completed.earlier_attempt && event.sequence <= completed.sequence);
+    const activity = run.slice(run.findLastIndex(event =>
+      event.step === "task_completed" && event.sequence < completed.sequence) + 1);
+    const start = activity.find(event => event.step === "task_implementation");
+    const delivery = activity.findLast(event => event.step === "task_delivery");
     const endTime = Date.parse(completed.at);
-    if (delivery) rows.push(["Delivery", endTime - Date.parse(delivery.at)]);
-    // Stage timers can span retries. Only the task events establish wall time.
-    if (start) rows.unshift(["Elapsed", endTime - Date.parse(start.at)]);
+    if (delivery) deliveryTime = endTime - Date.parse(delivery.at);
+    if (start) elapsed = endTime - Date.parse(start.at);
+    // A retry saves a new artifact. Its timers cover only the latest attempt.
+    // Use the same activity intervals shown in the timeline for the full task.
+    if (start && activity.some(event => event.step === "task_retry")) {
+      const measured = {};
+      for (const [event, ms] of taskStageDurations(activity.slice(activity.indexOf(start)))) {
+        measured[event.step] = (measured[event.step] ?? 0) + ms;
+      }
+      if (Object.keys(measured).length) timings = measured;
+    }
   }
-  return rows.filter(([, ms]) => ms > 0);
+  const totals = stages.map(([label, keys]) => [
+    label, keys.reduce((total, key) => total + (timings[key] ?? 0), 0),
+  ]);
+  return [["Elapsed", elapsed], ...totals, ["Delivery", deliveryTime]]
+    .filter(([, ms]) => ms > 0);
 }
 
 const measuredSteps = new Set([
-  "coding", "coding_tools", "generating", "checks", "diagnosis", "recovery",
-  "repair", "verification_revision", "verification_repair", "verification_review",
-  "review", "sensitivity", "task_delivery", "task_completed",
+  ...stages.flatMap(([, keys]) => keys), "task_delivery", "completed", "task_completed",
 ]);
 
 export function taskStageDurations(logs) {
@@ -51,7 +62,7 @@ export function taskStageDurations(logs) {
       const elapsed = Date.parse(event.at) - Date.parse(start.at);
       if (elapsed > 0) durations.set(start, elapsed);
     }
-    start = event.step === "task_completed" ? undefined : event;
+    start = event.step === "completed" || event.step === "task_completed" ? undefined : event;
   }
   return durations;
 }

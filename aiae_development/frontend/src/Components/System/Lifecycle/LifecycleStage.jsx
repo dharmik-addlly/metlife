@@ -213,10 +213,19 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const canEditCases = isTestCases && !historical && currentIndex >= stageIndex &&
     editable;
   const canEditPlan = isPlan && !historical && currentIndex >= stageIndex && canEditRequirements;
+  const canConnectRepository = user?.is_workspace_admin || system.currentUserRoles?.includes("technical_owner");
+  const preparingBuild = !historical && system.status === "active" && canConnectRepository &&
+    currentIndex === stageIndex && stageIndex >= backendStages.indexOf("solution_design") &&
+    stageIndex < backendStages.indexOf("build");
   const { currentData: repositoryData } = useGetRepositoryConnectionQuery(system.id, {
-    skip: !isBuild || currentIndex !== stageIndex,
+    skip: !preparingBuild && (!isBuild || currentIndex !== stageIndex),
+    refetchOnMountOrArgChange: true,
   });
-  const repositoryNeeded = isBuild && currentIndex === stageIndex && unwrapApi(repositoryData)?.connected === false;
+  const repository = unwrapApi(repositoryData);
+  const offerConnection = preparingBuild && repository?.build_repository_required &&
+    repository.pat_enabled && !repository.connected;
+  const repositoryNeeded = isBuild && currentIndex === stageIndex && repository?.connected === false &&
+    repository.build_repository_required !== false;
   const {
     currentData: changeRequests = [],
     isError: requestsError,
@@ -490,9 +499,12 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const stoppingBuild = cancellingRun.isLoading || Boolean(latest?.cancel_requested_at);
   const retryBuildAction = editable && (!technicalBuildPause || mayInspectBuild) && isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled") &&
     <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry Build</button>;
-  const pageActions = (buildingHere ||
+  const pageActions = (offerConnection || buildingHere ||
           (isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled")) ||
           (isHandover && approved && build) || latestArtifact) && <>
+        {offerConnection && <Link className="btn btn--secondary" to={`${base}/settings#system-settings-repository`}>
+          Connect GitHub for build
+        </Link>}
         {buildingHere && editable &&
           <button type="button" className="btn btn--secondary" disabled={stoppingBuild} onClick={stop}>
             {stoppingBuild ? "Stopping build…" : "Stop Build"}

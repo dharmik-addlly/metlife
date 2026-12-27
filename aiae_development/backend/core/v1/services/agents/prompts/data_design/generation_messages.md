@@ -127,8 +127,10 @@ This call produces the shared graph only. Follow all business and evidence rules
 Do not output workflow views or duplicate shared steps for each scenario. Later
 calls can only select existing branches. Include every distinct trigger, ordered
 choice, permission check, denial, failure, retry, handoff and outcome needed
-to follow each scenario. Give each named journey a distinct selection branch.
-For every journey include its final business effect among its required steps.
+to follow each scenario. Use the first real journey or operation as the overview.
+Omit any extra overview that combines existing views. Each journey needs a
+distinct, nonempty required_branches selection and its final business effect
+in required_step_ids. Match every selection to an actual transition.
 For each approved scenario capture the trigger, necessary intermediate steps
 and final outcomes. Trace from the first action in the scenario through every
 required effect. Check each route against the actual given state, including
@@ -136,9 +138,14 @@ the case where no work is pending. Do not use a later step as the trigger
 to bypass setup, a role restriction or a failed check. Keep independent
 operations separate so one action cannot reach an unrelated action through
 a shared menu or a return loop. Count all scenario IDs before returning the graph.
-For each permission-controlled operation trace every entry mode through its
-required checks, including manual intake, imports and resumed work when in
-scope. Saving for a later start must still run any required intake checks.
+Check each approved Identity Security rule against the actual transitions.
+For every protected read or write, trace each independent entry to its first
+protected effect. If an unauthorized actor could reach it, add the required
+decision before the effect and route denial to a stop or approved correction.
+For example, when sign-in is required, a direct edit must check the active
+session even if listing records already does. A signed-in Given or an ownership
+check alone cannot enforce that session. Cover manual intake, imports and
+resumed work when in scope. Check intake requirements before saving for later.
 Missing or conflicting permission must follow its approved correction route.
 Check actor, operation, record scope and recipient eligibility separately
 before a write. An active recipient alone does not prove the actor may assign
