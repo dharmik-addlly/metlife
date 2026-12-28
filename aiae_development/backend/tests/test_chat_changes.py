@@ -1,6 +1,7 @@
 """Project Conversation starts a revision only for explicit, authorized requests."""
 
 import json
+import re
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ from sqlalchemy import delete, select
 
 from core.v1.api.agents.change_request_api import router as question_router
 from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
     RequirementChangeProposalOutput,
@@ -18,8 +20,17 @@ from core.v1.services.agents.runtime.schemas import (
     SavedAnswerAssessment,
     StageChangeOutput,
 )
-from core.v1.services.context.artifact_comparison import comparison_request
+from core.v1.services.context.artifact_comparison import (
+    comparison_request,
+    describe_changes,
+)
 from core.v1.services.context.chat_changes import may_request_change
+from core.v1.services.context.package_revision import (
+    PackageRevision,
+    StatementEdit,
+    saved_package,
+)
+from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
 from model.api.v1.context import ChatAction
@@ -30,6 +41,7 @@ from model.database.v1 import (
     AgentRun,
     Approval,
     ArtifactChangeRequest,
+    ArtifactObject,
     Message,
 )
 from tests.agent_stream_fakes import parse_sse
@@ -89,6 +101,68 @@ class ChangeIntentTests(TestCase):
             comparison_request("What changed in the latest Data Flow?", "data_design"),
             (["data_flow_design"], ["latest"]),
         )
+
+    def test_version_question_distinguishes_target_from_baseline(self):
+        for question, expected in [
+            ("What are the new additions/changes made in the version 2?", [2]),
+            (
+                "Why was the new version created then? "
+                "How does it differ from the version 1?",
+                [1, "latest"],
+            ),
+            ("How does v2 differ from v1?", [2, 1]),
+            ("What was added in revision 2?", [2]),
+            ("What changed since v1?", [1, "latest"]),
+            ("What changed in this version?", []),
+        ]:
+            with self.subTest(question=question):
+                self.assertEqual(
+                    comparison_request(question, "context"),
+                    (["context_package"], expected),
+                )
+        self.assertEqual(
+            comparison_request(
+                "What changed in v2?", "data_design", section="data_flow_design"
+            ),
+            (["data_flow_design"], [2]),
+        )
+        for message in (
+            "Could you please update Context review with the changes made in v2?",
+            "Are animations approved for version 2?",
+            "Should I include these additions in the next version?",
+            "What changed in the pricing policy?",
+        ):
+            with self.subTest(message=message):
+                self.assertIsNone(comparison_request(message, "context"))
+
+    def test_context_comparison_distinguishes_classification_from_citation_changes(
+        self,
+    ):
+        source = uuid4()
+        statement = "# Context Package\n\n## Scope\n\n- **Supported:** Sign up. "
+        original = (
+            statement + f"[BRD | {source}]\n\n## Source register\n"
+            f"\n- Source: [BRD | {source}]"
+        )
+        compact = (
+            statement + "[source 1]\n\n## Source register\n"
+            f"\n- Source: [source 1] [BRD | {source}]"
+        )
+        unchanged = describe_changes(original, compact, kind="context_package")
+        self.assertIn("No Context statements", unchanged)
+        changed = describe_changes(
+            original, compact.replace("Supported", "Assumption"), kind="context_package"
+        )
+        self.assertIn("assumption: Sign up.", changed)
+        self.assertNotIn(str(source), changed)
+        legacy = f"# Scope\nSign up. [BRD | {source}]"
+        difference = describe_changes(
+            legacy,
+            legacy.replace("Sign up.", "Sign up and sign in."),
+            kind="context_package",
+        )
+        self.assertIn("sign in.", difference)
+        self.assertNotIn(str(source), difference)
 
     def test_explicit_redraw_requests_can_start_review(self):
         for message in (
@@ -932,7 +1006,10 @@ class ChatChangesTests(RequirementsLifecycleCase):
         )
 
     async def _confirm_context_change(self):
-        change = "Include click animations and hover states on the sign-in screen."
+        change = (
+            "Include click animations and button hover effects on the Sign Up, "
+            "Sign In, and My Tasks screens."
+        )
         proposal = await self.chat(
             change,
             stage="context",
@@ -959,14 +1036,70 @@ class ChatChangesTests(RequirementsLifecycleCase):
         return run
 
     async def test_single_reviewer_can_confirm_pending_context_revision(self):
+        async def read_package(artifact_id):
+            stored = await self.session.scalar(
+                select(ArtifactObject).where(ArtifactObject.artifact_id == artifact_id)
+            )
+            return await ArtifactEvidenceService.read_verified(self.storage, stored)
+
         original = await self.draft_context()
+        original_bytes = await read_package(original)
+        before = saved_package(original_bytes.decode())
+        scope = next(s for s in before.sections if s.heading == "Scope")
+        old = scope.statements[0]
         self.principal = await self._assign_single_reviewer()
         run = await self._confirm_context_change()
         self.assertEqual(run.action, "decide_context_package")
         self.assertEqual(run.request_payload["package_artifact_id"], str(original))
-        self.provider = LifecycleProvider(
-            [_package_result("updated interaction design")]
+        change = run.request_payload["comment"]
+        self.assertIn("click animations and button hover effects", change)
+        addition = (
+            "Sign Up, Sign In, and My Tasks buttons show click animations "
+            "and button hover effects."
         )
+        self.provider = LifecycleProvider([])
+        generate = self.provider.generate
+        edits = []
+        reviewed_changes = []
+
+        async def revise(request):
+            if request.response_schema is not PackageRevision:
+                result = await generate(request)
+                if isinstance(result.output, ArtifactQualityReview):
+                    for check in result.output.coverage:
+                        if check.evidence == "CONTEXT-CHANGE":
+                            i = before.sections.index(scope)
+                            j = len(scope.statements)
+                            check.candidate_location = (
+                                f"/sections/{i}/statements/{j}/text"
+                            )
+                            check.candidate_quote = addition
+                            reviewed_changes.append(check)
+                return result
+            note = next(
+                m.text
+                for m in request.messages
+                if change in m.text and "[Conversation note |" in m.text
+            )
+            note_id = re.search(r"\[Conversation note \| ([0-9a-f-]+)\]", note)[1]
+            # The first answer silently adds a citation to unchanged prose.
+            # Only the second answer actually adds the requested behavior.
+            edit = StatementEdit(
+                heading=scope.heading,
+                old_text=None if edits else old.text,
+                statement=old.model_copy(
+                    update={
+                        "text": addition if edits else old.text,
+                        "source_references": [note_id]
+                        if edits
+                        else [*old.source_references, note_id],
+                    }
+                ),
+            )
+            edits.append(edit)
+            return _agent_result(PackageRevision(edits=[edit]), "edit")
+
+        self.provider.generate = revise
         response = await self._stream(run.request_payload)
         self.assertIn("waiting_for_approval", response.text)
         revised = UUID(
@@ -975,11 +1108,30 @@ class ChatChangesTests(RequirementsLifecycleCase):
             ]
         )
         self.assertNotEqual(revised, original)
+        self.assertEqual(await read_package(original), original_bytes)
+        after = saved_package((await read_package(revised)).decode())
+        updated_scope = next(s for s in after.sections if s.heading == "Scope")
+        self.assertEqual(updated_scope.statements[-1].text, addition)
+        self.assertEqual(len(edits), 2)
+        self.assertEqual(len(reviewed_changes), 1)
+        self.assertEqual(updated_scope.statements.pop(), edits[1].statement)
+        self.assertEqual(after, before)
         pending = await self.session.scalar(
             select(Approval).where(Approval.subject_id == revised)
         )
         self.assertEqual(pending.status, "pending")
         self.assertEqual(pending.reviewer_ids, [str(self.principal.user_id)])
+
+        summary = await self.chat(
+            "What are the new additions/changes made in the version 2?",
+            stage="context",
+            section_kind="context_package",
+            review_kind="context_package",
+            review_artifact=revised,
+        )
+        self.assertIn(addition, summary.body)
+        self.assertIsNone(summary.change_run_id)
+        self.assertEqual(self.provider.requests, [])
 
     async def test_single_reviewer_can_confirm_approved_context_refresh(self):
         original = await self.approve_context()

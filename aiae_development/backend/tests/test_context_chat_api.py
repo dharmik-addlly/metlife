@@ -892,6 +892,77 @@ class ContextChatServiceTests(
         self.assertIsNone(reply.stage_change)
         self.assertIsNone(reply.change_run_id)
 
+    async def test_context_revision_questions_read_saved_statements_without_model(self):
+        self.conversation.view_key = "project-conversation:context_package"
+        source, note = uuid4(), uuid4()
+        base = (
+            "# Context Package\n\n## Purpose and Pilot Scope\n\n"
+            f"- **Supported:** Sign up and manage tasks. [BRD | {source}]\n"
+        )
+        extra = (
+            "- **Supported:** Add animations and button hover effects on Sign Up, "
+            f"Sign In and My Tasks. [Conversation note | {note}]\n"
+        )
+        register = f"\n## Source register\n\n- Source: [BRD | {source}]"
+        ids = []
+        for revision, content in enumerate(
+            (
+                base + register,
+                base
+                + extra
+                + register
+                + f"\n- Project note: [Conversation note | {note}]",
+                base
+                + extra
+                + register
+                + f"\n- Project note: [Conversation note | {uuid4()}]",
+            ),
+            1,
+        ):
+            artifact, _ = await self._add_source(
+                content.encode(), filename="context.md"
+            )
+            artifact.kind = "context_package"
+            artifact.artifact_revision = revision
+            ids.append(artifact.id)
+            await self.session.commit()
+        provider = InspectingProvider(self.session)
+        for question, first, last in (
+            ("what are the new additions/changes made in the version 2?", 1, 2),
+            (
+                "why was the new version created then? "
+                "how does it differ from the version 1?",
+                1,
+                3,
+            ),
+            ("What changed in v3?", 2, 3),
+        ):
+            await MessageService.create(
+                self.session,
+                self.principal,
+                self.system_id,
+                self.conversation_id,
+                MessageCreateRequest(body=question),
+                uuid4(),
+            )
+            reply = await self._respond(provider)
+            self.assertIsNone(reply.change_run_id)
+            text, _, references = reply.body.partition("Sources:")
+            for revision in (first, last):
+                self.assertIn(
+                    f"Context review · Version {revision} | {ids[revision - 1]}",
+                    references,
+                )
+            self.assertNotIn(str(source), text)
+            self.assertNotIn(str(note), text)
+            if first == 1:
+                self.assertIn("Purpose and Pilot Scope", text)
+                self.assertIn("animations and button hover effects", text)
+            else:
+                self.assertIn("No Context statements", text)
+                self.assertIn("source", text)
+        self.assertEqual(provider.requests, [])
+
     async def test_context_change_proposes_context_revision_before_requirements(
         self,
     ) -> None:
