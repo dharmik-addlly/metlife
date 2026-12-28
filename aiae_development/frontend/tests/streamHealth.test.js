@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectedRun, runInterval, setStreamHealth, streamInterval, waitForRun } from "../src/features/context/streamHealth.js";
+import { connectedRun, runInterval, setStreamHealth, signalRunUpdate, streamInterval, waitForRun } from "../src/features/context/streamHealth.js";
 
 test("only live runs can reduce background polling", () => {
   const first = {}, next = {};
@@ -26,4 +26,18 @@ test("disconnect and logout wake feedback without waiting for polling", { timeou
   const aborted = waitForRun(controller.signal, "run", false);
   controller.abort();
   await aborted;
+});
+
+test("only a milestone for the tracked run wakes live decision feedback", { timeout: 500 }, async () => {
+  const source = {}, controller = new AbortController();
+  let woke = false;
+  const pending = waitForRun(controller.signal, "approval", false).then(() => { woke = true; });
+  setStreamHealth("project", "approval", source, true);
+  signalRunUpdate("other");
+  await Promise.resolve();
+  assert.equal(woke, false);
+  signalRunUpdate("approval");
+  await pending;
+  assert.equal(connectedRun("project"), "approval");
+  setStreamHealth("project", "approval", source, false);
 });

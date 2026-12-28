@@ -16,24 +16,69 @@ const notice = (id, version, state, read = false) => ({
   notification_ids: [id], opens_details: true, section_count: 1,
 });
 
+async function verifyLiveNotificationReads(page, reads) {
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 500));
+  const expected = reads();
+  const expectRefresh = async (milliseconds, message) => {
+    const [count, list] = await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith("/notifications/unread-count")),
+      page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/notifications"),
+      page.clock.runFor(milliseconds),
+    ]);
+    await Promise.all([count.finished(), list.finished()]);
+    await page.clock.runFor(500);
+    expected.count += 1;
+    expected.list += 1;
+    assert.deepEqual(reads(), expected, message);
+  };
+
+  await page.evaluate(() => window.dispatchEvent(new Event("aiae:workflow-changed")));
+  await page.clock.runFor(65000);
+  assert.deepEqual(reads(), expected, "a healthy stream needs no workflow or idle refresh");
+  await page.evaluate(() => {
+    for (let i = 0; i < 5; i++) window.notificationStream.dispatchEvent(new Event("notifications-changed"));
+  });
+  await page.clock.runFor(199);
+  assert.deepEqual(reads(), expected, "a burst waits for the refresh window");
+  await expectRefresh(1, "one burst refreshes the badge and open inbox once");
+
+  for (const failure of ["notifications-offline", "error"]) {
+    await page.evaluate((type) => {
+      if (type === "error") window.notificationStream.onerror();
+      else window.notificationStream.dispatchEvent(new Event(type));
+    }, failure);
+    await page.clock.runFor(500);
+    await expectRefresh(31000, `${failure} restores fallback polling`);
+    await page.evaluate(() => window.notificationStream.dispatchEvent(new Event("notifications-ready")));
+    await expectRefresh(500, "recovery reconciles missed notices once");
+    await page.clock.runFor(65000);
+    assert.deepEqual(reads(), expected, "polling stops again after recovery");
+  }
+  await page.clock.resume();
+}
+
 test("notification inbox updates live and opens a current review directly", async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, timezoneId: "Asia/Kolkata" });
     page.setDefaultTimeout(10000);
+    await page.clock.install();
     await page.addInitScript(() => {
       window.EventSource = class extends EventTarget {
+        static CLOSED = 2;
         constructor(url, options) {
           super();
           window.notificationStream = this;
           this.url = url;
           this.options = options;
+          queueMicrotask(() => this.dispatchEvent(new Event("notifications-ready")));
         }
         close() {}
       };
     });
     const errors = [];
     const requests = [];
+    let countReads = 0;
     page.on("pageerror", (error) => errors.push(error.message));
     let responseGate;
     let failList = false;
@@ -104,7 +149,10 @@ test("notification inbox updates live and opens a current review directly", asyn
         const artifact = artifacts[api.split("/").at(-2)];
         return json(artifact ? [artifact] : []);
       }
-      if (api === "/notifications/unread-count") return json({ unread: pending.filter((item) => !item.read_at).length, needs_action: 1 });
+      if (api === "/notifications/unread-count") {
+        countReads += 1;
+        return json({ unread: pending.filter((item) => !item.read_at).length, needs_action: 1 });
+      }
       if (api === "/notifications") {
         requests.push(url.searchParams);
         if (responseGate) await responseGate;
@@ -147,6 +195,7 @@ test("notification inbox updates live and opens a current review directly", asyn
     })), { url: "/api/v1/notifications/events", options: { withCredentials: true } });
     // A push updates the badge before the panel is opened, without fetching the list.
     await page.getByRole("button", { name: "Notifications, 2 unread" }).waitFor();
+    assert.equal(countReads, 1, "the initial stream handshake reads the count once");
     const incoming = notice("new-review", 4, "active");
     pending.unshift(incoming);
     const push = () => page.evaluate(() => {
@@ -157,6 +206,7 @@ test("notification inbox updates live and opens a current review directly", asyn
     assert.equal(requests.length, 0);
     pending.shift();
     await push();
+    await page.getByRole("button", { name: "Notifications, 2 unread" }).waitFor();
     const releaseInitial = deferList();
     await bell.click();
     const inbox = page.getByRole("dialog", { name: "Notifications", exact: true });
@@ -166,6 +216,7 @@ test("notification inbox updates live and opens a current review directly", asyn
     await inbox.getByText(/Version 3/).waitFor();
     assert.equal(await inbox.getByRole("listitem").count(), 2);
     assert.equal(await inbox.getByText(/Review and approval required/).count(), 0);
+    await verifyLiveNotificationReads(page, () => ({ count: countReads, list: requests.length }));
     pending.unshift(incoming);
     await push();
     await inbox.getByText(/Version 4/).waitFor();
