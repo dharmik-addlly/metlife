@@ -6,6 +6,7 @@ exact-version history before committing changes.
 """
 
 import asyncio
+import hashlib
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable
@@ -203,6 +204,7 @@ class ClarificationService:
         progress: ProgressReporter | None = None,
         after_batch_id: UUID | None = None,
         on_complete_text: Callable[[PreparedDocuments], None] | None = None,
+        focused_questions: list[ClarificationQuestionOutput] | None = None,
     ) -> ClarificationBatchResponse:
         """Generate and persist a fresh question batch from Context evidence."""
         scope = await ConversationScopeService.load_visible(
@@ -239,8 +241,12 @@ class ClarificationService:
         messages = await ClarificationService.load_condensed_history(
             session, conversation_id
         )
-        decisions = await load_decision_messages(
-            session, system_id, conversation.system_version_id
+        decisions = (
+            await load_decision_messages(
+                session, system_id, conversation.system_version_id
+            )
+            if focused_questions is None
+            else ()
         )
         input_hash = InputFingerprint.build(source_context, messages)
         handle = await ExecutionService.start(
@@ -260,79 +266,95 @@ class ClarificationService:
             correlation_id=correlation_id,
         )
         try:
-            report_progress(
-                progress,
-                stage="clarification",
-                step="organizing_information",
-                message="Organizing the information",
-            )
-            prepared_sources = await LargeSourceEvidence.prepare(
-                source_context,
-                provider,
-                storage,
-                purpose="clarification",
-                progress=progress,
-                progress_stage="clarification",
-                session=session,
-                on_complete_text=on_complete_text,
-            )
-            model_request = ClarificationService._provider_request(
-                prepared_sources,
-                messages,
-                decisions,
-                follow_up=after_batch_id is not None,
-            )
-            claim = current_claim.get() if after_batch_id is None else None
-
-            def empty_batch_key() -> str:
-                """Bind the interrupted first pass to this run and exact evidence."""
-                assert claim is not None
-                digest = request_digest(
-                    model_request,
-                    provider,
-                    run=str(claim[0]),
-                    actor=str(principal.user_id),
-                    conversation=str(conversation_id),
-                    inputs=input_hash,
-                )
-                return f"evidence/clarification/{digest}.json"
-
-            # Pay no checkpoint I/O on an uninterrupted first attempt. A saved
-            # empty batch is only a draft. Its independent review must still run.
-            saved = None
-            if claim and claim[2] > 1:
-                saved = await read_draft(storage, empty_batch_key(), model_request)
-            if (
-                saved is None
-                or ClarificationService._clarification_output(saved).questions
-            ):
+            if focused_questions is None:
                 report_progress(
                     progress,
                     stage="clarification",
-                    step="drafting",
-                    message="Finding questions that need your input",
+                    step="organizing_information",
+                    message="Organizing the information",
                 )
-                result = await provider.generate(model_request)
-            else:
-                result = saved
-            output = ClarificationService._clarification_output(result)
-            report_progress(
-                progress,
-                stage="clarification",
-                step="checking",
-                message="Checking the questions for accuracy",
-            )
-            if after_batch_id is None and not output.questions:
-                try:
-                    result = await ClarificationService._review_empty_batch(
-                        provider, model_request, result
+                prepared_sources = await LargeSourceEvidence.prepare(
+                    source_context,
+                    provider,
+                    storage,
+                    purpose="clarification",
+                    progress=progress,
+                    progress_stage="clarification",
+                    session=session,
+                    on_complete_text=on_complete_text,
+                )
+                model_request = ClarificationService._provider_request(
+                    prepared_sources,
+                    messages,
+                    decisions,
+                    follow_up=after_batch_id is not None,
+                )
+                claim = current_claim.get() if after_batch_id is None else None
+
+                def empty_batch_key() -> str:
+                    """Bind the interrupted first pass to this run and its evidence."""
+                    assert claim is not None
+                    digest = request_digest(
+                        model_request,
+                        provider,
+                        run=str(claim[0]),
+                        actor=str(principal.user_id),
+                        conversation=str(conversation_id),
+                        inputs=input_hash,
                     )
-                    output = ClarificationService._clarification_output(result)
-                except ProviderUnavailableError:
-                    if claim and result is not saved:
-                        with suppress(OSError, BadRequestError):
-                            await save_draft(storage, empty_batch_key(), output)
-                    raise
+                    return f"evidence/clarification/{digest}.json"
+
+                saved = None
+                if claim and claim[2] > 1:
+                    saved = await read_draft(storage, empty_batch_key(), model_request)
+                if (
+                    saved is None
+                    or ClarificationService._clarification_output(saved).questions
+                ):
+                    report_progress(
+                        progress,
+                        stage="clarification",
+                        step="drafting",
+                        message="Finding questions that need your input",
+                    )
+                    result = await provider.generate(model_request)
+                else:
+                    result = saved
+                output = ClarificationService._clarification_output(result)
+                report_progress(
+                    progress,
+                    stage="clarification",
+                    step="checking",
+                    message="Checking the questions for accuracy",
+                )
+                if after_batch_id is None and not output.questions:
+                    try:
+                        result = await ClarificationService._review_empty_batch(
+                            provider, model_request, result
+                        )
+                        output = ClarificationService._clarification_output(result)
+                    except ProviderUnavailableError:
+                        if claim and result is not saved:
+                            with suppress(OSError, BadRequestError):
+                                await save_draft(storage, empty_batch_key(), output)
+                        raise
+            else:
+                output = ClarificationBatchOutput(questions=focused_questions)
+                result = AIResult(
+                    output,
+                    "aiae-validation",
+                    "permission-scope",
+                    0,
+                    0,
+                    0,
+                    hashlib.sha256(output.model_dump_json().encode()).hexdigest(),
+                )
+                report_progress(
+                    progress,
+                    stage="clarification",
+                    step="checking",
+                    message="Checking the permission question",
+                )
         except BaseException as exc:
             await ClarificationService._fail_provider(session, handle, exc)
 
@@ -386,19 +408,30 @@ class ClarificationService:
                         session, conversation_id, after_batch_id
                     )
                 )
-            questions = ClarificationService._new_questions(
-                candidates,
-                answered_keys,
-                ClarificationService._answered_choice_topics(current_messages),
+            questions = (
+                ClarificationService._new_questions(
+                    candidates,
+                    answered_keys,
+                    ClarificationService._answered_choice_topics(current_messages),
+                )
+                if focused_questions is None
+                else candidates
             )
             batch_id = uuid4()
             next_sequence = (
                 current_messages[-1].sequence_no + 1 if current_messages else 1
             )
-            source_names = {
-                str(source.artifact_id): " ".join(source.display_name.splitlines())
-                for source in prepared_sources.sources
-            }
+            source_names = (
+                {
+                    str(source.artifact_id): " ".join(source.display_name.splitlines())
+                    for source in prepared_sources.sources
+                }
+                if focused_questions is None
+                else {
+                    str(source.artifact_id): " ".join(source.filename.splitlines())
+                    for source in source_context.sources_used
+                }
+            )
             persisted = [
                 ClarificationService._question_message(
                     conversation_id,

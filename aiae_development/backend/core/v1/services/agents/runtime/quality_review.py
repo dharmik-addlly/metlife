@@ -507,6 +507,55 @@ class ReviewFieldIndex:
         match = COVERAGE_ID.match(check.evidence)
         return self.eligible.get(match[1]) if match else None
 
+    def citation_message(
+        self,
+        output: BaseModel,
+        review: ArtifactQualityReview,
+        indices: set[int],
+        fields: dict[str, str],
+        rows: str,
+        *,
+        context_rules: bool,
+    ) -> AIMessage:
+        """Offer each disputed row only the references eligible for its claim."""
+        by_path = {path: key for key, path in self.references.items() if path in fields}
+        choices = {}
+        for i in sorted(indices):
+            paths = self.paths(review.coverage[i]) or set()
+            choices[i] = sorted(by_path[path] for path in paths)
+        field_text = json.dumps(
+            {key: fields[path] for path, key in by_path.items()}, ensure_ascii=False
+        )
+        if context_rules or isinstance(output, RequirementsBaselineOutput):
+            text = render_prompt(
+                "shared/quality_review_messages",
+                "context_citation_patch"
+                if context_rules
+                else "requirement_citation_patch",
+                rows=rows,
+                choices=json.dumps(choices),
+                fields=field_text,
+            )
+        elif type(output).__name__ == "MappingFeasibilityDesign":
+            text = render_prompt(
+                "shared/quality_review_messages",
+                "mapping_citation_patch",
+                rows=rows,
+                choices=json.dumps(choices),
+                fields=field_text,
+            )
+        else:
+            text = render_prompt(
+                "shared/quality_review_messages",
+                "case_citation_patch"
+                if isinstance(output, TestCaseBaselineOutput)
+                else "flow_citation_patch",
+                rows=rows,
+                choices=json.dumps(choices),
+                fields=field_text,
+            )
+        return AIMessage("user", text)
+
 
 def _apply_coverage_patch(
     review: ArtifactQualityReview,
@@ -555,6 +604,7 @@ def _apply_coverage_patch(
         candidate_pointer(entry.candidate_location, candidate_type) not in scoped_fields
         or (
             repair_quote
+            and not reselect
             and candidate_pointer(entry.candidate_location, candidate_type)
             != candidate_pointer(review.coverage[i].candidate_location, candidate_type)
         )
@@ -883,6 +933,13 @@ def _parent_rule_bindings(
     return {key: {"parent_rule_locations": rows} for key, rows in paths.items()}
 
 
+def _indexed_field_path(ref: str, references: dict[str, str]) -> str | None:
+    """Accept an exact pointer in the reference slot only if this draft indexed it."""
+    if ref.startswith("/") and ref in references.values():
+        return ref
+    return references.get(ref)
+
+
 def _review_owners(
     rows: list[CoverageCheck],
     owners: dict[str, set[str]],
@@ -941,7 +998,10 @@ def _review_owners(
                 details[key] = {"/design_rationale"}
             continue
         assert statements is not None
-        path = references.get(row.candidate_reference or "", row.candidate_location)
+        ref = row.candidate_reference
+        path = _indexed_field_path(ref, references) if ref else row.candidate_location
+        if not path:
+            continue
         statement = statements.get(path)
         if not statement:
             continue
@@ -987,15 +1047,7 @@ def _resolve_field_reference(
         ref = ref.replace("@", "/condition@")
     if not ref:
         return False
-    path = references.get(ref)
-    if (
-        path is None
-        and ref in references.values()
-        and re.fullmatch(r"/stories/\d+/(?:outcome|unresolved_decisions/\d+)", ref)
-    ):
-        # The plan checklist also offers these exact paths. Keep the same
-        # current-draft and named-need checks as for a short reference.
-        path = ref
+    path = _indexed_field_path(ref, references)
     if (
         path is None
         and "/feature_feasibility" in locations
@@ -1193,6 +1245,57 @@ class _CoverageValidation:
         if conflicts and any(_blocks_review(f) for f in review.findings):
             return review.model_copy(update={"coverage": conflicts}, deep=True)
         return None
+
+    def check_catalog(
+        self,
+        review: ArtifactQualityReview,
+        required_ids: set[str],
+        locations: dict[str, object],
+    ) -> None:
+        """Require a repair target for gaps and keep non-data proof with its owner."""
+        non_data = {
+            row["requirement_id"]: f"/non_data_requirements/{i}/reason"
+            for i, row in enumerate(locations["/non_data_requirements"])
+            if row
+        }
+        for index, check in enumerate(review.coverage):
+            if index in self.invalid_indices:
+                continue
+            path = check.candidate_location
+            if (
+                check.status == "missing"
+                and path.strip("/").casefold() in {"", "$", "global", "catalog"}
+                and not _has_finding(
+                    review.findings, path, check.explanation, check.evidence
+                )
+            ):
+                # Ask the independent reviewer to locate or substantiate this
+                # exact verdict. The writer cannot repair an unlocated absence.
+                code = "unlocated_catalog_gap"
+            elif (
+                check.status == "covered"
+                and (subject := COVERAGE_ID.match(check.evidence))
+                and subject[1] in required_ids
+                and (
+                    path in non_data
+                    or path.lstrip("/").split("/", 1)[0] == "non_data_requirements"
+                )
+            ):
+                reason = non_data.get(subject[1])
+                if (
+                    reason
+                    and path in {subject[1], reason, reason.removesuffix("/reason")}
+                    and _quote_location(
+                        reason, check.candidate_quote or "", locations, None
+                    )
+                ):
+                    continue
+                code = "non_data_requirement_mismatch"
+            else:
+                continue
+            self.invalid.append(check.evidence)
+            self.invalid_indices.add(index)
+            self.issues.append({"code": code, "coverage_index": index})
 
     def bind(self, key: str) -> int | None:
         """A supplied subject or executable case needs exactly one coverage row."""
@@ -1532,6 +1635,46 @@ def _requirement_patch_index(
     return ReviewFieldIndex(references, eligible)
 
 
+def _context_patch_index(
+    statements: dict[str, str],
+    field_refs: dict[str, str],
+    locations: dict[str, object],
+    failed: list[CoverageCheck],
+) -> ReviewFieldIndex | None:
+    """Offer a labelled rule only for an unambiguous wrong-rule citation."""
+    keys = set()
+    for row in failed:
+        subject = COVERAGE_ID.match(row.evidence)
+        ref = row.candidate_reference
+        if (
+            row.status != "covered"
+            or not ref
+            or row.candidate_quote is not None
+            or not subject
+            or set(_NEED_ID.findall(row.evidence)) != {subject[1]}
+        ):
+            return None
+        # A supporting detail is not interchangeable with its parent rule.
+        path = _indexed_field_path(ref, field_refs)
+        cited = _NEED_ID.match(statements.get(path or "", ""))
+        if not cited or cited[0] == subject[1]:
+            return None
+        keys.add(subject[1])
+
+    bindings = _parent_rule_bindings(statements, keys)
+    indexed = set(field_refs.values())
+    eligible = {}
+    for key in keys:
+        paths = bindings.get(key, {}).get("parent_rule_locations", [])
+        if len(paths) != 1 or paths[0] not in indexed:
+            return None
+        path = paths[0]
+        if locations.get(path.removesuffix("text") + "classification") != "supported":
+            return None
+        eligible[key] = {path}
+    return ReviewFieldIndex(field_refs, eligible) if eligible else None
+
+
 def _case_patch_index(
     output: BaseModel,
     field_index: ReviewFieldIndex | None,
@@ -1540,8 +1683,11 @@ def _case_patch_index(
     locations: dict[str, object],
     owners: dict[str, set[str]],
     failed: list[CoverageCheck],
+    context_statements: dict[str, str] | None,
 ) -> ReviewFieldIndex | None:
     """Bind corrections to their original, visible evidence routes."""
+    if context_statements is not None and field_index is None:
+        return _context_patch_index(context_statements, field_refs, locations, failed)
     if isinstance(output, RequirementsBaselineOutput) and not field_index:
         selected = {}
         for row in failed:
@@ -1946,6 +2092,11 @@ async def review_artifact(
         else {}
     )
     requirements = isinstance(output, RequirementsBaselineOutput)
+    catalog = (
+        type(output).__name__ == "DataSourceCatalog"
+        and require_candidate_quotes
+        and repair_review_citations
+    )
     gate_inventory = inventory
     if requirements or isinstance(output, ContextPackageOutput):
         _check_source_inventory(output, candidate, inventory)
@@ -2170,13 +2321,17 @@ async def review_artifact(
             for key, value in (coverage_subjects or {}).items()
             if key in affected_ids
         }
-        for key, (path, body) in (coverage_citations or {}).items():
-            if key in affected_ids:
-                bindings[key] = {
+        bindings.update(
+            {
+                key: {
                     "path": path,
                     "case_body": body,
                     "references": (coverage_references or {}).get(key, {}),
                 }
+                for key, (path, body) in (coverage_citations or {}).items()
+                if key in affected_ids
+            }
+        )
         # A bad executable citation needs only the failing case bodies. Missing
         # verdicts and unbound rows still require the complete review evidence.
         case_only = (
@@ -2220,45 +2375,17 @@ async def review_artifact(
                 ),
             )
         elif fields and patch_index:
-            by_path = {
-                path: key
-                for key, path in patch_index.references.items()
-                if path in fields
-            }
-            choices = {}
-            for i in sorted(indices):
-                paths = patch_index.paths(partial_review.coverage[i]) or set()
-                choices[i] = sorted(by_path[path] for path in paths)
-            field_text = json.dumps(
-                {key: fields[path] for path, key in by_path.items()}, ensure_ascii=False
+            messages = (
+                patch_index.citation_message(
+                    output,
+                    partial_review,
+                    indices,
+                    fields,
+                    rows,
+                    context_rules=context_statements is not None
+                    and field_index is None,
+                ),
             )
-            if requirements:
-                text = render_prompt(
-                    "shared/quality_review_messages",
-                    "requirement_citation_patch",
-                    rows=rows,
-                    choices=json.dumps(choices),
-                    fields=field_text,
-                )
-            elif type(output).__name__ == "MappingFeasibilityDesign":
-                text = render_prompt(
-                    "shared/quality_review_messages",
-                    "mapping_citation_patch",
-                    rows=rows,
-                    choices=json.dumps(choices),
-                    fields=field_text,
-                )
-            else:
-                text = render_prompt(
-                    "shared/quality_review_messages",
-                    "case_citation_patch"
-                    if isinstance(output, TestCaseBaselineOutput)
-                    else "flow_citation_patch",
-                    rows=rows,
-                    choices=json.dumps(choices),
-                    fields=field_text,
-                )
-            messages = (AIMessage("user", text),)
         elif fields:
             scoped_refs = {
                 key: path
@@ -2281,6 +2408,14 @@ async def review_artifact(
             )
         else:
             patch_references = reference_messages
+            if catalog:
+                patch_references += (
+                    AIMessage("user", review_message),
+                    AIMessage(
+                        "user",
+                        render_prompt("shared/artifact_review_messages", "sources"),
+                    ),
+                )
             if (
                 evidence_scope
                 and not missing_ids
@@ -2350,6 +2485,7 @@ async def review_artifact(
             locations,
             owners,
             [partial_review.coverage[i] for i in sorted(failed_indices)],
+            context_statements,
         )
         citations = _CitationScope(
             candidate_type=type(output).__name__,
@@ -2363,8 +2499,9 @@ async def review_artifact(
         )
 
         parallel_patches.clear()
-        if evidence_scope:
-            # One targeted request keeps each case's setup and stored rows together.
+        if evidence_scope or catalog:
+            # A disputed classification can need another source entirely.
+            # Keep the full catalog while requesting only the affected verdicts.
             return patch_request(failed_indices, {})
         width = min(3, gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY)
         if (
@@ -2372,7 +2509,7 @@ async def review_artifact(
             and width > 1
             and len(failed_indices) > 8
             and not missing_ids
-            and not (patch_index and review_instruction)
+            and not (patch_index and (review_instruction or context_statements))
         ):
             # Disjoint corrections can share one frozen verdict. Never split
             # missing decisions or resend the whole source bundle per batch.
@@ -2565,9 +2702,25 @@ async def review_artifact(
                     ).model_copy(deep=True)
             elif not parallel_patches:
                 review_results.append(result)
+                patch = citations.read_patch(result.output, scoped_fields)
+                if (
+                    scoped_fields
+                    and context_statements is not None
+                    and patch_index
+                    and field_index is None
+                    and not patch.corrections
+                    and not patch.missing_coverage
+                    and attempt < 2
+                ):
+                    # The labelled rule alone could not establish a detail.
+                    # Keep the original rows pending and reopen the full evidence.
+                    scoped_fields = {}
+                    review_request = patch_request(failed_indices, scoped_fields)
+                    citation_messages = review_request.messages
+                    continue
                 review = _apply_coverage_patch(
                     partial_review,
-                    citations.read_patch(result.output, scoped_fields),
+                    patch,
                     failed_indices,
                     missing_ids,
                     scoped_fields,
@@ -2724,6 +2877,8 @@ async def review_artifact(
                         field_index=field_index,
                         evidence_scope=evidence_scope,
                     )
+            if catalog:
+                validation.check_catalog(review, required_ids, locations)
         missing_review_ids = sorted(
             (patch_ids - validation.by_subject.keys()) | missing_anchors
         )

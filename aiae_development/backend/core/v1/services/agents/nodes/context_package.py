@@ -13,9 +13,16 @@ from core.v1.services.agents.runtime.state import (
     ContextAgentState,
     require_agent_context,
 )
-from core.v1.services.context.context_package_service import ContextPackageService
+from core.v1.services.context.clarification_service import ClarificationService
+from core.v1.services.context.context_package_service import (
+    ContextPackageService,
+    PermissionClarificationRequired,
+)
 from core.v1.services.context.large_source_evidence import PreparedDocuments
-from model.api.v1.context import ContextPackageGenerateRequest
+from model.api.v1.context import (
+    ClarificationGenerateRequest,
+    ContextPackageGenerateRequest,
+)
 
 
 async def context_package_agent(
@@ -31,28 +38,61 @@ async def context_package_agent(
     refresh_base = state.get("refresh_base_artifact_id")
     refresh_source = state.get("refresh_source_artifact_id")
     replacement = state.get("replaces_context_package_id")
-    response = await ContextPackageService.generate(
-        context.session,
-        context.principal,
-        UUID(state["system_id"]),
-        UUID(state["conversation_id"]),
-        ContextPackageGenerateRequest(artifact_ids=artifact_ids),
-        context.provider,
-        context.storage,
-        context.correlation_id,
-        revision=revision,
-        direct_intake=state["operation"] == "context_intake",
-        replaces_package_id=UUID(replacement) if replacement else None,
-        refresh_base_id=UUID(refresh_base) if refresh_base else None,
-        refresh_source_id=UUID(refresh_source) if refresh_source else None,
-        progress=runtime.stream_writer,
-        documents=context.results.take("clarification_documents", PreparedDocuments),
-    )
+    # Refresh runs after Context closes, when the answer gate cannot open.
+    if refresh_base:
+        permission_scope = "repair"
+    elif state.get("permission_scope_follow_up"):
+        permission_scope = "defer"
+    else:
+        permission_scope = "clarify"
+    try:
+        response = await ContextPackageService.generate(
+            context.session,
+            context.principal,
+            UUID(state["system_id"]),
+            UUID(state["conversation_id"]),
+            ContextPackageGenerateRequest(artifact_ids=artifact_ids),
+            context.provider,
+            context.storage,
+            context.correlation_id,
+            revision=revision,
+            direct_intake=state["operation"] == "context_intake",
+            replaces_package_id=UUID(replacement) if replacement else None,
+            refresh_base_id=UUID(refresh_base) if refresh_base else None,
+            refresh_source_id=UUID(refresh_source) if refresh_source else None,
+            progress=runtime.stream_writer,
+            documents=context.results.take(
+                "clarification_documents", PreparedDocuments
+            ),
+            permission_scope=permission_scope,
+        )
+    except PermissionClarificationRequired as error:
+        if context.provider is None:
+            raise
+        clarification = await ClarificationService.generate(
+            context.session,
+            context.principal,
+            UUID(state["system_id"]),
+            UUID(state["conversation_id"]),
+            ClarificationGenerateRequest(artifact_ids=artifact_ids),
+            context.provider,
+            context.storage,
+            context.correlation_id,
+            progress=runtime.stream_writer,
+            focused_questions=error.questions,
+        )
+        context.results.set("clarification", clarification)
+        return {
+            "question_batch_id": str(clarification.question_batch_id),
+            "permission_scope_follow_up": True,
+            "phase": "waiting_for_answers",
+        }
     context.results.set("context_package", response)
     return {
         "context_package_artifact_id": str(response.artifact_id),
         "context_package_direct": True,
         "replaces_context_package_id": None,
+        "permission_scope_follow_up": False,
         **(
             {"refresh_base_artifact_id": None, "refresh_source_artifact_id": None}
             if refresh_base

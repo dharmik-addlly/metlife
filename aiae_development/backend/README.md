@@ -491,6 +491,15 @@ limits simultaneous provider requests for one document.
 Clarification and Context Package requests reuse the prepared evidence. The AI
 reviewer checks the Context Package before its single Data Owner approval. The
 approved package is the input to requirement generation.
+Permission claims must be supported by evidence for the role, action, and scope
+together. During Context review, missing scope triggers a required question.
+An uncertain answer leaves the claim open. A later refresh of approved Context
+uses evidence-based repair because the clarification stage has closed.
+Review references are accepted only when they identify fields in the
+current candidate artifact. If a review cites the wrong labelled requirement,
+the reviewer rechecks each affected row against its own supported statement.
+A matching ID alone is not proof. Ambiguous matches and details that need more
+context go back to the full evidence. Retries retain valid rows and findings.
 Searchable PDFs are extracted with page labels. Image-only PDFs are transcribed page
 by page through the multimodal provider and the OCR text is cached by source checksum.
 Each Context stage builds its own bounded evidence view from the complete document

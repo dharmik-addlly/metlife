@@ -673,15 +673,13 @@ def _design_review(
     required_ids: set[str],
 ) -> tuple[AIRequest, dict]:
     """Keep the working draft and edit instructions out of review evidence."""
-    if step is DataDesignStep.SOURCES:
-        return replace(request, sources=generation_sources), {}
     # Require approved baseline IDs without making every raw source ID in scope.
     review_options = dict(
         require_candidate_quotes=True,
         enforce_source_inventory=False,
         required_coverage_ids=required_ids,
         repair_review_citations=True,
-        include_generation_contract=False,
+        include_generation_contract=step is DataDesignStep.SOURCES,
     )
     review_request = replace(
         request,
@@ -698,7 +696,7 @@ def _design_review(
             review_request,
             sources=compact_flow_sources(review_request.sources, index_citations=True),
         )
-    if step is not DataDesignStep.FLOW:
+    if step in {DataDesignStep.MAPPING, DataDesignStep.MODEL}:
         review_options["focus"] = render_prompt(
             "data_design/generation_messages",
             "data_mapping_review_focus"

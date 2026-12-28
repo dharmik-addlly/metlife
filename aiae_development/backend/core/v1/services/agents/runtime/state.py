@@ -115,6 +115,7 @@ class ContextAgentState(TypedDict, total=False):
     blocked_model_reference: str | None
     question_batch_id: str
     single_optional_question: bool
+    permission_scope_follow_up: bool
     context_package_artifact_id: str
     replaces_context_package_id: str | None
     refresh_base_artifact_id: str | None

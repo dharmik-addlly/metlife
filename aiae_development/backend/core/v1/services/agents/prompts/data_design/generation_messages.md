@@ -647,6 +647,27 @@ from open business rules.
  Correct this validation issue within the existing approved scope. Preserve unrelated fields and traceability: {detail}
 <!-- /prompt -->
 
+<!-- Purpose: Retry an ineffective source edit against the same catalog and finding. -->
+<!-- prompt: unchanged_catalog -->
+The last revision made no change. Recheck the original finding against the
+approved requirement and the current catalog. Supply the complete affected
+source with its stable ID for a missing field, or a new unused ID only for a
+genuinely absent source. Preserve unrelated fields, citations and access gaps.
+For a classification correction return the complete corrected non_data_requirements
+list, retaining unrelated entries. Reuse of operational records is not non-data.
+Do not invent evidence, change unrelated wording or clear open questions to
+make the revision different.
+<!-- /prompt -->
+
+<!-- Purpose: Retry an ineffective mapping edit without replacing the inventory. -->
+<!-- prompt: unchanged_mapping -->
+The last revision made no change. Trace the original finding from its source
+field through the target, mapping ID and affected requirement's feasibility.
+Return complete corrected rows for the affected IDs only. Keep unrelated
+bindings, open questions and evidence limitations. Do not upgrade an unknown
+field or unverified access, or make a cosmetic edit to force a difference.
+<!-- /prompt -->
+
 ## Unchanged flow revision
 
 <!-- Purpose: Show exactly which sparse edits already match the current graph. -->
@@ -950,6 +971,9 @@ changed rows keyed by their IDs. Remove only explicitly obsolete IDs. Recheck
 affected feasibility and references. For ER fields prefer field_edits. For
 step edits check all affected routes. Omit unchanged optional sections and
 return a complete list when replacing an optional list such as open questions.
+For a source catalog missing a non-data classification, return the corrected
+non_data_requirements list with the approved REQ ID and reason. Never add
+requirements that use existing data to that list.
 {correction}
 <!-- /prompt -->
 

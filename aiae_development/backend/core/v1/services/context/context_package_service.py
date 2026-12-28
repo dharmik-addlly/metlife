@@ -45,8 +45,10 @@ from core.v1.services.agents.runtime.quality_review import (
     review_artifact,
 )
 from core.v1.services.agents.runtime.schemas import (
+    ClarificationQuestionOutput,
     ContextPackageOutput,
     ContextPackageStatementOutput,
+    ContextPermission,
 )
 from core.v1.services.agents.runtime.structured_response import (
     StructuredResponseError,
@@ -131,6 +133,7 @@ from utils.v1.enum import (
     LifecycleStage,
     MessageKind,
     MessageSenderType,
+    QuestionAnswerMode,
     RoleKey,
     SystemStatus,
 )
@@ -198,6 +201,39 @@ class ContextCorrectionError(ProviderUnavailableError):
             message="The Context corrections could not be applied to the saved draft.",
         )
         self.validation_locations = ["Context Package corrections"]
+
+
+class UnsupportedPermissionScope(ProviderUnavailableError):
+    """Carry a grounded permission gap into the existing human clarification gate."""
+
+    def __init__(self, permission: ContextPermission, citations: list[str]) -> None:
+        super().__init__("provider_invalid_response")
+        self.detail = (
+            f"{permission.as_text()} needs one cited passage or "
+            "question and answer covering this exact role, action and scope. "
+            "Keep unsupported scope open."
+        )
+        self.question = ClarificationQuestionOutput(
+            topic="Permission scope",
+            question=(
+                f"What permission does the '{permission.role}' role have to "
+                f"'{permission.action}'?"
+            ),
+            reason=(
+                "Specify which records or resources the action applies to and "
+                "any workspace or other limits. If it is not allowed, say so; "
+                "if you are unsure, answer 'Not sure'."
+            ),
+            required=True,
+            source_references=citations,
+            answer_mode=QuestionAnswerMode.FREE_TEXT,
+        )
+
+
+class PermissionClarificationRequired(Exception):
+    def __init__(self, questions: list[ClarificationQuestionOutput]) -> None:
+        super().__init__("A permission claim needs clarification.")
+        self.questions = questions
 
 
 class ContextStatementError(ProviderUnavailableError):
@@ -493,6 +529,7 @@ class ContextPackageService:
         refresh_source_id: UUID | None = None,
         progress: ProgressReporter | None = None,
         documents: PreparedDocuments | None = None,
+        permission_scope: Literal["repair", "clarify", "defer"] = "repair",
     ) -> ContextPackageResponse:
         """Generate, store, and submit a fresh Context Package for approval."""
         scope = await ConversationScopeService.load_visible(
@@ -673,7 +710,17 @@ class ContextPackageService:
                     refresh_base_id,
                     refresh_source_id,
                 ),
+                permission_scope=permission_scope,
             )
+        except PermissionClarificationRequired:
+            await ExecutionService.fail(
+                session,
+                handle,
+                error_code="execution_blocked",
+                result_summary="The permission scope needs clarification.",
+                blocked=True,
+            )
+            raise
         except BaseException as exc:
             await ContextPackageService._fail_provider(session, handle, exc)
 
@@ -1135,6 +1182,7 @@ class ContextPackageService:
         allow_unchanged: bool = False,
         storage: ArtifactStorage | None = None,
         checkpoint_scope: tuple[UUID | bool | None, ...] | str | None = None,
+        permission_scope: Literal["repair", "clarify", "defer"] = "repair",
     ) -> tuple[AIResult, str]:
         """Retry malformed provider output, then render a valid Context Package."""
         if not isinstance(provider, _ContextUsage):
@@ -1189,6 +1237,16 @@ class ContextPackageService:
         notes = ContextPackageService._context_notes(grounding, answers)
         # Keep the question paired with its answer during evidence validation.
         notes += tuple(record for record in grounding if record.answered_question)
+
+        def render(result: AIResult) -> str:
+            return ContextPackageService._render_markdown(
+                result,
+                authoritative_sources,
+                answers,
+                notes,
+                permission_scope=permission_scope,
+            )
+
         review_result = None
         repair_findings = []
         patch_review: PatchReview | None = None
@@ -1242,9 +1300,7 @@ class ContextPackageService:
                             ).hexdigest(),
                         )
                         repair_findings = list(findings)
-                        ContextPackageService._render_markdown(
-                            review_result, authoritative_sources, answers, notes
-                        )
+                        render(review_result)
                         if prior_markdown is None and "previous_sections" in saved:
                             patch_review = await _resume_patch_review(
                                 provider,
@@ -1286,6 +1342,7 @@ class ContextPackageService:
                 answers,
                 notes,
                 save_draft,
+                permission_scope=permission_scope,
             )
         if review_result is None and base is not None:
             review_result = await revise_package(
@@ -1299,9 +1356,7 @@ class ContextPackageService:
                     if allow_unchanged
                     else "",
                 ),
-                lambda result: ContextPackageService._render_markdown(
-                    result, authoritative_sources, answers, notes
-                ),
+                render,
                 allow_unchanged=allow_unchanged,
             )
         if review_result is None:
@@ -1314,6 +1369,7 @@ class ContextPackageService:
                 progress,
                 save_draft,
                 fast_draft=fast_draft,
+                permission_scope=permission_scope,
             )
         report_progress(
             progress,
@@ -1369,9 +1425,7 @@ class ContextPackageService:
                         validate_case_append(
                             base, ContextPackageService._context_output(candidate), ids
                         )
-                        ContextPackageService._render_markdown(
-                            candidate, authoritative_sources, answers, notes
-                        )
+                        render(candidate)
 
                     async with slots:
                         if failure is not None:
@@ -1423,9 +1477,7 @@ class ContextPackageService:
                                 merged.model_dump_json().encode()
                             ).hexdigest(),
                         )
-                        ContextPackageService._render_markdown(
-                            review_result, authoritative_sources, answers, notes
-                        )
+                        render(review_result)
                         package = merged
                         await save_draft(review_result)
                 finally:
@@ -1497,9 +1549,7 @@ class ContextPackageService:
                     scope.evidence(request, view) if scope else request,
                     package,
                     failures,
-                    lambda result: ContextPackageService._render_markdown(
-                        result, authoritative_sources, answers, notes
-                    ),
+                    render,
                     visible=view,
                     on_partial=save_review_patch,
                 )
@@ -1514,9 +1564,7 @@ class ContextPackageService:
                 )
         # The reviewed replacement may correct or retract an earlier claim.
         # Unioning both drafts would reintroduce the claim the reviewer removed.
-        markdown = ContextPackageService._render_markdown(
-            review_result, authoritative_sources, answers, notes
-        )
+        markdown = render(review_result)
         return provider.total(review_result), markdown
 
     @staticmethod
@@ -1574,9 +1622,20 @@ class ContextPackageService:
         save_draft: Callable[..., Awaitable[None]] | None = None,
         *,
         fast_draft: bool = False,
+        permission_scope: Literal["repair", "clarify", "defer"] = "repair",
     ) -> tuple[AIResult, str]:
         """Request and validate one structured Context Package response."""
         rejected: set[str] = set()
+
+        def render(result: AIResult) -> str:
+            return ContextPackageService._render_markdown(
+                result,
+                authoritative_sources,
+                answers,
+                notes,
+                permission_scope=permission_scope,
+            )
+
         for attempt in range(_INVALID_RESPONSE_ATTEMPTS):
             result = None
             try:
@@ -1598,12 +1657,7 @@ class ContextPackageService:
                 result = ContextPackageService._expand_draft_references(
                     result, authoritative_sources, answers, notes
                 )
-                return result, ContextPackageService._render_markdown(
-                    result,
-                    authoritative_sources,
-                    answers,
-                    notes,
-                )
+                return result, render(result)
             except ContextStatementError as exc:
                 report_progress(
                     progress,
@@ -1623,6 +1677,7 @@ class ContextPackageService:
                     answers,
                     notes,
                     save_draft,
+                    permission_scope=permission_scope,
                 )
             except ProviderUnavailableError as exc:
                 if result is not None and exc.error_code == "provider_invalid_response":
@@ -1665,6 +1720,8 @@ class ContextPackageService:
         answers: tuple[Message, ...],
         notes: tuple[GroundingRecord, ...],
         save_draft: Callable[..., Awaitable[None]] | None = None,
+        *,
+        permission_scope: Literal["repair", "clarify", "defer"] = "repair",
     ) -> tuple[AIResult, str]:
         """Repair all rejected rows together, preserving every accepted statement."""
         package = ContextPackageService._context_output(original)
@@ -1708,7 +1765,11 @@ class ContextPackageService:
                         raise ValueError("Preserve all accepted statements.")
             try:
                 validated_markdown = ContextPackageService._render_markdown(
-                    result, sources, answers, notes
+                    result,
+                    sources,
+                    answers,
+                    notes,
+                    permission_scope=permission_scope,
                 )
             except ContextStatementError as error:
                 # Preserve successful edits even when another row remains blocked.
@@ -1789,6 +1850,8 @@ class ContextPackageService:
         sources: SourceContext,
         answers: tuple[Message, ...],
         notes: tuple[GroundingRecord, ...] = (),
+        *,
+        permission_scope: Literal["repair", "clarify", "defer"] = "repair",
     ) -> str:
         """Render structured Context Package sections as Markdown."""
         output = ContextPackageService._context_output(result)
@@ -1798,6 +1861,7 @@ class ContextPackageService:
         lines = ["# Context Package"]
         headings: set[str] = set()
         issues: dict[tuple[int, int], str] = {}
+        permission_questions = []
         for i, section in enumerate(output.sections):
             heading = section.heading.strip()
             key = " ".join(heading.split()).casefold()
@@ -1825,11 +1889,36 @@ class ContextPackageService:
                     except ProviderUnavailableError as error:
                         if error.error_code != "provider_invalid_response":
                             raise
+                        if isinstance(error, UnsupportedPermissionScope):
+                            if permission_scope == "clarify":
+                                permission_questions.append(error.question)
+                                continue
+                            if permission_scope == "defer":
+                                permission = item.permission
+                                if permission is None:
+                                    raise error
+                                item = ContextPackageStatementOutput(
+                                    text=(
+                                        f"The scope for the '{permission.role}' role "
+                                        f"to '{permission.action}' is not confirmed."
+                                    ),
+                                    classification="open_item",
+                                    source_references=item.source_references,
+                                )
+                                section.statements[j] = item
+                                lines.append(
+                                    ContextPackageService._render_statement(
+                                        item, sources, answers, notes, references
+                                    )
+                                )
+                                continue
                         issues[i, j] = getattr(
                             error, "detail", "Use a supplied evidence ID."
                         )
         if issues:
             raise ContextStatementError(issues, output)
+        if permission_questions:
+            raise PermissionClarificationRequired(permission_questions)
         if len(lines) == 1:
             raise ContextPackageService._invalid_statement(
                 "Return at least one project statement under a relevant topic."
@@ -1873,11 +1962,7 @@ class ContextPackageService:
         if statement.permission and not permission_supported(
             statement.permission, citations, sources, answers, notes
         ):
-            raise ContextPackageService._invalid_statement(
-                f"{statement.permission.as_text()} needs one cited passage or "
-                "question and answer covering this exact role, action and scope. "
-                "Keep unsupported scope open."
-            )
+            raise UnsupportedPermissionScope(statement.permission, citations)
         label = statement.classification.replace("_", " ").capitalize()
         statement_text = " ".join(statement.text.splitlines()).strip()
         return f"- **{label}:** {statement_text} {' '.join(citations)}"

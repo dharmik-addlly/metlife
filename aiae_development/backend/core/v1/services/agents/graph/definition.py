@@ -72,6 +72,10 @@ async def _save_answers(
         context.correlation_id,
     )
     context.results.set("answers", response)
+    if state.get("permission_scope_follow_up"):
+        # The focused batch answers a new question about the interrupted draft.
+        # Keep any pending replacement target from the original edit.
+        return {"phase": "context_draft_started"}
     return {
         "phase": "clarification_started"
         if context.agent_run_id is not None
@@ -221,8 +225,12 @@ def register_routes(builder: StateGraph | Routes) -> None:
     )
     builder.add_conditional_edges(
         "context_package_agent",
-        lambda state: "end" if state["phase"] == "completed" else "review",
-        {"end": END, "review": "decision_gate"},
+        lambda state: state["phase"],
+        {
+            "completed": END,
+            "waiting_for_answers": "answer_gate",
+            "waiting_for_approval": "decision_gate",
+        },
     )
     builder.add_conditional_edges(
         "decision_gate",

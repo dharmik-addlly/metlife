@@ -46,6 +46,7 @@ import { mapSystemMember } from "../../features/systems/systemMappers";
 import ChatLogo from "../../util/ChatLogo";
 import { Spinner } from "../../util/Loader";
 import { GroundedReply } from "./Lifecycle/ReviewDocument";
+import { isTechnicalBuildPause } from "./Build/buildPresentation";
 import { dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, lifecycleViews } from "./Lifecycle/stages";
 import ProjectFileUpload from "./ProjectFileUpload";
 import ConversationReviewNotes, { ReviewNoteAttachments } from "./ConversationReviewNotes";
@@ -739,8 +740,9 @@ function useBuildDecisions(systemId, stageKey, workflowState, request, decisionI
     skip: !inBuild || !isApproved(workflowState?.artifacts.implementation_plan),
   });
   const [answerDecision, savingAnswer] = useAnswerBuildDecisionMutation();
-  const blockingIds = buildDecisions.currentData?.blocking_decision_ids ?? [];
-  const canReviewDraftDecisions = !waitingBuildRun && !workflowState?.artifacts?.build_candidate &&
+  const technicalPause = isTechnicalBuildPause(latestBuildRun);
+  const blockingIds = technicalPause ? [] : buildDecisions.currentData?.blocking_decision_ids ?? [];
+  const canReviewDraftDecisions = !waitingBuildRun && !technicalPause && !workflowState?.artifacts?.build_candidate &&
     (!latestBuildRun || ["failed", "cancelled"].includes(latestBuildRun.status));
   const decisions = (buildDecisions.currentData?.decisions ?? [])
     .map((item, index) => ({ ...item, number: index + 1 }))

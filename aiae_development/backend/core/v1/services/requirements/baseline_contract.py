@@ -268,6 +268,30 @@ class DependencyReview(ScopedRepairReview):
     """Only local prerequisite checks can request a link-only correction."""
 
 
+class StoryDependencyError(QualityReviewError):
+    """Distinguish malformed links from a graph that still needs cycle repair."""
+
+    validation_locations = ("requirements.dependencies",)
+
+    def __init__(
+        self,
+        review: ArtifactQualityReview,
+        invalid_rows: set[str],
+        *,
+        circular: bool,
+    ) -> None:
+        super().__init__(review)
+        self.invalid_rows = invalid_rows
+        self.message = (
+            "Some stories depend on each other in a loop. "
+            "Retry to check which stories must be implemented first."
+            if circular
+            else "Some stories have missing or repeated prerequisite IDs. "
+            "Retry to correct the story links."
+        )
+        self.args = (self.message,)
+
+
 def is_internal_dependency(value: str) -> bool:
     """Separate story links from external prerequisites."""
     return re.fullmatch(r"REQ-[0-9]+", value.strip()) is not None
@@ -314,10 +338,15 @@ def require_acyclic_story_dependencies(stories: Iterable[RequirementOutput]) -> 
         if repeated:
             reject(key, "Internal prerequisite IDs repeat.", ", ".join(repeated))
 
+    invalid_rows = set(findings)
+    circular = False
     try:
         TopologicalSorter(dependencies).prepare()
     except CycleError:
+        circular = True
         for key, targets in dependencies.items():
+            if key in targets:
+                invalid_rows.add(key)
             pending = [(target, (key, target)) for target in dict.fromkeys(targets)]
             seen = set()
             while pending:
@@ -338,7 +367,7 @@ def require_acyclic_story_dependencies(stories: Iterable[RequirementOutput]) -> 
                 )
 
     if findings:
-        error = QualityReviewError(
+        error = StoryDependencyError(
             ArtifactQualityReview(
                 coverage=[
                     CoverageCheck(
@@ -350,7 +379,9 @@ def require_acyclic_story_dependencies(stories: Iterable[RequirementOutput]) -> 
                 ],
                 decision_checks=[],
                 findings=[finding for story in findings.values() for finding in story],
-            )
+            ),
+            invalid_rows,
+            circular=circular,
         )
         error.item_reviews = {
             key: DependencyReview(coverage=[], decision_checks=[], findings=items)

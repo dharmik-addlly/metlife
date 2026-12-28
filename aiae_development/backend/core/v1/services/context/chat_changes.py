@@ -48,10 +48,9 @@ from utils.v1.constant import REQUIREMENT_CHANGE_VIEW_PREFIX
 from utils.v1.enum import (
     ApprovalStatus,
     ContextDecision,
-    RoleKey,
     SystemStatus,
 )
-from utils.v1.errors import AuthorizationError, ConflictError, DomainError
+from utils.v1.errors import ConflictError, DomainError
 from utils.v1.section_access import require_section_editor
 
 _CONFIRM = re.compile(
@@ -416,12 +415,9 @@ async def queue_chat_change(
         ).id
 
     if kind == "context_package":
+        require_section_editor(scope, principal, kind)
         thread = await _pending_thread(session, system_id, artifact_id)
         if thread is not None:
-            if RoleKey.DATA_OWNER not in scope.system_roles:
-                raise AuthorizationError(
-                    "A Data Owner must request changes during Context review."
-                )
             command = DecideContextPackageAction(
                 action="decide_context_package",
                 conversation_id=thread,
@@ -441,16 +437,6 @@ async def queue_chat_change(
                     commit=False,
                 )
             ).id
-        if not principal.is_workspace_admin and not scope.system_roles.intersection(
-            {
-                RoleKey.DATA_OWNER,
-                RoleKey.BUSINESS_OWNER,
-                RoleKey.TECHNICAL_OWNER,
-            }
-        ):
-            raise AuthorizationError(
-                "A project owner must request changes to approved Context."
-            )
     await request_artifact_changes(
         session,
         principal,

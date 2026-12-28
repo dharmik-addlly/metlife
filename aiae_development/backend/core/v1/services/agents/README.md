@@ -43,6 +43,28 @@ New native workflows use the routes in [graph/definition.py](graph/definition.py
 Previously assigned legacy workflows keep their existing executor. Each configured
 review gate still applies. Work prepared ahead of a decision stays provisional.
 
+Requirements routes saved clarification answers to their affected stories.
+When no answers were supplied, the planner clears stray answer links and logs
+the affected story count. Requirement IDs, source citations and unresolved
+decisions remain subject to their normal checks. With saved answers, missing,
+unknown or duplicate bindings still fail validation.
+
+After parallel drafting, Requirements checks internal story prerequisites.
+Each of the three available repair attempts sees the current graph and the
+remaining conflicts. A malformed or out-of-scope edit, or a new loop through
+a settled story, is rejected as a unit. Valid partial edits stay in memory.
+Only a complete, acyclic set of edits is checkpointed and revalidated on
+replay. External prerequisites and story content are preserved. The assembled
+baseline must still pass independent evidence review before owner approval.
+
+Data Sources checks each approved requirement against cited catalog evidence.
+Multiple requirements can reuse one source. A non-data reason belongs only to
+its named requirement. An unlocated missing verdict goes back to the independent
+reviewer with the same evidence and catalog before the writer edits anything.
+The bounded coverage patch keeps other verdicts, findings and decisions intact.
+Unresolved gaps still block publication. Empty or unchanged source and mapping
+edits receive stage-specific feedback and cannot pass as corrections.
+
 For deferred uploads, Context measures the extracted text, including PDF pages,
 against the combined input limit before requesting summaries. If the complete
 text fits, clarification can pass it directly to the package node in the same

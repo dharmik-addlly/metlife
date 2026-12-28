@@ -7,8 +7,9 @@ combines results; business scope and policy remain evidence-grounded model decis
 import asyncio
 import hashlib
 import json
+import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from functools import partial
 from time import perf_counter
@@ -80,6 +81,7 @@ from core.v1.services.data_design.schemas import (
 from core.v1.services.requirements.baseline_contract import (
     CaseInstructionReview,
     DependencyReview,
+    StoryDependencyError,
     case_instruction_issues,
     case_on_hold,
     compact_scenario_rows,
@@ -113,7 +115,11 @@ from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.constant import MAX_WORK_ITEM_TITLE_LENGTH
 from utils.v1.errors import ProviderUnavailableError
 
+logger = logging.getLogger(__name__)
+
 _OUTCOME_ID = re.compile(r"\b[A-Z][A-Z0-9_]*-\d+\b")
+_CHUNK_ATTEMPTS = 3
+_RETRYABLE_CHUNK_ERRORS = {"provider_invalid_response", "provider_output_truncated"}
 
 
 class StoryTitle(StructuredOutput):
@@ -480,7 +486,7 @@ async def generate_chunk(
                         request = row_repair[0]
     results = []
     story_to_retitle: str | None = None
-    for attempt in range(3):
+    for attempt in range(_CHUNK_ATTEMPTS):
         # A failed or incomplete draft always returns to the original model
         # and reasoning budget. Independent review has a separate policy.
         chunk = replace(
@@ -526,10 +532,10 @@ async def generate_chunk(
             ):
                 # Transport stalls need no additional context or corrective prompt.
                 continue
-            if attempt == 2 or error.error_code not in {
-                "provider_invalid_response",
-                "provider_output_truncated",
-            }:
+            if (
+                attempt == _CHUNK_ATTEMPTS - 1
+                or error.error_code not in _RETRYABLE_CHUNK_ERRORS
+            ):
                 raise
             if fallback_sources is not None and story_to_retitle is None:
                 base = replace(base, sources=fallback_sources)
@@ -776,9 +782,20 @@ def _validate_plan(
 ) -> None:
     """Check that the story plan accounts for the approved context."""
     plan = StoryPlan.model_validate(output)
-    # Only the first inventory request advertises labels. Expand exact matches
-    # before validating every binding, including alias plus original duplicates.
-    if answer_keys:
+    if not decisions:
+        # With no formal answers the only possible routing map is empty.
+        # Do not change outcomes, source citations or unresolved decisions.
+        unbound = [row for row in plan.stories if row.answer_ids]
+        if unbound:
+            logger.warning(
+                "Discarding unbound answer references on %d stories: "
+                "no saved answers were supplied.",
+                len(unbound),
+            )
+            for row in unbound:
+                row.answer_ids = []
+    elif answer_keys:
+        # Expand labels before checking for alias plus original duplicates.
         for row in plan.stories:
             row.answer_ids = [answer_keys.get(key, key) for key in row.answer_ids]
     if any(
@@ -866,7 +883,7 @@ async def generate_stories(
             plan_prompt=plan_prompt,
         ),
         response_schema=StoryPlan,
-        prompt_version="story-plan-v15",
+        prompt_version="story-plan-v16",
         thinking_level=gemini_config.GEMINI_THINKING_LEVEL
         if inventory or bounded
         else gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
@@ -1026,7 +1043,7 @@ async def generate_stories(
                     if len(scope) <= 3 and all(key.startswith("REQ-") for key in scope)
                     else gemini_config.GEMINI_REVIEW_THINKING_LEVEL
                 ),
-                prompt_version="story-plan-patch-v2",
+                prompt_version="story-plan-patch-v3",
                 system_instruction=render_prompt(
                     "requirements/story_generation_messages",
                     "patch_instruction",
@@ -1333,7 +1350,7 @@ async def generate_stories(
     # independent review so a graph correction does not consume a review turn.
     try:
         require_acyclic_story_dependencies(output.requirements)
-    except QualityReviewError as error:
+    except StoryDependencyError as error:
         report_progress(
             progress,
             stage="requirements",
@@ -2231,13 +2248,13 @@ class DependencyPatch(StructuredOutput):
 
     updates: list[DependencyUpdate] = Field(min_length=1)
 
-    def apply_to(
+    def propose(
         self, baseline: RequirementsBaselineOutput, scope: set[str]
     ) -> RequirementsBaselineOutput:
-        """Apply prerequisite changes only to the requested stories."""
+        """Stage scoped edits without accepting the resulting graph."""
         changes = {row.requirement_id: row.prerequisites for row in self.updates}
-        allowed = scope & {item.requirement_id for item in baseline.requirements}
-        if len(changes) != len(self.updates) or not changes.keys() <= allowed:
+        known = {item.requirement_id for item in baseline.requirements}
+        if len(changes) != len(self.updates) or not changes.keys() <= scope & known:
             error = ProviderUnavailableError("provider_invalid_response")
             error.detail = "Use each edited requirement ID once and only from findings."
             raise error
@@ -2251,66 +2268,140 @@ class DependencyPatch(StructuredOutput):
                     update={"dependencies": [*changes[story.requirement_id], *external]}
                 )
             stories.append(story)
-        require_acyclic_story_dependencies(stories)
         return baseline.model_copy(update={"requirements": stories})
+
+    def apply_to(
+        self, baseline: RequirementsBaselineOutput, scope: set[str]
+    ) -> RequirementsBaselineOutput:
+        """Accept only a complete repair, including when replaying a checkpoint."""
+        candidate = self.propose(baseline, scope)
+        require_acyclic_story_dependencies(candidate.requirements)
+        return candidate
+
+
+def _dependency_message(
+    baseline: RequirementsBaselineOutput,
+    findings: Mapping[str, BaseModel],
+    rejection: str | None,
+) -> AIMessage:
+    """Show the current links, every mutual pair and witnesses for longer loops."""
+    links = {row.requirement_id: set(row.dependencies) for row in baseline.requirements}
+    payload: dict[str, object] = {
+        "graph": [
+            row.model_dump(
+                include={"requirement_id", "title", "description", "dependencies"}
+            )
+            for row in baseline.requirements
+        ],
+        "mutual_pairs": [
+            [key, target]
+            for key, targets in links.items()
+            for target in sorted(targets)
+            if key < target and key in links.get(target, ())
+        ],
+        "findings": {
+            key: review.model_dump(
+                include={"findings": {"__all__": {"issue", "evidence"}}}
+            )["findings"]
+            for key, review in findings.items()
+        },
+    }
+    if rejection:
+        payload["rejected_patch"] = rejection
+    return AIMessage("user", json.dumps(payload, ensure_ascii=False))
 
 
 async def _repair_dependencies(
     provider: AIProvider,
     request: AIRequest,
     baseline: RequirementsBaselineOutput,
-    findings: dict[str, BaseModel],
+    findings: Mapping[str, BaseModel],
     storage: ArtifactStorage | None,
     checkpoint_scope: str | None,
 ) -> AIResult:
-    """Give a single writer the complete graph and retain the normal baseline review."""
-    graph = [
-        row.model_dump(
-            include={"requirement_id", "title", "description", "dependencies"}
-        )
-        for row in baseline.requirements
-    ]
-    payload = json.dumps(
-        {
-            "graph": graph,
-            "findings": {key: review.model_dump() for key, review in findings.items()},
-        },
-        ensure_ascii=False,
-    )
-
-    def merge(output: BaseModel) -> RequirementsBaselineOutput:
-        """Materialize the proposed patch against the reviewed baseline."""
-        return DependencyPatch.model_validate(output).apply_to(baseline, set(findings))
-
-    def validate(output: BaseModel) -> None:
-        """Reject any dependency patch that cannot be merged safely."""
-        merge(output)
-
-    result = await generate_chunk(
-        provider,
-        replace(
-            request,
-            recovery=True,
-            system_instruction=load_agent_prompt(
-                AgentPromptName.SHARED_EVIDENCE_CONTRACT
-            )
-            + "\n\n"
-            + render_prompt(
-                "requirements/story_generation_messages", "repair_dependencies"
-            ),
-            messages=(
-                *(m for m in request.messages if m.role == "user"),
-                AIMessage(role="user", text=payload),
-            ),
-            response_schema=DependencyPatch,
-            thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
-            prompt_version="story-dependencies-v1",
+    """Accumulate scoped edits in memory; checkpoint only the complete repair."""
+    started = perf_counter()
+    messages = tuple(m for m in request.messages if m.role == "user")
+    initial = replace(
+        request,
+        recovery=True,
+        system_instruction=load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
+        + "\n\n"
+        + render_prompt(
+            "requirements/story_generation_messages", "repair_dependencies"
         ),
-        validate=validate,
-        storage=storage,
-        checkpoint_scope=checkpoint_scope,
+        messages=(*messages, _dependency_message(baseline, findings, None)),
+        response_schema=DependencyPatch,
+        thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+        prompt_version="story-dependencies-v2",
     )
-    return replace(result, output=merge(result.output))
+    checkpoint = None
+    if storage is not None and checkpoint_scope is not None:
+        digest = request_digest(initial, provider, scope=checkpoint_scope)
+        checkpoint = f"baseline-chunks/{digest}.json"
+        saved = await read_draft(storage, checkpoint, initial)
+        if saved is not None:
+            try:
+                restored = DependencyPatch.model_validate(saved.output).apply_to(
+                    baseline, set(findings)
+                )
+            except ProviderUnavailableError:
+                logger.warning("Rejected invalid saved story prerequisites.")
+            else:
+                return replace(saved, output=restored)
+
+    current, pending = baseline, findings
+    retained: dict[str, DependencyUpdate] = {}
+    results = []
+    rejection = None
+    for attempt in range(_CHUNK_ATTEMPTS):
+        chunk = initial
+        if attempt:
+            chunk = replace(
+                initial,
+                messages=(*messages, _dependency_message(current, pending, rejection)),
+            )
+        try:
+            result = await provider.generate(chunk)
+            results.append(result)
+            patch = DependencyPatch.model_validate(result.output)
+            candidate = patch.propose(current, set(pending))
+        except ProviderUnavailableError as error:
+            if (
+                attempt == _CHUNK_ATTEMPTS - 1
+                or error.error_code not in _RETRYABLE_CHUNK_ERRORS
+            ):
+                raise
+            rejection = getattr(error, "detail", str(error))
+            continue
+
+        updates = {row.requirement_id: row for row in patch.updates}
+        try:
+            require_acyclic_story_dependencies(candidate.requirements)
+        except StoryDependencyError as error:
+            if attempt == _CHUNK_ATTEMPTS - 1:
+                raise
+            if invalid := error.invalid_rows.intersection(updates):
+                rejection = "Unknown, repeated or self prerequisites on: " + ", ".join(
+                    sorted(invalid)
+                )
+            elif extra := error.item_reviews.keys() - pending.keys():
+                rejection = "New cycle through fixed stories: " + ", ".join(
+                    sorted(extra)
+                )
+            elif candidate == current:
+                rejection = "The proposal left the same invalid links unchanged."
+            else:
+                current, pending = candidate, error.item_reviews
+                retained.update(updates)
+                rejection = None
+            continue
+
+        if storage is not None and checkpoint is not None:
+            complete = DependencyPatch(updates=list((retained | updates).values()))
+            await save_draft(storage, checkpoint, complete)
+        return _combine(results, candidate, started)
+    raise AssertionError("unreachable")
 
 
 def _case_repair_groups(

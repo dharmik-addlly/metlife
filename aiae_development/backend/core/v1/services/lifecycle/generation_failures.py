@@ -75,9 +75,10 @@ async def record_provider_failure(
         if unexpected
         else "execution_blocked"
     )
-    summary = "Generation stopped before a deliverable was saved."
-    if getattr(exc, "validation_locations", None):
-        summary = validation_summary(exc) or summary
+    validation = (
+        validation_summary(exc) if getattr(exc, "validation_locations", None) else None
+    )
+    summary = validation or "Generation stopped before a deliverable was saved."
     if isinstance(exc, ProviderUnavailableError):
         exc.validation_input_hash = getattr(handle, "input_hash", None)
     if diagnostic := getattr(exc, "fixture_diagnostic", None):
@@ -112,7 +113,7 @@ async def record_provider_failure(
                 for finding in exc.review.findings[:20]
             ]
         if findings:
-            message = QUALITY_REVIEW_PAUSE
+            message = validation or QUALITY_REVIEW_PAUSE
         else:
             message = (
                 "The AI quality review could not be validated. "

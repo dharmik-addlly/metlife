@@ -2,6 +2,24 @@ export const isTechnicalBuildPause = (run) => run?.status === "failed" && (
   run.technical_pause ?? (run.error_code === "build_checks_failed")
 );
 
+// Only show public reasons. Older run messages may contain private repair instructions.
+export function technicalBuildReason(run) {
+  switch (run.error_code) {
+    case "build_checks_failed": return "The build checks or code review did not pass.";
+    case "provider_invalid_response": return "The generated output failed validation.";
+    case "provider_output_truncated": return "The AI service returned an incomplete response.";
+    case "provider_invalid_request": return "The AI service rejected the build request.";
+    case "provider_timeout": return "The AI service did not respond in time.";
+    case "provider_unavailable": return "The build could not reach the AI service.";
+    case "provider_rate_limit": return "The AI service reached its request limit.";
+    case "provider_quota": return "The AI service quota was exhausted.";
+    case "provider_authentication":
+    case "provider_disabled":
+    case "provider_not_configured": return "The workspace needs access to the AI service.";
+    default: return "A technical issue paused the build.";
+  }
+}
+
 export function duration(milliseconds) {
   if (!Number.isFinite(milliseconds)) return "Not recorded";
   const seconds = Math.round(milliseconds / 1000);
@@ -17,6 +35,14 @@ const stages = [
   ["Repairs", ["repair", "verification_revision", "verification_repair"]],
   ["Review", ["review", "sensitivity", "verification_review"]],
 ];
+
+const stageLabels = new Map(stages.flatMap(([label, keys]) => keys.map((key) => [key, label])));
+
+export function pausedTaskStage(run, task) {
+  const latest = task.logs.findLast((event) => event.run_id === run.id && !event.earlier_attempt &&
+    stageLabels.has(event.step));
+  return stageLabels.get(latest?.step);
+}
 
 export function buildTaskTimings({ stage_timings_ms: timings = {} }, logs = []) {
   let elapsed, deliveryTime;
@@ -49,7 +75,7 @@ export function buildTaskTimings({ stage_timings_ms: timings = {} }, logs = []) 
 }
 
 const measuredSteps = new Set([
-  ...stages.flatMap(([, keys]) => keys), "task_delivery", "completed", "task_completed",
+  ...stageLabels.keys(), "task_delivery", "completed", "task_completed",
 ]);
 
 export function taskStageDurations(logs) {
@@ -89,7 +115,7 @@ export function buildRunStatus(run, candidate, blockedTask, deliveryBlocked, all
   if (run?.status === "waiting_human" && run.error_code === "build_decision_required") {
     return { label: "Waiting for an answer", status: "blocked" };
   }
-  if (isTechnicalBuildPause(run)) return { label: "Paused for technical review", status: "blocked", tone: "warning" };
+  if (isTechnicalBuildPause(run)) return { label: "Build paused", status: "blocked", tone: "warning" };
   if (run?.status === "cancelled") return { label: "Build stopped", status: "blocked" };
   if (deliveryPending) return { label: "Delivery pending", status: "blocked", tone: "warning" };
   if (deliveryBlocked) return { label: "Delivery blocked", status: "blocked", tone: "warning" };

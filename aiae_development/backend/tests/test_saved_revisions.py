@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.agents.runtime.structured_response import validation_summary
 from core.v1.services.context.package_revision import saved_package
 from core.v1.services.context.source_references import markdown_reference
 from core.v1.services.data_design.generation import _revise_design
@@ -14,6 +15,7 @@ from core.v1.services.data_design.rendering import DataDesignValidationError
 from core.v1.services.data_design.revisions import (
     MappingRevision,
     SourceCatalogRevision,
+    UnchangedInventoryError,
     apply_inventory_revision,
 )
 from core.v1.services.delivery_stages.fixture_repair import (
@@ -138,6 +140,41 @@ class SavedRevisionTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaises(DataDesignValidationError):
                 apply_inventory_revision(old, invalid)
+
+    def test_unchanged_inventory_blocks_review_with_stage_specific_feedback(self):
+        catalog = data_sources_result().output
+        mapping = mapping_result().output
+        for base, edits, stage, location, hint in (
+            (
+                catalog,
+                [
+                    SourceCatalogRevision(),
+                    SourceCatalogRevision(sources=catalog.sources),
+                ],
+                "Data Sources",
+                "data_source_catalog",
+                "non_data_requirements",
+            ),
+            (
+                mapping,
+                [MappingRevision(), MappingRevision(mappings=mapping.mappings)],
+                "Field Mapping",
+                "data_mapping_feasibility",
+                "mapping ID",
+            ),
+        ):
+            for edit in edits:
+                with self.subTest(stage=stage, fields=edit.model_fields_set):
+                    with self.assertRaises(UnchangedInventoryError) as caught:
+                        apply_inventory_revision(base, edit)
+                    error = caught.exception
+                    self.assertEqual(error.validation_locations, (location,))
+                    self.assertIn(hint, error.detail)
+                    self.assertEqual(
+                        validation_summary(error),
+                        f"{stage} received a correction that made no changes. "
+                        "The draft has not passed review. Retry this step.",
+                    )
 
     def test_mapping_patch_keeps_unmentioned_links_and_validates_required_rows(self):
         old = mapping_result().output

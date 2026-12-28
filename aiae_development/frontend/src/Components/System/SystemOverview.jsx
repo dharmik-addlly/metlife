@@ -1,4 +1,4 @@
-import { isTechnicalBuildPause } from "./Build/buildPresentation";
+import { isTechnicalBuildPause, technicalBuildReason } from "./Build/buildPresentation";
 import { Link } from "react-router-dom";
 import {
   ArrowRightIcon,
@@ -98,7 +98,9 @@ export default function SystemOverview({
             <ExclamationCircleIcon className={`mt-0.5 h-4 w-4 shrink-0 ${technicalPause ? "text-ink-3" : "text-danger-700"}`} aria-hidden="true" strokeWidth={1.75} />
             <div className="min-w-0">
               <p className="text-ui font-semibold text-ink">{technicalPause ? "Build paused" : "Last action needs attention"}</p>
-              <p className="text-ui mt-1 text-ink-2 [overflow-wrap:anywhere]">{technicalPause ? "Build is paused for technical review." : state.runs[0].message || "Open the current stage for details."}</p>
+              <p className="text-ui mt-1 text-ink-2 [overflow-wrap:anywhere]">{technicalPause
+                ? <>{technicalBuildReason(state.runs[0])} No project decision is needed. <Link className="link" to={`${base}/build/tasks?buildTab=tasks`}>View build details</Link></>
+                : state.runs[0].message || "Open the current stage for details."}</p>
             </div>
           </div>}
           {next && <Link className="btn btn--primary justify-self-start @min-[960px]/overview:justify-self-end" to={`${base}/${next.path}`}>

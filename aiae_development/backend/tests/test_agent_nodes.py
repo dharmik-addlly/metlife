@@ -204,13 +204,30 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
                 "context_package_artifact_id": str(response.artifact_id),
                 "context_package_direct": True,
                 "replaces_context_package_id": None,
+                "permission_scope_follow_up": False,
                 "approval_id": str(response.approval_id),
                 "phase": "waiting_for_approval",
             },
         )
         self.assertIs(self.results.require("context_package", type(response)), response)
+        self.assertEqual(service.await_args.kwargs["permission_scope"], "clarify")
         self._assert_generate_call(service)
         self._assert_safe_update(update)
+
+    async def test_context_refresh_repairs_scope_outside_the_clarification_stage(self):
+        state = self._state("context_refresh")
+        state["refresh_base_artifact_id"] = str(uuid4())
+        response = ContextPackageResponse(
+            message=self._message(MessageKind.AGENT_RESPONSE),
+            artifact_id=uuid4(),
+            approval_id=uuid4(),
+        )
+        with patch.object(
+            ContextPackageService, "generate", return_value=response
+        ) as draft:
+            update = await context_package_agent(state, self.runtime)
+        self.assertEqual(draft.await_args.kwargs["permission_scope"], "repair")
+        self.assertEqual(update["phase"], "waiting_for_approval")
 
     async def test_context_chat_agent_is_advisory_and_keeps_lifecycle_fields(
         self,

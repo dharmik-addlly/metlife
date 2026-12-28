@@ -6,6 +6,7 @@ All other rows remain available for cross-reference checks.
 
 from pydantic import Field
 
+from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.schemas import StructuredOutput
 from core.v1.services.data_design.rendering import DataDesignValidationError
 from core.v1.services.data_design.schemas import (
@@ -42,6 +43,25 @@ class MappingRevision(StructuredOutput):
     design_rationale: str | None = None
     unmapped_fields: list[UnmappedSourceField] | None = None
     unresolved_questions: list[str] | None = None
+
+
+class UnchangedInventoryError(DataDesignValidationError):
+    """Keep writer feedback private and name the failed inventory in the workflow."""
+
+    def __init__(self, base: DataSourceCatalog | MappingFeasibilityDesign) -> None:
+        catalog = isinstance(base, DataSourceCatalog)
+        stage = "Data Sources" if catalog else "Field Mapping"
+        self.validation_locations = (
+            "data_source_catalog" if catalog else "data_mapping_feasibility",
+        )
+        super().__init__(
+            render_prompt(
+                "data_design/generation_messages",
+                "unchanged_catalog" if catalog else "unchanged_mapping",
+            ),
+            message=f"{stage} received a correction that made no changes. "
+            "The draft has not passed review. Retry this step.",
+        )
 
 
 def apply_inventory_revision(
@@ -81,7 +101,5 @@ def apply_inventory_revision(
     except ValueError as exc:
         raise DataDesignValidationError(str(exc)) from exc
     if merged == base:
-        raise DataDesignValidationError(
-            "Apply the requested changes to the affected items."
-        )
+        raise UnchangedInventoryError(base)
     return merged

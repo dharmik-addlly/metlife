@@ -37,6 +37,7 @@ from core.v1.services.agents.runtime.structured_response import (
 )
 from core.v1.services.requirements import generation_service as generation
 from core.v1.services.requirements.baseline_contract import (
+    StoryDependencyError,
     require_acyclic_story_dependencies,
     require_business_views,
 )
@@ -52,6 +53,7 @@ from core.v1.services.requirements.story_generation import (
     _case_sources,
     _review_story,
     _unique_case_fields,
+    _validate_plan,
     case_review_level,
     case_review_scope,
     case_review_sources,
@@ -1258,6 +1260,24 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             [row.requirement_id for row in result.output.requirements], drafted
         )
 
+    async def test_only_clear_unbound_answer_ids_when_no_answers_were_supplied(self):
+        request = replace(self.request(), response_schema=StoryPlan)
+        plan = (await StoryProvider().generate(request)).output
+        plan.stories[0].unresolved_decisions = ["Which role approves?"]
+        expected = plan.model_copy(deep=True)
+        plan.stories[0].answer_ids = ["REQ-001", "ANS1"]
+        with self.assertLogs(
+            "core.v1.services.requirements.story_generation", "WARNING"
+        ):
+            _validate_plan(plan, decisions={}, closed_context=False)
+        self.assertEqual(plan, expected)
+
+        plan.stories[0].answer_ids = ["REQ-001"]
+        with self.assertRaises(ProviderUnavailableError):
+            _validate_plan(
+                plan, decisions={"saved": ("Who?", "Owner")}, closed_context=False
+            )
+
     async def test_short_keys_expand_before_review_and_reject_unknown_or_mixed_ids(
         self,
     ):
@@ -1955,6 +1975,86 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
             [a.model_copy(update={"dependencies": ["Identity provider"]}), b],
         )
         require_acyclic_story_dependencies(fixed.output.requirements)
+
+    async def test_invalid_prerequisites_exhaust_retries_without_a_checkpoint(self):
+        prior = await generate_stories(StoryProvider(), self.request())
+        prior.output.requirements[0].dependencies = ["REQ-999"]
+        with self.assertRaises(StoryDependencyError) as failure:
+            require_acyclic_story_dependencies(prior.output.requirements)
+        self.assertEqual(failure.exception.invalid_rows, {"REQ-001"})
+        self.assertIn("missing or repeated", failure.exception.message)
+
+        provider = AsyncMock()
+        patch = DependencyPatch(
+            updates=[{"requirement_id": "REQ-001", "prerequisites": ["REQ-999"]}]
+        )
+        provider.generate.return_value = _agent_result(patch, "repair")
+        storage = MemoryArtifactStorage()
+        with self.assertRaises(StoryDependencyError):
+            await repair_baseline(
+                provider,
+                self.request(),
+                prior,
+                failure.exception.item_reviews,
+                storage=storage,
+                checkpoint_scope="same-run",
+            )
+        self.assertEqual(provider.generate.await_count, 3)
+        self.assertFalse(storage.values)
+
+    async def test_cycle_repair_keeps_progress_and_replays_the_complete_patch(self):
+        prior = await generate_stories(StoryProvider(), self.request())
+        a, b = prior.output.requirements
+        a.dependencies = ["REQ-002", "Identity provider"]
+        b.dependencies = ["REQ-001"]
+        for key, target in [
+            ("REQ-003", "REQ-004"),
+            ("REQ-004", "REQ-003"),
+            ("REQ-005", "REQ-003"),
+        ]:
+            prior.output.requirements.append(
+                a.model_copy(update={"requirement_id": key, "dependencies": [target]})
+            )
+        with self.assertRaises(StoryDependencyError) as failure:
+            require_acyclic_story_dependencies(prior.output.requirements)
+        self.assertEqual(failure.exception.invalid_rows, set())
+        self.assertIn("loop", failure.exception.message)
+
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(
+                DependencyPatch(
+                    updates=[{"requirement_id": key, "prerequisites": links}]
+                ),
+                "repair",
+            )
+            for key, links in [
+                ("REQ-001", []),
+                ("REQ-003", ["REQ-005"]),  # Introduces a loop through a settled story.
+                ("REQ-003", []),
+            ]
+        ]
+        args = (provider, self.request(), prior, failure.exception.item_reviews)
+        options = dict(storage=MemoryArtifactStorage(), checkpoint_scope="same-run")
+        fixed = await repair_baseline(*args, **options)
+        first, second, third = [
+            json.loads(call.args[0].messages[-1].text)
+            for call in provider.generate.await_args_list
+        ]
+        self.assertEqual(
+            first["mutual_pairs"], [["REQ-001", "REQ-002"], ["REQ-003", "REQ-004"]]
+        )
+        self.assertEqual(second["mutual_pairs"], [["REQ-003", "REQ-004"]])
+        self.assertEqual(set(second["findings"]), {"REQ-003", "REQ-004"})
+        self.assertEqual(third["graph"], second["graph"])
+        self.assertIn("REQ-005", third["rejected_patch"])
+        self.assertEqual(
+            [story.dependencies for story in fixed.output.requirements],
+            [["Identity provider"], ["REQ-001"], [], ["REQ-003"], ["REQ-003"]],
+        )
+        replay = await repair_baseline(*args, **options)
+        self.assertEqual(replay.output, fixed.output)
+        self.assertEqual(provider.generate.await_count, 3)
 
     async def test_repair_preserves_unaffected_story_and_only_calls_for_failed_one(
         self,

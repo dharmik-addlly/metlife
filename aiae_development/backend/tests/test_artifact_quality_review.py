@@ -36,6 +36,7 @@ from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
 )
 from core.v1.services.build.schemas import VerificationSuite
+from core.v1.services.data_design.schemas import NonDataRequirement
 from core.v1.services.prototype.schemas import PrototypeApplication
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import requirements_result
@@ -788,8 +789,9 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.output.coverage[0].candidate_quote, statements[1].text)
         self.assertEqual(candidate.model_dump_json(), original)
 
-    async def test_context_accepts_supporting_detail_but_rejects_another_rule(self):
-        candidate = ContextPackageOutput(
+    @staticmethod
+    def _context_with_two_rules():
+        return ContextPackageOutput(
             sections=[
                 ContextPackageSectionOutput(
                     heading="Intake",
@@ -806,6 +808,9 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
                 )
             ]
         )
+
+    async def test_context_accepts_supporting_detail_but_rejects_another_rule(self):
+        candidate = self._context_with_two_rules()
         provider = AsyncMock()
 
         async def select(sent):
@@ -832,6 +837,147 @@ class QualityReviewTests(unittest.IsolatedAsyncioTestCase):
         index = 2
         with self.assertRaises(InvalidReviewResponseError):
             await review_artifact(provider, request, candidate, **options)
+
+    async def test_context_repairs_wrong_rule_and_can_reopen_full_evidence(self):
+        candidate = self._context_with_two_rules()
+        statements = candidate.sections[0].statements
+        wrong = dict(
+            self._coverage("LN-01", "ref", None),
+            candidate_reference="/sections/0/statements/2/text",
+        )
+        sibling = dict(wrong, evidence="LN-02")
+        initial = self._review_result([wrong, sibling])
+
+        def patch_result(reference=None):
+            rows = (
+                [dict(wrong, coverage_index=0, candidate_reference=reference)]
+                if reference
+                else []
+            )
+            return replace(
+                initial, output={"corrections": rows, "missing_coverage": []}
+            )
+
+        for reopen in (False, True):
+            with self.subTest(reopen=reopen):
+                provider = AsyncMock()
+                provider.generate.side_effect = (
+                    [
+                        initial,
+                        patch_result(),
+                        patch_result("/sections/0/statements/1/text"),
+                    ]
+                    if reopen
+                    else [initial, patch_result("/sections/0/statements/0/text")]
+                )
+                result = await review_artifact(
+                    provider,
+                    self._review_request(candidate),
+                    candidate,
+                    require_candidate_quotes=True,
+                    required_coverage_ids={"LN-01", "LN-02"},
+                    repair_review_citations=True,
+                )
+                requests = [call.args[0] for call in provider.generate.await_args_list]
+                self.assertEqual(len(requests), 3 if reopen else 2)
+                self.assertEqual(requests[1].sources, ())
+                self.assertEqual(len(requests[1].messages), 1)
+                text = requests[1].messages[0].text
+                self.assertNotIn(statements[1].text, text)
+                self.assertNotIn(statements[2].text, text)
+                fields = json.loads(text.split("Statement text by key: ")[1])
+                self.assertEqual(list(fields.values()), [statements[0].text])
+                if reopen:
+                    self.assertEqual(requests[2].sources, requests[0].sources)
+                self.assertEqual(
+                    [row.candidate_quote for row in result.output.coverage],
+                    [statements[1 if reopen else 0].text, statements[2].text],
+                )
+
+    async def test_context_pointer_must_be_an_indexed_field(self):
+        candidate = self._context_with_two_rules()
+        provider = AsyncMock()
+        path = "/sections/0/statements/0/classification"
+        row = dict(self._coverage("LN-01", "ref", None), candidate_reference=path)
+        provider.generate.return_value = self._review_result([row])
+        with self.assertRaises(InvalidReviewResponseError):
+            await review_artifact(
+                provider,
+                self._review_request(candidate),
+                candidate,
+                require_candidate_quotes=True,
+                retry_invalid_response=False,
+            )
+        self.assertNotIn(path, self._field_refs(provider.generate.await_args.args[0]))
+
+    async def test_catalog_rechecks_wrong_non_data_owner_and_unlocated_gap(self):
+        candidate = data_sources_result().output
+        reason = "This rule only specifies how to label the contact button."
+        candidate.non_data_requirements.append(
+            NonDataRequirement(requirement_id="REQ-002", reason=reason)
+        )
+        original = candidate.model_dump_json()
+        field = self._coverage("REQ-001", "/sources/0/fields/0/name", "consent_status")
+        non_data = self._coverage("REQ-002", "/non_data_requirements/0/reason", reason)
+        wrong = dict(non_data, evidence="REQ-003")
+        gap = dict(self._coverage("REQ-004", "global", None), status="missing")
+        initial = self._review_result([field, non_data, wrong, gap])
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            initial,
+            replace(
+                initial,
+                output={
+                    "corrections": [
+                        dict(field, evidence="REQ-003", coverage_index=2),
+                        dict(field, evidence="REQ-004", coverage_index=3),
+                    ],
+                    "missing_coverage": [],
+                },
+            ),
+        ]
+        result = await review_artifact(
+            provider,
+            self._review_request(candidate),
+            candidate,
+            require_candidate_quotes=True,
+            repair_review_citations=True,
+            required_coverage_ids={"REQ-001", "REQ-002", "REQ-003", "REQ-004"},
+        )
+        self.assertEqual(provider.generate.await_count, 2)
+        first, repair = (call.args[0] for call in provider.generate.await_args_list)
+        self.assertEqual(repair.sources, first.sources)
+        self.assertIn("consent_status", repair.sources[-1].content)
+        self.assertIn(reason, repair.sources[-1].content)
+        rows = (
+            repair.messages[-1]
+            .text.split("Coverage rows to correct: ")[1]
+            .splitlines()[0]
+        )
+        self.assertEqual([row["coverage_index"] for row in json.loads(rows)], [2, 3])
+        self.assertEqual(
+            [row.candidate_quote for row in result.output.coverage],
+            ["consent_status", reason, "consent_status", "consent_status"],
+        )
+        self.assertEqual(candidate.model_dump_json(), original)
+
+    async def test_catalog_located_gap_still_blocks_approval(self):
+        candidate = data_sources_result().output
+        provider = AsyncMock()
+        gap = dict(
+            self._coverage("REQ-001", "/sources/0/fields", None), status="missing"
+        )
+        provider.generate.return_value = self._review_result([gap])
+        with self.assertRaises(QualityReviewError):
+            await review_artifact(
+                provider,
+                self._review_request(candidate),
+                candidate,
+                require_candidate_quotes=True,
+                repair_review_citations=True,
+                required_coverage_ids={"REQ-001"},
+            )
+        provider.generate.assert_awaited_once()
 
     async def test_context_cross_section_detail_requires_a_verified_owner(self):
         candidate = ContextPackageOutput(

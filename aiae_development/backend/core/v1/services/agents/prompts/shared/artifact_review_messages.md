@@ -90,12 +90,23 @@ unsupported by the approved scope and review feedback.
 <!-- prompt: sources -->
 Sources: exact observed objects and columns, plus required described or unavailable data at its actual evidence status; narrative descriptions, supplied samples,
   and operational access must remain distinct.
-  A dashboard or workspace that reads existing operational records has a data
-  dependency even when it creates no new source. Do not request its classification
-  as non-data merely because it reuses cataloged sources.
-  Consolidate repeated evidence into one concise verdict when the same rule
-  governs several fields. Preserve distinct exceptions and decisions. Physical
-  design choices for new stores alone do not create missing business inputs.
+  Check the data needs of each assigned requirement, not the later mapping or
+  implementation. Different requirements may cite the same source or field.
+  Reading, displaying, filtering, or otherwise reusing operational records is a
+  data dependency even when no new source is needed. Cite the existing catalog
+  evidence for each such use. Do not require a separate source or non-data row.
+  Only a requirement with no operational data dependency belongs in
+  non_data_requirements. Cite that requirement's own reason, never another's.
+  Physical design choices for new stores alone do not create missing business inputs.
+
+  On a coverage correction, reassess the original claim against the unchanged
+  candidate and evidence. Keep its evidence text exactly. If nothing is missing,
+  use covered with a supporting candidate field, not a missing verdict that
+  says no change is required. For a real gap name the affected REQ ID and
+  missing data or classification in the explanation. Use /sources for an
+  absent source, the exact source path for a missing field, or
+  /non_data_requirements for an absent non-data entry. Never use global as a
+  repair location. Preserve distinct exceptions, access gaps and decisions.
 <!-- /prompt -->
 
 <!-- Purpose: Reviews mapping evidence for the selected candidate. -->

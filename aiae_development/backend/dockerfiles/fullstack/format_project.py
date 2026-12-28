@@ -3,39 +3,56 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 payload = json.load(sys.stdin)
 protected = set(payload["protected_paths"])
 files = payload["files"]
 lint_errors = []
+# Native Ruff discovers local imports from the project root. Mirror its
+# Python paths with empty files so formatting stdin makes the same decision.
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    for file in files:
+        path = Path(file["path"])
+        if path.is_absolute() or ".." in path.parts:
+            raise ValueError("Invalid project path")
+        if path.suffix in {".py", ".pyi"}:
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).touch()
+    for file in files:
+        if file["path"] in protected or not file["path"].endswith(".py"):
+            continue
+        imports = subprocess.run(
+            [
+                "ruff",
+                "check",
+                "--fix",
+                "--isolated",
+                "--select=I,UP043",
+                "--target-version=py314",
+                "--stdin-filename",
+                file["path"],
+                "-",
+            ],
+            cwd=root,
+            input=file["content"],
+            text=True,
+            capture_output=True,
+        )
+        if imports.returncode:
+            raise RuntimeError(
+                "Import formatting failed for "
+                + file["path"]
+                + ": "
+                + imports.stderr[:1500]
+            )
+        file["content"] = imports.stdout
+
 for file in files:
     if file["path"] in protected or not file["path"].endswith(".py"):
         continue
-    imports = subprocess.run(
-        [
-            "ruff",
-            "check",
-            "--fix",
-            "--isolated",
-            "--select=I,UP043",
-            "--target-version=py314",
-            '--config=lint.isort.known-first-party=["backend"]',
-            "--stdin-filename",
-            file["path"],
-            "-",
-        ],
-        input=file["content"],
-        text=True,
-        capture_output=True,
-    )
-    if imports.returncode:
-        raise RuntimeError(
-            "Import formatting failed for "
-            + file["path"]
-            + ": "
-            + imports.stderr[:1500]
-        )
-    file["content"] = imports.stdout
     result = subprocess.run(
         [
             "ruff",

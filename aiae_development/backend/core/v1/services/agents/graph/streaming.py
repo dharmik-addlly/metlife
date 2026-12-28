@@ -216,9 +216,16 @@ class AgentGraphStreaming:
             # Starting the gate retains its interrupt until the answer commits.
             if saved.interrupts and kind != "waiting":
                 return None
+            # A focused answer never initiates a replacement. Its checkpoint
+            # may still carry the target of the earlier edit it is resuming.
+            expected_replacement = (
+                None
+                if saved.values.get("permission_scope_follow_up")
+                else saved.values.get("replaces_context_package_id")
+            )
             if phase in {"clarification_started", "context_draft_started"} and (
                 saved.values.get("question_batch_id") != str(answers.question_batch_id)
-                or saved.values.get("replaces_context_package_id")
+                or expected_replacement
                 != (
                     str(answers.replaces_package_id)
                     if answers.replaces_package_id

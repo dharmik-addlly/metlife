@@ -20,8 +20,18 @@ from core.v1.services.agents.runtime.schemas import (
 )
 from core.v1.services.context.artifact_comparison import comparison_request
 from core.v1.services.context.chat_changes import may_request_change
+from core.v1.services.system import SystemService
+from core.v1.services.workspace import AccessService
 from model.api.v1.context import ChatAction
-from model.database.v1 import AccessAssignment, AgentRun, ArtifactChangeRequest, Message
+from model.api.v1.system import SystemUpdateRequest
+from model.api.v1.workspace import WorkspaceMemberCreateRequest
+from model.database.v1 import (
+    AccessAssignment,
+    AgentRun,
+    Approval,
+    ArtifactChangeRequest,
+    Message,
+)
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import (
     LifecycleProvider,
@@ -31,7 +41,7 @@ from tests.agent_stream_results import (
 )
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
-from utils.v1.enum import MessageKind, RoleKey
+from utils.v1.enum import MessageKind, ReviewGate, RoleKey
 
 
 class ChangeIntentTests(TestCase):
@@ -121,6 +131,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         output=None,
         thread=None,
         stage="requirements",
+        section_kind=None,
         intent=None,
         review_artifact=None,
         review_kind="requirement_baseline",
@@ -143,6 +154,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
                 "action": "chat",
                 "message": text,
                 "stage_key": stage,
+                **({"section_kind": section_kind} if section_kind else {}),
                 **({"review_intent": intent} if intent else {}),
                 **(
                     {"review_artifact_id": str(review_artifact)}
@@ -886,6 +898,124 @@ class ChatChangesTests(RequirementsLifecycleCase):
         )
         self.assertEqual(reply.status_code, 403, reply.text)
         self.assertIn("read-only", reply.text)
+
+    async def _assign_single_reviewer(self, gates=ReviewGate):
+        member = await AccessService.add_workspace_member(
+            self.session,
+            self.principal,
+            WorkspaceMemberCreateRequest(
+                email=f"{uuid4().hex}@example.com",
+                password=uuid4().hex,
+                role_key=RoleKey.REVIEWER,
+            ),
+            uuid4(),
+        )
+        project = await SystemService.update(
+            self.session,
+            self.principal,
+            self.system.id,
+            SystemUpdateRequest(
+                review_gate_approvers={gate: [member.user_id] for gate in gates}
+            ),
+            uuid4(),
+        )
+        self.assertEqual(
+            {x.role_key for x in project.owners if x.user_id == member.user_id},
+            {RoleKey.REVIEWER},
+        )
+        return self.principal.model_copy(
+            update={
+                "user_id": member.user_id,
+                "workspace_role": RoleKey.REVIEWER,
+                "is_workspace_admin": False,
+            }
+        )
+
+    async def _confirm_context_change(self):
+        change = "Include click animations and hover states on the sign-in screen."
+        proposal = await self.chat(
+            change,
+            stage="context",
+            section_kind="context_package",
+            output=GroundedChatOutput(
+                answer="I’ll revise the UI requirements.",
+                evidence_basis="conversation",
+                change_intent="apply",
+                stage_change=StageChangeOutput(kind="context_package", change=change),
+            ),
+        )
+        self.assertIsNone(proposal.change_run_id)
+        self.assertIn("Confirm to draft", proposal.body)
+        reply = await self.chat(
+            "do it",
+            stage="context",
+            section_kind="context_package",
+            thread=proposal.conversation_id,
+        )
+        self.assertIsNotNone(reply.change_run_id, reply.body)
+        self.assertEqual(self.provider.requests, [])
+        run = await self.session.get(AgentRun, reply.change_run_id)
+        self.assertEqual(run.created_by_id, self.principal.user_id)
+        return run
+
+    async def test_single_reviewer_can_confirm_pending_context_revision(self):
+        original = await self.draft_context()
+        self.principal = await self._assign_single_reviewer()
+        run = await self._confirm_context_change()
+        self.assertEqual(run.action, "decide_context_package")
+        self.assertEqual(run.request_payload["package_artifact_id"], str(original))
+        self.provider = LifecycleProvider(
+            [_package_result("updated interaction design")]
+        )
+        response = await self._stream(run.request_payload)
+        self.assertIn("waiting_for_approval", response.text)
+        revised = UUID(
+            self._event_data(response, "context_package_completed")[
+                "context_package_artifact_id"
+            ]
+        )
+        self.assertNotEqual(revised, original)
+        pending = await self.session.scalar(
+            select(Approval).where(Approval.subject_id == revised)
+        )
+        self.assertEqual(pending.status, "pending")
+        self.assertEqual(pending.reviewer_ids, [str(self.principal.user_id)])
+
+    async def test_single_reviewer_can_confirm_approved_context_refresh(self):
+        original = await self.approve_context()
+        self.principal = await self._assign_single_reviewer()
+        run = await self._confirm_context_change()
+        self.assertEqual(run.action, "refresh_context")
+        self.assertEqual(run.request_payload["base_artifact_id"], str(original))
+        self.provider = LifecycleProvider(
+            [_package_result("updated interaction design")]
+        )
+        response = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream", json=run.request_payload
+        )
+        self.assertIn("waiting_for_approval", response.text)
+
+    async def test_unassigned_data_owner_cannot_queue_context_from_other_section(self):
+        original = await self.draft_context()
+        reviewer = await self._assign_single_reviewer([ReviewGate.CONTEXT])
+        reply = await self.chat(
+            "Update the Context package to record consent.",
+            output=GroundedChatOutput(
+                answer="I’ll prepare that Context change.",
+                evidence_basis="conversation",
+                change_intent="apply",
+                stage_change=StageChangeOutput(
+                    kind="context_package", change="Record consent before follow-up."
+                ),
+            ),
+        )
+        self.assertIsNone(reply.change_run_id)
+        self.assertIn("read-only", reply.body)
+        approval = await self.session.scalar(
+            select(Approval).where(Approval.subject_id == original)
+        )
+        self.assertEqual(approval.status, "pending")
+        self.assertEqual(approval.reviewer_ids, [str(reviewer.user_id)])
 
     async def test_pending_context_revision_runs_after_confirmation(self):
         started = await self._stream({"action": "start_context"})

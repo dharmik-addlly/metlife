@@ -151,10 +151,14 @@ class AgentEventFormatter:
             value = raw_value if isinstance(raw_value, Mapping) else {}
             phase = value.get("phase")
             names: list[str] = []
-            if node == "clarification_agent" or (
-                node == "answer_gate"
-                and checking_answers
-                and phase == "context_draft_started"
+            if (
+                node == "clarification_agent"
+                or (node == "context_package_agent" and phase == "waiting_for_answers")
+                or (
+                    node == "answer_gate"
+                    and checking_answers
+                    and phase == "context_draft_started"
+                )
             ):
                 names.append("clarification_completed")
                 if phase == "context_draft_started":

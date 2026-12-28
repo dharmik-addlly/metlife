@@ -592,6 +592,51 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             save.assert_awaited_once()
             draft.assert_awaited_once()
 
+    async def test_reclaim_focused_answers_preserves_original_replacement(self):
+        store = MemoryStore()
+        manager = AgentGraphManager(native_store=store)
+        await manager.connect()
+        self.addAsyncCleanup(manager.disconnect)
+        state = self._state("lifecycle")
+        runtime = replace(self._runtime(), agent_run_id=uuid4())
+        previous, batch = uuid4(), uuid4()
+        await store.save(
+            Transition(
+                thread=graph_config(state)["configurable"]["thread_id"],
+                command=str(runtime.correlation_id),
+                kind="advanced",
+                node="context_package_agent",
+                values={
+                    **state,
+                    "phase": "context_draft_started",
+                    "question_batch_id": str(batch),
+                    "context_package_artifact_id": str(previous),
+                    "replaces_context_package_id": str(previous),
+                    "permission_scope_follow_up": True,
+                },
+            ),
+            None,
+        )
+        request = ClarificationAnswersRequest(question_batch_id=batch, answers=[])
+        for mismatch in (
+            {"question_batch_id": uuid4()},
+            {"replaces_package_id": uuid4()},
+        ):
+            with self.subTest(mismatch=mismatch), self.assertRaises(ConflictError):
+                await manager.prepare_generation_reclaim(
+                    state, runtime, request.model_copy(update=mismatch)
+                )
+        with patch.object(
+            ContextPackageService, "generate", return_value=self._package()
+        ) as draft:
+            resumed = await manager.prepare_generation_reclaim(state, runtime, request)
+            update = (await anext(resumed))["context_package_agent"]
+            await resumed.aclose()
+        self.assertEqual(draft.await_args.kwargs["replaces_package_id"], previous)
+        self.assertEqual(draft.await_args.kwargs["permission_scope"], "defer")
+        self.assertFalse(update["permission_scope_follow_up"])
+        self.assertIsNone(update["replaces_context_package_id"])
+
     async def test_generation_reclaim_fences_scope_and_concurrent_updates(self):
         store = MemoryStore()
         manager = AgentGraphManager(native_store=store)

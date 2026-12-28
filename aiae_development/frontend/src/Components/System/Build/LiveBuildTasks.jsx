@@ -7,7 +7,7 @@ import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircleIcon, ClockIcon, CodeBracketIcon, ExclamationCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
-import { acceptanceRepairHistory, buildActivity, isTechnicalBuildPause, buildRunStatus, buildTaskProgress, buildTaskTimings, checkOutcome, duration, latestBaseline, logSeverity, reviewForCheck, taskPresentation, taskStageDurations } from "./buildPresentation";
+import { acceptanceRepairHistory, buildActivity, isTechnicalBuildPause, buildRunStatus, buildTaskProgress, buildTaskTimings, checkOutcome, duration, latestBaseline, logSeverity, pausedTaskStage, reviewForCheck, taskPresentation, taskStageDurations } from "./buildPresentation";
 import "./LiveBuildTasks.css";
 import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../../../features/context/contextApi";
 import Drawer from "../../../util/Drawer";
@@ -243,6 +243,36 @@ function BuildActivityTimeline({ events, onViewTasks, onInspect }) {
   </section>;
 }
 
+function buildAttention(tasks, run, running, technicalPause, mayInspectBuild) {
+  const blocked = tasks.filter((task) => task.status === "needs_attention" && (!technicalPause ||
+    task.logs.some((log) => log.run_id === run.id && !log.earlier_attempt)));
+  const attention = !running && (technicalPause
+    ? blocked.length === 1 && blocked[0]
+    : blocked[0] ?? tasks.find((task) => task.status === "stopped"));
+  const showAttention = attention && (!technicalPause || mayInspectBuild);
+  return { blocked, attention, showAttention };
+}
+
+function BuildFailureNotice({ run, failureMessage, mayInspectBuild, onActivity, blocked = [], attention }) {
+  if (!failureMessage) return null;
+  if (!isTechnicalBuildPause(run)) {
+    return attention ? null : <p role="alert" className="card mt-4 px-4 py-3 text-ui text-danger-700 [overflow-wrap:anywhere]">{failureMessage}</p>;
+  }
+  return <div role="status" className="card mb-4 shrink-0 space-y-1 px-4 py-3 text-ui text-ink-2 [overflow-wrap:anywhere]">
+    <p className="font-semibold text-ink">{failureMessage}</p>
+    {blocked.length > 0 && <ul className="max-h-28 overflow-y-auto">
+      {blocked.map((task) => <li key={task.task_id}>{[task.task_id, task.title, pausedTaskStage(run, task)].filter(Boolean).join(" · ")}</li>)}
+    </ul>}
+    <p>No project decision is needed. {mayInspectBuild
+      ? "Review the build activity and resolve the issue before retrying."
+      : "Share the run ID with a workspace administrator so they can investigate."}</p>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {onActivity && <button type="button" className="link" onClick={onActivity}>View build activity</button>}
+      <span className="text-xs text-ink-3">Run ID <code>{run.id}</code></span>
+    </div>
+  </div>;
+}
+
 export default function LiveBuildTasks({ systemId, run, candidate, showActivity = false, onViewChange, failureMessage, retryAction, mayInspectBuild }) {
   const [detail, setDetail] = useState(null);
   const showTask = (id, artifactId) => setDetail({ id, artifactId });
@@ -263,8 +293,9 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   useEffect(() => {
     if (runId && !running) void refetch();
   }, [refetch, runId, runStatus, running]);
+  const noticeProps = { run, failureMessage, mayInspectBuild, onActivity: showActivity ? null : () => onViewChange("activity") };
   if (!activity.currentData) {
-    return <>{failureMessage && <p role={technicalPause ? "status" : "alert"} className={`type-subtitle mb-3 ${technicalPause ? "text-ink-2" : "text-danger-700"}`}>{failureMessage}</p>}<div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3"><h3 className="type-section-title">Implementation tasks</h3><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions />{retryAction}</div></div>{activity.isError ? <p role="alert" className="card p-5 text-sm">
+    return <><BuildFailureNotice {...noticeProps} /><div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3"><h3 className="type-section-title">Implementation tasks</h3><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions />{retryAction}</div></div>{activity.isError ? <p role="alert" className="card p-5 text-sm">
       Could not load task activity. <button type="button" className="link" onClick={activity.refetch}>Retry</button>
     </p> : <LoaderStatus title="Loading build tasks…" />}</>;
   }
@@ -284,16 +315,16 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   const selected = tasks.find((task) => task.task_id === detail?.id);
   const latestSnapshot = tasks.findLast((task) => task.artifact_id)?.artifact_id;
   const hasSource = Boolean(candidate?.project?.files?.length || latestSnapshot);
-  const attention = !running && tasks.find((task) => ["needs_attention", "stopped"].includes(task.status));
+  const { blocked, attention, showAttention } = buildAttention(tasks, run, running, technicalPause, mayInspectBuild);
   const attentionState = attention && taskPresentation(attention, results.get(attention.task_id));
   const allComplete = progress.total > 0 && progress.completed === progress.total;
   const buildStatus = buildRunStatus(run, currentCandidate, attention, attentionState?.deliveryBlocked, allComplete, attentionState?.deliveryPending);
   const events = buildActivity(tasks, activity.currentData.logs ?? []);
   return <section className={`build-workspace ${showActivity ? "flex min-h-0 flex-1 flex-col" : ""}`} aria-label="Code build">
-    {(!attention || technicalPause) && failureMessage && <p role={technicalPause ? "status" : "alert"} className={`card mt-4 px-4 py-3 text-ui [overflow-wrap:anywhere] ${technicalPause ? "text-ink-2" : "text-danger-700"}`}>{failureMessage}</p>}
+    <BuildFailureNotice {...noticeProps} blocked={blocked} attention={attention} />
     {!showActivity && <div className="min-w-0">
     <div className="card overflow-hidden">
-      <header className={`build-workspace__overview${attention ? " build-workspace__overview--attention" : ""}`}>
+      <header className={`build-workspace__overview${showAttention ? " build-workspace__overview--attention" : ""}`}>
         <div>
           <h3 id="live-build-title" className="build-workspace__eyebrow">Implementation tasks</h3>
           <p className="build-workspace__count"><strong>{progress.implemented} / {tasks.length}</strong><span>tasks implemented</span></p>
@@ -303,7 +334,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
             <span className="build-workspace__percent">{progress.percent}%</span>
           </div>
         </div>
-        {attention && (!technicalPause || mayInspectBuild) && <div aria-label="Task requiring attention" className="build-workspace__attention">
+        {showAttention && <div aria-label="Task requiring attention" className="build-workspace__attention">
           <div className="min-w-0 space-y-1">
             <p className="text-ui text-ink-2"><strong className="text-ink">{attention.task_id}</strong>{" "}
               {attentionState.deliveryBlocked ? "passed checks, but delivery did not finish."

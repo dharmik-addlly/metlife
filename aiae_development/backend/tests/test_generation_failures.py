@@ -16,12 +16,42 @@ from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.structured_generation import generate_checked
 from core.v1.services.lifecycle.execution_service import ExecutionHandle
 from core.v1.services.lifecycle.generation_failures import fail_provider
+from core.v1.services.requirements.baseline_contract import (
+    StoryDependencyError,
+    require_acyclic_story_dependencies,
+)
+from tests.agent_stream_results import requirements_result
 from tests.build_fixture import build_evidence
 from tests.test_build import project
 from utils.v1.errors import ProviderUnavailableError
 
 
 class GenerationFailureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_story_failure_keeps_specific_message_and_hides_writer_feedback(self):
+        story = requirements_result(uuid4()).output.requirements[0]
+        for target, reason in (
+            (story.requirement_id, "depend on each other in a loop"),
+            ("REQ-999", "missing or repeated prerequisite IDs"),
+        ):
+            with self.subTest(target=target):
+                story.dependencies = [target]
+                with self.assertRaises(StoryDependencyError) as caught:
+                    require_acyclic_story_dependencies([story])
+                error = caught.exception
+                error.detail = "PRIVATE_WRITER_PROMPT"
+                with (
+                    patch(
+                        "core.v1.services.lifecycle.generation_failures.ExecutionService.fail",
+                        new_callable=AsyncMock,
+                    ) as save,
+                    self.assertRaises(StoryDependencyError),
+                ):
+                    await fail_provider(object(), object(), error)
+                summary = save.await_args.kwargs["result_summary"]
+                self.assertIn(reason, error.message)
+                self.assertEqual(json.loads(summary)["message"], error.message)
+                self.assertNotIn("PRIVATE_WRITER_PROMPT", summary)
+
     async def test_nested_review_failure_retains_finding_and_correction(self):
         review = ArtifactQualityReview.model_validate(
             {

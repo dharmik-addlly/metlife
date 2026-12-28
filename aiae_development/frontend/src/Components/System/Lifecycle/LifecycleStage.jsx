@@ -3,7 +3,7 @@ import { streamInterval } from "../../../features/context/streamHealth.js";
 import { stageReview, reviewStatus } from "./stageReviewState";
 import useStageDocument from "./useStageDocument";
 import { formatElapsed } from "../../../util/useElapsed";
-import { isTechnicalBuildPause } from "../Build/buildPresentation";
+import { isTechnicalBuildPause, technicalBuildReason } from "../Build/buildPresentation";
 import { useSelector } from "react-redux";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -28,6 +28,7 @@ import {
   useCreateAgentRunMutation,
   useCancelAgentRunMutation,
   useGetArtifactChangeRequestsQuery,
+  useGetBuildDecisionsQuery,
   useGetReviewVersionsQuery,
   useGetReviewAnswersQuery,
   useReviseTestCaseMutation,
@@ -78,6 +79,36 @@ function SavedContent({ value }) {
       ))}
     </dl>
   );
+}
+
+function buildStopState({ isBuild, historical, latest, failedHere, showBuildTasks }) {
+  const waitingForDecision = isBuild && !historical && latest?.error_code === "build_decision_required" && latest?.status === "waiting_human";
+  const technicalBuildPause = isBuild && isTechnicalBuildPause(latest);
+  const buildNeedsDecision = waitingForDecision || isBuild && failedHere && !technicalBuildPause && latest.message?.startsWith("Build needs a decision");
+  const buildStopMessage = technicalBuildPause ? technicalBuildReason(latest) : latest?.message || "Build stopped.";
+  const buildFailureMessage = showBuildTasks && failedHere && !buildNeedsDecision ? buildStopMessage : undefined;
+  return { waitingForDecision, technicalBuildPause, buildNeedsDecision, buildStopMessage, buildFailureMessage };
+}
+
+function BlockingBuildQuestions({ systemId, waitingRun, onOpen }) {
+  const { currentData, isError, refetch } = useGetBuildDecisionsQuery(
+    { systemId, waitingRun }, { refetchOnMountOrArgChange: true },
+  );
+  if (isError) return <p role="alert">
+    Could not load the required Build questions. <button type="button" className="link" onClick={refetch}>Retry</button>
+  </p>;
+  if (!currentData) return <p role="status">Loading required Build questions…</p>;
+  const pending = currentData.decisions?.filter((item) => currentData.blocking_decision_ids?.includes(item.id));
+  if (!pending?.length) return <p role="status">No pending Build questions are available.</p>;
+  return <section aria-label="Required Build decisions" className="space-y-1 text-ink">
+    <p className="font-semibold" role="status">Build needs {pending.length === 1 ? "an answer" : `${pending.length} answers`} to continue.</p>
+    <ul className="max-h-32 list-disc space-y-1 overflow-y-auto pl-5 [overflow-wrap:anywhere]">
+      {pending.map((item) => <li key={item.id}>{item.question}</li>)}
+    </ul>
+    {currentData.can_answer
+      ? <button type="button" className="link" onClick={onOpen}>Answer in conversation</button>
+      : <p className="text-ink-2">The assigned Build reviewer can answer in the conversation.</p>}
+  </section>;
 }
 
 function PendingSection({ view, base, editable, stage, mapping, repair }) {
@@ -186,12 +217,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       return next;
     }, { replace: false });
   };
-  const waitingForDecision = isBuild && !historical && latest?.error_code === "build_decision_required" && latest?.status === "waiting_human";
-  const buildNeedsDecision = waitingForDecision || isBuild && failedHere && latest.message?.startsWith("Build needs a decision");
-  const technicalBuildPause = isBuild && isTechnicalBuildPause(latest);
   const mayInspectBuild = Boolean(user?.is_workspace_admin);
-  const buildStopMessage = technicalBuildPause ? "Build is paused for technical review." : latest?.message || "Build stopped.";
-  const buildFailureMessage = showBuildTasks && failedHere && !buildNeedsDecision ? buildStopMessage : undefined;
+  const { waitingForDecision, technicalBuildPause, buildNeedsDecision, buildStopMessage, buildFailureMessage } =
+    buildStopState({ isBuild, historical, latest, failedHere, showBuildTasks });
   const centeredFailure = failedHere && !artifact && !isDataSources && !isHandover && !showBuildTasks;
   const isPrototype = view.kind === "html_prototype";
   const previewElapsed = isPrototype && latest?.started_at && latest?.completed_at
@@ -524,9 +552,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           title={view.title}
           subtitle={view.description}
           children={(showFailureBanner || error) && <>
-          {showFailureBanner && (
+          {waitingForDecision ? <BlockingBuildQuestions systemId={system.id} waitingRun={latest.id} onOpen={onOpenBuildDecisions} /> : showFailureBanner && (
             <div className="mt-2 text-[13px]">
-              <p role={waitingForDecision || technicalBuildPause ? "status" : "alert"} className={waitingForDecision || technicalBuildPause ? "text-ink" : "text-danger-700"}>
+              <p role={technicalBuildPause ? "status" : "alert"} className={technicalBuildPause ? "text-ink" : "text-danger-700"}>
                 {retryCaseRevision ? `The revision couldn’t be validated. Version ${artifact.revision} is still available.`
                   : buildNeedsDecision ? <>A project decision is needed. <button type="button" className="link" onClick={onOpenBuildDecisions}>View question</button></>
                   : isPrototype ? latest.current_message ?? latest.message ?? "Preview generation stopped. Retry from the saved inputs."

@@ -23,8 +23,9 @@ from model.database.v1 import (
     Execution,
     Message,
 )
-from utils.v1.enum import LifecycleStage, RoleKey, SystemStatus
+from utils.v1.enum import LifecycleStage, SystemStatus
 from utils.v1.errors import AuthorizationError, ConflictError, NotFoundError
+from utils.v1.section_access import require_section_editor
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,18 +150,7 @@ async def prepare_refresh(
             return ContextRefresh(conversation_id, base.id, chosen, unchanged=True)
         chosen = [*chosen, upload.id]
     else:
-        if not principal.is_workspace_admin and not set(
-            scope.system_roles
-        ).intersection(
-            {
-                RoleKey.DATA_OWNER,
-                RoleKey.BUSINESS_OWNER,
-                RoleKey.TECHNICAL_OWNER,
-            }
-        ):
-            raise AuthorizationError(
-                "A project owner is required to refresh approved Context."
-            )
+        require_section_editor(scope, principal, "context_package")
         feedback = await session.get(ArtifactChangeRequest, request.feedback_id)
         if (
             feedback is None
