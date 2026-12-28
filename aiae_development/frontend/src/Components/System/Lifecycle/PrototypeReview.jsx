@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowTopRightOnSquareIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon, ChatBubbleLeftRightIcon } from "@heroicons/react/24/outline";
+import { ArrowTopRightOnSquareIcon, ArrowsPointingInIcon, ArrowsPointingOutIcon } from "@heroicons/react/24/outline";
+import { RequestChangesIcon } from "./RequestChangesButton";
 import axiosClient from "../../../app/api/axiosClient";
 import Dropdown from "../../../util/Dropdown";
 import LifecycleActions from "./LifecycleActions";
@@ -7,7 +8,7 @@ import { openPrototypeWindow } from "./prototypeWindow";
 
 export function PrototypeFeedbackActions({ screen, onRequest }) {
   return <Dropdown
-    icon={(props) => <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" {...props} />}
+    icon={() => <RequestChangesIcon />}
     label="Request changes" className="btn--secondary" align="end" width={272} items={[
       ...(screen ? [{
         id: "screen", label: "This screen", detail: screen.title, onSelect: () => onRequest(screen),

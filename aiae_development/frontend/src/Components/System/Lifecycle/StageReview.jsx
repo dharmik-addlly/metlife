@@ -6,6 +6,7 @@ import Dropdown from "../../../util/Dropdown";
 import { ArrowUpTrayIcon, DocumentIcon, TableCellsIcon, ArrowUpRightIcon, CheckCircleIcon, ClockIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
+import RequestChangesButton from "./RequestChangesButton";
 import StatusIndicator from "../../../util/StatusIndicator";
 import Drawer from "../../../util/Drawer";
 import InfoButton from "../../../util/InfoButton";
@@ -282,8 +283,7 @@ export function TaskReview({ tasks, summary, testDependencies = [], testCasesHre
               setNotice("");
               setDraft({ taskId: selectedId, title: selected.title, description: selected.description });
             }}>Edit task</button>}
-          {onRequestChanges && !linkedTaskId && <button type="button" className="btn btn--secondary" disabled={saving}
-            onClick={() => onRequestChanges(selected)}>Request changes</button>}
+          {onRequestChanges && !linkedTaskId && <RequestChangesButton disabled={saving} onClick={() => onRequestChanges(selected)} />}
         </>}>
         {editing ? <form id="implementation-task-edit" className="space-y-4" onSubmit={save}>
           {(draft.title.length > 240 || draft.description.length > 2000) && <p role="status" className="text-ui text-danger-700">Use up to 240 characters for the title and 2,000 for the description.</p>}

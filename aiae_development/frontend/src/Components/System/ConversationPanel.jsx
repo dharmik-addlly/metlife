@@ -345,13 +345,6 @@ export default function ConversationPanel({
     if (!usingQuestions && !answerTarget && window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
   }, [answerTarget, usingQuestions]);
 
-  useEffect(() => {
-    const node = inputRef.current;
-    if (!node) return;
-    node.style.height = "auto";
-    node.style.height = `${Math.min(node.scrollHeight, 120)}px`;
-  }, [draft]);
-
   const removeNote = (id) => {
     setAttachedNotes((items) => items.filter((note) => note.id !== id));
     setNoteError("");
@@ -401,7 +394,7 @@ export default function ConversationPanel({
     inputRef.current?.focus();
   };
 
-  const startChat = async (body, reviewIntent, reviewArtifactId, targetKind = sectionKind) => {
+  const startChat = async (body, reviewIntent, reviewArtifactId, targetKind = sectionKind, documents = []) => {
     const existing = threadId && !readOnly && (!threadSection || threadSection === targetKind);
     const nextMode = existing || mode === "separate" ? mode : "project";
     const stage = Object.values(lifecycleViews).find((view) => view.kind === targetKind)?.stage ?? stageKey;
@@ -416,7 +409,7 @@ export default function ConversationPanel({
         ...(existing ? { conversation_id: threadId } : {
           view_key: nextMode === "separate" ? separateConversation : projectConversation,
         }),
-        ...(reviewIntent ? { review_intent: reviewIntent } : attached.length > 0 ? { artifact_ids: attached.map((file) => file.id) } : {}),
+        ...(reviewIntent ? { review_intent: reviewIntent } : documents.length > 0 ? { artifact_ids: documents.map((file) => file.id) } : {}),
         ...(reviewArtifactId ? { review_artifact_id: reviewArtifactId } : {}),
       },
     }).unwrap();
@@ -436,29 +429,30 @@ export default function ConversationPanel({
     return submitReview(entries, intent, startChat);
   };
 
-  const send = async (text, targetKind) => {
-    const message = text.trim();
-    if (savingAnswer.isLoading) return;
-    if (decisionId) {
-      if (text.length > 2000) { setError("Use 2,000 characters or fewer."); return; }
-      if (!message || !decision || savingAnswer.isLoading || !buildDecisions.currentData?.can_answer) return;
-      setError("");
-      try {
-        const result = await answerDecision({
-          systemId,
-          scopeKey: buildDecisions.currentData.scope_key,
-          decisionId: decision.id,
-          answer: message,
-        }).unwrap();
-        selectDecision(null);
-        setAnswerSaved(result.resumed ? "Answer saved. Build is queued to continue." : "Answer saved.");
-      } catch (requestError) {
-        setError(getErrorMessage(requestError, "Could not save your answer."));
-      }
-      return;
+  const sendDecision = async (text) => {
+    if (text.length > 2000) { setError("Use 2,000 characters or fewer."); return; }
+    if (!text.trim() || !decision || !buildDecisions.currentData?.can_answer) return;
+    setError("");
+    try {
+      const result = await answerDecision({
+        systemId,
+        scopeKey: buildDecisions.currentData.scope_key,
+        decisionId: decision.id,
+        answer: text.trim(),
+      }).unwrap();
+      selectDecision(null);
+      setAnswerSaved(result.resumed ? "Answer saved. Build is queued to continue." : "Answer saved.");
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, "Could not save your answer."));
     }
+  };
+
+  const send = async (text, targetKind, documents = attached) => {
+    if (savingAnswer.isLoading) return;
+    if (decisionId && !targetKind) return sendDecision(text);
+    const message = text.trim();
     if ((targetKind ? !canEditSection(system, authPerson, targetKind) : sectionReadOnly)
-      || !message || busy || (readOnly && !targetKind) || loadingThread || attachmentQueue.pending) return false;
+      || !message || busy || (loadingThread && !threadError) || (!targetKind && (readOnly || attachmentQueue.pending))) return false;
     followTail.current = true;
     setError("");
     setAnswerSaved(false);
@@ -472,7 +466,7 @@ export default function ConversationPanel({
     setNoteError("");
     try {
       // Only short replies fit the separate Build decision endpoint.
-      if (inBuild && message.length <= 2000 && decisions.length && buildDecisions.currentData?.can_answer && !noteContext && !attached.length
+      if (!targetKind && inBuild && message.length <= 2000 && decisions.length && buildDecisions.currentData?.can_answer && !noteContext && !documents.length
         && (/^(?:\*\*)?\d{1,3}\\?[.)]\s/.test(message)
           || /^(use|adopt|allow|set|keep|choose|only|no|enable|disable|enforce|require|we (will|need|want|require))\b/i.test(message))) {
         const result = await answerDecision({ systemId, scopeKey: buildDecisions.currentData.scope_key, message }).unwrap();
@@ -488,14 +482,15 @@ export default function ConversationPanel({
         }
       }
       setQueuedText(body);
-      await startChat(body, undefined, reviewArtifactId, targetKind);
+      await startChat(body, undefined, reviewArtifactId, targetKind, documents);
       setAttachedNotes([]);
       setDraft("");
-      setAttached([]);
+      if (!targetKind) setAttached([]);
       setNoteError("");
       return true;
     } catch (requestError) {
       setQueuedText("");
+      if (targetKind) throw requestError;
       setError(getErrorMessage(requestError, "Could not send your message."));
     }
   };
@@ -637,15 +632,14 @@ export default function ConversationPanel({
       {request && <LinkedChangeRequest key={attachmentKey} system={system} systemId={systemId} request={requestReadOnly ? { ...request, readOnly: true } : request} workflowState={workflowState}
         draft={draft} setDraft={setDraft} notes={selectedNotes} onRemoveNote={removeNote} onLockNotes={setRequestNotesLocked}
         onView={() => showDockPane("details")} onClear={clearRequest}
-        onAssess={["context_package", "architecture_design", "data_flow_design", "synthetic_dataset", "entity_relationship_design", "html_prototype"].includes(request.kind)
-          ? async (comment) => {
-              const sent = await send("Request changes to " + request.title + ": " + comment, request.kind);
-              if (sent) {
-                onClearRequest();
-                setSurface("chat");
-              }
-            }
-          : undefined} />}
+        canUpload={canUpload} chatBusy={busy || (loadingThread && !threadError) || savingAnswer.isLoading}
+        onAssess={async (comment, documents) => {
+          const sent = await send("Request changes to " + request.title + ": " + comment, request.kind, documents);
+          if (sent) {
+            onClearRequest();
+            setSurface("chat");
+          }
+        }} />}
 
       {!request && <div className="relative shrink-0 border-t border-line bg-n-25 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="conversation-reading-column">
@@ -677,34 +671,14 @@ export default function ConversationPanel({
         ) : (
           <>
             <ReviewNoteAttachments notes={selectedNotes} onRemove={removeNote} disabled={busy} />
-            {!decisionId && attached.length > 0 && <ul className="mb-2 flex flex-wrap gap-2">
-              {attached.map((file) => (
-                <li key={file.id} className="tag">
-                  {file.name}
-                  <button type="button" onClick={() => setAttached((items) => items.filter((item) => item.id !== file.id))}
-                    aria-label={`Remove ${file.name} from this message`}>
-                    <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
-                  </button>
-                </li>
-              ))}
-            </ul>}
-            <div className="flex items-end gap-1.5 rounded-xl border border-line-strong bg-surface p-1.5 shadow-xs transition-[border-color,box-shadow] duration-200 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-100">
-              {!decisionId && canUpload && <button type="button" className="icon-btn shrink-0" aria-label="Attach a file" title="Attach a file" disabled={attachmentQueue.uploading}
-                onClick={() => pickerRef.current?.click()}>
-                <PaperClipIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
-              </button>}
-              <textarea ref={inputRef} rows={1} maxLength={decisionId ? 2000 : undefined}
-                className="max-h-[120px] min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-base leading-5 text-ink outline-none placeholder:text-ink-3 sm:text-sm"
-                placeholder={decisionId ? "Type your answer…" : selectedNotes.length ? "Ask about the attached notes…"
-                  : inBuild && decisions.length ? "Ask a question or answer Build decisions…"
-                    : openQuestionCount ? "Ask a question or answer an open item…" : "Ask a question or request a change…"} value={draft}
-                disabled={savingAnswer.isLoading} onChange={(event) => { setDraft(event.target.value); setAnswerSaved(false); }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    void send(draft);
-                  }
-                }} aria-label={decisionId ? "Answer the Build decision" : "Ask AIAE about this system"} />
+            {!decisionId && <AttachedFiles files={attached} setFiles={setAttached} />}
+            <MessageComposer inputRef={inputRef} pickerRef={!decisionId && canUpload ? pickerRef : null}
+              attachDisabled={attachmentQueue.uploading} value={draft} maxLength={decisionId ? 2000 : undefined}
+              placeholder={decisionId ? "Type your answer…" : selectedNotes.length ? "Ask about the notes…"
+                : inBuild && decisions.length ? "Ask about Build or reply…"
+                  : openQuestionCount ? "Ask or answer a question…" : "Ask or request a change…"}
+              disabled={savingAnswer.isLoading} onChange={(event) => { setDraft(event.target.value); setAnswerSaved(false); }}
+              onEnter={() => send(draft)} aria-label={decisionId ? "Answer the Build decision" : "Ask AIAE about this system"}>
               {runId && !decisionId ? <button type="button" onClick={stop} disabled={stopping.isLoading || Boolean(run?.cancel_requested_at)}
                 aria-label="Stop responding" title="Stop responding"
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-ink text-surface disabled:opacity-40">
@@ -715,7 +689,7 @@ export default function ConversationPanel({
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary text-white shadow-xs enabled:hover:bg-primary-hover disabled:opacity-35">
                 <ArrowUpIcon className="h-5 w-5" aria-hidden="true" strokeWidth={2.25} />
               </button>}
-            </div>
+            </MessageComposer>
           </>
         )}
         <p className="mt-2.5 flex items-start justify-center gap-1.5 text-center text-[11px] leading-4 text-ink-3">
@@ -1054,17 +1028,68 @@ function RequirementSyncStatus({ system, state, kinds }) {
   </p>;
 }
 
-function LinkedChangeRequest({ system, systemId, request, workflowState, onView, onClear, onAssess, draft, setDraft, notes = [], onRemoveNote, onLockNotes }) {
+function MessageComposer({ inputRef, pickerRef, attachDisabled, value, onEnter, children, ...inputProps }) {
+  useLayoutEffect(() => {
+    const node = inputRef.current;
+    node.style.height = "auto";
+    if (value) node.style.height = `${node.scrollHeight}px`;
+  }, [inputRef, value]);
+
+  return <div className="flex items-end gap-1.5 rounded-xl border border-line-strong bg-surface p-1.5 shadow-xs transition-[border-color,box-shadow] duration-200 focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-100">
+    {pickerRef && <button type="button" className="icon-btn h-10 shrink-0" aria-label="Attach a file" title="Attach a file"
+      disabled={attachDisabled} onClick={() => pickerRef.current?.click()}>
+      <PaperClipIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
+    </button>}
+    <textarea {...inputProps} ref={inputRef} rows={1} value={value}
+      className="max-h-[120px] min-h-10 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-base leading-5 text-ink outline-none placeholder:text-sm placeholder:text-ink-3 sm:text-sm"
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          void onEnter(event);
+        }
+      }} />
+    {children}
+  </div>;
+}
+
+function AttachedFiles({ files, setFiles, disabled }) {
+  if (!files.length) return null;
+  return <ul className="mb-2 flex max-h-28 flex-wrap gap-2 overflow-y-auto">
+    {files.map((file) => (
+      <li key={file.id} className="tag max-w-full">
+        <span className="truncate" title={file.name}>{file.name}</span>
+        <button type="button" className="shrink-0" disabled={disabled}
+          onClick={() => setFiles((items) => items.filter((item) => item.id !== file.id))}
+          aria-label={`Remove ${file.name} from this message`}>
+          <XMarkIcon className="h-3.5 w-3.5" aria-hidden="true" {...ICON} />
+        </button>
+      </li>
+    ))}
+  </ul>;
+}
+
+function LinkedChangeRequest({ system, systemId, request, workflowState, onView, onClear, onAssess, canUpload, chatBusy, draft, setDraft, notes = [], onRemoveNote, onLockNotes }) {
   const { artifactId, command, reviseAfterRequest } = request;
   useEffect(() => () => onLockNotes(false), [onLockNotes]);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
   const [assessing, setAssessing] = useState(false);
+  // Keep files scoped to this request, separate from the normal chat draft.
+  const inputRef = useRef(null);
+  const pickerRef = useRef(null);
+  const [documents, setDocuments] = useState([]);
+  const [queue, setQueue] = useState({ pending: 0, uploading: false });
+  const reportQueue = useCallback((pending, uploading) => setQueue({ pending, uploading }), []);
+  // Direct approval and feedback APIs only accept text. The chat API binds files to the request.
+  const assess = documents.length > 0 || ["context_package", "architecture_design", "data_flow_design",
+    "synthetic_dataset", "entity_relationship_design", "html_prototype"].includes(request.kind);
   const key = useRef(null);
   const [submit, submitting] = useCreateAgentRunMutation();
   const [save, saving] = useRequestArtifactChangesMutation();
 
-  const disabled = submitting.isLoading || saving.isLoading || assessing || Boolean(result);
+  const sending = submitting.isLoading || saving.isLoading || assessing;
+  const disabled = sending || Boolean(result);
+  const sendDisabled = disabled || queue.pending > 0 || queue.uploading || (assess && chatBusy);
   const itemId = request.item?.id ?? request.task?.task_id;
   const prefix = request.attachmentPrefix ?? (itemId ? `${itemId} · ` : request.section ? `${request.section} · ` : "");
   const noteContext = reviewNoteContext(notes);
@@ -1072,12 +1097,15 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
     event.preventDefault();
     const message = draft.trim();
     if (draft.length > 2000) { setError("Use 2,000 characters or fewer."); return; }
-    if (!message || disabled) return;
+    if (!message || sendDisabled) return;
     const comment = prefix + noteContext + message;
-    if (onAssess) {
+    if (assess) {
+      setError("");
       setAssessing(true);
       try {
-        await onAssess(comment);
+        await onAssess(comment, documents);
+      } catch (cause) {
+        setError(getErrorMessage(cause, "Could not send your change request."));
       } finally {
         setAssessing(false);
       }
@@ -1113,7 +1141,7 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
           onView();
         }}>
         <button type="button" className="icon-btn" aria-label={`Remove ${requestLabel(attachment)} attachment`}
-          onClick={() => onClear(requestKey(attachment))} disabled={submitting.isLoading || saving.isLoading}>
+          onClick={() => onClear(requestKey(attachment))} disabled={sending || queue.uploading}>
           <XMarkIcon className="h-4 w-4" aria-hidden="true" {...ICON} />
         </button>
       </ConversationLinkCard>)}
@@ -1128,23 +1156,25 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
     </div>}
     {error && <p role="alert" className="text-sm text-danger-700">{error}</p>}
     {!request.readOnly && !result && <form onSubmit={send}>
+      {canUpload && <div className="max-h-32 overflow-y-auto">
+        <ProjectFileUpload systemId={systemId} systemVersionId={system.workingVersionId}
+          pickerRef={pickerRef} onQueueChange={reportQueue}
+          onUploaded={(file) => setDocuments((items) => [...items, { id: file.id, name: file.original_filename }])} />
+      </div>}
+      <AttachedFiles files={documents} setFiles={setDocuments} disabled={disabled} />
       <label className="sr-only" htmlFor="change-request-note">Describe the requested changes</label>
-      <div className="flex items-end gap-1.5 rounded-xl border border-line-strong bg-surface p-1.5 pl-3 focus-within:border-blue-600">
-        <textarea id="change-request-note" rows={2} autoFocus
-          className="max-h-28 min-w-0 flex-1 resize-y bg-transparent py-2 text-sm leading-5 text-ink outline-none placeholder:text-ink-3"
-          value={draft} maxLength={Math.min(2000, Math.max(0, 4000 - prefix.length - noteContext.length))} disabled={disabled}
-          onChange={(event) => setDraft(event.target.value)} placeholder="Describe the change…"
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              void send(event);
-            }
-          }} />
-        <button type="submit" disabled={disabled || !draft.trim()} aria-label="Send change request"
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary text-white enabled:hover:bg-primary-hover disabled:opacity-35">
+      <MessageComposer inputRef={inputRef} pickerRef={pickerRef} attachDisabled={!canUpload || disabled || queue.uploading}
+        id="change-request-note" autoFocus value={draft} disabled={disabled} onEnter={send}
+        maxLength={Math.min(2000, Math.max(0, 4000 - prefix.length - noteContext.length))}
+        onChange={(event) => setDraft(event.target.value)} placeholder="Describe the change…">
+        <button type="submit" disabled={sendDisabled || !draft.trim()} aria-label="Send change request"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-primary text-white shadow-xs enabled:hover:bg-primary-hover disabled:opacity-35">
           <ArrowUpIcon className="h-5 w-5" aria-hidden="true" strokeWidth={2.25} />
         </button>
-      </div>
+      </MessageComposer>
+      <p className="mt-1 text-xs text-ink-3">{!canUpload ? "Only assigned Context reviewers can upload files."
+        : documents.length ? "AIAE will review the attached files. Removing a file here keeps it in project documents."
+        : "Uploads are saved to project documents and may refresh Context."}</p>
     </form>}
   </section>;
 }

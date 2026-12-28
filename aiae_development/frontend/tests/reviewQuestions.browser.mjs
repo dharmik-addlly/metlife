@@ -69,11 +69,29 @@ test("Data flow change requests upload, remove and send only the chosen files", 
       await page.goto(origin + base + "/data/flow");
       await page.getByRole("button", { name: "Request changes", exact: true }).click();
     };
+    const composerHeight = async () => {
+      const button = page.getByRole("button", { name: "Attach a file" });
+      return button.evaluate((clip) => {
+        const row = clip.parentElement;
+        const bounds = row.getBoundingClientRect();
+        const icon = clip.getBoundingClientRect();
+        return { height: bounds.height, top: icon.top - bounds.top, bottom: bounds.bottom - icon.bottom };
+      });
+    };
+    await page.goto(origin + base + "/data/flow");
+    await page.getByRole("button", { name: "Conversation", exact: true }).click();
+    const chat = await composerHeight();
+    assert.equal(chat.top, chat.bottom);
     await open();
     const form = page.getByLabel("Linked change request");
     const attach = form.getByRole("button", { name: "Attach a file" });
     const send = form.getByRole("button", { name: "Send change request" });
-    await form.getByPlaceholder("Describe the change…").fill("Add the fallback path.");
+    assert.deepEqual(await composerHeight(), chat);
+    const draft = form.getByPlaceholder("Describe the change…");
+    await draft.fill("First line\nSecond line");
+    assert.ok((await composerHeight()).height > chat.height);
+    await draft.fill("Add the fallback path.");
+    assert.deepEqual(await composerHeight(), chat);
     const pick = async (name) => {
       const picker = page.waitForEvent("filechooser", { timeout: 5000 });
       await attach.click();

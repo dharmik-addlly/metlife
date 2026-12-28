@@ -13,6 +13,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import DiagramControls from "../../../util/DiagramControls";
+import DiagramWorkspace from "../../../util/DiagramWorkspace";
 import { boxWidth, entityGraph, entityKind, portY, relationshipPath } from "./entityLayout";
 import { titleizeKey } from "../../../features/systems/systemMappers";
 import LifecycleActions from "../Lifecycle/LifecycleActions";
@@ -122,7 +123,7 @@ function ERDCanvas({ nodes, edges, onRelation, autoFit }) {
   const container = useRef(null);
   return (
     <ReactFlowProvider>
-      <div ref={container} className="card relative min-h-[220px] flex-1 overflow-hidden pb-12 sm:pb-0">
+      <div ref={container} className="relative min-h-[220px] flex-1 overflow-hidden pb-12 sm:pb-0">
         <ReactFlow
           nodes={nodes}
           nodeTypes={recordTypes}
@@ -267,7 +268,7 @@ function relationshipLabel(edge, byId) {
     byId.get(edge.to_entity_id).name + "." + edge.to_field;
 }
 
-function ModelExplorer({ value, byId }) {
+function ModelExplorer({ value, byId, toolbarTarget }) {
   const [selection, select] = useState(null);
   const activeId = selection?.entity_id;
   const relation = selection?.relationship_id ? selection : null;
@@ -294,15 +295,16 @@ function ModelExplorer({ value, byId }) {
   const count = activeId ? edges.filter((edge) => edge.data.lit).length : edges.length;
   const contracts = nodes.filter((node) => node.data.kind !== "record").length;
   const connections = count + (count === 1 ? " relationship" : " relationships");
-  return <>
+  return <DiagramWorkspace title="ER diagram" toolbarTarget={toolbarTarget} canvasClassName="flex flex-col overflow-auto">
     <ERDCanvas nodes={nodes} edges={edges} onRelation={select} autoFit={nodes.length <= 4 || !expanded.size} />
-    <p role="status" className="min-h-12 shrink-0 py-2 text-xs text-ink-2 [overflow-wrap:anywhere] sm:min-h-8">
+    {/* Reserve three mobile lines so a relationship label doesn't shift the canvas. */}
+    <p role="status" className="box-content min-h-[3lh] shrink-0 border-t border-line px-3 py-2 text-xs text-ink-2 [overflow-wrap:anywhere] sm:min-h-[1lh]">
       {activeId ? selection.name + " · " + connections + " · Select the table again to clear."
         : relation ? relationshipLabel(relation, byId) + " · " + titleizeKey(relation.cardinality) + " · " + titleizeKey(relation.status)
         : (contracts ? nodes.length + " entities · " + contracts + " contracts" : nodes.length + (nodes.length === 1 ? " table" : " tables")) + " · " + connections +
           (edges.length ? " · Select a table to highlight connections or a line to see the linked fields." : "")}
     </p>
-  </>;
+  </DiagramWorkspace>;
 }
 
 function ModelConstraints({ entities }) {
@@ -326,6 +328,7 @@ function ModelConstraints({ entities }) {
 
 export function SavedEntityDiagram({ value }) {
   const [tab, setTab] = useState("diagram");
+  const [toolbarTarget, setToolbarTarget] = useState(null);
   const tabsId = useId();
   const recovery = value.recovery_records ?? [];
   const tabs = [{ id: "diagram", label: "ER diagram" }];
@@ -352,12 +355,15 @@ export function SavedEntityDiagram({ value }) {
             {item.label}
           </button>)}
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2"><LifecycleActions /></div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2">
+          <div ref={setToolbarTarget} className="empty:hidden" />
+          <LifecycleActions />
+        </div>
       </div>
       {tabs.filter((item) => item.id !== tab).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
       <div id={`${tabsId}-panel-${tab}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${tab}`} tabIndex={-1}
         className={tab === "diagram" ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]"}>
-        {tab === "diagram" ? entities.length ? <ModelExplorer value={value} byId={byId} />
+        {tab === "diagram" ? entities.length ? <ModelExplorer value={value} byId={byId} toolbarTarget={toolbarTarget} />
           : <p className="card p-5 text-sm leading-7 text-ink-2">{value.design_rationale || "—"}</p> : tab === "recovery" ? (
           <div className="card overflow-x-auto">
             <table className="w-full text-left text-sm text-ink-2">

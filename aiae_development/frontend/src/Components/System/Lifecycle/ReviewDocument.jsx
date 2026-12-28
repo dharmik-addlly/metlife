@@ -8,6 +8,7 @@ import RequirementEditor from "./RequirementEditor";
 import TestCaseEditor from "./TestCaseEditor";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
+import RequestChangesButton from "./RequestChangesButton";
 import { requirementDetails, requirementPriorities } from "./requirementPriorities";
 import Drawer from "../../../util/Drawer";
 import FilterBar from "../../../util/FilterBar";
@@ -597,13 +598,13 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
               {tab.support ?? tab.id}
             </button>)}
           </div> : undefined}
-          footer={support ? (onRequestChanges ? <button type="button" className="btn btn--secondary"
-            onClick={() => onRequestChanges({ support: support.heading, onView: () => setSelection({ support: support.heading }) })}>Request changes</button> : undefined) : !editorOpen && (editable(selected) || onRequestChanges || onDelete) ? <>
+          footer={support ? (onRequestChanges ? <RequestChangesButton
+            onClick={() => onRequestChanges({ support: support.heading, onView: () => setSelection({ support: support.heading }) })} /> : undefined) : !editorOpen && (editable(selected) || onRequestChanges || onDelete) ? <>
             {onDelete && <button type="button" className="btn btn--secondary mr-auto text-danger-700"
               disabled={caseActionsDisabled} title={caseActionHint}
               onClick={() => setSelection({ id: selected.id, deleting: true })}>Delete</button>}
-            {onRequestChanges && <button type="button" className="btn btn--secondary"
-              onClick={() => onRequestChanges({ ...selected, onView: () => setSelection({ id: selected.id }) })}>Request changes</button>}
+            {onRequestChanges && <RequestChangesButton
+              onClick={() => onRequestChanges({ ...selected, onView: () => setSelection({ id: selected.id }) })} />}
             {editable(selected) && <button type="button" className="btn btn--primary" onClick={() => select(selected, true)}
               disabled={caseActionsDisabled} title={caseActionHint}>{cases ? "Edit test case" : "Edit requirement"}</button>}
           </> : undefined}>

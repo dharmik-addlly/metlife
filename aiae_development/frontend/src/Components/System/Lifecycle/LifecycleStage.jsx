@@ -7,7 +7,8 @@ import { isTechnicalBuildPause, technicalBuildReason } from "../Build/buildPrese
 import { useSelector } from "react-redux";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRightIcon, ChatBubbleLeftRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import { ArrowRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import RequestChangesButton from "./RequestChangesButton";
 import axiosClient from "../../../app/api/axiosClient";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
 import { canEditSection } from "../../../features/context/reviewAuthority";
@@ -690,10 +691,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {canRequestChanges && (isPrototype ? (!showPreview &&
                 <PrototypeFeedbackActions screen={reviewScreen} onRequest={requestPrototypeChanges} />
               ) : (
-                <button type="button" className="btn btn--secondary" onClick={() => openFeedback()}>
-                  <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
-                  Request changes
-                </button>
+                <RequestChangesButton onClick={() => openFeedback()} />
               ))}
               {prerequisite && <Link className="btn btn--primary" to={`${base}/${prerequisite.path}`}>{prerequisite.label}</Link>}
               {canApprove && !changes && <button type="button" disabled={busy} className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
