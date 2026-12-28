@@ -334,7 +334,9 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
             const evidence = [...new Map(statements.flatMap((item) => item.references).map((item) => [item.id, item])).values()];
             const rows = statements.filter((item) => item.text);
             const sourceRegister = heading === "Source register";
-            const sharedEvidence = evidence.length === 1;
+            // A section-wide list is sufficient only when every point cites the same sources.
+            const sharedEvidence = rows.every((row) =>
+              new Set(row.references.map((ref) => ref.id)).size === evidence.length);
             return (
               <section key={id} id={id} aria-labelledby={`${id}-title`}
                 className="card scroll-mt-3 p-4 target:border-blue-300">

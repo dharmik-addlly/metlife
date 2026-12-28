@@ -53,6 +53,7 @@ from utils.v1.enum import (
 from utils.v1.errors import ConflictError, DomainError
 from utils.v1.section_access import require_section_editor
 
+_CONTEXT_REQUEST = re.compile(r"^Request changes to Context review:\s*", re.I)
 _CONFIRM = re.compile(
     r"(?:yes[, ]+)?(?:do it|go ahead|(?:use|apply) (?:it|this|that|the change))"
     r"(?: for this open question)?\s*[.!]?",
@@ -111,7 +112,7 @@ _REVIEW_ACTIONS = {
 
 def confirms_change(text: str) -> bool:
     """Recognize an unambiguous short confirmation of the latest proposal."""
-    return bool(_CONFIRM.fullmatch(text.strip()))
+    return bool(_CONFIRM.fullmatch(_CONTEXT_REQUEST.sub("", text.strip())))
 
 
 def is_redraw_request(text: str) -> bool:
@@ -140,6 +141,7 @@ async def previous_proposal(
 ) -> tuple[Message | None, AgentRun | None, str | None]:
     """Follow this user's confirmations back to the proposal and its saved run."""
     before = human_turn.sequence_no
+    linked_context = _CONTEXT_REQUEST.match(human_turn.body.strip())
     while True:
         reply = await session.scalar(
             select(Message).where(
@@ -151,6 +153,12 @@ async def previous_proposal(
             return None, None, None
         origin = await session.get(Message, reply.reply_to_message_id)
         if origin is None or origin.sender_id != principal.user_id:
+            return None, None, None
+        if linked_context and (
+            reply.requirement_change
+            or (reply.stage_change or {}).get("kind") != "context_package"
+        ):
+            # The linked editor must never confirm a different section's proposal.
             return None, None, None
         if reply.change_run_id:
             run = await session.get(AgentRun, reply.change_run_id)

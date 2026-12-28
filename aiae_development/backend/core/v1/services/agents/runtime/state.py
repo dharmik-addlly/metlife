@@ -120,6 +120,7 @@ class ContextAgentState(TypedDict, total=False):
     replaces_context_package_id: str | None
     refresh_base_artifact_id: str | None
     refresh_source_artifact_id: str | None
+    refresh_feedback_id: str | None
     context_package_direct: bool
     requirement_baseline_artifact_id: str
     final_tests_artifact_id: str

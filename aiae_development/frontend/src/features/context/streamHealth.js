@@ -11,6 +11,10 @@ export function connectedRun(systemId) {
   return connected.get(systemId)?.runId ?? null;
 }
 
+export function signalRunUpdate(runId) {
+  for (const notify of listeners) notify(runId, true);
+}
+
 export function setStreamHealth(systemId, runId, source, open) {
   const current = connected.get(systemId);
   if (!open && current?.source !== source) return;
@@ -35,8 +39,15 @@ export function waitForRun(signal, runId, allowSlowPoll) {
       signal.removeEventListener("abort", finish);
       resolve();
     }
-    const unsubscribe = subscribeStreams(id => { if (id === runId && !live()) finish(); });
-    const timer = setTimeout(finish, allowSlowPoll && live() ? 10000 : 1500);
+    // Submission can start feedback before the layout opens the run stream.
+    const schedule = () => setTimeout(finish, live() ? (allowSlowPoll ? 30000 : 10000) : 4000);
+    let timer = schedule();
+    const unsubscribe = subscribeStreams((id, update) => {
+      if (id !== runId) return;
+      if (update || !live()) return finish();
+      clearTimeout(timer);
+      timer = schedule();
+    });
     signal.addEventListener("abort", finish, { once: true });
   });
 }

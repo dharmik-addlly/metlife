@@ -1,4 +1,5 @@
-import { useId, useMemo, useState } from "react";
+import { useContext, useId, useMemo, useState } from "react";
+import { DiagramNodeDetails } from "../../../util/dockedPanels";
 import { BaseEdge, Background, Controls, Handle, MarkerType, Position, ReactFlow } from "@xyflow/react";
 import { CloudIcon } from "@heroicons/react/24/outline";
 
@@ -29,6 +30,7 @@ function positionDescription(event) {
 
 export function ArchitectureCard({ data, sourcePosition, targetPosition, isConnectable }) {
   const descriptionId = useId();
+  const onNodeDetails = useContext(DiagramNodeDetails);
   return <>
     {data.application && <>
       <Handle type="target" position={targetPosition} isConnectable={isConnectable} />
@@ -37,12 +39,13 @@ export function ArchitectureCard({ data, sourcePosition, targetPosition, isConne
     {data.deploymentPort && <Handle className="!bg-warning-700" id="deployment" type={data.application ? "source" : "target"}
       position={data.deploymentPort} isConnectable={false} />}
     <button type="button" data-architecture-node={data.id} className={data.buttonClass}
-      aria-label={data.name} aria-describedby={descriptionId} popoverTarget={descriptionId}
-      onClick={positionDescription}>{data.label}</button>
-    <p id={descriptionId} popover="auto" role="tooltip"
+      aria-label={data.name} aria-haspopup={onNodeDetails ? "dialog" : undefined}
+      aria-describedby={onNodeDetails ? undefined : descriptionId} popoverTarget={onNodeDetails ? undefined : descriptionId}
+      onClick={onNodeDetails ? (event) => onNodeDetails(data.id, event.currentTarget) : positionDescription}>{data.label}</button>
+    {!onNodeDetails && <p id={descriptionId} popover="auto" role="tooltip"
       className="nodrag nopan nowheel fixed inset-auto m-0 overflow-y-auto break-words rounded-ctl border border-line bg-surface px-4 py-3 text-left text-sm leading-5 text-ink">
       {nodeDescription(data.description)}
-    </p>
+    </p>}
   </>;
 }
 

@@ -37,6 +37,7 @@ async def context_package_agent(
     revision = state["operation"] == "revision"
     refresh_base = state.get("refresh_base_artifact_id")
     refresh_source = state.get("refresh_source_artifact_id")
+    feedback = state.get("refresh_feedback_id") if refresh_base else None
     replacement = state.get("replaces_context_package_id")
     # Refresh runs after Context closes, when the answer gate cannot open.
     if refresh_base:
@@ -56,6 +57,7 @@ async def context_package_agent(
             context.storage,
             context.correlation_id,
             revision=revision,
+            feedback_id=UUID(feedback) if feedback else None,
             direct_intake=state["operation"] == "context_intake",
             replaces_package_id=UUID(replacement) if replacement else None,
             refresh_base_id=UUID(refresh_base) if refresh_base else None,
@@ -94,7 +96,11 @@ async def context_package_agent(
         "replaces_context_package_id": None,
         "permission_scope_follow_up": False,
         **(
-            {"refresh_base_artifact_id": None, "refresh_source_artifact_id": None}
+            {
+                "refresh_base_artifact_id": None,
+                "refresh_source_artifact_id": None,
+                "refresh_feedback_id": None,
+            }
             if refresh_base
             else {}
         ),

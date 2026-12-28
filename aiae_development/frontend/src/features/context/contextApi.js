@@ -5,6 +5,9 @@ import { fetchAllPages } from "../systems/systemsApi";
 
 const PAGE_SIZE = 100;
 
+// On conflicts or a lost response the server may already have advanced.
+const rejectedCommand = error => [400, 401, 403, 422].includes(error?.status);
+
 async function fetchAllMessages(baseQuery, api, extraOptions, systemId, conversationId) {
   const items = [];
   let offset = 0;
@@ -51,6 +54,34 @@ export const contextApi = baseApi.injectEndpoints({
     getLifecycle: builder.query({
       query: (systemId) => ({ url: `/systems/${systemId}/lifecycle`, method: "GET" }),
       providesTags: (_result, _error, systemId) => [{ type: "Lifecycle", id: systemId }],
+    }),
+
+    getStageDocument: builder.query({
+      // Reuse a saved revision across short navigation round trips. A new
+      // artifact, source catalog, design or stack selection gets its own key.
+      keepUnusedDataFor: 30,
+      async queryFn({ systemId, kind, artifactId, configuredStack, sourceArtifactId, datasetDesignId }, _api, _extra, read) {
+        const base = `/systems/${systemId}`;
+        const content = id => id ? read({ url: `${base}/artifacts/${id}/content` }) : null;
+        const prototype = kind === "html_prototype";
+        const document = () => {
+          if (prototype) return read({ url: `${base}/prototypes/${artifactId}/review` });
+          if (kind === "architecture_design") return read({
+            url: `${base}/architectures/${artifactId}`,
+            params: configuredStack ? { include_configured_stack: true } : undefined,
+          });
+          return content(artifactId);
+        };
+        const [result, sources, design] = await Promise.all([
+          document(), content(sourceArtifactId), content(datasetDesignId),
+        ]);
+        if (result.error) return result;
+        return { data: {
+          artifactId, kind, systemId, data: result.data, sources: sources?.data?.sources,
+          preview: prototype ? result.data.preview : undefined, entities: design?.data?.entities,
+        } };
+      },
+      providesTags: (_result, _error, { artifactId }) => [{ type: "Artifact", id: artifactId }],
     }),
 
     getRevisionImpact: builder.query({
@@ -184,10 +215,10 @@ export const contextApi = baseApi.injectEndpoints({
         data: command,
         headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       }),
-      invalidatesTags: (_result, _error, { systemId, command }) => command.review_intent ? [] : [
+      invalidatesTags: (_result, error, { systemId, command }) => rejectedCommand(error) || command.review_intent ? [] : [
         { type: "AgentRun", id: `LIST:${systemId}` },
         { type: "Conversation", id: `LIST:${systemId}` },
-        { type: "Lifecycle", id: systemId },
+        ...(command.action === "chat" ? [] : [{ type: "Lifecycle", id: systemId }]),
       ],
     }),
 
@@ -196,7 +227,7 @@ export const contextApi = baseApi.injectEndpoints({
         url: `/systems/${systemId}/agent-runs/${runId}/cancel`,
         method: "POST",
       }),
-      invalidatesTags: (_result, _error, { runId, systemId }) => [
+      invalidatesTags: (_result, error, { runId, systemId }) => rejectedCommand(error) ? [] : [
         { type: "AgentRun", id: runId },
         { type: "Lifecycle", id: systemId },
         { type: "Build", id: systemId },
@@ -242,6 +273,7 @@ export const contextApi = baseApi.injectEndpoints({
 
 export const {
   useGetLifecycleQuery,
+  useGetStageDocumentQuery,
   useGetRevisionImpactQuery,
   useGetAgentRunEventsQuery,
   useGetBuildDecisionsQuery,

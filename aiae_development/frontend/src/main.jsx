@@ -6,8 +6,14 @@ import App from "./App.jsx";
 import { initTheme } from "./Components/settings/ThemeEngine";
 import { Provider } from "react-redux";
 import { store } from "./app/store";
-import { setFeedbackAccount } from "./features/notifications/workflowFeedback";
+import axiosClient from "./app/api/axiosClient";
+import { baseApi } from "./app/api/baseApi";
+import { installWorkflowFeedback, setFeedbackAccount } from "./features/notifications/workflowFeedback";
 
+// Feedback and the project view share in-flight reads and recently committed snapshots.
+installWorkflowFeedback(axiosClient, (endpoint, args) => store.dispatch(
+  baseApi.endpoints[endpoint].initiate(args, { subscribe: false, forceRefetch: 1 }),
+).unwrap());
 store.subscribe(() => setFeedbackAccount(store.getState().auth.user?.user_id));
 
 initTheme();

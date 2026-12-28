@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from utils.v1.connections.signals import PostgresSignals
 
 CHANNEL = "aiae_notifications_changed"
+_READY = "event: notifications-ready\ndata: {}\n\n"
+_OFFLINE = "event: notifications-offline\ndata: {}\n\n"
 
 
 def recipient_key(workspace_id: UUID, user_id: UUID) -> str:
@@ -37,12 +39,13 @@ class NotificationSignals(PostgresSignals):
         """Use the existing channel with disjoint inbox and run keys."""
         super().__init__(CHANNEL)
 
-    async def stream(self, key: str, *, duration: float = 30) -> AsyncIterator[str]:
-        """Only send refresh signals. The existing API authorizes every inbox read."""
+    async def stream(self, key: str, *, duration: float = 300) -> AsyncIterator[str]:
+        """Report listener health separately from recipient-specific refresh hints."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + duration
         with self.subscribe(key) as changed:
-            yield "retry: 3000\nevent: notifications-changed\ndata: {}\n\n"
+            connected = self.connected
+            yield "retry: 3000\n" + (_READY if connected else _OFFLINE)
             while (remaining := deadline - loop.time()) > 0:
                 try:
                     await asyncio.wait_for(changed.wait(), timeout=min(15, remaining))
@@ -51,7 +54,15 @@ class NotificationSignals(PostgresSignals):
                         yield ": keepalive\n\n"
                 else:
                     changed.clear()
-                    yield "event: notifications-changed\ndata: {}\n\n"
+                    if connected != self.connected:
+                        connected = self.connected
+                        yield _READY if connected else _OFFLINE
+                    elif connected:
+                        # A rapid disconnect/reconnect can coalesce into one wakeup.
+                        yield "event: notifications-changed\ndata: {}\n\n"
+                    else:
+                        # Failed listener retries can wake us before the idle timeout.
+                        yield ": keepalive\n\n"
 
 
 signals = NotificationSignals()

@@ -250,6 +250,9 @@ class AgentWorkflowService(
                 invocation.state["refresh_base_artifact_id"] = str(
                     refresh.base_artifact_id
                 )
+                invocation.state["refresh_feedback_id"] = (
+                    str(payload.feedback_id) if payload.feedback_id else None
+                )
                 invocation.state["refresh_source_artifact_id"] = (
                     str(payload.source_artifact_id)
                     if payload.source_artifact_id is not None

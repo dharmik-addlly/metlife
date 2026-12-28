@@ -21,8 +21,8 @@ from core.v1.services.context.input_fingerprint import (
 )
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.lifecycle.execution_service import ExecutionService
-from model.database.v1 import Artifact, Conversation, Execution, Message
-from utils.v1.enum import MessageKind, MessageSenderType
+from model.database.v1 import Approval, Artifact, Conversation, Execution, Message
+from utils.v1.enum import ApprovalStatus, MessageKind, MessageSenderType
 from utils.v1.errors import ConflictError
 
 
@@ -225,6 +225,35 @@ class ContextEvidence:
                 & (Message.reply_to_message_id.in_(question_ids))
             ),
         )
+
+    @staticmethod
+    async def revision_note(
+        session: AsyncSession, conversation: Conversation, artifact_id: UUID
+    ) -> UUID:
+        """Bind retries and immediate revisions to the same recorded review decision."""
+        note_id = await session.scalar(
+            select(Message.id)
+            .join(Approval, Approval.comment == Message.body)
+            .where(
+                Approval.system_id == conversation.system_id,
+                Approval.system_version_id == conversation.system_version_id,
+                Approval.gate_key == "context",
+                Approval.subject_type == "context_package",
+                Approval.subject_id == artifact_id,
+                Approval.status == ApprovalStatus.CHANGES_REQUESTED,
+                Message.conversation_id == conversation.id,
+                Message.sender_id == Approval.approver_id,
+                Message.sender_type == MessageSenderType.USER,
+                Message.message_kind == MessageKind.COMMENT,
+            )
+            .order_by(Approval.decided_at.desc(), Message.sequence_no.desc())
+            .limit(1)
+        )
+        if note_id is None:
+            raise ConflictError(
+                "The request for changes to this Context is unavailable."
+            )
+        return note_id
 
     @staticmethod
     async def load_grounding(

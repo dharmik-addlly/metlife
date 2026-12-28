@@ -374,7 +374,12 @@ class ContextChatService:
                     if sep and same_section and not origin.review_answer_saved:
                         review_body = context + sep + human_turn.body
         compare = (
-            comparison_request(human_turn.body, discussion_stage)
+            comparison_request(
+                human_turn.body,
+                discussion_stage,
+                section=project_conversation_section(conversation.view_key)
+                or review_section_kind,
+            )
             if is_project_conversation(conversation.view_key) and not review_turn
             else None
         )
@@ -456,6 +461,7 @@ class ContextChatService:
                     system_id,
                     conversation.system_version_id,
                     *compare,
+                    explain="why" in human_turn.body.casefold().split(),
                 )
                 output = GroundedChatOutput(
                     answer=response_body, evidence_basis="conversation"
@@ -837,7 +843,7 @@ class ContextChatService:
             elif not explicit_save and not should_apply and (proposal or stage_change):
                 proposed = proposal or stage_change
                 reply_text = (
-                    f"{output.answer}\n\nProposed Context revision: {proposed.change}"
+                    f"Proposed Context revision: {proposed.change}"
                     "\nConfirm to draft this version for review."
                     if context_change and stage_change is not None
                     else f"Proposed change: {proposed.change}"

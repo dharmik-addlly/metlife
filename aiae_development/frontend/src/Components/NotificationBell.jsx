@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeftIcon, ArrowPathIcon, ArrowRightIcon, BellIcon, EnvelopeIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import Dropdown from "../util/Dropdown";
 import EmptyState from "../util/EmptyState";
-import axiosClient from "../app/api/axiosClient";
+import useNotificationStream from "../features/notifications/useNotificationStream";
 import {
   useGetNotificationsQuery, useGetNotificationCountsQuery, useLazyGetNotificationQuery,
   useMarkNotificationReadMutation, useMarkNotificationsReadMutation,
@@ -64,8 +64,9 @@ export default function NotificationBell({ systemId, userKey }) {
   const unreadOnly = filter === "unread";
   const view = history ? "history" : "inbox";
   const args = { userKey, systemId: scopedId, unreadOnly, offset, view };
-  const countQuery = useGetNotificationCountsQuery({ userKey, systemId: scopedId }, { skip: !userKey, pollingInterval: 30000, skipPollingIfUnfocused: true, refetchOnFocus: true, refetchOnReconnect: true });
-  const query = useGetNotificationsQuery(args, { skip: !userKey || !open, pollingInterval: 30000, skipPollingIfUnfocused: true, refetchOnFocus: true, refetchOnReconnect: true, refetchOnMountOrArgChange: true });
+  const stream = useNotificationStream(userKey);
+  const countQuery = useGetNotificationCountsQuery({ userKey, systemId: scopedId }, stream);
+  const query = useGetNotificationsQuery(args, { ...stream, skip: !userKey || !open });
   const [getDetail, detailQuery] = useLazyGetNotificationQuery();
   const [markRead, markState] = useMarkNotificationReadMutation();
   const [markAll, allState] = useMarkNotificationsReadMutation();
@@ -80,29 +81,6 @@ export default function NotificationBell({ systemId, userKey }) {
     mounted.current = true;
     return () => { mounted.current = false; operation.current += 1; };
   }, []);
-  useEffect(() => {
-    const changed = () => dispatch(notificationsApi.util.invalidateTags(["Notification", "ApprovalInbox"]));
-    window.addEventListener("aiae:workflow-changed", changed);
-    let stream;
-    let reconnect;
-    const connect = () => {
-      stream = new EventSource(axiosClient.getUri({ url: "/notifications/events" }), { withCredentials: true });
-      stream.addEventListener("notifications-changed", changed);
-      stream.onerror = () => {
-        // EventSource handles ordinary reconnects. A failed authentication
-        // handshake closes it, so allow the REST fallback to renew the session.
-        if (stream.readyState === EventSource.CLOSED) {
-          reconnect = setTimeout(connect, 30000);
-        }
-      };
-    };
-    if (userKey && typeof EventSource !== "undefined") connect();
-    return () => {
-      clearTimeout(reconnect);
-      stream?.close();
-      window.removeEventListener("aiae:workflow-changed", changed);
-    };
-  }, [dispatch, userKey]);
   const dismiss = useCallback(() => {
     operation.current += 1;
     setOpeningId(null);
@@ -151,6 +129,9 @@ export default function NotificationBell({ systemId, userKey }) {
 
   const navigateTo = (href) => {
     if (!allowedPath(href)) return;
+    // A collaborator may have advanced the project since the current view loaded.
+    const project = href.match(/^\/systems\/([^/?#]+)/)?.[1];
+    if (project) dispatch(notificationsApi.util.invalidateTags([{ type: "Lifecycle", id: project }]));
     dismiss();
     navigate(href);
   };

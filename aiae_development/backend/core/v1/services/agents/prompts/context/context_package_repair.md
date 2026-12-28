@@ -31,7 +31,11 @@ Use the statement's evidence status for its classification, not the heading. In
 source_references use exact bare supplied artifact/message UUIDs. If a claim moves between
 sections, retract it from the old section and append it to the new one.
 An open item without evidence may omit citations. Do not paraphrase unaffected
-statements, rename sections, add business features or resolve pending policy.
+statements, rename sections, invent business features or resolve pending policy.
+When a CURRENT CONTEXT CHANGE is supplied, implement its explicit project
+requirements in the draft, including the named sections and screens. A new
+requirement can be supported by that note. Retain formal answers and describe
+any conflicting requirements as unresolved.
 
 Review every finding together, consolidate true duplicate corrections, and verify the
 result against all source obligations before returning. A fix must preserve earlier

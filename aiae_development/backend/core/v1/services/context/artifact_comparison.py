@@ -13,11 +13,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.context.chat_changes import is_redraw_request
+from core.v1.services.context.package_revision import saved_package
 from core.v1.services.context.source_references import markdown_reference
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.storage.artifact_storage import ArtifactStorage
-from model.database.v1 import Artifact, ArtifactObject
-from utils.v1.enum import ArtifactScanStatus, ArtifactStorageStatus
+from model.database.v1 import Approval, Artifact, ArtifactObject
+from utils.v1.enum import ApprovalStatus, ArtifactScanStatus, ArtifactStorageStatus
 from utils.v1.errors import ConflictError
 
 # Match user-facing names as well as familiar names used in earlier review screens.
@@ -72,11 +73,17 @@ _VERSION = re.compile(
     r"\b(?:versions?|revisions?|v)\s*\.?\s*([1-9][0-9]{0,8})\b|\b(latest|previous|prior)\b"
 )
 _COMPARES = re.compile(
-    r"\b(?:diff|differen\w*|compar\w*|cmpar\w*|versus|vs|changed|"
-    r"changes (?:in|from|between|since)|new in)\b"
+    r"\b(?:diff|differ(?:s|ed|ing|en\w*)?|compar\w*|cmpar\w*|versus|vs|changed|"
+    r"why was (?:the )?(?:(?:new|latest|this) )?(?:version|revision|v)\s*\d*\s+created|"
+    r"(?:changes|additions|updates)(?: (?:were )?made)? (?:in|from|between|since)|"
+    r"(?:added|removed|new) (?:in|to|from))\b"
 )
 _MUTATES = re.compile(
-    r"^\s*(?:please\s+)?(?:update|apply|replace|add|remove|create|fix|change|revise|delete)\b"
+    r"^\s*(?:(?:can|could|would) you\s+)?(?:please\s+)?"
+    r"(?:update|apply|replace|add|remove|create|fix|change|revise|delete)\b"
+)
+_BASELINE = re.compile(
+    r"\b(?:from|since|compared (?:to|with)|vs|versus)\s+(?:the\s+)?$"
 )
 _METADATA = {"created_at", "updated_at", "generated_at", "prompt_version", "inputs"}
 _IDENTITIES = (
@@ -94,18 +101,26 @@ _IDENTITIES = (
 
 
 def comparison_request(
-    message: str, stage: str
+    message: str, stage: str, *, section: str | None = None
 ) -> tuple[list[str], list[int | str]] | None:
     """Recognize revision questions separately from commands that update artifacts."""
     if is_redraw_request(message):
         return None
     text = message.casefold()
-    refs: list[int | str] = [
-        int(match[1]) if match[1] else ("previous" if match[2] == "prior" else match[2])
-        for match in _VERSION.finditer(text)
-    ]
     if not _COMPARES.search(text) or _MUTATES.match(text):
         return None
+    versions = list(_VERSION.finditer(text))
+    refs: list[int | str] = [
+        int(match[1]) if match[1] else ("previous" if match[2] == "prior" else match[2])
+        for match in versions
+    ]
+    # "Changes in v2" targets v2. "Changes since v2" uses v2 as the baseline.
+    if (
+        len(refs) == 1
+        and refs[0] != "latest"
+        and _BASELINE.search(text[: versions[0].start()])
+    ):
+        refs.append("latest")
     named = [
         (len(alias), kind, match.span())
         for kind, names in ARTIFACTS.items()
@@ -117,15 +132,44 @@ def comparison_request(
         if not any(start < stop and first < end for _, first, stop in matches):
             matches.append((kind, start, end))
     kinds = list(dict.fromkeys(kind for kind, _, _ in matches))
-    if not refs and not kinds:
+    if (
+        not refs
+        and not kinds
+        and not re.search(r"\b(?:this|current|new) (?:version|revision)\b", text)
+    ):
         return None
     if not refs and not re.search(
         r"\b(?:versions?|revisions?|diff|comp(?:are|arison))\b", text
     ):
         return None
-    if not kinds and stage in _STAGE_KIND:
-        kinds = [_STAGE_KIND[stage]]
+    fallback = section if section in ARTIFACTS else _STAGE_KIND.get(stage)
+    if not kinds and fallback:
+        kinds = [fallback]
     return kinds, refs
+
+
+async def _context_review_history(
+    session: AsyncSession, earlier: Artifact, later: Artifact
+) -> str:
+    """Report the recorded decision without inferring that the request was fulfilled."""
+    first, last = earlier.artifact_revision, later.artifact_revision
+    if last == first + 1:
+        decision = await session.scalar(
+            select(Approval.id)
+            .where(
+                Approval.system_id == earlier.system_id,
+                Approval.system_version_id == earlier.introduced_in_version_id,
+                Approval.gate_key == "context",
+                Approval.subject_type == "context_package",
+                Approval.subject_id == earlier.id,
+                Approval.status == ApprovalStatus.CHANGES_REQUESTED,
+                Approval.decided_at <= later.uploaded_at,
+            )
+            .limit(1)
+        )
+        if decision is not None:
+            return f"A reviewer requested changes to v{first} before v{last} was saved."
+    return f"I couldn’t verify why v{last} was created from these two versions."
 
 
 async def compare_saved(
@@ -135,6 +179,8 @@ async def compare_saved(
     version_id: UUID,
     kinds: list[str],
     refs: list[int | str],
+    *,
+    explain: bool = False,
 ) -> str:
     """Compare two visible, checksum-verified snapshots scoped to the project."""
     if len(kinds) != 1 or len(refs) > 2:
@@ -209,6 +255,9 @@ async def compare_saved(
         for artifact, stored in selected
     ):
         return response("One version is no longer available to compare.")
+    history = ""
+    if explain and kind == "context_package":
+        history = await _context_review_history(session, selected[0][0], selected[1][0])
     await session.commit()
     try:
         before, after = [
@@ -219,7 +268,8 @@ async def compare_saved(
         ]
     except ConflictError, UnicodeError, FileNotFoundError:
         return response("One version could not be read and verified.")
-    return response(describe_changes(before, after))
+    changes = describe_changes(before, after, kind=kind)
+    return response(f"{history}\n\n{changes}" if history else changes)
 
 
 def _short(value: object, limit: int = 115) -> str:
@@ -315,10 +365,60 @@ def _describe(before: object, after: object, path: str = "") -> Iterator[str]:
         yield f"{_short(path or 'Value')}: {_short(before)} → {_short(after)}."
 
 
-def describe_changes(before: str, after: str) -> str:
+def _context_statements(markdown: str) -> dict[str, list[str]] | None:
+    """Resolve compact citations before comparing the actual statements."""
+    try:
+        package = saved_package(markdown)
+    except ValueError:
+        # An older saved statement can predate the current permission schema.
+        return None
+    if not package:
+        return None
+    return {
+        section.heading: [
+            f"{item.classification.replace('_', ' ')}: {item.text}"
+            for item in section.statements
+        ]
+        for section in package.sections
+    }
+
+
+def _summary(left: object, right: object) -> str:
+    """Keep the chat response bounded even for large revisions."""
+    items = []
+    for detail in _describe(left, right):
+        if len(items) == 12:
+            items.append("More changes are available in the linked versions.")
+            break
+        items.append(detail)
+    return "\n".join(f"- {item}" for item in items) or "No content changes were found."
+
+
+def describe_changes(before: str, after: str, *, kind: str = "") -> str:
     """Use stable record identifiers and headings rather than dumping raw JSON."""
     if before == after:
         return "The saved contents are identical."
+    if kind == "context_package":
+        left, right = _context_statements(before), _context_statements(after)
+        if left is not None and right is not None:
+            if left == right:
+                return (
+                    "No Context statements or classifications changed. The differences "
+                    "are limited to source references, formatting or section order."
+                )
+            # Show the actual statements even for wholly new or removed sections.
+            for heading in dict.fromkeys((*left, *right)):
+                left.setdefault(heading, [])
+                right.setdefault(heading, [])
+            return _summary(left, right)
+        # Unstructured legacy documents still support heading-based comparisons.
+        citation = re.compile(r" \[(?:source \d+|[^\n\]]+ \| [0-9a-f-]{36})\]")
+        before, after = (
+            citation.sub("", text.partition("\n## Source register\n")[0])
+            for text in (before, after)
+        )
+        if before == after:
+            return "Only the source references or register changed."
     try:
         left, right = json.loads(before), json.loads(after)
     except json.JSONDecodeError:
@@ -330,10 +430,4 @@ def describe_changes(before: str, after: str) -> str:
         right = dict(zip(right_parts[1::2], right_parts[2::2], strict=True))
         if left_parts[0] != right_parts[0]:
             left["Introduction"], right["Introduction"] = left_parts[0], right_parts[0]
-    items = []
-    for detail in _describe(left, right):
-        if len(items) == 12:
-            items.append("More changes are available in the linked versions.")
-            break
-        items.append(detail)
-    return "\n".join(f"- {item}" for item in items) or "No content changes were found."
+    return _summary(left, right)

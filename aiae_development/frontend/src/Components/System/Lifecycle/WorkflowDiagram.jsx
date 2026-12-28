@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  ArrowPathIcon, ArrowsPointingOutIcon, BoltIcon, CircleStackIcon, CloudIcon, CubeIcon,
+  ArrowPathIcon, ArrowsPointingOutIcon, BoltIcon, ChatBubbleLeftRightIcon, CircleStackIcon, CloudIcon, CubeIcon,
   CodeBracketIcon, ComputerDesktopIcon, CpuChipIcon, EnvelopeIcon,
   GlobeAltIcon, KeyIcon, QueueListIcon, ServerStackIcon, ShieldCheckIcon, SignalIcon, UserGroupIcon,
 } from "@heroicons/react/24/outline";
@@ -12,7 +12,10 @@ import "@xyflow/react/dist/style.css";
 import { titleizeKey } from "../../../features/systems/systemMappers";
 import { aiNodeStatus, architectureRoute, workflowLabels, azureDeploymentGroups, infrastructureLabels, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack, runtimeBindings } from "./infrastructureStack";
 import ArchitectureMap, { ArchitectureCard } from "./ArchitectureMap";
+import DiagramWorkspace from "../../../util/DiagramWorkspace";
+import Drawer from "../../../util/Drawer";
 import Dropdown from "../../../util/Dropdown";
+import EmptyState from "../../../util/EmptyState";
 import InfoButton from "../../../util/InfoButton";
 import NumberedTable from "../../../util/NumberedTable";
 import BoundedTable from "./BoundedTable";
@@ -200,7 +203,6 @@ function DiagramControls({ bounds: { x, y, width: mapWidth, height: mapHeight },
 function Diagram({ items, links, label, onReset, vertical = false, compactCanvas = false }) {
   const canvas = useRef(null);
   if (!items.length) return <p className="card p-5 text-sm text-ink-2">No connections are defined for this view.</p>;
-  const canvasSize = compactCanvas ? "min-h-[340px] flex-1" : "min-h-[220px] flex-1";
   const ids = new Set(items.map((item) => item.id));
   const lanes = links.filter((link) => link.type === "bypass").map(({ data }) => data.lane);
   const hasDeployment = items.some((node) => node.service);
@@ -223,7 +225,7 @@ function Diagram({ items, links, label, onReset, vertical = false, compactCanvas
       </span>
       <span className="min-w-0">
         {kind && <span className="block text-[11px] font-semibold leading-4 text-ink-3">{kind}</span>}
-        <span className="line-clamp-3 break-words font-semibold text-ink">{displayName ?? label}</span>
+        <span className="line-clamp-3 break-words font-semibold text-ink" title={label}>{displayName ?? label}</span>
         {!service && status && status !== "approved" && <span className="block text-[11px] font-medium leading-4 text-ink-3">{titleizeKey(status)}</span>}
       </span>
     </span>
@@ -252,7 +254,7 @@ function Diagram({ items, links, label, onReset, vertical = false, compactCanvas
     markerEnd: link.type === "deployment" ? undefined : { type: MarkerType.ArrowClosed, color: "var(--ai-600)" },
   }));
   return (
-    <div ref={canvas} className={`overflow-hidden ${compactCanvas ? "border-t border-line" : "card"} ${canvasSize}`} aria-label={label}>
+    <div ref={canvas} className="min-h-0 flex-1 overflow-hidden" aria-label={label}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -360,8 +362,67 @@ function dismissMovedDescription(event) {
   }
 }
 
-export function ArchitectureDiagram({ value }) {
+function ArchitectureDetails({ id, value, nodes, labels, edges, deployments, onSelect, onClose }) {
+  const labelFor = (node) => labels.get(node.node_id) ?? node.label;
+  const deployment = deployments.get(id);
+  if (deployment) {
+    const { service, componentIds } = deployment;
+    return <Drawer fullscreen title={service.name} description="Proposed deployment" onClose={onClose}>
+      <p className="type-paragraph">{service.purpose}</p>
+      {componentIds.length > 0 && <section className="mt-5 border-t border-line pt-4">
+        <h3 className="text-sm font-semibold">Mapped application components</h3>
+        <ul className="mt-2 space-y-1 text-sm">
+          {componentIds.map((componentId) => <li key={componentId}>
+            <button type="button" className="link min-h-8 text-left" onClick={() => onSelect(componentId)}>
+              {labelFor(nodes.get(componentId))}
+            </button>
+          </li>)}
+        </ul>
+      </section>}
+    </Drawer>;
+  }
+  const node = nodes.get(id);
+  if (!node) return null;
+  const connections = edges.filter((edge) => edge.source === id || edge.target === id);
+  const requirements = (value.coverage ?? []).filter((entry) => entry.node_ids.includes(id));
+  const configured = value.configured_application_stack?.filter((item) =>
+    ["frontend", "backend"].includes(item.layer) && item.component_ids.includes(id))
+    .map((item) => item.name).join(", ");
+  return <Drawer fullscreen title={labelFor(node)} description={configured || node.technology} onClose={onClose}>
+    <p className="type-paragraph">{value.component_descriptions?.[id] || node.responsibility}</p>
+    {node.status && <span className="tag mt-3">{titleizeKey(node.status)}</span>}
+    {connections.length > 0 && <section className="mt-5 border-t border-line pt-4">
+      <h3 className="text-sm font-semibold">Connections</h3>
+      <ul className="mt-2 space-y-2">
+        {connections.map((edge, index) => {
+          const outgoing = edge.source === id;
+          const peer = nodes.get(outgoing ? edge.target : edge.source);
+          return <li key={index} className="rounded-ctl border border-line p-3 text-sm">
+            {peer && <button type="button" className="link font-medium" onClick={() => onSelect(peer.node_id)}>
+              {outgoing ? "To" : "From"} {labelFor(peer)}
+            </button>}
+            <p className="mt-1 leading-5 text-ink-2">{edge.label}</p>
+            <p className="hint mt-1">{edge.protocol}{edge.status && ` · ${titleizeKey(edge.status)}`}</p>
+          </li>;
+        })}
+      </ul>
+    </section>}
+    {requirements.length > 0 && <section className="mt-5 border-t border-line pt-4">
+      <h3 className="text-sm font-semibold">Requirements</h3>
+      <ul className="ml-5 mt-2 list-disc space-y-1 text-sm leading-6 text-ink-2">
+        {requirements.map((entry) => <li key={entry.requirement_id}><strong>{entry.requirement_id}</strong> · {entry.rationale}</li>)}
+      </ul>
+    </section>}
+    {node.evidence?.length > 0 && <section className="mt-5 border-t border-line pt-4">
+      <h3 className="text-sm font-semibold">Evidence</h3>
+      <ArchitectureEvidenceList items={node.evidence} />
+    </section>}
+  </Drawer>;
+}
+
+export function ArchitectureDiagram({ value, changeRequestCount = 0, onOpenChangeRequests }) {
   const [kind, select] = useState("infrastructure");
+  const [details, setDetails] = useState(null);
   const tabsId = useId();
   const canvasContainer = useRef(null);
   const panelRef = useRef(null);
@@ -375,7 +436,17 @@ export function ArchitectureDiagram({ value }) {
     observer.observe(element);
     return () => observer.disconnect();
   }, [hasView]);
-  if (!view) return <p className="hint" role="status">No architecture diagrams are available for this version.</p>;
+  const toolbarActions = ({ exitFullscreen } = {}) => changeRequestCount > 0 && onOpenChangeRequests && (
+    <button type="button" className="btn btn--secondary btn--sm shrink-0" aria-haspopup="dialog"
+      aria-label="Change requests" onClick={() => { exitFullscreen?.(); onOpenChangeRequests(); }}>
+      <ChatBubbleLeftRightIcon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+      Change requests <span className="tabular-nums">({changeRequestCount})</span>
+    </button>
+  );
+  if (!view) return <>
+    <p className="hint" role="status">No architecture diagrams are available for this version.</p>
+    {toolbarActions()}
+  </>;
 
   const activeKind = view.kind;
   const tabs = value.views.map((item) => ({ id: item.kind, label: architectureName(item) }));
@@ -388,7 +459,7 @@ export function ArchitectureDiagram({ value }) {
   const aiExplanation = noRuntimeAi(view);
   const aiStack = runtimeAiStack(view);
   const resetScroll = () => { if (panelRef.current) panelRef.current.scrollTop = 0; };
-  const selectTab = (id) => { resetScroll(); select(id); };
+  const selectTab = (id) => { resetScroll(); select(id); setDetails(null); };
   const nodes = new Map((view.nodes ?? []).map((node) => [node.node_id, node]));
   const profileId = value.build_profile_id ?? value.configured_build_profile_id;
   const labels = infrastructure ? infrastructureLabels(applicationNodes, profileId) : workflowLabels(applicationNodes);
@@ -407,8 +478,20 @@ export function ArchitectureDiagram({ value }) {
   const diagram = dense ? null : withDeployment(layoutGraph(cards,
     infrastructure ? primaryInfrastructureConnections(applicationNodes, edges) : edges, vertical, 112),
     groups, vertical, canvasWidth);
-  const overview = dense && <ArchitectureMap requestPath={route.path} name={architectureName(view)} key={activeKind} cards={cards} edges={edges} groups={groups}
-    width={canvasWidth} />;
+  const deployments = new Map(groups.flatMap((group) => group.services).map((service, index) =>
+    [dense ? `deployment:${cards.length + index}` : `azure:${index}`, service]));
+  const closeDetails = () => setDetails(null);
+  const detailsDrawer = details && <ArchitectureDetails id={details} value={value} nodes={nodes} labels={labels}
+    edges={edges} deployments={deployments} onSelect={setDetails} onClose={closeDetails} />;
+  const workspace = !aiExplanation && <DiagramWorkspace key={activeKind}
+    title={infrastructure ? "Infrastructure map" : architectureName(view)}
+    toolbarActions={toolbarActions} onNodeDetails={setDetails} onExitFullscreen={closeDetails}
+    details={detailsDrawer} canvasClassName={dense ? "overflow-auto" : "flex flex-col overflow-hidden"}>
+    {dense ? <ArchitectureMap requestPath={route.path} name={architectureName(view)} cards={cards}
+      edges={edges} groups={groups} width={canvasWidth} />
+      : <Diagram key={`${view.kind}-${vertical}`} label={view.title} items={diagram.items} links={diagram.links}
+        vertical={vertical} onReset={resetScroll} compactCanvas={infrastructure} />}
+  </DiagramWorkspace>;
   return <section ref={canvasContainer} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" aria-label="Solution architecture">
     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line">
       <div className="flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden" role="tablist" aria-label="Architecture views"
@@ -428,23 +511,21 @@ export function ArchitectureDiagram({ value }) {
         </button>)}
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2 pb-2">
+        {aiExplanation && toolbarActions()}
         <LifecycleActions />
       </div>
     </div>
     {tabs.filter((item) => item.id !== activeKind).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
     <div ref={panelRef} onScroll={dismissMovedDescription} id={`${tabsId}-panel-${activeKind}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${activeKind}`} tabIndex={-1}
       className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]">
-      {aiExplanation ? <section className="card flex items-start gap-4 p-5 sm:p-6">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-ctl bg-blue-50 text-blue-700"><CpuChipIcon className="h-5 w-5" aria-hidden="true" /></span>
-        <div className="min-w-0">
-          <h3 className="type-section-title">AI not required</h3>
-          <p className="type-paragraph mt-1">{aiExplanation.reason}</p>
-          {aiExplanation.evidence?.length > 0 && <details className="mt-3 text-sm text-ink-2">
+      {aiExplanation ? <div className="flex grow items-center justify-center px-4 py-6">
+        <EmptyState icon={CpuChipIcon} tone="primary" size="sm" className="w-full max-w-xl"
+          title="AI not required" description={aiExplanation.reason}
+          action={aiExplanation.evidence?.length > 0 ? <details className="text-sm text-ink-2">
             <summary className="cursor-pointer font-medium">Supporting evidence</summary>
-            <ArchitectureEvidenceList items={aiExplanation.evidence} />
-          </details>}
-        </div>
-      </section> : infrastructure ? overview || <figure className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-ctl border border-line bg-surface" aria-label="Infrastructure diagram">
+            <div className="mt-3 text-left"><ArchitectureEvidenceList items={aiExplanation.evidence} /></div>
+          </details> : undefined} />
+      </div> : infrastructure && !dense ? <figure className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-ctl border border-line bg-surface" aria-label="Infrastructure diagram">
         <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-5 gap-y-2 px-4 py-3 sm:px-5">
           <div>
             <h3 className="type-section-title">Infrastructure map</h3>
@@ -455,8 +536,7 @@ export function ArchitectureDiagram({ value }) {
             {groups.length > 0 && <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-warning-600" aria-hidden="true" />Proposed deployment</li>}
           </ul>
         </header>
-        <Diagram label={view.title} items={diagram.items} links={diagram.links}
-          onReset={resetScroll} vertical={vertical} compactCanvas />
+        {workspace}
       </figure> : <>
         {aiStack && <dl className="card mb-3 flex flex-wrap gap-x-8 gap-y-2 px-4 py-3 text-sm" aria-label="Runtime AI stack">
           {aiStack.orchestration && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">Orchestration</dt><dd className="font-semibold">{aiStack.orchestration}</dd></div>}
@@ -464,8 +544,7 @@ export function ArchitectureDiagram({ value }) {
           <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">LLM</dt><dd className="font-semibold">{aiStack.model}</dd></div>
           {aiStack.observability && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">AI observability</dt><dd className="font-semibold">{aiStack.observability}</dd></div>}
         </dl>}
-        {overview || <Diagram key={`${view.kind}-${vertical}`} label={view.title} items={diagram.items} links={diagram.links}
-          vertical={vertical} />}
+        {workspace}
       </>}
     </div>
   </section>;

@@ -7,7 +7,7 @@ import { isTechnicalBuildPause, technicalBuildReason } from "../Build/buildPrese
 import { useSelector } from "react-redux";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import { ArrowRightIcon, ChatBubbleLeftRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import axiosClient from "../../../app/api/axiosClient";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
 import { canEditSection } from "../../../features/context/reviewAuthority";
@@ -18,6 +18,7 @@ import PrototypeReview, { PrototypeFeedbackActions } from "./PrototypeReview";
 import StatusIndicator from "../../../util/StatusIndicator";
 import VersionHistory from "./VersionHistory";
 import EmptyState from "../../../util/EmptyState";
+import Drawer from "../../../util/Drawer";
 import LiveBuildTasks from "../Build/LiveBuildTasks";
 import BuildViewTabs from "../Build/BuildViewTabs";
 import { BuildValidationResults } from "../Build/BuildChecksReview";
@@ -247,7 +248,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     stageIndex < backendStages.indexOf("build");
   const { currentData: repositoryData } = useGetRepositoryConnectionQuery(system.id, {
     skip: !preparingBuild && (!isBuild || currentIndex !== stageIndex),
-    refetchOnMountOrArgChange: true,
+    refetchOnMountOrArgChange: 30,
   });
   const repository = unwrapApi(repositoryData);
   const offerConnection = preparingBuild && repository?.build_repository_required &&
@@ -264,7 +265,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   );
   const build = state.artifacts.build_candidate;
   const { saved, retained, retryContent } = useStageDocument({
-    systemId: system.id, base, kind: view.kind, artifactId, historical, olderRevision,
+    systemId: system.id, kind: view.kind, artifactId, historical, olderRevision,
     isHandover, isDataSources, isPrototype,
     sourceArtifactId: isMapping ? state.artifacts.data_source_catalog?.artifact_id : undefined,
     datasetDesignId: view.kind === "synthetic_dataset" ? artifact?.entity_design_artifact_id : undefined,
@@ -457,6 +458,11 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const reviewNotesSummary = !showLoader && <ReviewNotesSummary groups={reviewGroups}
     onOpen={onOpenReviewNotes ? (group) => onOpenReviewNotes({ stage: view.stage, artifactId, group }) : undefined} />;
 
+  const feedback = {
+    enabled: acceptsFeedback && !showWorkingDraft,
+    changeRequests, requestsError, refreshRequests, revision: artifact?.revision,
+    screens: saved?.data?.plan?.screens, historical, openFeedback,
+  };
   let output;
   if (isHandover) output = <LiveHandover base={base} buildId={build?.artifact_id} approved={approved} />;
   else if (saved?.error) output = <div className="flex min-h-full items-center justify-center px-4 py-6">
@@ -502,7 +508,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         <SavedEntityDiagram key={artifactId} value={data} />
       </Suspense>;
     } else if (view.kind === "architecture_design") {
-      output = <ArchitectureDiagram key={artifactId} value={data} />;
+      output = <ArchitectureReview key={retained.artifactId} value={data}
+        feedback={feedback} current={retained.artifactId === artifactId} />;
     } else if (view.kind === "synthetic_dataset") {
       output = <DatasetReview value={data} entities={retained.entities} />;
     } else if (isPlan) {
@@ -657,9 +664,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         </div>
       </> : output}
 
-      {acceptsFeedback && !showWorkingDraft && <ChangeRequests changeRequests={changeRequests}
-        requestsError={requestsError} refreshRequests={refreshRequests} revision={artifact?.revision}
-        screens={saved?.data?.plan?.screens} historical={historical} openFeedback={openFeedback} />}
+      {view.kind !== "architecture_design" && <ChangeRequests {...feedback} />}
 
       </div>
 
@@ -685,7 +690,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               {canRequestChanges && (isPrototype ? (!showPreview &&
                 <PrototypeFeedbackActions screen={reviewScreen} onRequest={requestPrototypeChanges} />
               ) : (
-                <button type="button" className="btn btn--secondary" onClick={() => openFeedback()}>Request changes</button>
+                <button type="button" className="btn btn--secondary" onClick={() => openFeedback()}>
+                  <ChatBubbleLeftRightIcon className="h-4 w-4 shrink-0" aria-hidden="true" strokeWidth={1.75} />
+                  Request changes
+                </button>
               ))}
               {prerequisite && <Link className="btn btn--primary" to={`${base}/${prerequisite.path}`}>{prerequisite.label}</Link>}
               {canApprove && !changes && <button type="button" disabled={busy} className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
@@ -713,11 +721,26 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   );
 }
 
-function ChangeRequests({ changeRequests, requestsError, refreshRequests, revision, screens, historical, openFeedback }) {
-  if (!changeRequests.length && !requestsError) return null;
+function ArchitectureReview({ value, feedback, current }) {
+  const [open, setOpen] = useState(false);
+  const available = current && feedback.enabled;
+  const count = available ? feedback.changeRequests.length : 0;
+  return <>
+    <ArchitectureDiagram value={value} changeRequestCount={count} onOpenChangeRequests={() => setOpen(true)} />
+    {available && feedback.requestsError && !count && <p className="hint" role="alert">
+      Could not load saved requests. <button type="button" className="link" onClick={feedback.refreshRequests}>Retry</button>
+    </p>}
+    {open && count > 0 && <Drawer title="Change requests" onClose={() => setOpen(false)}>
+      <ChangeRequests {...feedback} inDrawer />
+    </Drawer>}
+  </>;
+}
+
+function ChangeRequests({ enabled, changeRequests, requestsError, refreshRequests, revision, screens, historical, openFeedback, inDrawer = false }) {
+  if (!enabled || (!changeRequests.length && !requestsError)) return null;
   return (
-    <section className="card px-5 py-4">
-      <h3 className="type-section-title">Change requests</h3>
+    <section className={inDrawer ? "" : "card px-5 py-4"}>
+      {!inDrawer && <h3 className="type-section-title">Change requests</h3>}
       <p className="hint mt-1">Feedback on Version {revision}</p>
       {requestsError && <p className="hint mt-2" role="alert">
         Could not load saved requests. <button type="button" className="link" onClick={refreshRequests}>Retry</button>

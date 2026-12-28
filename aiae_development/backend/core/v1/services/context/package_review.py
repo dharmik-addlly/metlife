@@ -12,6 +12,7 @@ from core.v1.services.agents.runtime.evidence_scope import repair_sources
 from core.v1.services.agents.runtime.quality_review import (
     COVERAGE_ID,
     ArtifactQualityReview,
+    QualityReviewError,
     candidate_pointer,
     source_need_inventory,
 )
@@ -61,6 +62,75 @@ def _references(package: ContextPackageOutput) -> set[str]:
         for row in section.statements
         for ref in row.source_references
     }
+
+
+def _statements(
+    package: ContextPackageOutput | None,
+) -> dict[tuple[str, str, str], str]:
+    """Index visible claims independently of citation labels and the source register."""
+    if package is None:
+        return {}
+    return {
+        (
+            " ".join(section.heading.split()),
+            row.classification,
+            " ".join(row.text.split()),
+        ): f"/sections/{i}/statements/{j}/text"
+        for i, section in enumerate(package.sections)
+        for j, row in enumerate(section.statements)
+    }
+
+
+@dataclass(frozen=True)
+class ContextChange:
+    """Bind a reviewer's request to the edits that would actually be published."""
+
+    changed_paths: list[str]
+    removed: list[tuple[str, str, str]]
+
+    @classmethod
+    def between(
+        cls, before: ContextPackageOutput | None, after: ContextPackageOutput
+    ) -> ContextChange:
+        """Compare against the saved package, including after a repair or resume."""
+        previous, current = _statements(before), _statements(after)
+        return cls(
+            [path for key, path in current.items() if key not in previous],
+            [key for key in previous if key not in current],
+        )
+
+    def require_proof(self, review: ArtifactQualityReview) -> None:
+        """A valid quote from an untouched row cannot verify a new requirement."""
+        for row in review.coverage:
+            match = COVERAGE_ID.match(row.evidence)
+            if (
+                match
+                and match[1] == "CONTEXT-CHANGE"
+                and row.status == "covered"
+                and row.candidate_quote
+                and (
+                    not self.changed_paths
+                    or row.candidate_location in self.changed_paths
+                )
+            ):
+                return
+        raise QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="CONTEXT-CHANGE",
+                        candidate_location="ContextPackageOutput",
+                        status="missing",
+                        explanation=(
+                            "Apply the current change in the relevant statements "
+                            "and verify it with a quote from the actual edit."
+                        ),
+                    )
+                ],
+                findings=[],
+                decision_checks=[],
+            )
+        )
 
 
 @dataclass(frozen=True)

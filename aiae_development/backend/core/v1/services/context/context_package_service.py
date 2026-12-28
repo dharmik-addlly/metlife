@@ -66,7 +66,11 @@ from core.v1.services.context.large_source_evidence import (
     PreparedDocuments,
 )
 from core.v1.services.context.package_draft import generate_draft
-from core.v1.services.context.package_review import PatchReview, RepairScope
+from core.v1.services.context.package_review import (
+    ContextChange,
+    PatchReview,
+    RepairScope,
+)
 from core.v1.services.context.package_revision import (
     CASE_REPAIR_BATCH_SIZE,
     PackageRevision,
@@ -352,6 +356,7 @@ async def _audit_package(
     *,
     has_cases: bool,
     cached_only: bool = False,
+    change: ContextChange | None = None,
 ) -> AIResult:
     """A validated local repair may close its own findings. Otherwise recheck all."""
     if patch is not None:
@@ -396,6 +401,26 @@ async def _audit_package(
         )
     instruction = load_agent_prompt(AgentPromptName.ARTIFACT_QUALITY_REVIEW)
     focus = load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE_REVIEW)
+    coverage_request = request
+    if change is not None:
+        check = AIMessage(
+            role="user",
+            text=render_prompt(
+                "context/context_package_service_messages",
+                "verify_requested_change",
+                changes=json.dumps(
+                    {
+                        "changed_paths": change.changed_paths,
+                        "removed_or_replaced": change.removed,
+                    },
+                    ensure_ascii=False,
+                ),
+            ),
+        )
+        coverage_request = replace(request, messages=(*request.messages, check))
+        require_message_budget(
+            coverage_request.messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES
+        )
     options = dict(
         include_generation_contract=False,
         resume_coverage=True,
@@ -405,11 +430,12 @@ async def _audit_package(
     )
     coverage = review_artifact(
         provider,
-        request,
+        coverage_request,
         package,
         review_instruction=instruction,
-        thinking_level=_review_level(request, package, has_cases=has_cases),
+        thinking_level=_review_level(coverage_request, package, has_cases=has_cases),
         focus=focus,
+        required_coverage_ids={"CONTEXT-CHANGE"} if change is not None else None,
         **options,
     )
     if findings or gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY < 2:
@@ -523,6 +549,7 @@ class ContextPackageService:
         correlation_id: UUID,
         *,
         revision: bool = False,
+        feedback_id: UUID | None = None,
         direct_intake: bool = False,
         replaces_package_id: UUID | None = None,
         refresh_base_id: UUID | None = None,
@@ -559,8 +586,14 @@ class ContextPackageService:
                     conversation.system_version_id,
                     "context_package",
                 )
+                if revision and prior is None:
+                    raise ConflictError("The Context version to revise is unavailable.")
                 if prior is not None:
                     prior_object = prior[1]
+                    if revision:
+                        feedback_id = await ContextEvidence.revision_note(
+                            session, conversation, prior[0].id
+                        )
                     inherited_inputs = list(
                         await session.scalars(
                             select(ApprovalInput)
@@ -639,6 +672,15 @@ class ContextPackageService:
         )
         grounding = await ContextEvidence.load_grounding(session, conversation_id)
         await session.commit()
+        if feedback_id is not None and not any(
+            note.id == feedback_id
+            for note in ContextPackageService._context_notes(
+                grounding.records, grounding.answers
+            )
+        ):
+            raise ConflictError(
+                "The requested change is no longer in the current Context evidence."
+            )
         if refresh_source_id is not None and refresh_source_id not in {
             source.artifact_id for source in package_sources.sources_used
         }:
@@ -695,6 +737,7 @@ class ContextPackageService:
                 grounding.answers,
                 progress,
                 grounding=grounding.records,
+                feedback_id=feedback_id,
                 prior_markdown=prior_markdown,
                 allow_unchanged=refresh_base_id is not None,
                 storage=storage,
@@ -1097,6 +1140,7 @@ class ContextPackageService:
         sources: SourceContext,
         answers: tuple[Message, ...],
         grounding: tuple[GroundingRecord, ...] = (),
+        feedback_id: UUID | None = None,
     ) -> AIRequest:
         """Build a bounded request from sources, formal answers and project notes."""
         answer_context = {record.id: record.body for record in grounding}
@@ -1137,7 +1181,9 @@ class ContextPackageService:
                 text=(
                     render_prompt(
                         "context/context_package_service_messages",
-                        "project_note_conversation_note",
+                        "requested_change"
+                        if record.id == feedback_id
+                        else "project_note_conversation_note",
                         id=f"{record.id}",
                         body=f"{record.body}",
                     )
@@ -1178,6 +1224,7 @@ class ContextPackageService:
         progress: ProgressReporter | None = None,
         *,
         grounding: tuple[GroundingRecord, ...] = (),
+        feedback_id: UUID | None = None,
         prior_markdown: str | None = None,
         allow_unchanged: bool = False,
         storage: ArtifactStorage | None = None,
@@ -1188,7 +1235,7 @@ class ContextPackageService:
         if not isinstance(provider, _ContextUsage):
             provider = _ContextUsage(provider)
         request = ContextPackageService._provider_request(
-            prepared_sources, answers, grounding
+            prepared_sources, answers, grounding, feedback_id
         )
         cases = acceptance_cases(request.sources)
         base = saved_package(prior_markdown) if prior_markdown else None
@@ -1239,13 +1286,25 @@ class ContextPackageService:
         notes += tuple(record for record in grounding if record.answered_question)
 
         def render(result: AIResult) -> str:
-            return ContextPackageService._render_markdown(
+            markdown = ContextPackageService._render_markdown(
                 result,
                 authoritative_sources,
                 answers,
                 notes,
                 permission_scope=permission_scope,
             )
+            if feedback_id is not None and base is not None:
+                delta = ContextChange.between(base, result.output)
+                if not delta.changed_paths and not delta.removed:
+                    if allow_unchanged:
+                        return prior_markdown
+                    error = ContextCorrectionError()
+                    error.detail = (
+                        "Only references or formatting changed. Apply the CURRENT "
+                        "CONTEXT CHANGE to the statements. Keep unrelated content."
+                    )
+                    raise error
+            return markdown
 
         review_result = None
         repair_findings = []
@@ -1504,7 +1563,8 @@ class ContextPackageService:
                     draft_checkpoint=checkpoint,
                 )
             try:
-                await _audit_package(
+                change = ContextChange.between(base, package) if feedback_id else None
+                audit = await _audit_package(
                     provider,
                     request,
                     package,
@@ -1512,7 +1572,10 @@ class ContextPackageService:
                     patch_review,
                     storage,
                     has_cases=bool(cases),
+                    change=change,
                 )
+                if change is not None:
+                    change.require_proof(audit.output)
                 break
             except QualityReviewError as exc:
                 if attempt == _INVALID_RESPONSE_ATTEMPTS - 1:

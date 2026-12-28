@@ -1,3 +1,8 @@
+import { createContext } from "react";
+
+// Fullscreen details belong to one canvas. Other open drawers stay in the page dock.
+export const DiagramNodeDetails = createContext(null);
+
 // Presentation state only: chat and details share one dock without remounting.
 const listeners = new Set();
 let conversation = null;

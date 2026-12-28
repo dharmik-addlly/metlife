@@ -6,16 +6,28 @@ const terminalRunEvents = Object.freeze({
   workflow_failed: "failed",
 });
 
-export const runProgressEvents = [
-  "agent_run_queued",
+// The durable log also carries message-free milestones between steps of one run.
+export const lifecycleEvents = new Set([
   "agent_run_started",
   "agent_run_recovered",
   "agent_run_cancellation_requested",
-  "workflow_progress",
   "build_resumed",
   "build_retry_scheduled",
   "stage_retry_scheduled",
+  "context_package_started",
+  "github_delivery_updated",
+  ...["clarification", "context_package", "requirements", "data_sources", "data_mapping",
+    "data_flow", "data_model", "architecture", "test_cases", "prototype", "synthetic_data",
+    "planning", "build", "final_tests"].map(stage => stage + "_completed"),
+  ...["context", "requirements", "data_design", "architecture", "prototype", "synthetic_data",
+    "planning", "build", "final_tests"].map(stage => stage + "_approval_recorded"),
+]);
+
+export const runProgressEvents = [
+  "agent_run_queued",
+  "workflow_progress",
   "conversation_retry_scheduled",
+  ...lifecycleEvents,
   ...Object.keys(terminalRunEvents),
 ];
 

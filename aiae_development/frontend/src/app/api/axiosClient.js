@@ -1,6 +1,5 @@
 import axios from "axios";
 import { canReplayAgentRun } from "./agentRunReplay";
-import { installWorkflowFeedback } from "../../features/notifications/workflowFeedback";
 import { isSignedOut, rememberSignedOut } from "../../features/auth/sessionHint";
 
 function apiBaseURL() {
@@ -87,7 +86,5 @@ axiosClient.interceptors.response.use((response) => {
   if (epoch !== authEpoch) throw new axios.CanceledError("The sign-in session changed.");
   return axiosClient.request({ ...config, aiaeRetried: true });
 });
-
-installWorkflowFeedback(axiosClient);
 
 export default axiosClient;

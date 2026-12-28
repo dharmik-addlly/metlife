@@ -37,6 +37,7 @@ import { getCurrentUserInitials, getCurrentUserLabel } from "../../features/auth
 import { AZURE_BOARDS_ENABLED } from "../../config/features";
 import Dropdown from "../../util/Dropdown";
 import Drawer from "../../util/Drawer";
+import Dialog from "../../util/Dialog";
 import GlobalSearch from "../../util/GlobalSearch";
 import ThemeToggle from "../../util/ThemeToggle";
 import { useTheme as useLightDark } from "../../hooks/useTheme";
@@ -277,7 +278,7 @@ export default function TopNav({ navOpen = false, onMenuClick, projectSearch }) 
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const authUser = useSelector(selectAuthUser);
-  const [logout] = useLogoutMutation();
+  const [logout, { isLoading: signingOut }] = useLogoutMutation();
   const { notify } = useToast();
   const { systems } = useSystems();
   const workspace = useWorkspaceInfo();
@@ -319,12 +320,14 @@ export default function TopNav({ navOpen = false, onMenuClick, projectSearch }) 
   const [searchOpen, setSearchOpen] = useState(false);
   const dismissSearch = useCallback(() => setSearchOpen(false), []);
   const [panel, setPanel] = useState(null);
+  const [signOutOpen, setSignOutOpen] = useState(false);
 
   const userLabel = getCurrentUserLabel(authUser);
   const userInitials = getCurrentUserInitials(authUser);
   const userRole = authUser?.email || authUser?.username || "Authenticated user";
 
   const handleSignOut = async () => {
+    if (signingOut) return;
     try {
       await logout().unwrap();
     } catch {
@@ -477,7 +480,7 @@ export default function TopNav({ navOpen = false, onMenuClick, projectSearch }) 
               items={accountMenuItems.map((item) => ({
                 id: item.id, label: item.label, icon: accountMenuIcons[item.icon],
                 onSelect: () => {
-                  if (item.id === "sign-out") { handleSignOut(); return; }
+                  if (item.id === "sign-out") { setSignOutOpen(true); return; }
                   const to = accountMenuTargets[item.id];
                   if (to) navigate(to);
                 },
@@ -545,6 +548,22 @@ export default function TopNav({ navOpen = false, onMenuClick, projectSearch }) 
           </div>
         )}
       </header>
+
+      {signOutOpen && (
+        <Dialog
+          title="Sign out"
+          description={userLabel}
+          onClose={() => setSignOutOpen(false)}
+          footer={<>
+            <button type="button" className="btn btn--secondary" disabled={signingOut} onClick={() => setSignOutOpen(false)}>Cancel</button>
+            <button type="button" className="btn btn--danger" disabled={signingOut} onClick={handleSignOut}>
+              {signingOut ? "Signing out…" : "Sign out"}
+            </button>
+          </>}
+        >
+          <p className="text-sm leading-6">You’ll be signed out of this workspace on this device. You can sign back in at any time.</p>
+        </Dialog>
+      )}
 
       {panel && (
         <>

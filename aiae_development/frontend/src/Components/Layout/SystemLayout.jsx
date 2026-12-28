@@ -92,7 +92,7 @@ function SystemLayoutContent() {
   const workflow = useLifecycle(systemId, apiSystem?.status);
   const liveState = workflow.currentData;
   const activeWorkflow = liveState?.runs.find((run) => run.action !== "chat" && isActiveRun(run));
-  const { steps: progressEvents, terminal } = useRunProgress(systemId, activeWorkflow?.id);
+  const { steps: progressEvents, terminal } = useRunProgress(systemId, activeWorkflow);
   const connectedId = useConnectedRun(systemId);
   const [cancelWorkflow, cancelState] = useCancelAgentRunMutation();
   const [stopError, setStopError] = useState("");
