@@ -16,6 +16,7 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     page.setDefaultTimeout(15000);
     const errors = [];
     let authenticated = true;
+    let logoutAttempts = 0;
     page.on("pageerror", (error) => errors.push(error.message));
 
     const commands = [];
@@ -75,6 +76,7 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
       const json = (value) => route.fulfill({ json: value });
 
       if (api === "/auth/logout") {
+        logoutAttempts++;
         authenticated = false;
         return json({});
       }
@@ -179,6 +181,9 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
           "# Context Package", "", "## Project Scope", "",
           "- **Supported:** Permission · Sales manager · assign · lead owner [source 2]",
           `- **Supported:** Include all related records. [source 1] [Conversation answer | ${scopeId}]`,
+          "", "## Shared sources", "",
+          "- **Supported:** Keep the assignment. [source 1] [source 2]",
+          "- **Supported:** Retain the owner. [source 2] [source 1]",
           "", "## Source register", "",
           `- Source: [source 1] [requirements.txt | ${fileId}]`,
           `- Formal answer: [source 2] [Conversation answer | ${ownerId}]`,
@@ -286,6 +291,14 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     assert.equal(await register.getByText("Clarification answer", { exact: true }).count(), 0);
     const answerDrawer = page.getByRole("dialog", { name: "Clarification answer" });
     const scope = page.getByRole("region", { name: "Project Scope" });
+    const point = scope.getByRole("listitem").filter({ hasText: "Include all related records." }).first();
+    await point.getByText("Sources for this point").click();
+    await point.getByRole("button", { name: scopeLabel }).waitFor();
+    assert.equal(await point.getByRole("button", { name: ownerLabel }).count(), 0);
+    const shared = page.getByRole("region", { name: "Shared sources" });
+    await shared.getByText("2 sources").click();
+    await shared.getByRole("button", { name: ownerLabel }).waitFor();
+    assert.equal(await shared.getByText("Sources for this point").count(), 0);
     await scope.getByRole("button", { name: ownerLabel }).press("Enter");
     await answerDrawer.getByText(question.body, { exact: true }).waitFor();
     await answerDrawer.getByText("A sales manager.", { exact: true }).waitFor();
@@ -334,9 +347,18 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
     assert.deepEqual(commands.map(({ action }) => action), [
       "start_context", "submit_answers", "decide_context_package", "decide_final_tests",
     ]);
-    await page.getByRole("button", { name: "Account", exact: true }).click();
+    const account = page.getByRole("button", { name: "Account", exact: true });
+    const confirm = page.getByRole("dialog", { name: "Sign out" });
+    await account.click();
     await page.getByText("Sign out", { exact: true }).click();
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await confirm.waitFor({ state: "hidden" });
+    assert.equal(logoutAttempts, 0);
+    await account.click();
+    await page.getByText("Sign out", { exact: true }).click();
+    await confirm.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByRole("heading", { name: "Sign in to AIAE" }).waitFor();
+    assert.equal(logoutAttempts, 1);
     await page.goto(origin + base + "/test/handover");
     await page.getByLabel("Email or username", { exact: true }).fill("reviewer");
     await page.locator('input[name="password"]').fill("test-password");

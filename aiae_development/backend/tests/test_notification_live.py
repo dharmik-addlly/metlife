@@ -20,10 +20,14 @@ from core.v1.services.notifications.live import (
 class NotificationLiveTests(unittest.IsolatedAsyncioTestCase):
     async def test_refresh_events_only_reach_the_matching_recipient(self):
         hub = NotificationSignals()
+        hub.connected = True
         workspace, user = uuid4(), uuid4()
         key = recipient_key(workspace, user)
         async with aclosing(hub.stream(key, duration=3)) as stream:
-            self.assertIn("event: notifications-changed", await anext(stream))
+            self.assertEqual(
+                await anext(stream),
+                "retry: 3000\nevent: notifications-ready\ndata: {}\n\n",
+            )
             next_event = asyncio.create_task(anext(stream))
             hub.received(None, 0, CHANNEL, recipient_key(uuid4(), user))
             hub.received(None, 0, CHANNEL, recipient_key(workspace, uuid4()))
@@ -31,6 +35,44 @@ class NotificationLiveTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(asyncio.shield(next_event), timeout=0.05)
             hub.received(None, 0, CHANNEL, key)
             self.assertIn("event: notifications-changed", await next_event)
+
+    async def test_stream_reports_listener_outages_and_recovery(self):
+        hub = NotificationSignals()
+        key = recipient_key(uuid4(), uuid4())
+        async with aclosing(hub.stream(key, duration=3)) as stream:
+            self.assertIn("event: notifications-offline", await anext(stream))
+            hub._wake_all()
+            self.assertEqual(await anext(stream), ": keepalive\n\n")
+            for connected, state in [
+                (True, "ready"),
+                (False, "offline"),
+                (True, "ready"),
+            ]:
+                hub.connected = connected
+                hub._wake_all()
+                self.assertIn(f"event: notifications-{state}", await anext(stream))
+            hub.received(None, 0, CHANNEL, key)
+            self.assertIn("event: notifications-changed", await anext(stream))
+
+    async def test_short_listener_outage_still_reconciles_missed_changes(self):
+        hub = NotificationSignals()
+        hub.connected = True
+        key = recipient_key(uuid4(), uuid4())
+        async with aclosing(hub.stream(key, duration=3)) as stream:
+            self.assertIn("event: notifications-ready", await anext(stream))
+            hub.connected = False
+            hub._wake_all()
+            hub.connected = True
+            hub._wake_all()
+            self.assertIn("event: notifications-changed", await anext(stream))
+
+    async def test_expired_stream_ends_without_a_refresh(self):
+        hub = NotificationSignals()
+        hub.connected = True
+        key = recipient_key(uuid4(), uuid4())
+        frames = [frame async for frame in hub.stream(key, duration=0)]
+        self.assertEqual(len(frames), 1)
+        self.assertIn("event: notifications-ready", frames[0])
 
     async def test_postgres_does_not_push_a_rolled_back_change(self):
         hub = NotificationSignals()

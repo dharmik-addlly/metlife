@@ -102,57 +102,129 @@ test("saved Version 1 stays readable while Version 2 continues generating", asyn
   }
 });
 
+async function mockRequirementsRun(page, gate) {
+  page.setDefaultTimeout(8000);
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      constructor(url) {
+        super();
+        if (url.includes("/agent-runs/")) window.workflowStream = this;
+      }
+      close() {}
+    };
+  });
+  const run = { id: "requirements-run", action: "decide_context_package", status: "running",
+    started_at: new Date(Date.now() - 1800000).toISOString(),
+    stage_started_at: new Date(Date.now() - 75000).toISOString(), event_sequence: 44,
+    current_stage: "requirements", message: "Saving the completed user stories", conversation_id: "requirements-thread" };
+  const saved = { artifact_id: "requirements-v1", revision: 1, conversation_id: run.conversation_id,
+    approvals: [{ role: "business_owner", assigned_user_id: "reviewer", status: "pending" }] };
+  let terminalSent = false;
+  let lifecycleReads = 0;
+  await page.route("**/*", async (route) => {
+    const { origin: requestOrigin, pathname } = new URL(route.request().url());
+    if (requestOrigin !== origin) return route.abort();
+    if (!pathname.startsWith("/api/v1/")) {
+      const filename = resolve(dist, pathname.startsWith("/assets/") ? `.${pathname}` : "index.html");
+      assert.ok(filename.startsWith(dist + sep));
+      return route.fulfill({ path: filename });
+    }
+    const json = (value) => route.fulfill({ json: value });
+    const api = pathname.slice("/api/v1".length);
+    if (api === "/auth/me") return json({ principal: { id: "reviewer", user_id: "reviewer", is_workspace_admin: true } });
+    if (api === base) return json({ id, display_name: "Requirements handoff", status: "active",
+      current_stage: "requirements", working_version_id: "working", current_user_roles: ["business_owner"] });
+    if (api === `${base}/lifecycle`) {
+      lifecycleReads += 1;
+      const ready = terminalSent;
+      if (ready) await gate;
+      return json({ current_stage: "requirements", artifacts: ready ? { requirement_baseline: saved } : {},
+        runs: [ready ? { ...run, status: "waiting_human" } : run] });
+    }
+    if (api.endsWith("/requirement_baseline/versions")) return json([saved]);
+    if (api.endsWith("/artifacts/requirements-v1/content")) {
+      return route.fulfill({ contentType: "text/plain", body: "# Business requirements\n\n## REQ-001 · Save a task\n\nAs a user, I want to save a task, so that I can track it." });
+    }
+    if (api === `${base}/artifacts`) return json({ items: [], total: 0 });
+    if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
+    return json([]);
+  });
+
+  return {
+    run,
+    get lifecycleReads() { return lifecycleReads; },
+    finish() { terminalSent = true; },
+  };
+}
+
+test("lifecycle follows new workflow milestones and falls back to polling after disconnect", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.clock.install();
+    const fixture = await mockRequirementsRun(page);
+    const emit = (type, sequence, payload = {}) => page.evaluate(({ type, sequence, payload }) => {
+      window.workflowStream.dispatchEvent(new MessageEvent(type, { data: JSON.stringify({ sequence, payload }) }));
+    }, { type, sequence, payload });
+    const lifecycleResponse = () => page.waitForResponse((response) => response.url().endsWith(`${base}/lifecycle`));
+
+    await page.goto(`${origin}${base}/requirements/review`);
+    await page.locator("[data-run-progress]").waitFor();
+    await page.waitForFunction(() => window.workflowStream?.onopen);
+    await page.evaluate(() => window.workflowStream.onopen());
+    assert.equal(fixture.lifecycleReads, 1);
+    await page.locator(`#app-system-sidebar a[href="${base}"]`).click();
+    await page.getByRole("region", { name: "Project progress" }).waitFor();
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 500));
+    assert.equal(fixture.lifecycleReads, 1, "navigation should reuse the project snapshot");
+
+    // The initial lifecycle read already covers all events through sequence 44.
+    await emit("agent_run_started", 1, { message: "Work has started" });
+    await emit("context_approval_recorded", 44);
+    await emit("workflow_progress", 45, { step: "task_completed", message: "Task saved" });
+    await page.clock.runFor(35000);
+    assert.equal(fixture.lifecycleReads, 1, "replay, task progress and a healthy stream need no lifecycle GETs");
+
+    await emit("requirements_completed", 46);
+    await emit("requirements_approval_recorded", 47);
+    await page.clock.runFor(200);
+    assert.equal(fixture.lifecycleReads, 1, "a burst of changes should wait for a single refresh");
+    const [stage] = await Promise.all([lifecycleResponse(), page.clock.runFor(500)]);
+    await stage.finished();
+    await page.clock.runFor(500);
+    assert.equal(fixture.lifecycleReads, 2, "message-free stage events should refresh once");
+
+    await page.evaluate(() => window.workflowStream.onerror());
+    const [fallback] = await Promise.all([lifecycleResponse(), page.clock.runFor(6000)]);
+    await fallback.finished();
+    assert.ok(fixture.lifecycleReads > 2, "disconnect should restore fallback polling");
+    await page.evaluate(() => window.workflowStream.onopen());
+    await page.clock.runFor(1000);
+    const afterRecovery = fixture.lifecycleReads;
+    await page.clock.runFor(35000);
+    assert.equal(fixture.lifecycleReads, afterRecovery, "reconnecting should stop fallback polling");
+
+    fixture.finish();
+    const [terminal] = await Promise.all([
+      lifecycleResponse(),
+      emit("agent_run_waiting", 48, { message: "Ready for your approval" }),
+    ]);
+    await terminal.finished();
+    await page.clock.runFor(500);
+    assert.equal(fixture.lifecycleReads, afterRecovery + 1, "terminal events refresh immediately");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("Requirements hand off to review while the previous running snapshot is still visible", async () => {
   const browser = await chromium.launch();
   let releaseLifecycle;
   const gate = new Promise((resolve) => { releaseLifecycle = resolve; });
   try {
     const page = await browser.newPage();
-    page.setDefaultTimeout(8000);
-    await page.addInitScript(() => {
-      window.EventSource = class extends EventTarget {
-        constructor(url) {
-          super();
-          if (url.includes("/agent-runs/")) window.workflowStream = this;
-        }
-        close() {}
-      };
-    });
-    const run = { id: "requirements-run", action: "decide_context_package", status: "running",
-      started_at: new Date(Date.now() - 1800000).toISOString(),
-      stage_started_at: new Date(Date.now() - 75000).toISOString(), event_sequence: 44,
-      current_stage: "requirements", message: "Saving the completed user stories", conversation_id: "requirements-thread" };
-    const saved = { artifact_id: "requirements-v1", revision: 1, conversation_id: run.conversation_id,
-      approvals: [{ role: "business_owner", assigned_user_id: "reviewer", status: "pending" }] };
-    let terminalSent = false;
-    await page.route("**/*", async (route) => {
-      const { origin: requestOrigin, pathname } = new URL(route.request().url());
-      if (requestOrigin !== origin) return route.abort();
-      if (!pathname.startsWith("/api/v1/")) {
-        const filename = resolve(dist, pathname.startsWith("/assets/") ? `.${pathname}` : "index.html");
-        assert.ok(filename.startsWith(dist + sep));
-        return route.fulfill({ path: filename });
-      }
-      const json = (value) => route.fulfill({ json: value });
-      const api = pathname.slice("/api/v1".length);
-      if (api === "/auth/me") return json({ principal: { id: "reviewer", user_id: "reviewer", is_workspace_admin: true } });
-      if (api === base) return json({ id, display_name: "Requirements handoff", status: "active",
-        current_stage: "requirements", working_version_id: "working", current_user_roles: ["business_owner"] });
-      if (api === `${base}/lifecycle`) {
-        const ready = terminalSent;
-        if (ready) await gate;
-        return json({ current_stage: "requirements", artifacts: ready ? { requirement_baseline: saved } : {},
-          runs: [ready ? { ...run, status: "waiting_human" } : run] });
-      }
-      if (api.endsWith("/requirement_baseline/versions")) return json([saved]);
-      if (api.endsWith("/artifacts/requirements-v1/content")) {
-        return route.fulfill({ contentType: "text/plain", body: "# Business requirements\n\n## REQ-001 · Save a task\n\nAs a user, I want to save a task, so that I can track it." });
-      }
-      if (api === `${base}/artifacts`) return json({ items: [], total: 0 });
-      if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
-      return json([]);
-    });
-
+    const fixture = await mockRequirementsRun(page, gate);
+    const { run } = fixture;
     await page.goto(`${origin}${base}/requirements/review`);
     const progress = page.locator("[data-run-progress]");
     await progress.getByText("AIAE working", { exact: true }).waitFor();
@@ -170,7 +242,7 @@ test("Requirements hand off to review while the previous running snapshot is sti
     });
     await page.waitForFunction(() => window.workflowStream);
     const refetch = page.waitForRequest((request) => request.url().endsWith(`${base}/lifecycle`));
-    terminalSent = true;
+    fixture.finish();
     await page.evaluate(() => window.workflowStream.dispatchEvent(new MessageEvent("agent_run_waiting", {
       data: JSON.stringify({ sequence: 45, payload: { message: "Ready for your approval" } }),
     })));
