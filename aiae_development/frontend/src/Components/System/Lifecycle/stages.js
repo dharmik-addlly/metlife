@@ -60,6 +60,8 @@ export const isContextReviewRun = (run) => Boolean(run && (
   run.current_stage === "context_package" ||
   ["revise_context_package", "refresh_context"].includes(run.action)
 ));
+export const needsContextAnswers = (state) => state?.current_stage === "context" &&
+  state.clarification?.required > state.clarification?.answered;
 export const isBuildExecution = (run) => run.is_build_execution ?? (
   ["start_build", "revise_build"].includes(run.action) ||
   (run.action === "retry_current_step" && run.current_stage === "build")
@@ -230,7 +232,7 @@ export function nextConversationStep(state, moduleId) {
       state.runs.some((run) => isActiveRun(run) && isContextReviewRun(run))) {
     return { path: "context/package", label: "View Context review progress" };
   }
-  if (moduleId === "context" && artifacts.context_package) {
+  if (moduleId === "context" && artifacts.context_package && !needsContextAnswers(state)) {
     return { path: "context/package", label: isApproved(artifacts.context_package) ? "View Context package" : "Review Context package" };
   }
   if (moduleId === "context" && state.current_stage === "intake" && !working && !clarification) {

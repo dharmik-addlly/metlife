@@ -61,6 +61,19 @@ test("clarification stays open until the worker starts drafting Context", () => 
   }
 });
 
+test("required follow-ups take precedence over the pending Context package", () => {
+  const state = {
+    current_stage: "context", artifacts: { context_package: { approvals: [{ status: "pending" }] } },
+    runs: [{ action: "submit_answers", status: "waiting_human", current_stage: "clarification" }],
+    clarification: { required: 2, answered: 1 },
+  };
+  const next = nextConversationStep(state, "context");
+  assert.equal(next.path, "context/clarification");
+  assert.equal(next.remaining, 1);
+  state.clarification.answered = 2;
+  assert.equal(nextConversationStep(state, "context").path, "context/package");
+});
+
 test("generating questions or waiting for answers keeps the user in Clarification", () => {
   for (const status of ["running", "waiting_human"]) {
     const state = { current_stage: "context", artifacts: {}, runs: [{ action: "start_context", status, current_stage: "clarification" }] };

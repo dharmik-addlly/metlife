@@ -20,7 +20,7 @@ import ClarificationQuestions from "../System/Context/ClarificationQuestions";
 import ProjectInputs from "../System/ProjectInputs";
 import { contextReviewState } from "../System/Context/contextReviewState";
 import LifecycleStage from "../System/Lifecycle/LifecycleStage";
-import { backendStages, isActiveRun, isApproved, isBuildExecution, lifecycleNavigation, openLifecycleModules, lifecycleViews, moduleBackendStages, nextConversationStep, runStageTitle, workingRoute } from "../System/Lifecycle/stages";
+import { backendStages, isActiveRun, isApproved, isBuildExecution, lifecycleNavigation, openLifecycleModules, lifecycleViews, moduleBackendStages, needsContextAnswers, nextConversationStep, runStageTitle, workingRoute } from "../System/Lifecycle/stages";
 import { useCancelAgentRunMutation, useGetBuildTaskActivityQuery } from "../../features/context/contextApi";
 import useLifecycle from "../../features/context/useLifecycle";
 import { lifecycleProgress, reachedProgress } from "../System/Lifecycle/lifecycleProgress";
@@ -64,6 +64,14 @@ const readCollapsed = () => {
 export default function SystemLayout() {
   const { systemId } = useParams();
   return <SystemLayoutContent key={systemId} />;
+}
+
+function contextRedirect(state, route, viewingSavedVersion) {
+  if (route === "context/package" && !viewingSavedVersion && needsContextAnswers(state)) {
+    return "context/clarification";
+  }
+  if (route === "context/understanding" && state && !state.artifacts.understanding) return "context/package";
+  return null;
 }
 
 function legacyRoute(moduleId, viewId, search) {
@@ -196,9 +204,8 @@ function SystemLayoutContent() {
   if (systemLoading) return <PageLoader fullscreen />;
   if (!system) return <Navigate to="/systems" replace />;
   const onSettings = moduleId === "settings";
-  if (liveState && moduleId === "context" && viewId === "understanding" && !liveState.artifacts.understanding) {
-    return <Navigate to={`/systems/${system.id}/context/package`} replace />;
-  }
+  const contextPath = contextRedirect(liveState, currentRoute, viewingSavedVersion);
+  if (contextPath) return <Navigate to={`/systems/${system.id}/${contextPath}`} replace />;
   const liveView = lifecycleViews[`${moduleId}/${viewId}`];
   const module = onSettings
     ? null
@@ -212,7 +219,7 @@ function SystemLayoutContent() {
 
   const { doneViewsByModule, moduleProgressById } = lifecycleProgress(liveState, {
     inputsComplete: intakeReady || analysisStarted,
-    contextDraft,
+    contextDraft: !needsContextAnswers(liveState) && contextDraft,
     startingDesign: activeWorkflow?.action === "start_data_design",
     buildTasks: buildReached ? taskActivity.currentData?.tasks : undefined,
   });
@@ -434,6 +441,7 @@ function SystemLayoutContent() {
           onRetryWorkflow={workflow.refetch}
           onInputs={() => navigate(`/systems/${system.id}/context/inputs`)}
           contextDraftId={contextDraft?.artifact_id}
+          awaitingAnswers={needsContextAnswers(liveState)}
           contextConversationId={contextDraft?.conversation_id}
           canEditAnswers={canEditContextAnswers && canInteract("context_package")}
           editable={canInteract("context_package")}

@@ -348,6 +348,84 @@ test("upload, approve, observe automatic build recovery, and open handover", asy
   }
 });
 
+test("a new required clarification can be answered while replacing a pending Context draft", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(7000);
+    const conversation = { id: "context-v1-thread", created_by_id: "author", system_version_id: "working",
+      stage_key: "context", view_key: "clarification" };
+    const question = {
+      id: "permission", message_kind: "clarification_question", question_batch_id: "permission-batch",
+      question_answer_mode: "free_text", is_required: true, sequence_no: 4, question_topic: "Permission scope",
+      body: "What permission does the 'Employee' role have to 'update'?",
+    };
+    const messages = [
+      { id: "scope", message_kind: "clarification_question", question_batch_id: "initial", sequence_no: 1,
+        is_required: true, body: "What is in scope?" },
+      { id: "answer", message_kind: "clarification_answer", question_batch_id: "initial", sequence_no: 2,
+        reply_to_message_id: "scope", body: "Task management" },
+      { id: "understanding", message_kind: "understanding", sequence_no: 3, body: "Employees manage tasks." },
+      question,
+    ];
+    const draft = { artifact_id: "context-v1", revision: 1, conversation_id: conversation.id,
+      approvals: [{ role: "business_owner", status: "pending", requested_by_id: "author" }] };
+    const run = { id: "edit-run", action: "submit_answers", status: "waiting_human", current_stage: "clarification",
+      current_step: "waiting_for_answers", replaces_package_id: draft.artifact_id, conversation_id: conversation.id };
+    await page.route("**/*", (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/v1/")) {
+        const path = resolve(dist, url.pathname.startsWith("/assets/") ? "." + url.pathname : "index.html");
+        assert.ok(path.startsWith(dist + sep));
+        return route.fulfill({ path });
+      }
+      const api = url.pathname.slice("/api/v1".length);
+      const json = (value) => route.fulfill({ json: value });
+      if (api === "/auth/me") return json({ principal: { user_id: "author", name: "Draft author" } });
+      if (api === base) return json({
+        id, display_name: "Context replacement", status: "active", current_stage: "context",
+        working_version_id: "working", current_user_roles: ["business_owner"],
+        review_gate_roles: { context: ["business_owner"] },
+      });
+      if (api === `${base}/lifecycle`) return json({
+        current_stage: "context", clarification: { required: 1, answered: 0 },
+        runs: [run], artifacts: { context_package: draft },
+      });
+      if (api.endsWith("/conversations")) return json({ items: [conversation], total: 1 });
+      if (api.endsWith(`/conversations/${conversation.id}`)) {
+        return json({ ...conversation, messages: { items: messages, total: messages.length } });
+      }
+      if (api.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+      if (api === `${base}/agent-runs` && request.method() === "POST") {
+        return json({ id: "answer-run", action: "submit_answers", status: "queued", conversation_id: conversation.id });
+      }
+      return json({ items: [], total: 0 });
+    });
+    await page.goto(origin + base + "/context/package");
+    await page.waitForURL(origin + base + "/context/clarification");
+    const name = /What permission does the 'Employee'/;
+    await page.getByRole("heading", { name }).waitFor();
+    const field = page.getByRole("textbox", { name });
+    assert.ok(await field.isVisible(), await page.locator("main").innerText());
+    assert.ok(await field.isEditable());
+    const answer = "Employees can update assigned tasks.";
+    await field.fill(answer);
+    assert.equal(await page.getByRole("button", { name: "Edit answers" }).count(), 0);
+    const [submitted] = await Promise.all([
+      page.waitForRequest((request) => request.url().endsWith("/agent-runs") && request.method() === "POST"),
+      page.getByRole("button", { name: "Submit answers", exact: true }).click(),
+    ]);
+    assert.deepEqual(submitted.postDataJSON(), {
+      action: "submit_answers", conversation_id: conversation.id, question_batch_id: question.question_batch_id,
+      answers: [{ question_id: question.id, custom_answer: answer }],
+    });
+  } finally {
+    await browser.close();
+  }
+});
+
 test("task validation shows the saved failure and clears it after a successful retry", async () => {
   const browser = await chromium.launch();
   try {

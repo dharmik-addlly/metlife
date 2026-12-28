@@ -112,6 +112,18 @@ function findLatestQuestionBatch(messages = []) {
   return { batchId: selected.batchId, questions: normalized, answered, answers };
 }
 
+function clarificationGuidance({ reviewing, editing, answered, checking, requiredCount }) {
+  if (reviewing) {
+    if (!answered) return "Required answers are still pending.";
+    return checking ? "AIAE is checking your saved answers." : "Your answers have been saved.";
+  }
+  if (editing) return "Change only the answers you need to update. Saving creates a new Context Package for approval. To withdraw an answer, write “Not sure”.";
+  const instruction = requiredCount > 0
+    ? `Answer the ${requiredCount} required ${requiredCount === 1 ? "question" : "questions"} (*).`
+    : "All questions are optional.";
+  return `${instruction} If you’re unsure, write “Not sure”. You can leave optional questions blank.`;
+}
+
 export default function ClarificationQuestions(props) {
   return <ClarificationQuestionsContent key={props.system?.id ?? "sys-001"} {...props} />;
 }
@@ -128,6 +140,7 @@ function ClarificationQuestionsContent({
   workflowFailed,
   onRetryWorkflow,
   contextDraftId,
+  awaitingAnswers,
   contextConversationId,
   canEditAnswers,
   editable = false,
@@ -153,7 +166,8 @@ function ClarificationQuestionsContent({
   const [batch, setBatch] = useState(null);
   const [conversationAuthor, setConversationAuthor] = useState(null);
   const [drafts, setDrafts] = useState({});
-  const [editing, setEditing] = useState(false);
+  const [editingBatch, setEditingBatch] = useState(null);
+  const editing = editingBatch !== null && editingBatch === batch?.batchId;
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -165,7 +179,7 @@ function ClarificationQuestionsContent({
   const mountedRef = useRef(true);
   const autoStartedRef = useRef(false);
   const advanceAfterRun = useRef(undefined);
-  const externalState = useRef({ running: Boolean(activeContextRun), contextDraftId });
+  const externalState = useRef({ running: Boolean(activeContextRun), contextDraftId, awaitingAnswers });
 
   const creating = searchParams.get("creating") === "1";
 
@@ -202,7 +216,8 @@ function ClarificationQuestionsContent({
       const conv = unwrapApi(res) ?? res;
       const messages = conv?.messages?.items ?? [];
       const nextBatch = findLatestQuestionBatch(messages);
-      if (nextBatch && contextDraftId && cid === contextConversationId) nextBatch.answered = true;
+      // A pending draft can predate a required follow-up in this same thread.
+      if (nextBatch && contextDraftId && cid === contextConversationId && !awaitingAnswers) nextBatch.answered = true;
       if (!conv || (conv.system_version_id && conv.system_version_id !== system.workingVersionId) ||
         isProjectConversation(conv.view_key) ||
         (!nextBatch && conv.stage_key !== "context" && cid !== contextConversationId)) return null;
@@ -215,7 +230,7 @@ function ClarificationQuestionsContent({
       }
       return conv;
     },
-    [contextConversationId, contextDraftId, getConversation, system.workingVersionId, systemId],
+    [awaitingAnswers, contextConversationId, contextDraftId, getConversation, system.workingVersionId, systemId],
   );
 
   const resolveConversation = useCallback(async () => {
@@ -286,11 +301,12 @@ function ClarificationQuestionsContent({
     if (running && !previous.running && advanceAfterRun.current === undefined) {
       advanceAfterRun.current = previous.contextDraftId ?? null;
     }
-    externalState.current = { running, contextDraftId };
-    if (!runId && ((previous.running && !running) || previous.contextDraftId !== contextDraftId)) {
+    externalState.current = { running, contextDraftId, awaitingAnswers };
+    if (!runId && ((previous.running && !running) || previous.contextDraftId !== contextDraftId ||
+      (awaitingAnswers && !previous.awaitingAnswers))) {
       void refresh();
     }
-  }, [activeContextRun, refresh, runId, contextDraftId]);
+  }, [activeContextRun, awaitingAnswers, refresh, runId, contextDraftId]);
 
   const preparingPackage = isContextReviewRun(activeContextRun);
   useEffect(() => {
@@ -404,7 +420,7 @@ function ClarificationQuestionsContent({
     setDrafts(savedDrafts);
     setAttempted(false);
     setError("");
-    setEditing(true);
+    setEditingBatch(batch.batchId);
   };
 
   const setDraft = (questionId, value) => {
@@ -470,7 +486,7 @@ function ClarificationQuestionsContent({
   }, { replace: true });
 
   const busy = Boolean(runId || activeContextRun) || starting || submitting;
-  const reviewing = !editable || !editing && (Boolean(batch?.answered) || Boolean(contextDraftId) || Boolean(batch && !canStart));
+  const reviewing = !editable || !editing && (batch ? batch.answered || !canStart : Boolean(contextDraftId));
   const showBatch = batch && !reviewing;
   const noQuestions = reviewing && Boolean(contextDraftId) && !batch && !loading && !error && !contextFailure;
   const sourcesChanged = showBatch && files.some(
@@ -527,13 +543,7 @@ function ClarificationQuestionsContent({
         {!noQuestions && batch && (
           <div className="shrink-0 border-b border-line bg-panel px-4 py-3">
             <p className="type-subtitle">
-              {reviewing ? busy && !contextDraftId ? "AIAE is checking your saved answers." : "Your answers have been saved." : editing ?
-                "Change only the answers you need to update. Saving creates a new Context Package for approval. To withdraw an answer, write “Not sure”." : <>
-                {requiredCount > 0
-                  ? `Answer the ${requiredCount} required ${requiredCount === 1 ? "question" : "questions"} (*).`
-                  : "All questions are optional."}{" "}
-                If you’re unsure, write “Not sure”. You can leave optional questions blank.
-              </>}
+              {clarificationGuidance({ reviewing, editing, answered: batch.answered, checking: busy && !contextDraftId, requiredCount })}
             </p>
           </div>
         )}
@@ -627,7 +637,7 @@ function ClarificationQuestionsContent({
         {(batch || reviewing) && !noQuestions && (
           <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-4 py-3">
             <p aria-live="polite" className="flex flex-wrap items-center gap-3 text-[13px] text-ink-2">
-              {reviewing && batch && <span className="inline-flex items-center gap-1.5">
+              {reviewing && batch?.answered && <span className="inline-flex items-center gap-1.5">
                 <CheckCircleIcon className="h-4 w-4 text-success-600" aria-hidden="true" {...ICON} />
                 Answers saved
               </span>}
@@ -636,7 +646,7 @@ function ClarificationQuestionsContent({
             <div className="flex flex-wrap gap-2">
               {reviewing ? <>
                 {canEdit && <button type="button" className="btn btn--secondary" disabled={busy} onClick={startEditing}>Edit answers</button>}
-                <button type="button" className="btn btn--primary" disabled={busy || contextReviewAction?.disabled || Boolean(canEdit && answerEditFailure)} onClick={onContinue}>
+                <button type="button" className="btn btn--primary" disabled={busy || awaitingAnswers || contextReviewAction?.disabled || Boolean(canEdit && answerEditFailure)} onClick={onContinue}>
                   {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
                 </button>
               </> : <>
@@ -650,7 +660,7 @@ function ClarificationQuestionsContent({
                     Use recommended answers
                   </button>
                 )}
-                {editing && <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => { setEditing(false); setError(""); }}>Cancel</button>}
+                {editing && <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => { setEditingBatch(null); setError(""); }}>Cancel</button>}
                 <button type="button" className="btn btn--primary" disabled={busy || sourcesChanged || (editing && (!canEdit || (!edits.length && !unanswered.length)))} onClick={() => submitAnswers()}>
                   {submitting ? "Checking answers…" : editing ? "Save and update Context" : "Submit answers"}
                 </button>
