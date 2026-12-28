@@ -1,202 +1,416 @@
-"""A permission must preserve the role, action and every restriction of a decision."""
+"""Validate permission verdicts offline with explicit, source-bound model replies."""
 
+import json
 import unittest
+from dataclasses import replace
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
-from core.v1.services.agents.runtime.schemas import ContextPermission
-from core.v1.services.context.permission_evidence import _answered, _qualified_scope
+from core.v1.services.agents.runtime.quality_review import (
+    InvalidReviewResponseError,
+    QualityReviewError,
+)
+from core.v1.services.agents.runtime.schemas import (
+    ContextPackageOutput,
+    ContextPermission,
+)
+from core.v1.services.context.context_evidence import ContextEvidence, GroundingRecord
+from core.v1.services.context.context_package_service import ContextPackageService
+from core.v1.services.context.permission_evidence import (
+    PermissionEvidence,
+    PermissionReview,
+    review_permissions,
+)
+from core.v1.services.context.source_context_builder import SourceContext
+from core.v1.services.context.source_inventory import PreparedSource
+from model.database.v1 import Message
+from tests.agent_stream_fakes import MemoryArtifactStorage
+from tests.agent_stream_results import _agent_result
+from utils.v1.enum import MessageSenderType
 
 
-class PermissionAnswerTests(unittest.TestCase):
-    def test_roles_only_reply_keeps_confirmation_attached_to_its_question(self):
-        question = (
-            "Which roles are authorised to permit a due date earlier than "
-            "the task creation date?"
+class PermissionAnswerTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.source = PreparedSource(
+            uuid4(),
+            "Rules",
+            "business_rules",
+            "text/plain",
+            "Summary: no restrictions. Exact source quote: 'Managers inspect tasks.'",
+            passages=("Managers inspect tasks.",),
         )
-        answer = "Only Administrators and Managers, after explicit confirmation."
-        scope = "a due date earlier than the task creation date"
-        for role in ("Administrator", "Manager"):
-            self.assert_binding(
-                question, answer, role, "permit", scope + " after explicit confirmation"
-            )
-            self.assert_binding(
-                question,
-                answer,
-                role,
-                "permit",
-                scope + ", after explicit confirmation",
-            )
-            self.assert_binding(
-                question,
-                answer,
-                role,
-                "permit",
-                "due date earlier than task creation date after explicit confirmation",
-            )
-        for changed in (
-            scope,
-            scope + " after approval",
-            scope + ", before explicit confirmation",
-            scope + ", after confirmation",
-            scope + " without approval, after explicit confirmation",
-            "any date after explicit confirmation",
-        ):
-            row = ContextPermission(role="Manager", action="permit", scope=changed)
-            self.assertFalse(_answered(row, answer, question))
-        row = ContextPermission(
-            role="Manager",
-            action="permit",
-            scope=scope + " after explicit confirmation",
+        sources = SourceContext(
+            uuid4(),
+            "test",
+            (self.source.artifact_id,),
+            (self.source,),
+            (),
+            (),
+            None,
+            (),
         )
-        self.assertFalse(
-            _answered(
-                row, answer, question.replace("are authorised", "are not authorised")
-            )
+        self.question = "どの役割がアーカイブ済みのタスクを復元できますか？"
+        self.answer = Message(
+            id=uuid4(), sequence_no=1, body="管理者のみ。承認後に限る。"
         )
-        self.assertFalse(_answered(row, answer + " Except on holidays.", question))
-
-    def test_leading_scope_binds_to_its_own_actions_only(self):
-        q = "Which roles are permitted to delete, archive, or reassign tasks?"
-        a = (
-            "Managers may delete all tasks. Employees may view their own tasks. "
-            "On tasks assigned to them by another user, Employees may "
-            "update task status and add comments only."
+        self.note = GroundingRecord(
+            uuid4(), 2, "Preserve audit history.", MessageSenderType.USER
         )
-
-        def supported(action, scope, role="Employee"):
-            row = ContextPermission(role=role, action=action, scope=scope)
-            return _answered(row, a, q)
-
-        limit = "on tasks assigned to them by another user"
-        self.assertTrue(supported("update", "task status " + limit))
-        self.assertTrue(supported("add", "comments " + limit))
-        self.assertTrue(supported("update task status", limit))
-        for scope in ("comments only " + limit, "comments " + limit + " only"):
-            self.assertFalse(supported("add", scope))
-            row = ContextPermission(role="Employee", action="add", scope=scope)
-            aligned = _qualified_scope(row, a)
-            self.assertEqual(
-                aligned.scope,
-                "comments "
-                + limit
-                + " (Employees may update task status and add comments only)",
-            )
-            self.assertTrue(_answered(aligned, a, q))
-            self.assertIsNone(_qualified_scope(aligned, a))
-            self.assertIsNone(
-                _qualified_scope(row.model_copy(update={"role": "Manager"}), a)
-            )
-        self.assertFalse(supported("update", "task status"))
-        self.assertFalse(supported("add", "comments on tasks"))
-        self.assertFalse(supported("update", "comments " + limit))
-        self.assertFalse(supported("delete", "all tasks"))
-        self.assertFalse(supported("archive", "their own tasks"))
-        self.assertFalse(supported("add", "comments " + limit, "Manager"))
-
-    def assert_binding(self, question, answer, role, action, scope):
-        row = ContextPermission(role=role, action=action, scope=scope)
-        self.assertTrue(_answered(row, answer, question), row)
-        for bad in (
-            dict(role="Observer"),
-            dict(action="publish"),
-            dict(scope="all records"),
-        ):
-            self.assertFalse(_answered(row.model_copy(update=bad), answer, question))
-        self.assertFalse(_answered(row, "No, " + answer, question))
-        self.assertFalse(_answered(row, answer, "May Observers publish all records?"))
-
-    def test_restore_requires_full_confirmation(self):
-        question = (
-            "Can Administrators and Managers restore an archived task "
-            "back to the active task list?"
+        self.evidence = PermissionEvidence(
+            sources,
+            (self.answer,),
+            (ContextEvidence._answer_record(self.answer, self.question), self.note),
         )
-        for role in ("Administrator", "Manager"):
-            self.assert_binding(
-                question,
-                "Yes, archived tasks can be restored to active",
-                role,
-                "restore",
-                "archived tasks back to active",
-            )
-        row = ContextPermission(
-            role="Manager", action="restore", scope="archived tasks back to active"
+        self.grant = ContextPermission(
+            role="管理者", action="復元", scope="アーカイブ済みのタスク、承認後に限る"
         )
-        for answer in (
-            "No",
-            "Yes, only Administrators",
-            "Yes, archived tasks can be restored to active after approval",
-        ):
-            self.assertFalse(_answered(row, answer, question))
-
-    def test_override_preserves_condition_and_confirmation(self):
-        question = (
-            "How should the system handle a task due date set earlier "
-            "than the creation date?"
-        )
-        answer = "Allow Administrators and Managers to override with confirmation"
-        for role in ("Administrator", "Manager"):
-            self.assert_binding(
-                question,
-                answer,
-                role,
-                "override",
-                "task due date earlier than creation date with confirmation",
-            )
-        for scope in (
-            "task due date earlier than creation date",
-            "task due date later than creation date with confirmation",
-        ):
-            self.assertFalse(
-                _answered(
-                    ContextPermission(role="Manager", action="override", scope=scope),
-                    answer,
-                    question,
+        self.package = ContextPackageOutput(
+            sections=[
+                dict(
+                    heading="Rights",
+                    statements=[
+                        dict(
+                            text="Permission",
+                            permission=self.grant,
+                            classification="supported",
+                            source_references=[str(self.answer.id)],
+                        )
+                    ],
                 )
+            ]
+        )
+        self.proof = dict(reference=str(self.answer.id), quote=self.answer.body)
+        self.verdict = dict(
+            grant_id="GRANT1",
+            status="supported",
+            authority=self.grant,
+            evidence=[self.proof],
+            reason="The answer limits restoration to administrators after approval.",
+        )
+        self.provider = AsyncMock()
+
+    async def review(self, *decisions, **options):
+        self.provider.generate.return_value = _agent_result(
+            PermissionReview(decisions=list(decisions)), "access"
+        )
+        request = ContextPackageService._provider_request(
+            self.evidence.sources, self.evidence.answers, self.evidence.records
+        )
+        return await review_permissions(
+            self.provider, request, self.package, evidence=self.evidence, **options
+        )
+
+    async def test_roles_and_condition_stay_with_their_original_question(self):
+        result = await self.review(self.verdict)
+        sent = self.provider.generate.await_args.args[0]
+        self.assertIs(sent.response_schema, PermissionReview)
+        self.assertIn(self.question, sent.messages[0].text)
+        self.assertIn(self.answer.body, sent.messages[0].text)
+        self.assertIn(self.note.body, sent.messages[1].text)
+        self.assertEqual(
+            sent.sources[:-1],
+            (replace(self.source, content="P1\tManagers inspect tasks."),),
+        )
+        self.assertIn(self.grant.scope, sent.sources[-1].content)
+        (check,) = result.output.coverage
+        self.assertEqual(check.candidate_location, "/sections/0/statements/0/text")
+        self.assertEqual(check.candidate_quote, self.grant.as_text())
+        self.assertIn(self.answer.body, check.evidence)
+        self.assertEqual(check.status, "covered")
+
+    async def test_document_ids_bind_original_punctuation_without_echoing_authority(
+        self,
+    ):
+        from core.v1.integrations.gemini.schema_compatibility import compact_schema
+
+        schema = compact_schema(PermissionReview)
+        properties = schema["$defs"]["PermissionDecision"]["properties"]
+        self.assertEqual(properties["evidence"]["items"], {"type": "string"})
+        source_text = "Readers may inspect files. No edit, approval or export."
+        source = replace(self.source, content=source_text, passages=(source_text,))
+        self.evidence = replace(
+            self.evidence, sources=replace(self.evidence.sources, sources=(source,))
+        )
+        row = self.package.sections[0].statements[0]
+        row.source_references = [str(source.artifact_id)]
+        row.permission = ContextPermission(
+            role="Readers",
+            action="inspect",
+            scope="files, no edit, approval, or export",
+        )
+        row.text = row.permission.as_text()
+        selected = dict(
+            grant_id="GRANT1",
+            status="supported",
+            evidence=["P1"],
+            reason="Only inspection is permitted.",
+        )
+        storage = MemoryArtifactStorage()
+        result = await self.review(selected, storage=storage)
+        (check,) = result.output.coverage
+        self.assertEqual(check.candidate_quote, row.text)
+        self.assertIn(source_text, check.evidence)
+        self.assertIn(str(source.artifact_id), check.evidence)
+        cached = await self.review(selected, storage=storage, cached_only=True)
+        self.assertEqual(result.output, cached.output)
+        self.provider.generate.assert_awaited_once()
+        (encoded,) = storage.values.values()
+        (decision,) = json.loads(encoded)["decisions"]
+        self.assertEqual(decision["authority"], row.permission.model_dump())
+        self.assertEqual(decision["evidence"][0]["quote"], source_text)
+
+    async def test_id_selection_rejects_unbound_or_misrepresented_proof(self):
+        for change in (
+            dict(evidence=["P1"]),  # document, while the grant cites an answer
+            dict(evidence=["P999"]),
+            dict(evidence=["S1", "S1"]),
+            dict(evidence=["S1", "P1"]),
+            dict(
+                evidence=["S1"], authority=self.grant.model_copy(update={"role": "X"})
+            ),
+            dict(evidence=["S1"], status="narrower"),
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaises(InvalidReviewResponseError),
+            ):
+                await self.review(dict(self.verdict, **{"authority": None, **change}))
+        self.answer.answer_not_sure = True
+        with self.assertRaises(InvalidReviewResponseError):
+            await self.review(dict(self.verdict, authority=None, evidence=["S1"]))
+
+    async def test_passage_id_repair_preserves_valid_grants_and_original_answer(self):
+        rows = self.package.sections[0].statements
+        rows.append(rows[0].model_copy(deep=True))
+        valid = dict(self.verdict, authority=None, evidence=["S1"])
+        second = dict(valid, grant_id="GRANT2")
+        first_reply = PermissionReview(
+            decisions=[valid, dict(second, evidence=["P999"])]
+        )
+        self.provider.generate.side_effect = [
+            _agent_result(first_reply, "first"),
+            _agent_result(PermissionReview(decisions=[second]), "repaired"),
+        ]
+        result = await self.review(valid)
+        self.assertEqual(len(result.output.coverage), 2)
+        for check in result.output.coverage:
+            self.assertIn(self.answer.body, check.evidence)
+            self.assertNotIn(self.question, check.evidence)
+        retry = self.provider.generate.await_args.args[0]
+        self.assertIn("passage_ids", retry.system_instruction)
+        self.assertIn("GRANT2", retry.system_instruction)
+        self.assertNotIn("GRANT1", retry.system_instruction)
+
+    async def test_role_word_order_and_date_conditions_are_reviewed_as_supplied(self):
+        question = "Who may override a due date earlier than the creation date?"
+        exact = ContextPermission(
+            role="Manager",
+            action="override",
+            scope="a due date earlier than the creation date after confirmation",
+        )
+        row = self.package.sections[0].statements[0]
+        row.permission, row.text = exact, exact.as_text()
+        for reply in (
+            "Managers only, after confirmation.",
+            "Only Managers, after confirmation.",
+        ):
+            with self.subTest(reply=reply):
+                self.answer.body = reply
+                record = ContextEvidence._answer_record(self.answer, question)
+                self.evidence = replace(self.evidence, records=(record,))
+                decision = dict(
+                    self.verdict,
+                    authority=exact,
+                    evidence=[dict(self.proof, quote=reply)],
+                    reason="Managers can override the earlier date after confirmation.",
+                )
+                await self.review(decision)
+                request = self.provider.generate.await_args.args[0]
+                self.assertIn(question, request.messages[0].text)
+                self.assertIn(reply, request.messages[0].text)
+                self.assertIn(exact.scope, request.sources[-1].content)
+                broader = exact.model_copy(update={"scope": "any due date"})
+                with self.assertRaises(InvalidReviewResponseError):
+                    await self.review(dict(decision, authority=broader))
+
+    async def test_approval_requires_matching_role_action_scope_and_answer(self):
+        wrong = [
+            dict(authority=self.grant.model_copy(update=change))
+            for change in (
+                dict(role="Observer"),
+                dict(action="delete"),
+                dict(scope="アーカイブ済みのタスク"),
+            )
+        ]
+        wrong.extend(
+            [
+                dict(authority=None),
+                dict(question="Reopen this?"),
+                dict(evidence=[]),
+                dict(evidence=[dict(self.proof, quote=self.question)]),
+                dict(evidence=[dict(self.proof, quote=self.note.body)]),
+                dict(evidence=[dict(self.proof, reference=str(uuid4()))]),
+                dict(
+                    evidence=[dict(reference=str(self.note.id), quote=self.note.body)]
+                ),
+            ]
+        )
+        for change in wrong:
+            with (
+                self.subTest(change=change),
+                self.assertRaises(InvalidReviewResponseError),
+            ):
+                await self.review(dict(self.verdict, **change))
+
+    async def test_explicit_uncertainty_cannot_establish_a_positive_grant(self):
+        self.answer.answer_not_sure = True
+        with self.assertRaises(InvalidReviewResponseError):
+            await self.review(self.verdict)
+
+    async def test_summary_prose_cannot_substitute_for_a_verified_original_quote(self):
+        row = self.package.sections[0].statements[0]
+        row.source_references = [str(self.source.artifact_id)]
+        row.permission = ContextPermission(
+            role="Managers", action="inspect", scope="tasks"
+        )
+        row.text = row.permission.as_text()
+
+        def verdict(quote):
+            return dict(
+                self.verdict,
+                authority=row.permission,
+                evidence=[dict(reference=str(self.source.artifact_id), quote=quote)],
             )
 
-    def test_selected_scope_keeps_surfaces(self):
-        self.assert_binding(
-            "Which records should Supervisors be permitted to view and manage?",
-            "All records across the application",
-            "Supervisor",
-            "view and manage",
-            "all records across the application",
-        )
-        q = (
-            "Which tasks should an Employee be permitted to view "
-            "in task views, search, and dashboard summaries?"
-        )
-        a = "Only tasks they created or are assigned to"
-        self.assert_binding(
-            q,
-            a,
-            "Employee",
-            "view",
-            a + " in task views, search, and dashboard summaries",
-        )
-        self.assertFalse(
-            _answered(ContextPermission(role="Employee", action="view", scope=a), a, q)
-        )
+        with self.assertRaises(InvalidReviewResponseError):
+            await self.review(verdict("no restrictions"))
+        result = await self.review(verdict(self.source.passages[0]))
+        self.assertEqual(result.output.coverage[0].status, "covered")
 
-    def test_answer_supplies_changes_only_on_the_question_scope(self):
-        self.assert_binding(
-            "Which updates can an Employee make to a task assigned to them "
-            "by another user?",
-            "Update task status and add comments only",
-            "Employee",
-            "update task status and add comments",
-            "only on tasks assigned to them by another user",
-        )
+    async def test_unknown_duplicate_and_omitted_grant_ids_never_pass(self):
+        rows = self.package.sections[0].statements
+        rows.append(rows[0].model_copy(deep=True))
+        for decisions in (
+            [self.verdict],
+            [self.verdict, self.verdict],
+            [self.verdict, dict(self.verdict, grant_id="GRANT3")],
+        ):
+            with (
+                self.subTest(decisions=decisions),
+                self.assertRaises(InvalidReviewResponseError),
+            ):
+                await self.review(*decisions)
 
-    def test_roles_with_alternative_actions(self):
-        q = "Which roles are permitted to delete, archive, or reassign tasks?"
-        self.assert_binding(
-            q, "Administrators only", "Administrator", "delete", "tasks"
+    async def test_negative_and_invented_authority_need_repair_without_questions(self):
+        self.evidence = replace(self.evidence, clarify=True)
+        for text, status in (
+            ("Managers can't delete tasks.", "denied"),
+            ("Managers cannot delete tasks.", "denied"),
+            ("Managers can read tasks and auditors may delete tasks.", "unsupported"),
+            ("担当者は変更履歴を記録する必要があります。", "unsupported"),
+        ):
+            with self.subTest(text=text):
+                record = replace(self.note, body=text)
+                self.evidence = replace(self.evidence, records=(record,))
+                grant = ContextPermission(
+                    role="Managers", action="delete", scope="tasks"
+                )
+                row = self.package.sections[0].statements[0]
+                row.permission, row.text = grant, grant.as_text()
+                row.source_references = [str(record.id)]
+                with self.assertRaises(QualityReviewError) as caught:
+                    await self.review(
+                        dict(
+                            grant_id="GRANT1",
+                            status=status,
+                            evidence=[dict(reference=str(record.id), quote=text)],
+                            reason="The policy lacks this grant.",
+                        )
+                    )
+                (finding,) = caught.exception.review.findings
+                self.assertIn(text, finding.evidence)
+                self.assertIn(status, finding.correction)
+                self.assertNotIn("question", finding.correction)
+
+    async def test_resume_revalidates_exact_evidence_and_charges_once(self):
+        storage = MemoryArtifactStorage()
+        with self.assertRaises(InvalidReviewResponseError):
+            await self.review(self.verdict, storage=storage, cached_only=True)
+        self.provider.generate.assert_not_awaited()
+        await self.review(self.verdict, storage=storage)
+        result = await self.review(self.verdict, storage=storage, cached_only=True)
+        self.assertEqual(result.input_token_count, 0)
+        self.assertEqual(result.output_token_count, 0)
+        (key,) = storage.values
+        storage.values[key] = storage.values[key].replace(
+            self.answer.body.encode(), b"tampered"
         )
-        self.assert_binding(
-            "Which roles are authorised to permit a due date earlier than "
-            "the task creation date?",
-            "Administrators only",
-            "Administrator",
-            "permit",
-            "a due date earlier than the task creation date",
+        with self.assertRaises(InvalidReviewResponseError):
+            await self.review(self.verdict, storage=storage, cached_only=True)
+        self.provider.generate.assert_awaited_once()
+        await self.review(self.verdict, storage=storage)
+        self.assertEqual(self.provider.generate.await_count, 2)
+
+    async def test_repair_only_the_rejected_verdict_and_cache_the_complete_set(self):
+        rows = self.package.sections[0].statements
+        rows.append(rows[0].model_copy(deep=True))
+        aliased = dict(self.verdict, evidence=[dict(self.proof, reference="S1")])
+        bad = dict(
+            aliased, grant_id="GRANT2", evidence=[dict(self.proof, reference="S99")]
         )
+        repaired = dict(aliased, grant_id="GRANT2")
+        self.provider.generate.side_effect = [
+            _agent_result(PermissionReview(decisions=[aliased, bad]), "invalid"),
+            _agent_result(PermissionReview(decisions=[repaired]), "fixed"),
+        ]
+        storage = MemoryArtifactStorage()
+        result = await self.review(self.verdict, storage=storage)
+        initial, retry = [c.args[0] for c in self.provider.generate.await_args_list]
+        self.assertEqual(retry.sources, initial.sources)
+        self.assertIn("GRANT2", retry.system_instruction)
+        self.assertNotIn("GRANT1", retry.system_instruction)
+        self.assertEqual(result.input_token_count, 24)
+        self.assertEqual(len(result.output.coverage), 2)
+        for check in result.output.coverage:
+            self.assertIn(str(self.answer.id), check.evidence)
+        cached = await self.review(self.verdict, storage=storage, cached_only=True)
+        self.assertEqual(cached.output, result.output)
+        self.assertEqual(cached.input_token_count, 0)
+        self.assertEqual(self.provider.generate.await_count, 2)
+
+    async def test_repair_cannot_overwrite_a_retained_verdict(self):
+        rows = self.package.sections[0].statements
+        rows.append(rows[0].model_copy(deep=True))
+        bad = dict(self.verdict, grant_id="GRANT2", evidence=[])
+        self.provider.generate.side_effect = [
+            _agent_result(PermissionReview(decisions=[self.verdict, bad]), "bad"),
+            _agent_result(PermissionReview(decisions=[self.verdict]), "duplicate"),
+        ]
+        with self.assertRaises(InvalidReviewResponseError):
+            await self.review(self.verdict)
+        self.assertEqual(self.provider.generate.await_count, 2)
+
+    async def test_incorrect_quote_is_retried_once_without_rewriting_the_grant(self):
+        bad = dict(self.verdict, evidence=[dict(self.proof, quote=self.question)])
+        invalid = _agent_result(PermissionReview(decisions=[bad]), "invalid")
+        valid = _agent_result(PermissionReview(decisions=[self.verdict]), "valid")
+        self.provider.generate.side_effect = [invalid, valid]
+        result = await self.review(self.verdict)
+        self.assertEqual(result.input_token_count, 24)
+        initial, retry = [c.args[0] for c in self.provider.generate.await_args_list]
+        self.assertTrue(retry.recovery)
+        self.assertIn("source_quote", retry.system_instruction)
+        self.assertEqual(retry.sources, initial.sources)
+        self.assertEqual(retry.messages, initial.messages)
+        self.provider.generate.reset_mock()
+        self.provider.generate.side_effect = [invalid, invalid]
+        with self.assertRaises(InvalidReviewResponseError):
+            await self.review(self.verdict)
+        self.assertEqual(self.provider.generate.await_count, 2)
+
+    async def test_failed_cache_write_does_not_discard_a_verified_review(self):
+        storage = MemoryArtifactStorage()
+        storage.save = AsyncMock(side_effect=OSError("cache unavailable"))
+        result = await self.review(self.verdict, storage=storage)
+        self.assertEqual(result.output.coverage[0].status, "covered")
+        self.provider.generate.assert_awaited_once()

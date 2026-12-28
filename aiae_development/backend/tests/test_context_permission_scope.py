@@ -1,28 +1,46 @@
 """Unverified permissions pause Context once and never become implicit grants."""
 
-from unittest import TestCase
+import json
+from dataclasses import replace
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.quality_review import (
+    ArtifactQualityReview,
+    InvalidReviewResponseError,
+    QualityReviewError,
+)
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
     ContextPermission,
 )
-from core.v1.services.context.context_evidence import ContextEvidence
 from core.v1.services.context.context_package_service import (
     ContextPackageService,
     ContextStatementError,
     PermissionClarificationRequired,
+    _audit_package,
 )
-from core.v1.services.context.package_revision import saved_package
+from core.v1.services.context.package_review import PatchReview
+from core.v1.services.context.package_revision import (
+    PackageRevision,
+    StatementEdit,
+    saved_package,
+)
+from core.v1.services.context.permission_evidence import (
+    PermissionEvidence,
+    PermissionReview,
+    review_permissions,
+)
 from core.v1.services.context.source_context_builder import SourceContext
 from model.database.v1 import Approval, Execution, Message
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
-from tests.agent_stream_fakes import parse_sse
+from tests.agent_stream_fakes import MemoryArtifactStorage, parse_sse
 from tests.agent_stream_results import _agent_result, _package_result
 from utils.v1.enum import MessageKind, QuestionAnswerMode
 
@@ -36,83 +54,362 @@ def _grant(scope, reference="CONTEXT_EVIDENCE"):
     )
 
 
-class PermissionScopeRenderTests(TestCase):
-    def test_only_unsupported_scope_is_clarified_or_deferred(self):
-        source = AISource(
+POLICY = "Employees may update tasks. The permitted teams are undecided."
+QUESTION = "Which teams' tasks may employees update?"
+REASON = "The task update policy leaves the team boundary open."
+
+
+def _gap(reference):
+    return dict(
+        grant_id="GRANT1",
+        status="unresolved",
+        question=QUESTION,
+        reason=REASON,
+        evidence=[dict(reference=str(reference), quote=POLICY)],
+    )
+
+
+def _open_item(reference="CONTEXT_EVIDENCE"):
+    return ContextPackageStatementOutput(
+        text=QUESTION, classification="open_item", source_references=[str(reference)]
+    )
+
+
+class PermissionScopeRenderTests(IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.source = AISource(
+            uuid4(), "Roles", "source_document", "text/plain", POLICY
+        )
+        self.sources = SourceContext(
             uuid4(),
-            "Roles",
+            "test",
+            (self.source.artifact_id,),
+            (self.source,),
+            (),
+            (),
+            None,
+            (),
+        )
+        self.row = _grant("all tasks", self.source.artifact_id)
+        self.package = ContextPackageOutput(
+            sections=[
+                ContextPackageSectionOutput(heading="Rules", statements=[self.row])
+            ]
+        )
+        self.provider = AsyncMock()
+        self.gap = _gap(self.source.artifact_id)
+        coverage = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="Policy",
+                    candidate_location="Rules",
+                    status="covered",
+                    explanation="The policy is present.",
+                )
+            ],
+            findings=[],
+            decision_checks=[],
+        )
+        self.coverage = self.enterContext(
+            patch(
+                "core.v1.services.context.context_package_service.review_artifact",
+                return_value=_agent_result(coverage, "coverage"),
+            )
+        )
+
+    async def generate(self, mode, *decisions, repair=None, storage=None):
+        review = _agent_result(PermissionReview(decisions=list(decisions)), "access")
+        self.provider.generate.side_effect = [
+            _agent_result(self.package, "draft"),
+            review,
+            _agent_result(repair, "repair") if repair else review,
+        ]
+        return await ContextPackageService._generate_markdown(
+            self.provider,
+            self.sources,
+            self.sources,
+            (),
+            permission_scope=mode,
+            storage=storage,
+        )
+
+    async def test_reviewed_owner_question_is_bound_and_repeatable_on_resume(self):
+        storage = MemoryArtifactStorage()
+        for _ in range(2):
+            with self.assertRaises(PermissionClarificationRequired) as gap:
+                await self.generate("clarify", self.gap, storage=storage)
+            (question,) = gap.exception.questions
+            self.assertEqual(question.question, QUESTION)
+            self.assertEqual(question.reason, REASON)
+            self.assertTrue(question.required)
+            self.assertEqual(
+                question.source_references, [f"[Roles | {self.source.artifact_id}]"]
+            )
+        calls = [
+            call.args[0].response_schema
+            for call in self.provider.generate.await_args_list
+        ]
+        self.assertEqual(calls.count(PermissionReview), 1)
+
+    async def test_full_coverage_rechecks_prose_and_rebinds_cached_grant_to_new_path(
+        self,
+    ):
+        policy = replace(self.source, content="Employees may update all tasks.")
+        self.sources = replace(self.sources, sources=(policy,))
+        request = ContextPackageService._provider_request(self.sources, ())
+        storage = MemoryArtifactStorage()
+        evidence = PermissionEvidence(self.sources, (), ())
+        self.provider.generate.return_value = _agent_result(
+            PermissionReview(
+                decisions=[
+                    dict(
+                        grant_id="GRANT1",
+                        status="supported",
+                        reason="Access matches the policy.",
+                        evidence=["P1"],
+                    )
+                ]
+            ),
+            "access",
+        )
+
+        async def audit(patch=None):
+            return await _audit_package(
+                self.provider,
+                request,
+                self.package,
+                [],
+                patch,
+                storage,
+                has_cases=False,
+                permission_evidence=evidence,
+            )
+
+        await audit()
+        rows = self.package.sections[0].statements
+        rows.insert(
+            0,
+            ContextPackageStatementOutput(
+                text="Imports finish in one step.",
+                classification="supported",
+                source_references=[str(self.source.artifact_id)],
+            ),
+        )
+        reviewed = await audit()
+        self.assertEqual(
+            reviewed.output.coverage[-1].candidate_location,
+            "/sections/0/statements/1/text",
+        )
+        self.assertEqual(self.coverage.await_count, 2)
+        self.provider.generate.assert_awaited_once()
+
+        # New prose cannot bypass a finding just because the grant was verified.
+        rows[0].text = "Employees must never update tasks."
+        self.coverage.side_effect = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="Policy",
+                        candidate_location="Rules",
+                        status="conflict",
+                        explanation="The prohibition contradicts the existing grant.",
+                    )
+                ],
+                findings=[],
+                decision_checks=[],
+            )
+        )
+        with self.assertRaises(QualityReviewError):
+            await audit()
+        self.assertIn(rows[0].text, self.coverage.await_args.args[2].model_dump_json())
+        self.provider.generate.assert_awaited_once()
+
+        # A partial or standalone reviewer has no independent whole-prose proof.
+        partial = self.package.model_copy(deep=True)
+        partial.sections[0].statements.pop()
+        with self.assertRaises(QualityReviewError):
+            await audit(PatchReview(request, partial, {}, []))
+        self.assertEqual(self.provider.generate.await_count, 2)
+        sent = self.provider.generate.await_args.args[0]
+        self.assertIn(rows[0].text, sent.sources[-1].content)
+        self.assertEqual(json.loads(sent.sources[-1].content)["scope"], "whole_package")
+        await review_permissions(
+            self.provider, request, self.package, storage=storage, evidence=evidence
+        )
+        self.assertEqual(self.provider.generate.await_count, 2)
+
+    async def test_authority_and_unresolved_inputs_always_invalidate_the_grant_cache(
+        self,
+    ):
+        storage = MemoryArtifactStorage()
+        rows = self.package.sections[0].statements
+        self.provider.generate.return_value = _agent_result(
+            PermissionReview(decisions=[self.gap]), "access"
+        )
+
+        async def audit():
+            with self.assertRaises(PermissionClarificationRequired):
+                await review_permissions(
+                    self.provider,
+                    ContextPackageService._provider_request(self.sources, ()),
+                    self.package,
+                    storage=storage,
+                    evidence=PermissionEvidence(self.sources, (), (), clarify=True),
+                    full_coverage=True,
+                )
+
+        await audit()
+        rows.append(_open_item(self.source.artifact_id))
+        await audit()
+        rows[1].classification = "assumption"
+        await audit()
+        rows[0] = _grant("assigned tasks", self.source.artifact_id)
+        await audit()
+        revised = replace(self.source, content=POLICY + " Team boundaries may change.")
+        self.sources = replace(self.sources, sources=(revised,))
+        await audit()
+        self.assertEqual(self.provider.generate.await_count, 5)
+        sent = self.provider.generate.await_args.args[0]
+        self.assertIn(QUESTION, sent.sources[-1].content)
+        self.assertIn("assumption", sent.sources[-1].content)
+
+    async def test_ambiguity_without_a_bound_quote_never_reaches_an_owner(self):
+        for changes in (
+            dict(question=None),
+            dict(evidence=[]),
+            dict(
+                evidence=[
+                    dict(reference=str(self.source.artifact_id), quote="Invented")
+                ]
+            ),
+            dict(evidence=[dict(reference=str(uuid4()), quote=POLICY)]),
+            dict(status="unsupported"),
+        ):
+            with (
+                self.subTest(changes=changes),
+                self.assertRaises(InvalidReviewResponseError),
+            ):
+                await self.generate("clarify", dict(self.gap, **changes))
+
+    async def test_visibility_conflict_questions_come_from_both_sources(self):
+        view = AISource(
+            uuid4(),
+            "Visibility",
             "source_document",
             "text/plain",
-            "Role\tResponsibilities\nEmployee\tUpdate assigned tasks.",
+            "Employees can inspect assigned tasks.",
         )
-        sources = SourceContext(
-            uuid4(), "test", (source.artifact_id,), (source,), (), (), None, ()
+        edit = AISource(
+            uuid4(),
+            "Changes",
+            "source_document",
+            "text/plain",
+            "Employees can update all tasks.",
         )
-        supported = _grant("assigned tasks", source.artifact_id)
-        unsupported = _grant("all tasks", source.artifact_id)
-        package = ContextPackageOutput(
-            sections=[
-                ContextPackageSectionOutput(
-                    heading="Rules", statements=[supported, unsupported]
-                )
-            ]
+        self.sources = SourceContext(
+            uuid4(),
+            "test",
+            (view.artifact_id, edit.artifact_id),
+            (view, edit),
+            (),
+            (),
+            None,
+            (),
         )
-        result = _agent_result(package, "policy")
-        render = ContextPackageService._render_markdown
-        with self.assertRaises(ContextStatementError) as error:
-            render(result, sources, ())
-        self.assertEqual(set(error.exception.issues), {(0, 1)})
+        inspect = ContextPermission(
+            role="Employee", action="inspect", scope="assigned tasks"
+        )
+        self.package.sections[0].statements = [
+            ContextPackageStatementOutput(
+                text="Permission",
+                permission=inspect,
+                classification="supported",
+                source_references=[str(view.artifact_id)],
+            ),
+            _grant("all tasks", edit.artifact_id),
+        ]
+        proof = [
+            dict(reference=str(s.artifact_id), quote=s.content) for s in (view, edit)
+        ]
+        query = "How can employees update tasks they cannot inspect?"
+        with self.assertRaises(PermissionClarificationRequired) as raised:
+            await self.generate(
+                "clarify",
+                dict(
+                    grant_id="GRANT1",
+                    status="supported",
+                    authority=inspect,
+                    reason="Assigned tasks are visible.",
+                    evidence=proof[:1],
+                ),
+                dict(
+                    grant_id="GRANT2",
+                    status="unresolved",
+                    reason="Change rights exceed visible tasks.",
+                    question=query,
+                    evidence=proof,
+                ),
+            )
+        (question,) = raised.exception.questions
+        self.assertEqual(question.question, query)
+        self.assertEqual(
+            question.source_references,
+            [f"[{s.display_name} | {s.artifact_id}]" for s in (view, edit)],
+        )
+        self.assertEqual(len(self.package.sections[0].statements), 2)
 
-        with self.assertRaises(PermissionClarificationRequired) as gap:
-            render(result, sources, (), permission_scope="clarify")
-        (question,) = gap.exception.questions
-        self.assertIn("Employee", question.question)
-        self.assertIn("update", question.question)
-        self.assertNotIn("all tasks", question.question)
-        self.assertIn(str(source.artifact_id), question.source_references[0])
+    async def test_defer_and_refresh_repair_the_gap_without_granting_access(self):
+        for mode in ("defer", "repair"):
+            repair = PackageRevision(
+                edits=[
+                    StatementEdit(
+                        heading="Rules",
+                        old_text=self.row.text,
+                        statement=_open_item(self.source.artifact_id),
+                    )
+                ]
+            )
+            with self.subTest(mode=mode):
+                _, markdown = await self.generate(mode, self.gap, repair=repair)
+                (open_item,) = saved_package(markdown).sections[0].statements
+                self.assertEqual(open_item, _open_item(self.source.artifact_id))
+                self.assertNotIn("all tasks", markdown)
+                sent = self.provider.generate.await_args.args[0]
+                self.assertIs(sent.response_schema, PackageRevision)
+                self.assertIn(QUESTION, sent.messages[-1].text)
 
-        unsupported.source_references = [str(uuid4())]
-        for mode in ("clarify", "defer"):
-            with self.subTest(mode=mode), self.assertRaises(ContextStatementError):
-                render(result, sources, (), permission_scope=mode)
-        unsupported.source_references = [str(source.artifact_id)]
-
-        markdown = render(result, sources, (), permission_scope="defer")
-        granted, deferred = saved_package(markdown).sections[0].statements
-        self.assertEqual(granted, supported)
-        self.assertIsNone(deferred.permission)
-        self.assertEqual(deferred.classification, "open_item")
-        self.assertEqual(deferred.source_references, unsupported.source_references)
-        self.assertNotIn("all tasks", markdown)
-
-    def test_a_clear_answer_supports_only_the_cited_scope(self):
-        answer = Message(
-            id=uuid4(), sequence_no=1, body="Employee can update assigned tasks."
-        )
-        record = ContextEvidence._answer_record(
-            answer, "What permission does the 'Employee' role have to 'update'?"
-        )
-        accepted = _grant("assigned tasks", answer.id)
-        broad = _grant("all tasks", answer.id)
-        package = ContextPackageOutput(
-            sections=[
-                ContextPackageSectionOutput(
-                    heading="Rules", statements=[accepted, broad]
-                )
-            ]
-        )
-        markdown = ContextPackageService._render_markdown(
-            _agent_result(package, "policy"),
-            SourceContext(uuid4(), "test", (), (), (), (), None, ()),
-            (answer,),
-            (record,),
-            permission_scope="defer",
-        )
-        self.assertIn(accepted.text, markdown)
-        self.assertNotIn(broad.text, markdown)
+    def test_unknown_citations_fail_before_review(self):
+        self.row.source_references = [str(uuid4())]
+        with self.assertRaises(ContextStatementError):
+            ContextPackageService._render_markdown(
+                _agent_result(self.package, "draft"), self.sources, ()
+            )
 
 
 class PermissionScopeStreamTests(AgentLifecycleCase):
+    def _plan_permission_review(self):
+        draft, resumed = self.provider.results
+        for package, row in ((draft, _grant("all tasks")), (resumed, _open_item())):
+            rules = next(s for s in package.output.sections if s.heading == "Rules")
+            rules.statements = [row]
+        generate = self.provider.generate
+
+        async def review(request):
+            if request.response_schema is not PermissionReview:
+                return await generate(request)
+            self.provider.requests.append(request)
+            candidate = json.loads(request.sources[-1].content)
+            rule = next(s for s in candidate["sections"] if s["heading"] == "Rules")
+            (grant,) = rule["statements"]
+            self.assertEqual(grant["grant_id"], "GRANT1")
+            (reference,) = grant["source_references"]
+            self.assertIn(reference, candidate["source_ids"])
+            return _agent_result(
+                PermissionReview(decisions=[_gap(reference)]), "access"
+            )
+
+        self.provider.generate = review
+
     async def _question(self, response):
         batch = self._event_data(response, "clarification_completed")[
             "question_batch_id"
@@ -144,10 +441,10 @@ class PermissionScopeStreamTests(AgentLifecycleCase):
             "context_package_artifact_id"
         ]
         self.provider.results.append(_package_result("after clarification"))
-        for package in self.provider.results:
-            rules = next(s for s in package.output.sections if s.heading == "Rules")
-            rules.statements = [_grant("all tasks")]
-        paused = await self._answer(original, "Asia.", replaces_package_id=previous)
+        self._plan_permission_review()
+        paused = await self._answer(
+            original, "Asia. " + POLICY, replaces_package_id=previous
+        )
         self.assertIn("waiting_for_answers", paused.text)
         resumed = await self._answer(await self._question(paused), "Not sure")
         self.assertIn("waiting_for_approval", resumed.text)
@@ -158,27 +455,31 @@ class PermissionScopeStreamTests(AgentLifecycleCase):
         )
         self.assertEqual(str(prior.superseded_by_id), replacement["approval_id"])
 
-    async def test_unsupported_scope_asks_once_then_defers_an_unsure_answer(self):
-        for package in self.provider.results[1:]:
-            rules = next(s for s in package.output.sections if s.heading == "Rules")
-            rules.statements.append(_grant("all tasks"))
+    async def test_ambiguous_scope_asks_once_then_defers_an_unsure_answer(self):
         started = await self._stream({"action": "start_context"})
-        paused = await self._answer(await self._question(started), "India only.")
+        self._plan_permission_review()
+        paused = await self._answer(
+            await self._question(started), "India only. " + POLICY
+        )
         events = [name for name, _ in parse_sse(paused.text)]
         self.assertNotIn("context_package_completed", events)
         self.assertIn("clarification_completed", events)
         self.assertIn("waiting_for_answers", events)
         self.assertNotIn("waiting_for_approval", events)
-        self.assertEqual(len(self.provider.requests), 2)
+        self.assertEqual(
+            sum(r.response_schema is PermissionReview for r in self.provider.requests),
+            1,
+        )
 
         question = await self._question(paused)
+        self.assertEqual(question.body, QUESTION)
         self.assertEqual(question.question_topic, "Permission scope")
         self.assertTrue(question.is_required)
         self.assertEqual(question.question_answer_mode, QuestionAnswerMode.FREE_TEXT)
         execution = await self.session.get(
             Execution, question.generated_by_execution_id
         )
-        self.assertEqual(execution.provider_key, "aiae-validation")
+        self.assertEqual(execution.provider_key, "context-review")
         self.assertEqual(
             (execution.input_token_count, execution.output_token_count), (0, 0)
         )
@@ -201,7 +502,5 @@ class PermissionScopeStreamTests(AgentLifecycleCase):
             for value in self.storage.values.values()
             if b"# Context Package" in value
         )
-        self.assertIn(
-            "The scope for the 'Employee' role to 'update' is not confirmed.", markdown
-        )
+        self.assertIn(QUESTION, markdown)
         self.assertNotIn("all tasks", markdown)

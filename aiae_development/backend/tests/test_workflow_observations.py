@@ -211,27 +211,27 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         for i in range(6):
             await provider.generate(turn(i, 1))
             journal.rows[-1]["latency_ms"] = 7000
-        self.assertEqual(journal.rows[-1]["timeout_seconds"], 30)
+        self.assertEqual(journal.rows[-1]["soft_timeout_seconds"], 30)
         for i in range(5):
             await provider.generate(turn(i, 2))
             journal.rows[-1]["latency_ms"] = 40000
         source.generate.side_effect = ProviderUnavailableError("provider_timeout")
         with self.assertRaises(ProviderUnavailableError):
             await provider.generate(turn(5, 2))
-        self.assertEqual(journal.rows[-1]["timeout_seconds"], 50)
+        self.assertEqual(journal.rows[-1]["soft_timeout_seconds"], 50)
         source.generate.side_effect = None
         await provider.generate(turn(6, 1))
-        self.assertEqual(journal.rows[-1]["timeout_seconds"], 30)
+        self.assertEqual(journal.rows[-1]["soft_timeout_seconds"], 30)
         await provider.generate(turn(6, 2))
-        self.assertEqual(journal.rows[-1]["timeout_seconds"], 180)
+        self.assertEqual(journal.rows[-1]["soft_timeout_seconds"], 180)
         # A single quick recovery must not reinstate the expired estimate.
         journal.rows[-1]["latency_ms"] = 24000
         for i in range(7, 11):
             await provider.generate(turn(i, 2))
-            self.assertEqual(journal.rows[-1]["timeout_seconds"], 180)
+            self.assertEqual(journal.rows[-1]["soft_timeout_seconds"], 180)
             journal.rows[-1]["latency_ms"] = 48000
         await provider.generate(turn(11, 2))
-        self.assertEqual(journal.rows[-1]["timeout_seconds"], 60)
+        self.assertEqual(journal.rows[-1]["soft_timeout_seconds"], 60)
 
     async def test_fast_outcome_reviews_do_not_shorten_full_source_reviews(self):
         from core.v1.services.agents.runtime.contracts import AIMessage
@@ -257,9 +257,9 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
             )
             journal.rows[-1]["latency_ms"] = 24000
         await provider.generate(replace(request, system_instruction="Check all source"))
-        self.assertEqual(journal.rows[-1]["timeout_seconds"], 200)
+        self.assertEqual(journal.rows[-1]["soft_timeout_seconds"], 200)
         await provider.generate(request)
-        self.assertEqual(journal.rows[-1]["timeout_seconds"], 30)
+        self.assertEqual(journal.rows[-1]["soft_timeout_seconds"], 30)
 
     async def test_flow_reviews_do_not_inherit_mapping_or_other_review_deadlines(self):
         from core.v1.services.agents.runtime.contracts import AIMessage
@@ -289,16 +289,16 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
                 )
                 journal.rows[-1]["latency_ms"] = 32000
             await provider.generate(request)
-            self.assertEqual(journal.rows[-1]["timeout_seconds"], 40)
+            self.assertEqual(journal.rows[-1]["soft_timeout_seconds"], 40)
             for other in (
                 replace(request, system_instruction="validation"),
                 replace(request, prompt_version="v2"),
             ):
                 await provider.generate(other)
-                self.assertEqual(journal.rows[-1]["timeout_seconds"], 240)
+                self.assertEqual(journal.rows[-1]["soft_timeout_seconds"], 240)
         with patch(node, return_value="data_flow"):
             await provider.generate(request)
-        self.assertEqual(journal.rows[-1]["timeout_seconds"], 240)
+        self.assertEqual(journal.rows[-1]["soft_timeout_seconds"], 240)
 
     @patch(
         "core.v1.services.telemetry.observations.gemini_config.GEMINI_REQUEST_TIMEOUT_SECONDS",
@@ -341,10 +341,10 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
             (request, 100),
         ):
             await provider.generate(call)
-            self.assertEqual(
-                source.generate.await_args.args[0].timeout_seconds, expected
-            )
-            self.assertEqual(journal.rows[-1]["timeout_seconds"], expected)
+            hard = call.timeout_seconds or 600
+            self.assertEqual(source.generate.await_args.args[0].timeout_seconds, hard)
+            self.assertEqual(journal.rows[-1]["timeout_seconds"], hard)
+            self.assertEqual(journal.rows[-1]["soft_timeout_seconds"], expected)
 
         source.generate.side_effect = [
             ProviderUnavailableError("provider_timeout"),
@@ -355,7 +355,9 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         await provider.generate(
             replace(request, system_instruction="retry", recovery=True)
         )
-        self.assertEqual(source.generate.await_args.args[0].timeout_seconds, 600)
+        recovered = source.generate.await_args.args[0].timeout_seconds
+        self.assertGreater(recovered, 590)
+        self.assertLessEqual(recovered, 600)
 
     @patch(
         "core.v1.services.telemetry.observations.gemini_config.GEMINI_REQUEST_TIMEOUT_SECONDS",

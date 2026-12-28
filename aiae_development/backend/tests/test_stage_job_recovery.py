@@ -19,6 +19,7 @@ from core.v1.services.agents.runtime.budget import Ledger, ProjectBudget
 from core.v1.services.agents.runtime.quality_review import InvalidReviewResponseError
 from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
+    ClarificationDecisionOutput,
     ClarificationQuestionOutput,
     ContextPackageOutput,
 )
@@ -158,13 +159,14 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(thread.view_key, "context")
         self.assertEqual(len(self.provider.requests), 1)
 
-    def test_only_a_settled_single_preference_skips_follow_up(self):
+    def test_single_preference_routing_uses_mechanism_instead_of_wording(self):
         for fields, optional, expected in (
             ({"custom_answer": "Low by default"}, True, False),
             ({"selected_answers": ["Low"]}, True, False),
             ({"custom_answer": "Low by default"}, False, True),
             ({"not_sure": True}, True, True),
-            ({"custom_answer": "TBD"}, True, True),
+            ({"custom_answer": "TBD"}, True, False),
+            ({"custom_answer": "未定"}, True, False),
             ({"artifact_ids": [uuid4()]}, True, True),
         ):
             with self.subTest(fields=fields, optional=optional):
@@ -253,7 +255,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
                 "a",
             ),
             _agent_result(
-                ClarificationBatchOutput(questions=[window, optional]),
+                ClarificationBatchOutput(questions=[approver]),
                 "b",
             ),
             _agent_result(ClarificationBatchOutput(questions=[regional]), "c"),
@@ -308,6 +310,16 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         await self.execute(first)
         self.assertEqual(first.status, "waiting_human", first.error_code)
         batch, questions = await latest_questions()
+        self.provider.results[0].output.decision_reviews = [
+            ClarificationDecisionOutput(
+                question_id=str(questions[window.question]), status="resolved"
+            ),
+            ClarificationDecisionOutput(
+                question_id=str(questions[approver.question]),
+                status="unknown",
+                follow_up_number=1,
+            ),
+        ]
         await answer(
             batch,
             [
@@ -325,6 +337,13 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(set(questions), {approver.question})
         self.assertNotIn("context_package_completed", self.progress_events)
 
+        self.provider.results[0].output.decision_reviews = [
+            ClarificationDecisionOutput(
+                question_id=str(questions[approver.question]),
+                status="partial",
+                follow_up_number=1,
+            ),
+        ]
         await answer(
             follow_up,
             [
@@ -338,6 +357,11 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(set(questions), {regional.question})
         self.assertNotIn("context_package_completed", self.progress_events)
 
+        self.provider.results[0].output.decision_reviews = [
+            ClarificationDecisionOutput(
+                question_id=str(questions[regional.question]), status="resolved"
+            ),
+        ]
         await answer(
             narrower,
             [
@@ -357,7 +381,8 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             for request in self.provider.requests
             if request.response_schema is ClarificationBatchOutput
         ]
-        self.assertIn("observable acceptance outcome", clarification[0])
+        self.assertIn("same observable behavior", clarification[0])
+        self.assertIn("privately try to write an acceptance test", clarification[0])
         for recheck in clarification[1:]:
             self.assertIn("including downstream requirements and tests", recheck)
             self.assertIn("Leave routine design choices to engineering", recheck)

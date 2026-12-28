@@ -8,7 +8,10 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
-from core.v1.services.agents.runtime.schemas import ContextPackageOutput
+from core.v1.services.agents.runtime.schemas import (
+    ContextPackageOutput,
+    SourceInventoryItem,
+)
 from core.v1.services.context.package_draft import (
     PackageDraft,
     StatementGroup,
@@ -27,10 +30,24 @@ class GroupedDraftTests(unittest.IsolatedAsyncioTestCase):
             permissions=[self.grant],
         )
         self.draft = PackageDraft(
-            sections=[dict(heading="Policy", blocks=[self.payload])]
+            sections=[dict(heading="Policy", blocks=[self.payload])],
+            source_inventory=[
+                SourceInventoryItem(
+                    source_reference="S2",
+                    kind="need",
+                    identifier="条項三",
+                    quote="条項三 承認を記録する。",
+                )
+            ],
         )
         docs = tuple(
-            AISource(uuid4(), str(i), "source_document", "text/plain", "x" * 6500)
+            AISource(
+                uuid4(),
+                str(i),
+                "source_document",
+                "text/plain",
+                "x" * 6500 + "条項三 承認を記録する。",
+            )
             for i in range(2)
         )
         self.request = AIRequest(
@@ -47,6 +64,12 @@ class GroupedDraftTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(sent.response_schema, PackageDraft)
         self.assertIn(answer_id, sent.system_instruction)
         self.assertIsInstance(result.output, ContextPackageOutput)
+        item = result.output.source_inventory[0]
+        self.assertEqual(
+            item.source_reference, str(self.request.sources[1].artifact_id)
+        )
+        self.assertIn(item.quote, self.request.sources[1].content)
+        self.assertEqual(self.draft.source_inventory[0].source_reference, "S2")
         rows = result.output.sections[0].statements
         self.assertEqual(len(rows), 3)
         self.assertEqual([r.text for r in rows[:2]], self.payload["facts"])

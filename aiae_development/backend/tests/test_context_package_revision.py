@@ -19,6 +19,7 @@ from core.v1.services.agents.runtime.schemas import (
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
     ContextPermission,
+    SourceInventoryItem,
 )
 from core.v1.services.agents.runtime.structured_response import (
     StructuredResponseError,
@@ -30,19 +31,32 @@ from core.v1.services.context.context_package_service import (
     ContextCorrectionError,
     ContextPackageService,
     ContextStatementError,
+    _audit_package,
     _review_level,
+    _validate_traceability,
 )
 from core.v1.services.context.package_review import ContextChange
 from core.v1.services.context.package_revision import (
+    InventoryCorrection,
+    PackageRefresh,
     PackageRevision,
     StatementEdit,
     acceptance_cases,
     apply_revision,
     present_case_ids,
+    repair_inventory,
     revise_package,
     saved_package,
 )
+from core.v1.services.context.permission_evidence import (
+    PermissionEvidence,
+    PermissionReview,
+)
 from core.v1.services.context.source_context_builder import SourceContext
+from core.v1.services.context.source_inventory import (
+    InvalidInventoryEvidence,
+    owning_paths,
+)
 from model.database.v1 import Message
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
@@ -71,23 +85,21 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
 
-    def test_permission_scope_is_bound_to_the_action_and_survives_revision(self):
+    def test_permission_visibility_and_open_items_survive_rendering_without_mutation(
+        self,
+    ):
         source = AISource(
             uuid4(),
             "Policy.txt",
             "source_document",
             "text/plain",
-            "Managers can assign tasks to users. Managers cannot modify any record.",
+            "Managers can inspect team tasks.",
         )
         sources = SourceContext(
             uuid4(), "test", (source.artifact_id,), (source,), (), (), None, ()
         )
         grant = Message(id=uuid4(), sequence_no=1, body="Managers for any task")
-        visibility = Message(id=uuid4(), sequence_no=2, body="Managers view team tasks")
-        records = (
-            ContextEvidence._answer_record(grant, "Who can delete or archive tasks?"),
-            ContextEvidence._answer_record(visibility, "Who can view tasks?"),
-        )
+        records = (ContextEvidence._answer_record(grant, "Who can archive tasks?"),)
 
         def row(action, scope, ref):
             return ContextPackageStatementOutput(
@@ -101,208 +113,208 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
 
         rows = self.package.sections[0].statements
         rows[:] = [
-            row("delete", "any task", grant.id),
-            row("view", "team tasks", visibility.id),
+            row("inspect", "team tasks", source.artifact_id),
             row("archive", "any task", grant.id),
+            ContextPackageStatementOutput(
+                text="How can a manager archive a task outside their team?",
+                classification="open_item",
+                source_references=[str(source.artifact_id), str(grant.id)],
+            ),
         ]
+        before = self.package.model_copy(deep=True)
         result = _agent_result(self.package, "policy")
 
         def render():
             return ContextPackageService._render_markdown(
-                result, sources, (grant, visibility), records
+                result, sources, (grant,), records
             )
 
         markdown = render()
         self.assertEqual(render(), markdown)
-        self.assertIn(
-            "delete or archive records outside the scope they can view", markdown
-        )
+        self.assertEqual(self.package, before)
+        self.assertEqual(markdown.count(rows[-1].text), 1)
         self.assertEqual(markdown.count("Policy.txt"), 1)
         self.assertIn("[source 1]", markdown)
-        restored = saved_package(markdown)
-        self.assertEqual(restored.sections[0].statements, rows)
+        self.assertEqual(saved_package(markdown).sections[0].statements, rows)
         self.assertIsNone(
             saved_package(markdown.replace("[source 1]", "[source 99]", 1))
         )
-        rows.append(row("assign", "any task", grant.id))
-        rows[-1].source_references.append(str(source.artifact_id))
-        with self.assertRaises(ProviderUnavailableError):
-            render()
-        rows[-1] = row("modify", "any record", source.artifact_id)
-        with self.assertRaises(ProviderUnavailableError):
-            render()
 
-    def test_role_table_and_answer_bind_the_action_to_its_own_scope(self):
-        source = AISource(
+    async def test_labelled_grant_owns_its_rule_and_preserves_exact_citations(self):
+        key = "返金.α"
+        text = f"{key}: Managers can read assigned cases only."
+        source = AISource(uuid4(), "Rules", "business_rules", "text/plain", text)
+        other = replace(source, artifact_id=uuid4(), content="Other facts")
+        ctx = SourceContext(
             uuid4(),
-            "Brief",
-            "source_document",
-            "text/plain",
-            "Role\tResponsibilities\n"
-            "Administrator\tManage users; view all tasks.\n"
-            "Employee\tCreate own tasks; update assigned tasks; add comments.",
+            "test",
+            (source.artifact_id, other.artifact_id),
+            (source, other),
+            (),
+            (),
+            None,
+            (),
         )
-        sources = SourceContext(
-            uuid4(), "test", (source.artifact_id,), (source,), (), (), None, ()
+        request = ContextPackageService._provider_request(ctx, ())
+        row = ContextPackageStatementOutput(
+            text="Permission",
+            classification="supported",
+            source_references=[str(source.artifact_id)],
+            permission=ContextPermission(
+                role="Managers", action="read", scope="assigned cases only", rule_id=key
+            ),
         )
-        answer = Message(
-            id=uuid4(), sequence_no=1, body="Administrators and Managers only"
-        )
-        record = ContextEvidence._answer_record(
-            answer, "Which roles are permitted to delete or archive tasks?"
-        )
-
-        def render(role, action, scope, ref):
-            row = ContextPackageStatementOutput(
-                text="Permission",
-                classification="supported",
-                source_references=[str(ref)],
-                permission=ContextPermission(role=role, action=action, scope=scope),
+        package = self.package
+        package.sections[0].statements = [row]
+        package.source_inventory = [
+            SourceInventoryItem(
+                source_reference="@" + str(source.artifact_id)[:8],
+                identifier=key,
+                quote=text,
+                kind="need",
             )
-            return ContextPackageService._render_statement(
-                row, sources, (answer,), (record,)
+        ]
+        _validate_traceability(request, package)
+        self.assertEqual(
+            owning_paths(package, [key]), {key: {"/sections/0/statements/0/text"}}
+        )
+        self.assertFalse(present_case_ids(package, [key]))
+        wire = package.statement_json()
+        self.assertNotIn(text, wire)
+        self.assertNotIn('"permission":', wire)
+        self.assertEqual(
+            ContextPackageOutput.model_validate_json(wire).sections, package.sections
+        )
+        rendered = ContextPackageService._render_markdown(
+            _agent_result(package, "draft"), ctx, ()
+        )
+        self.assertEqual(saved_package(rendered).sections, package.sections)
+        row.source_references = [str(other.artifact_id)]
+        with self.assertRaises(ContextStatementError):
+            _validate_traceability(request, package)
+        row.source_references = [str(source.artifact_id)]
+        package.source_inventory[0] = package.source_inventory[0].model_copy(
+            update={"kind": "case"}
+        )
+        with self.assertRaises(ContextStatementError):
+            _validate_traceability(request, package)
+
+        # An absent owning statement is detected before either paid review.
+        package.source_inventory[0] = package.source_inventory[0].model_copy(
+            update={"kind": "need"}
+        )
+        row.permission = row.permission.model_copy(update={"rule_id": None})
+        row.text = row.permission.as_text()
+        provider = AsyncMock()
+        with self.assertRaises(QualityReviewError):
+            await _audit_package(
+                provider,
+                request,
+                package,
+                [],
+                None,
+                None,
+                has_cases=False,
+                permission_evidence=PermissionEvidence(ctx, (), ()),
             )
+        provider.generate.assert_not_awaited()
 
-        render("Administrator", "view", "all tasks", source.artifact_id)
-        render("Employee", "update", "assigned tasks", source.artifact_id)
-        render("Manager", "archive", "tasks", answer.id)
-        for role, action, scope, ref in (
-            ("Employee", "update", "own tasks", source.artifact_id),
-            ("Employee", "view", "all tasks", source.artifact_id),
-            ("Manager", "archive", "all tasks", answer.id),
-            ("Employee", "delete", "tasks", answer.id),
-        ):
-            with self.assertRaises(ProviderUnavailableError):
-                render(role, action, scope, ref)
-
-    def test_inferred_resource_is_replaced_only_by_exact_role_table_clause(self):
+    async def test_narrower_grant_is_repaired_then_independently_rechecked(self):
         source = AISource(
             uuid4(),
             "Roles",
             "source_document",
             "text/plain",
-            "Role\tResponsibilities\n"
-            "Contributor\tAdd notes; export files with approval.",
+            "Role\tDuties\nContributor\tAdd notes; export files with approval.",
         )
         sources = SourceContext(
             uuid4(), "test", (source.artifact_id,), (source,), (), (), None, ()
         )
-        grant = ContextPackageStatementOutput(
-            text="Permission",
-            classification="supported",
-            source_references=[str(source.artifact_id)],
-            permission=ContextPermission(
-                role="Contributor", action="add notes", scope="projects"
-            ),
-        )
-        self.package.sections[0].statements = [grant]
-        result = _agent_result(self.package, "draft")
-        markdown = ContextPackageService._render_markdown(result, sources, ())
-        self.assertIn("Contributor · add · notes", markdown)
-        self.assertNotIn("projects", markdown)
-        self.assertEqual(grant.text, grant.permission.as_text())
-        for role, verb, scope in (
-            ("Observer", "add notes", "projects"),
-            ("Contributor", "add notes", "assigned projects"),
-            ("Contributor", "export files", "projects"),
-        ):
-            grant.permission = ContextPermission(role=role, action=verb, scope=scope)
-            grant.text = grant.permission.as_text()
-            with self.assertRaises(ProviderUnavailableError):
-                ContextPackageService._render_markdown(result, sources, ())
 
-    def test_roles_only_answers_preserve_compound_actions_and_date_conditions(self):
-        from core.v1.services.context.permission_evidence import _answered
-
-        delete = "Which roles are permitted to delete or archive tasks?"
-        due = (
-            "Which roles can explicitly permit a task due date "
-            "earlier than its creation date?"
-        )
-
-        def supported(action, scope, question, role="Administrator"):
-            return _answered(
-                ContextPermission(role=role, action=action, scope=scope),
-                "Administrators only",
-                question,
-            )
-
-        self.assertTrue(supported("delete or archive", "tasks", delete))
-        self.assertTrue(supported("delete", "tasks", delete))
-        self.assertTrue(
-            supported(
-                "explicitly permit", "task due date earlier than creation date", due
-            )
-        )
-        self.assertTrue(
-            supported(
-                "explicitly permit",
-                "a task due date earlier than its creation date",
-                due,
-            )
-        )
-        self.assertFalse(supported("delete or archive", "tasks", delete, "Manager"))
-        self.assertFalse(supported("delete", "all tasks", delete))
-        self.assertFalse(supported("delete", "tasks", due))
-        self.assertFalse(supported("explicitly permit", "a task due date", due))
-        self.assertFalse(
-            supported(
-                "explicitly permit", "a task due date later than its creation date", due
-            )
-        )
-
-    def test_answered_scope_and_conditional_grants_require_the_exact_authority(self):
-        from core.v1.services.context.permission_evidence import _answered
-
-        question = (
-            "Can Managers view and manage all tasks in the system, "
-            "or only tasks belonging to their assigned team?"
-        )
-        scoped = ContextPermission(
-            role="Manager",
-            action="view and manage",
-            scope="all tasks in the application",
-        )
-        self.assertTrue(_answered(scoped, "All tasks in the application", question))
-        self.assertFalse(_answered(scoped, "Only team tasks", question))
-        self.assertFalse(
-            _answered(
-                scoped.model_copy(update={"action": "delete"}),
-                "All tasks in the application",
-                question,
-            )
-        )
-        question = (
-            "Which roles can permit a task due date earlier than its creation date, "
-            "and how is that override applied?"
-        )
-        answer = "Managers and Administrators via a per-task confirmation"
-        for role in ("Manager", "Administrator"):
-            grant = ContextPermission(
-                role=role,
-                action="permit",
-                scope=(
-                    "a task due date earlier than its creation date "
-                    "via a per-task confirmation"
+        def grant(scope):
+            return ContextPackageStatementOutput(
+                text="Permission",
+                classification="supported",
+                source_references=[str(source.artifact_id)],
+                permission=ContextPermission(
+                    role="Contributor", action="export", scope=scope
                 ),
             )
-            self.assertTrue(_answered(grant, answer, question))
-            self.assertFalse(
-                _answered(
-                    grant.model_copy(update={"role": "Employee"}), answer, question
-                )
+
+        broad = grant("files")
+        qualified = grant("files with approval")
+        self.package.sections[0].statements = [broad]
+        correction = PackageRevision(
+            edits=[
+                StatementEdit(heading="Rules", old_text=broad.text, statement=qualified)
+            ]
+        )
+
+        def decision(status):
+            return _agent_result(
+                PermissionReview(
+                    decisions=[
+                        dict(
+                            grant_id="GRANT1",
+                            status=status,
+                            evidence=[
+                                dict(
+                                    reference=str(source.artifact_id),
+                                    quote=source.content,
+                                )
+                            ],
+                            authority=qualified.permission,
+                            reason="The export requires approval.",
+                        )
+                    ]
+                ),
+                "access",
             )
-            self.assertFalse(
-                _answered(
-                    grant.model_copy(
-                        update={
-                            "scope": "a task due date earlier than its creation date"
-                        }
-                    ),
-                    answer,
-                    question,
+
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(self.package, "draft"),
+            decision("narrower"),
+            _agent_result(correction, "repair"),
+            decision("supported"),
+        ]
+        coverage = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="Role table",
+                    candidate_location="Rules",
+                    status="covered",
+                    explanation="All rows covered.",
                 )
+            ],
+            findings=[],
+            decision_checks=[],
+        )
+        with patch(
+            "core.v1.services.context.context_package_service.review_artifact",
+            return_value=_agent_result(coverage, "coverage"),
+        ) as reviewer:
+            result, markdown = await ContextPackageService._generate_markdown(
+                provider, sources, sources, (), permission_scope="clarify"
             )
+        self.assertEqual(reviewer.await_count, 2)
+        self.assertEqual(result.output.sections[0].statements, [qualified])
+        self.assertEqual(self.package.sections[0].statements, [broad])
+        self.assertIn(qualified.text, markdown)
+        requests = [call.args[0] for call in provider.generate.await_args_list]
+        self.assertEqual(
+            [request.response_schema for request in requests[1:]],
+            [PermissionReview, PackageRevision, PermissionReview],
+        )
+        self.assertIn("files with approval", requests[2].messages[-1].text)
+        wire = json.loads(requests[-1].sources[-1].content)
+        row = wire["sections"][0]["statements"][0]
+        self.assertEqual(row["permission"], qualified.permission.model_dump())
+        self.assertEqual(
+            wire["source_ids"][row["source_references"][0]], str(source.artifact_id)
+        )
+        self.assertNotIn("text", row)
+        self.assertEqual(result.input_token_count, 48)
 
     async def test_rejected_revision_is_not_requeued_as_a_provider_outage(self):
         with (
@@ -574,38 +586,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ProviderUnavailableError):
                 ContextPackageService._render_statement(ambiguous, sources, other)
 
-    def test_only_explicit_answer_repairs_drop_uploaded_documents(self):
-        key = str(uuid4())
-        message = AIMessage(
-            "user",
-            "Managers may view team tasks.",
-            decision_records=((key, "Who can view team tasks?", "Managers"),),
-        )
-        source = AISource(
-            uuid4(), "Brief", "source_document", "text/plain", "Other rules"
-        )
-        request = replace(
-            initial_request(build_evidence()), sources=(source,), messages=(message,)
-        )
-        row = ContextPackageStatementOutput(
-            text="Permission",
-            classification="supported",
-            source_references=[key],
-            permission=ContextPermission(
-                role="Manager", action="view", scope="all tasks"
-            ),
-        )
-        self.package.sections[0].statements[0] = row
-        error = ContextStatementError({(0, 0): "needs one cited passage"}, self.package)
-        repair = error.repair_request(request, self.package)
-        self.assertEqual(repair.sources, ())
-        self.assertEqual(repair.messages, request.messages)
-        self.assertEqual(request.sources, (source,))
-        for refs in ([key, str(source.artifact_id)], [str(uuid4())], []):
-            row.source_references = refs
-            self.assertIs(error.repair_request(request, self.package), request)
-
-    async def test_unsupported_grant_remains_a_question_after_repeated_rejection(self):
+    async def test_an_invented_grant_is_retracted_without_an_owner_question(self):
         source = AISource(
             uuid4(),
             "Brief",
@@ -616,7 +597,6 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         sources = SourceContext(
             uuid4(), "test", (source.artifact_id,), (source,), (), (), None, ()
         )
-        request = replace(initial_request(build_evidence()), sources=(source,))
         rows = self.package.sections[0].statements
         rows[0].source_references = [str(source.artifact_id)]
         rows[1] = ContextPackageStatementOutput(
@@ -627,47 +607,52 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
                 role="Managers", action="delete", scope="all tasks"
             ),
         )
-        bad = rows[1].model_copy(
-            update={
-                "permission": ContextPermission(
-                    role="Managers", action="delete", scope="any task"
-                ),
-                "text": "Permission · Managers · delete · any task",
-            }
+        rejected = PermissionReview(
+            decisions=[
+                dict(
+                    grant_id="GRANT1",
+                    status="unsupported",
+                    evidence=[],
+                    reason="The draft invented deletion rights.",
+                )
+            ]
         )
-        rows.append(statement("Keep corrected source"))
-        corrected = rows[2].model_copy(
-            update={"source_references": [str(source.artifact_id)]}
-        )
-        patch_result = _agent_result(
-            PackageRevision(
-                edits=[
-                    StatementEdit(
-                        heading="Rules", old_text=rows[1].text, statement=bad
-                    ),
-                    StatementEdit(
-                        heading="Rules", old_text=rows[2].text, statement=corrected
-                    ),
-                ]
-            ),
-            "patch",
+        patch_result = PackageRevision(
+            edits=[
+                StatementEdit(heading="Rules", old_text=rows[1].text, statement=None)
+            ]
         )
         provider = AsyncMock()
         provider.generate.side_effect = [
             _agent_result(self.package, "draft"),
-            patch_result,
-            patch_result,
+            _agent_result(rejected, "access"),
+            _agent_result(patch_result, "patch"),
         ]
-        result, markdown = await ContextPackageService._request_markdown(
-            provider, request, sources, ()
+        coverage = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="Rule",
+                    candidate_location="Rules",
+                    status="covered",
+                    explanation="Source covered.",
+                )
+            ],
+            findings=[],
+            decision_checks=[],
         )
+        with patch(
+            "core.v1.services.context.context_package_service.review_artifact",
+            return_value=_agent_result(coverage, "coverage"),
+        ):
+            result, markdown = await ContextPackageService._generate_markdown(
+                provider, sources, sources, (), permission_scope="clarify"
+            )
         self.assertEqual(provider.generate.await_count, 3)
-        self.assertEqual(
-            result.output.sections[0].statements[1].classification, "open_item"
+        self.assertEqual(result.output.sections[0].statements, rows[:1])
+        self.assertIn(
+            "invented deletion", provider.generate.await_args.args[0].messages[-1].text
         )
-        self.assertEqual(result.output.sections[0].statements[2], corrected)
-        self.assertIn("Can Managers delete all tasks?", markdown)
-        self.assertNotIn("Permission · Managers · delete", markdown)
+        self.assertNotIn("delete", markdown)
         self.assertEqual(rows[1].classification, "supported")
 
     def test_context_review_level_escalates_uncertain_or_complex_drafts(self):
@@ -680,6 +665,30 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             _review_level(request, self.package, has_cases=False),
             gemini_config.GEMINI_THINKING_LEVEL,
         )
+        initial = replace(
+            request,
+            messages=(),
+            sources=(source, replace(source, artifact_id=uuid4(), content="x" * 20000)),
+        )
+        self.assertEqual(
+            _review_level(initial, self.package, has_cases=False),
+            gemini_config.GEMINI_THINKING_LEVEL,
+        )
+        for escalated in (
+            replace(initial, recovery=True),
+            replace(initial, messages=(answer,)),
+            replace(
+                initial,
+                sources=(
+                    *initial.sources,
+                    replace(source, artifact_id=uuid4(), content="y" * 16000),
+                ),
+            ),
+        ):
+            self.assertEqual(
+                _review_level(escalated, self.package, has_cases=False),
+                gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+            )
         for changed in (
             replace(request, recovery=True),
             replace(request, sources=(source, replace(source, artifact_id=uuid4()))),
@@ -696,6 +705,10 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         )
         self.package.sections[0].statements[0].classification = "open_item"
+        self.assertEqual(
+            _review_level(initial, self.package, has_cases=False),
+            gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        )
         self.assertEqual(
             _review_level(request, self.package, has_cases=False),
             gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
@@ -816,25 +829,359 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(sum(p["step"] == "refining" for p in progress), 2)
 
-    def test_case_inventory_uses_table_rows_and_ignores_id_references(self):
+    def test_case_inventory_verifies_meaning_selected_by_draft(self):
         source = AISource(
             uuid4(),
             "brief.txt",
             "source_document",
             "text/plain",
-            "Run T01 to T05.\n"
-            "| Test ID | Setup | Expected decision |\n"
-            "| --- | --- | --- |\n"
-            "| Q-101 | Pending review | Hold |\n"
-            "| C-106 | Saved decision | Replay |\n\n"
-            "Case and rule\tWhat to test\tExpected outcome\n"
-            "T01LN-01/02\tIntake\tOne lead\n"
-            "T02\nLN-02/03\tReplay\tNo duplicate\n\n"
-            "Rule\tOutcome\tTests\nLN-03\tHold\tT03",
+            "Case ID|Customer\nQ-101|Ada\n"
+            "Row 3\t仕様\t試験名\t結果\nRow 4\t再試行\t再送/二\t一件のみ\n"
+            "Escenario verde: solo se envía una vez.\n"
+            "Regla v.2: guardar los resultados.\n",
         )
+        items = [
+            SourceInventoryItem(
+                source_reference=str(source.artifact_id),
+                kind=kind,
+                identifier=identifier,
+                quote=quote,
+            )
+            for kind, identifier, quote in (
+                ("case", "再送/二", "Row 4\t再試行\t再送/二\t一件のみ"),
+                ("case", "Escenario verde", "Escenario verde: solo se envía una vez."),
+                ("need", "v.2", "Regla v.2: guardar los resultados."),
+            )
+        ]
+        self.assertEqual(acceptance_cases((source,)), {})
+        cases = acceptance_cases((source,), items)
+        self.assertEqual(list(cases), ["再送/二", "Escenario verde"])
+        self.assertIn("Row 4", cases["再送/二"])
+        self.package.sections[0].statements = [
+            statement("再送/二：一件のみ"),
+            statement("Mentioned Escenario verde"),
+            statement("Escenario verdeextra: ignore"),
+        ]
+        self.assertEqual(present_case_ids(self.package, cases), {"再送/二"})
+        for change in (
+            {"source_reference": str(uuid4())},
+            {"quote": "再送/二: not present"},
+            {"identifier": "invented"},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaises(ProviderUnavailableError),
+            ):
+                acceptance_cases((source,), [items[0].model_copy(update=change)])
+
+    async def test_invalid_inventory_repairs_only_the_rejected_citations(self):
+        source = AISource(
+            uuid4(), "brief", "source", "text/plain", "A/1: keep existing rule"
+        )
+        context = SimpleNamespace(sources=(source,))
+        request = ContextPackageService._provider_request(context, ())
+        item = SourceInventoryItem(
+            source_reference=str(source.artifact_id),
+            identifier="A/1",
+            kind="need",
+            quote=source.content,
+        )
+        self.package.sections[0].statements = [
+            ContextPackageStatementOutput(
+                text=source.content,
+                classification="supported",
+                source_references=[str(source.artifact_id)],
+            )
+        ]
+        self.package.source_inventory = [item]
+        rejected = self.package.model_copy(
+            update={
+                "source_inventory": [
+                    item.model_copy(update={"quote": "A/1: replace existing rule"})
+                ]
+            }
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(rejected, "invalid"),
+            _agent_result(InventoryCorrection(source_inventory=[item]), "corrected"),
+        ]
+        result, markdown = await ContextPackageService._request_markdown(
+            provider, request, context, ()
+        )
+        self.assertEqual(result.output.source_inventory, [item])
+        self.assertNotIn("source_inventory", markdown)
+        self.assertEqual(provider.generate.await_count, 2)
+        self.assertTrue(provider.generate.await_args.args[0].recovery)
+        sent = provider.generate.await_args.args[0]
+        self.assertIs(sent.response_schema, InventoryCorrection)
+        self.assertEqual(sent.sources, request.sources)
         self.assertEqual(
-            list(acceptance_cases((source,))), ["Q-101", "C-106", "T01", "T02"]
+            json.loads(sent.messages[0].text),
+            [rejected.source_inventory[0].model_dump()],
         )
+        self.assertIs(result.output.sections, rejected.sections)
+        self.assertNotEqual(rejected.source_inventory[0].quote, item.quote)
+
+        for invalid in (
+            item.model_copy(update={"identifier": "A"}),
+            item.model_copy(update={"kind": "case"}),
+            item.model_copy(update={"quote": "A/1: invented quote"}),
+        ):
+            with self.subTest(invalid=invalid):
+                provider.generate.reset_mock()
+                provider.generate.side_effect = [
+                    _agent_result(rejected, "invalid"),
+                    _agent_result(
+                        InventoryCorrection(source_inventory=[invalid]), "bad"
+                    ),
+                    _agent_result(self.package, "new-draft"),
+                ]
+                restored, _ = await ContextPackageService._request_markdown(
+                    provider, request, context, ()
+                )
+                self.assertEqual(restored.output, self.package)
+                self.assertIs(
+                    provider.generate.await_args.args[0].response_schema,
+                    ContextPackageOutput,
+                )
+        added = item.model_copy(update={"identifier": "A"})
+        refreshed = apply_revision(
+            result.output, PackageRefresh(edits=[], source_inventory=[added])
+        )
+        self.assertEqual(refreshed.source_inventory, [item, added])
+        self.assertEqual(result.output.source_inventory, [item])
+
+    async def test_retract_only_invalid_labels_and_repair_other_quotes_in_place(self):
+        source = AISource(
+            uuid4(),
+            "brief",
+            "source",
+            "text/plain",
+            "R1: Keep existing rule\nR2: Correct this rule\nR3: Preserve history",
+        )
+        context = SimpleNamespace(sources=(source,))
+        request = ContextPackageService._provider_request(context, ())
+        valid = [
+            SourceInventoryItem(
+                source_reference=str(source.artifact_id),
+                identifier=text.split(":")[0],
+                kind="need",
+                quote=text,
+            )
+            for text in source.content.splitlines()
+        ]
+        rows = self.package.sections[0].statements
+        for row in rows:
+            row.source_references = [str(source.artifact_id)]
+        first, middle, last = valid
+        self.package.source_inventory = [
+            first,
+            first.model_copy(update={"identifier": "Heading"}),
+            middle.model_copy(update={"quote": "R2: incorrect"}),
+            last,
+            last.model_copy(update={"identifier": "Checklist"}),
+        ]
+        before = self.package.model_copy(deep=True)
+        correction = InventoryCorrection(
+            source_inventory=[middle],
+            non_identifiers=[
+                dict(position=2, identifier="Checklist", reason="Reference only"),
+                dict(position=0, identifier="Heading", reason="Section title"),
+            ],
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(self.package, "draft"),
+            _agent_result(correction, "repair"),
+        ]
+        result, _ = await ContextPackageService._request_markdown(
+            provider, request, context, ()
+        )
+        self.assertEqual(provider.generate.await_count, 2)
+        sent = provider.generate.await_args.args[0]
+        self.assertIs(sent.response_schema, InventoryCorrection)
+        self.assertEqual(
+            [r["identifier"] for r in json.loads(sent.messages[0].text)],
+            ["Heading", "R2", "Checklist"],
+        )
+        self.assertEqual(result.output.source_inventory, valid)
+        self.assertIs(result.output.sections, self.package.sections)
+        self.assertEqual(self.package, before)
+
+    async def test_retractions_must_match_rejected_positions_and_identifiers(self):
+        source = AISource(uuid4(), "brief", "source", "text/plain", "R1: Keep")
+        context = SimpleNamespace(sources=(source,))
+        request = ContextPackageService._provider_request(context, ())
+        valid = SourceInventoryItem(
+            source_reference=str(source.artifact_id),
+            identifier="R1",
+            kind="need",
+            quote=source.content,
+        )
+        invalid = valid.model_copy(update={"identifier": "Title"})
+        self.package.source_inventory = [valid, invalid]
+        label = dict(position=0, identifier="Title", reason="Section heading")
+        for labels, replacements in (
+            ([], []),
+            ([dict(label, position=1)], []),
+            ([dict(label, identifier="R1")], []),
+            ([label, label], []),
+            ([label], [invalid]),
+        ):
+            with self.subTest(labels=labels, replacements=replacements):
+                provider = AsyncMock()
+                provider.generate.return_value = _agent_result(
+                    InventoryCorrection(
+                        non_identifiers=labels, source_inventory=replacements
+                    ),
+                    "bad",
+                )
+                with self.assertRaises(InvalidInventoryEvidence):
+                    await repair_inventory(
+                        provider,
+                        request,
+                        _agent_result(self.package, "draft"),
+                        InvalidInventoryEvidence([1]),
+                    )
+                self.assertEqual(self.package.source_inventory, [valid, invalid])
+
+    async def test_missing_case_and_requirement_are_bound_in_one_reviewed_edit(self):
+        source = AISource(
+            uuid4(),
+            "brief",
+            "source",
+            "text/plain",
+            "Rule.A: Retain history\nTrial.B: Restart and verify history",
+        )
+        context = SourceContext(
+            uuid4(), "test", (source.artifact_id,), (source,), (), (), None, ()
+        )
+        rows = self.package.sections[0].statements
+        rows.clear()
+        edits = []
+        for kind, text in zip(
+            ("need", "case"), source.content.splitlines(), strict=True
+        ):
+            identifier, fact = text.split(": ")
+            self.package.source_inventory.append(
+                SourceInventoryItem(
+                    source_reference=str(source.artifact_id),
+                    identifier=identifier,
+                    kind=kind,
+                    quote=text,
+                )
+            )
+            row = statement(fact)
+            row.source_references = [str(source.artifact_id)]
+            rows.append(row)
+            edits.append(
+                StatementEdit(
+                    heading="Rules",
+                    old_text=fact,
+                    statement=row.model_copy(update={"text": text}),
+                )
+            )
+        before = self.package.model_copy(deep=True)
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(self.package, "draft"),
+            _agent_result(PackageRevision(edits=edits), "edit"),
+        ]
+        with patch(
+            "core.v1.services.context.context_package_service.review_artifact",
+            return_value=_agent_result(self.package, "review"),
+        ) as audit:
+            result, markdown = await ContextPackageService._generate_markdown(
+                provider, context, context, ()
+            )
+        self.assertEqual(provider.generate.await_count, 2)
+        request = provider.generate.await_args.args[0]
+        self.assertIs(request.response_schema, PackageRevision)
+        for line in source.content.splitlines():
+            self.assertIn(line, request.messages[-1].text)
+            self.assertEqual(markdown.count(line), 1)
+        self.assertIn(before.statement_json(), request.messages[-1].text)
+        self.assertEqual(result.output.source_inventory, before.source_inventory)
+        self.assertEqual(len(result.output.sections[0].statements), 2)
+        self.assertEqual(self.package, before)
+        audit.assert_awaited_once()
+        self.assertEqual(audit.await_args.args[2], result.output)
+        self.assertTrue(audit.await_args.kwargs["require_candidate_quotes"])
+
+    async def test_binding_rejects_wrong_case_owner_or_unrelated_changes(self):
+        source = AISource(uuid4(), "brief", "source", "text/plain", "C9: Test read")
+        context = SimpleNamespace(sources=(source,))
+        request = ContextPackageService._provider_request(context, ())
+        item = SourceInventoryItem(
+            source_reference=str(source.artifact_id),
+            identifier="C9",
+            kind="case",
+            quote=source.content,
+        )
+        self.package.source_inventory = [item]
+        case = StatementEdit(
+            heading="Rules", old_text=None, statement=statement(item.quote)
+        )
+        grant = ContextPackageStatementOutput(
+            text="Permission",
+            classification="supported",
+            source_references=[str(source.artifact_id)],
+            permission=ContextPermission(
+                role="Operator", action="read", scope="own cases", rule_id="C9"
+            ),
+        )
+        unrelated = StatementEdit(
+            heading="Rules", old_text="Keep existing rule", statement=None
+        )
+        cases = {"C9": item.quote}
+        for name, invalid in (
+            (
+                "inventory",
+                PackageRevision(
+                    edits=[case],
+                    source_inventory=[item.model_copy(update={"kind": "need"})],
+                ),
+            ),
+            (
+                "grant as case",
+                PackageRevision(edits=[case.model_copy(update={"statement": grant})]),
+            ),
+            ("delete", PackageRevision(edits=[case, unrelated])),
+            (
+                "rewrite",
+                PackageRevision(
+                    edits=[
+                        case,
+                        unrelated.model_copy(
+                            update={"statement": statement("Changed")}
+                        ),
+                    ]
+                ),
+            ),
+        ):
+            with self.subTest(change=name):
+                provider = AsyncMock()
+                provider.generate.side_effect = [
+                    _agent_result(invalid, name),
+                    _agent_result(PackageRevision(edits=[case]), "verified"),
+                ]
+                result = await ContextPackageService._bind_inventory(
+                    provider,
+                    request,
+                    self.package,
+                    cases,
+                    cases,
+                    set(cases),
+                    lambda result: result.output.statement_json(),
+                )
+                self.assertEqual(provider.generate.await_count, 2)
+                self.assertEqual(result.output.source_inventory, [item])
+                self.assertEqual(present_case_ids(result.output, cases), set(cases))
+                self.assertEqual(
+                    result.output.sections[0].statements[:-1],
+                    self.package.sections[0].statements,
+                )
 
     async def test_missing_cases_are_batched_and_saved_before_full_review(self):
         ids = {f"AC-{i:03d}" for i in range(1, 50)}
@@ -847,6 +1194,15 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             + "\n".join(f"{key}\tTest passes." for key in sorted(ids)),
         )
         request = replace(initial_request(build_evidence()), sources=(source,))
+        self.package.source_inventory = [
+            SourceInventoryItem(
+                source_reference=str(source.artifact_id),
+                kind="case",
+                identifier=key,
+                quote=f"{key}\tTest passes.",
+            )
+            for key in sorted(ids)
+        ]
         provider = AsyncMock()
         request_batches = []
         pair_started = asyncio.Event()
@@ -881,7 +1237,8 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         def audit(_provider, audit_request, package, **_):
-            self.assertEqual(present_case_ids(package), ids)
+            self.assertEqual(present_case_ids(package, ids), ids)
+            self.assertEqual(package.source_inventory, self.package.source_inventory)
             return _agent_result(package, "full review")
 
         provider.generate.side_effect = generate
@@ -917,7 +1274,7 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request_batches[3], request_batches[4])
         self.assertTrue(request_batches[0].isdisjoint(request_batches[4]))
         self.assertEqual(set.union(*request_batches), ids)
-        self.assertIn("AC-001", draft.await_args.args[1].messages[-1].text)
+        self.assertIn("AC-001", draft.await_args.args[1].sources[0].content)
         draft.assert_awaited_once()
         review.assert_awaited_once()
 

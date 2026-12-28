@@ -1,6 +1,7 @@
 """Exercise the Context generation, patch, citation and review path offline."""
 
 import asyncio
+import json
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from core.v1.services.agents.runtime.schemas import (
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
     ContextPermission,
+    SourceInventoryItem,
 )
 from core.v1.services.context.context_package_service import (
     ContextPackageService,
@@ -28,6 +30,10 @@ from core.v1.services.context.package_revision import (
     PackageRevision,
     StatementEdit,
     apply_revision,
+)
+from core.v1.services.context.permission_evidence import (
+    PermissionEvidence,
+    PermissionReview,
 )
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
@@ -275,7 +281,8 @@ class ContextPatchTests(unittest.IsolatedAsyncioTestCase):
     async def test_parallel_reviews_collect_both_findings_before_repair(self):
         source = replace(
             self.rules,
-            content="Role\tPermissions\nManager\tview tasks\nEmployee\tview own tasks\n"
+            content="Role\tPermissions\nManager\tview team tasks\n"
+            "Employee\tview own tasks\n"
             "Unrelated project history",
         )
         self.draft.sections[1].statements.extend(
@@ -294,19 +301,52 @@ class ContextPatchTests(unittest.IsolatedAsyncioTestCase):
 
         async def review(sent):
             await started.wait()
-            if "GRANT1" not in sent.messages[-1].text:
+            if sent.response_schema is not PermissionReview:
+                self.assertIn(CASE, sent.sources[-1].content)
                 return _agent_result(self.rejection, "coverage")
-            self.assertEqual(len(sent.sources), 2)
-            self.assertNotIn("Unrelated project history", sent.sources[0].content)
-            extra = passed(
-                *[
+            for indexed, original in zip(
+                sent.sources[:-1], self.context.sources, strict=True
+            ):
+                self.assertEqual(replace(indexed, content=original.content), original)
+                self.assertEqual(
+                    [line.split("\t", 1)[1] for line in indexed.content.splitlines()],
+                    [line for line in original.content.splitlines() if line.strip()],
+                )
+            self.assertIn("Unrelated project history", sent.sources[0].content)
+            wire = json.loads(sent.sources[-1].content)
+            self.assertEqual(wire["scope"], "grants_and_uncertainties")
+            rows = wire["sections"][0]["statements"]
+            self.assertEqual([row["grant_id"] for row in rows], ["GRANT1", "GRANT2"])
+            self.assertNotIn(CASE, sent.sources[-1].content)
+            self.assertEqual(sent.messages, request.messages)
+            extra = PermissionReview(
+                decisions=[
                     dict(
-                        evidence=f"GRANT{i} role",
-                        candidate_location=f"GRANT{i}",
-                        explanation="Scope conflict" if i == 1 else "Verified",
-                        status="conflict" if i == 1 else "covered",
-                    )
-                    for i in (1, 2)
+                        grant_id="GRANT1",
+                        status="narrower",
+                        reason="Managers can view only team tasks.",
+                        evidence=[
+                            dict(
+                                reference=str(source.artifact_id),
+                                quote="Manager\tview team tasks",
+                            )
+                        ],
+                        authority=ContextPermission(
+                            role="Manager", action="view", scope="team tasks"
+                        ),
+                    ),
+                    dict(
+                        grant_id="GRANT2",
+                        status="supported",
+                        reason="The second row grants access to own tasks.",
+                        evidence=[
+                            dict(
+                                reference=str(source.artifact_id),
+                                quote="Employee\tview own tasks",
+                            )
+                        ],
+                        authority=self.draft.sections[1].statements[2].permission,
+                    ),
                 ]
             )
             return _agent_result(extra, "access")
@@ -315,7 +355,16 @@ class ContextPatchTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(QualityReviewError) as rejected:
             await asyncio.wait_for(
                 _audit_package(
-                    provider, request, self.draft, [], None, None, has_cases=False
+                    provider,
+                    request,
+                    self.draft,
+                    [],
+                    None,
+                    None,
+                    has_cases=False,
+                    permission_evidence=PermissionEvidence(
+                        self.context, (self.answer,), ()
+                    ),
                 ),
                 2,
             )
@@ -339,9 +388,48 @@ class ContextPatchTests(unittest.IsolatedAsyncioTestCase):
         for ids in (None, [], [str(uuid4())]):
             self.rejection.findings[0].repair_source_ids = ids
             view = self.scope.repair_view(self.draft)
+            after = apply_revision(self.draft, self.revision)
+            self.assertIsNone(self.scope.after_patch(self.request, self.draft, after))
             self.assertEqual(
                 self.scope.evidence(self.request, view).sources, self.request.sources
             )
+
+    def test_related_prose_follows_reviewed_sources_without_business_ids(self):
+        before = self.draft.model_copy(deep=True)
+        before.sections[1].statements[0].text = "再起動後も設定を保持する"
+        after = apply_revision(before, self.revision)
+        patch_review = self.scope.after_patch(self.request, before, after)
+        self.assertEqual(patch_review.candidate.sections[1], before.sections[1])
+        self.assertFalse(patch_review.candidate.sections[2].statements)
+        self.rejection.findings[0].repair_source_ids.append(str(self.other.artifact_id))
+        self.assertIsNone(self.scope.after_patch(self.request, before, after))
+
+    def test_append_only_repair_keeps_all_context_when_all_sections_are_linked(self):
+        before = self.draft.model_copy(deep=True)
+        before.sections[-1].statements[0].source_references.append(
+            str(self.rules.artifact_id)
+        )
+        after = before.model_copy(deep=True)
+        after.sections[0].statements.append(self.revision.edits[0].statement)
+        review = self.scope.after_patch(self.request, before, after)
+        self.assertEqual(review.request.sources, self.request.sources)
+        self.assertEqual(review.candidate.sections, after.sections)
+        self.rejection.findings[0].repair_source_ids = None
+        no_selection = self.scope.after_patch(self.request, before, after)
+        self.assertEqual(no_selection.request, self.request)
+        self.assertEqual(no_selection.candidate.sections, after.sections)
+        self.assertFalse(review.verified(passed(covered("FIX1", TARGET, RULE))))
+        added = "/sections/0/statements/1/text"
+        self.assertTrue(
+            review.verified(
+                passed(
+                    covered("FIX1", added, CORRECTED),
+                    covered("EDIT1", added, CORRECTED),
+                )
+            )
+        )
+        after.sections[0].statements[0].text += " and reset them on restart"
+        self.assertIsNone(self.scope.after_patch(self.request, before, after))
 
     def test_global_blocking_and_conflicting_reviews_are_not_local(self):
         for field, value in (
@@ -444,5 +532,13 @@ class ContextPatchTests(unittest.IsolatedAsyncioTestCase):
         request = ContextPackageService._provider_request(
             SimpleNamespace(sources=(*self.context.sources, source)), (self.answer,)
         )
+        self.draft.source_inventory = [
+            SourceInventoryItem(
+                source_reference=str(source.artifact_id),
+                kind="need",
+                identifier="LN-77",
+                quote="| LN-77 | Retain all audit records |",
+            )
+        ]
         after = apply_revision(self.draft, self.revision)
         self.assertIsNone(self.scope.after_patch(request, self.draft, after))

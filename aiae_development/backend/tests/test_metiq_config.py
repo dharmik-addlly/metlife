@@ -32,7 +32,7 @@ class GeminiConfigTests(unittest.TestCase):
         self.assertEqual(config.GEMINI_REVIEW_THINKING_LEVEL, "medium")
         self.assertEqual(
             config.GEMINI_CLARIFICATION_PROMPT_VERSION,
-            "clarification-v17",
+            "clarification-v20",
         )
         self.assertEqual(config.GEMINI_CLARIFICATION_THINKING_LEVEL, "low")
         self.assertEqual(
@@ -41,7 +41,7 @@ class GeminiConfigTests(unittest.TestCase):
         )
         self.assertEqual(
             config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
-            "context-package-v24",
+            "context-package-v27",
         )
         self.assertEqual(config.GEMINI_REQUIREMENTS_PROMPT_VERSION, "requirements-v24")
         self.assertEqual(config.GEMINI_TEST_CASES_PROMPT_VERSION, "test-cases-v29")
