@@ -174,23 +174,28 @@ def host_preserved_file(file: ProjectFile) -> bool:
     }
 
 
+def numbered_files(files: list[ProjectFile]) -> list[ProjectFile]:
+    """Use the same one-based citations for full and selective reviews."""
+    return [
+        file.model_copy(
+            update={
+                "content": "\n".join(
+                    f"{index}|{line}"
+                    for index, line in enumerate(file.content.splitlines(), 1)
+                )
+            }
+        )
+        for file in files
+    ]
+
+
 def prompt_project(project: BuildProject, *, number_lines: bool = False) -> str:
     """Keep full lock bytes in source evidence, using hashes in model context."""
     omitted = [file for file in project.files if host_preserved_file(file)]
     hidden = {file.path for file in omitted}
     files = [file for file in project.files if file.path not in hidden]
     if number_lines:
-        files = [
-            file.model_copy(
-                update={
-                    "content": "\n".join(
-                        f"{index}|{line}"
-                        for index, line in enumerate(file.content.splitlines(), 1)
-                    )
-                }
-            )
-            for file in files
-        ]
+        files = numbered_files(files)
     source = project.model_copy(update={"files": files})
     return (
         source.model_dump_json()

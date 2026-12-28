@@ -14,6 +14,7 @@ from sqlalchemy import event, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers
 
+from config.v1.agent_run_config import agent_run_config
 from core.v1.api.agents.agent_run_api import router as agent_run_router
 from core.v1.services.agents.graph.streaming import AgentGraphStreaming
 from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
@@ -27,13 +28,20 @@ from core.v1.services.agents.runtime.schemas import ClarificationBatchOutput
 from core.v1.services.agents.workflow import AgentWorkflowService
 from core.v1.services.lifecycle import load_lifecycle_summary
 from core.v1.services.source.artifact_service import ArtifactService
+from core.v1.services.system import SystemService
 from model.api.v1.context import ChatAction, StartContextAction
+from model.api.v1.system import SystemCreateRequest
 from model.database.v1 import AgentRun, AgentRunEvent
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from tests.agent_stream_results import LifecycleProvider, _agent_result, _package_result
 from utils.v1.connections import database
-from utils.v1.enum import ArtifactClassification
-from utils.v1.errors import ConflictError
+from utils.v1.constant import (
+    PROJECT_CONVERSATION_VIEW_KEY,
+    SEPARATE_CONVERSATION_VIEW_KEY,
+)
+from utils.v1.enum import ArtifactClassification, LifecycleStage
+from utils.v1.errors import AuthorizationError, ConflictError
+from utils.v1.section_access import require_command_editor
 
 
 class DurableAgentRunTests(AgentLifecycleCase):
@@ -47,6 +55,31 @@ class DurableAgentRunTests(AgentLifecycleCase):
     async def test_submit_worker_execution_and_event_replay(self) -> None:
         """Draft Context when clarification finds no questions."""
         await self._submit_worker_execution_and_event_replay()
+
+    async def test_identical_stage_commands_share_only_the_active_conversation(self):
+        async def submit(view):
+            return await AgentRunService.submit(
+                self.session,
+                self.principal,
+                self.system.id,
+                StartContextAction(
+                    action="start_context",
+                    conversation_id=self.conversation.id,
+                    view_key=view,
+                ),
+                uuid4(),
+            )
+
+        first = await submit("context")
+        duplicate = await submit("context")
+        distinct = await submit("other")
+        self.assertTrue(duplicate.reused)
+        self.assertEqual(duplicate.id, first.id)
+        self.assertNotEqual(distinct.id, first.id)
+        await AgentRunService.cancel(
+            self.session, self.principal, self.system.id, first.id
+        )
+        self.assertNotEqual((await submit("context")).id, first.id)
 
     async def test_cancelled_graph_releases_its_postgres_session_for_next_work(self):
         async with AsyncSession(self.engine) as session:
@@ -96,6 +129,84 @@ class DurableAgentRunTests(AgentLifecycleCase):
         assert run is not None
         self.assertNotIn("review_intent", run.request_payload)
 
+    async def test_project_chat_reuses_one_thread_and_queues_its_turns_in_order(self):
+        async def ask(stage, kind):
+            return await AgentRunService.submit(
+                self.session,
+                self.principal,
+                self.system.id,
+                ChatAction(
+                    action="chat",
+                    view_key=PROJECT_CONVERSATION_VIEW_KEY,
+                    stage_key=stage,
+                    section_kind=kind,
+                    message="Summarize the current artifact.",
+                ),
+                uuid4(),
+            )
+
+        context = await ask(LifecycleStage.CONTEXT, "context_package")
+        mapping = await ask(LifecycleStage.DATA_DESIGN, "data_mapping_feasibility")
+        self.assertIsNotNone(context.conversation_id)
+        self.assertEqual(context.conversation_id, mapping.conversation_id)
+        self.assertNotEqual(context.conversation_id, self.conversation.id)
+        request = ChatAction(
+            action="chat",
+            conversation_id=context.conversation_id,
+            stage_key=LifecycleStage.DATA_DESIGN,
+            section_kind="data_mapping_feasibility",
+            message="Summarize the mappings.",
+        )
+        await require_command_editor(
+            self.session, self.principal, self.system.id, request
+        )
+        with self.assertRaises(AuthorizationError):
+            await require_command_editor(
+                self.session,
+                self.principal,
+                self.system.id,
+                request.model_copy(update={"section_kind": "build_candidate"}),
+            )
+
+        separate = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            request.model_copy(
+                update={
+                    "conversation_id": None,
+                    "view_key": SEPARATE_CONVERSATION_VIEW_KEY,
+                }
+            ),
+            uuid4(),
+        )
+        self.assertIsNone(separate.conversation_id)
+        first = await AgentRunQueue.claim(
+            self.session, "first-chat", 60, chat_only=True
+        )
+        assert first is not None
+        self.assertEqual(first.id, context.id)
+        await self.session.commit()
+        independent = await AgentRunQueue.claim(
+            self.session, "separate-chat", 60, chat_only=True
+        )
+        assert independent is not None
+        self.assertEqual(independent.id, separate.id)
+        await self.session.commit()
+        self.assertIsNone(
+            await AgentRunQueue.claim(self.session, "next-chat", 60, chat_only=True)
+        )
+        await self.session.execute(
+            update(AgentRun).where(AgentRun.id == context.id).values(status="completed")
+        )
+        await self.session.commit()
+        second = await AgentRunQueue.claim(
+            self.session, "next-chat", 60, chat_only=True
+        )
+        assert second is not None
+        self.assertEqual(second.id, mapping.id)
+
+    @patch.object(agent_run_config, "AIAE_AGENT_WORKFLOW_LANES", 2)
     async def test_chat_runs_while_a_lifecycle_command_is_still_active(self) -> None:
         async def submit(request):
             return await AgentRunService.submit(
@@ -105,6 +216,26 @@ class DurableAgentRunTests(AgentLifecycleCase):
         context = await submit(StartContextAction(action="start_context"))
         followup = await submit(StartContextAction(action="start_context"))
         chat = await submit(ChatAction(action="chat", message="Hello"))
+        second = await SystemService.create(
+            self.session,
+            self.principal,
+            SystemCreateRequest(
+                system_key=f"other-{uuid4().hex[:8]}",
+                market_code="IN",
+                lifecycle_template_key="aiae-standard",
+                owners=[],
+            ),
+            uuid4(),
+        )
+        other = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            second.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        other_started = asyncio.Event()
+        owners = set()
         context_started, chat_started, hold = (asyncio.Event() for _ in range(3))
         connection_lock = asyncio.Lock()
 
@@ -116,6 +247,10 @@ class DurableAgentRunTests(AgentLifecycleCase):
 
         class HeldWorker(AgentRunWorker):
             async def _run_owned(self, run: AgentRun) -> None:
+                if run.id in (context.id, other.id):
+                    owners.add(run.lease_owner)
+                if run.id == other.id:
+                    other_started.set()
                 if run.id == context.id:
                     context_started.set()
                 if run.id == chat.id:
@@ -135,6 +270,8 @@ class DurableAgentRunTests(AgentLifecycleCase):
         poller = asyncio.create_task(worker.run_forever())
         try:
             await asyncio.wait_for(chat_started.wait(), timeout=5)
+            await asyncio.wait_for(other_started.wait(), timeout=5)
+            self.assertEqual(len(owners), 2)
             async with connection_lock:
                 row = await self.session.get(AgentRun, followup.id)
                 assert row is not None
@@ -143,6 +280,53 @@ class DurableAgentRunTests(AgentLifecycleCase):
             poller.cancel()
             with suppress(asyncio.CancelledError):
                 await poller
+
+    async def test_metrics_merge_overlapping_model_intervals_across_stage_aliases(self):
+        from core.v1.services.telemetry.metrics import workflow_metrics
+
+        result = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, result.id)
+        start = datetime.now(UTC)
+        for stage, delay in (("context", 0), ("clarification", 50)):
+            left = start + timedelta(milliseconds=delay)
+            row = dict(
+                id=str(uuid4()),
+                stage=stage,
+                kind="model_request",
+                step="review",
+                status="completed",
+                queue_ms=3,
+                recovery=True,
+                repeated_input=bool(delay),
+                latency_ms=100,
+                started_at=left.isoformat(),
+                completed_at=(left + timedelta(milliseconds=100)).isoformat(),
+            )
+            await AgentRunStore.append(
+                self.session, run, "workflow_observation", {"observation": row}
+            )
+        await self.session.flush()
+        metrics = await workflow_metrics(self.system.id, self.principal, self.session)
+        stage = metrics["stages"]["context"]
+        self.assertEqual(
+            (
+                stage["model_latency_ms"],
+                stage["model_busy_ms"],
+                stage["model_queue_ms"],
+                stage["model_parallel_ms"],
+                stage["model_peak_concurrency"],
+                stage["model_recovery_requests"],
+                stage["model_repeated_inputs"],
+            ),
+            (200, 150, 6, 50, 2, 2, 1),
+        )
+        self.assertIsNone(metrics["runs"][0]["claim_wait_ms"])
 
     async def test_model_observation_preserves_visible_progress(self) -> None:
         submitted = await AgentRunService.submit(
@@ -265,6 +449,21 @@ class DurableAgentRunTests(AgentLifecycleCase):
                     await AgentRunStore.append(
                         self_session, claimed, event_type, payload
                     )
+                await self_session.flush()
+                with patch(
+                    "core.v1.services.agents.jobs.store.get_artifact_storage",
+                    return_value=self._storage,
+                ):
+                    active, _, _ = await AgentRunStore.event_page(
+                        self_session, principal, claimed.system_id, claimed.id, 0
+                    )
+                draft = next(
+                    item.payload
+                    for item in active
+                    if item.payload.get("step") == "draft_ready"
+                )
+                assert "draft_preview" in draft
+                assert "draft_checkpoint" not in draft
                 await AgentRunStore.append(
                     self_session,
                     claimed,
@@ -287,6 +486,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
                 )
 
         self_session = self.session
+        principal = self.principal
         worker = FixtureWorker(
             database,
             self.graph,
@@ -346,6 +546,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
                 headers={"Last-Event-ID": str(penultimate_sequence)},
             )
         self.assertEqual(streamed.status_code, 200, streamed.text)
+        self.assertEqual(streamed.headers["X-AIAE-Event-Sequence"], str(final_sequence))
         self.assertIn(f"id: {final_sequence}", streamed.text)
         self.assertIn("event: agent_run_waiting", streamed.text)
         self.assertEqual(streamed.text.count("event:"), 1)
@@ -715,6 +916,64 @@ class DurableAgentRunTests(AgentLifecycleCase):
             event_types,
             ["agent_run_queued", "agent_run_started", "agent_run_recovered"],
         )
+
+    async def test_graceful_release_allows_recovery_without_releasing_new_attempt(self):
+        await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        first = await AgentRunQueue.claim(self.session, "worker", 120)
+        assert first is not None
+        self.session.expunge(first)
+        await AgentRunQueue.release(self.session, first, "worker")
+        second = await AgentRunQueue.claim(self.session, "worker", 120)
+        assert second is not None
+        self.assertEqual(second.id, first.id)
+        self.assertEqual(second.attempt_count, first.attempt_count + 1)
+        await AgentRunQueue.release(self.session, first, "worker")
+        self.assertIsNone(await AgentRunQueue.claim(self.session, "other", 120))
+
+    async def test_native_checkpoint_rejects_stale_attempt_under_same_worker_name(self):
+        from core.v1.services.agents.claim import current_claim
+        from core.v1.services.agents.graph.checkpoints import PostgresStore
+        from core.v1.services.agents.runtime.transitions import Transition
+
+        await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await AgentRunQueue.claim(self.session, "owner", 120)
+        claim = (run.id, "owner", run.attempt_count)
+        head = Transition(
+            thread=str(uuid4()),
+            command="test",
+            node="gate",
+            kind="waiting",
+            values={
+                "workspace_id": str(self.principal.workspace_id),
+                "system_id": str(self.system.id),
+            },
+        )
+
+        @asynccontextmanager
+        async def sessions():
+            yield self.session
+
+        store = PostgresStore(sessions)
+        with current_claim.set(claim):
+            await store.save(head, None)
+            run.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            await self.session.commit()
+            self.assertIsNotNone(await AgentRunQueue.claim(self.session, "owner", 120))
+            with self.assertRaises(ConflictError):
+                await store.save(head.model_copy(update={"id": str(uuid4())}), head.id)
+        self.assertEqual(await store.read(head.thread), head)
 
     async def test_reclaimed_job_cannot_start_with_its_old_worker(self) -> None:
         """A stale claim cannot open a provider after the new owner takes over."""

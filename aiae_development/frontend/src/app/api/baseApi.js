@@ -13,8 +13,6 @@ export const baseApi = createApi({
     "Workspace",
     "WorkspaceMember",
     "System",
-    "SystemMember",
-    "Version",
     "SourceCategory",
     "Artifact",
     "AgentRun",

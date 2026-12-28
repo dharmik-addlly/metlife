@@ -5,13 +5,18 @@ Containers receive read-only project/tests, disposable data and no network.
 """
 
 import json
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
 from config.v1.build_config import BuildConfig
-from core.v1.services.build.container_process import run_container
+from core.v1.services.build.container_process import (
+    _disk_io,
+    bounded_check,
+    run_container,
+)
 from core.v1.services.build.image_provisioning import image_identity as image_identity
 from core.v1.services.build.profile_runner import ProfileBuildRunner
 from core.v1.services.build.schemas import BuildCheck, BuildProject, VerificationSuite
@@ -37,6 +42,7 @@ class DockerBuildRunner:
         self.profile = profile
         self.visual_review = visual_review
 
+    @bounded_check
     async def check(
         self,
         project: BuildProject,
@@ -48,6 +54,9 @@ class DockerBuildRunner:
         case_ids: set[str] | None = None,
         capture_visuals: bool = True,
         priority_cases: tuple[str, ...] = (),
+        case_durations: dict[str, float] | None = None,
+        on_verification: Callable[[], None] | None = None,
+        developer_receipt: BuildCheck | None = None,
     ) -> BuildCheck:
         """Write a fresh attempt; the coding model never modifies protected tests."""
         if self.profile:
@@ -64,25 +73,33 @@ class DockerBuildRunner:
                 negative_control=negative_control,
                 case_ids=case_ids,
                 priority_cases=priority_cases,
+                case_durations=case_durations,
+                on_verification=on_verification,
+                developer_receipt=developer_receipt,
             )
         if project.runtime_id != "python-stdlib":
             raise ConflictError("This build requires its saved runtime profile.")
         # Saved stdlib builds can replay their pinned image for final verification.
         base = workspace / f"attempt-{attempt}"
-        for folder, files in (
-            ("project", project.files),
-            ("verification", verification.files),
-        ):
-            target = base / folder
-            target.mkdir(parents=True, exist_ok=False)
-            for file in files:
-                path = target / file.path
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(file.content)
-                path.chmod(0o755 if file.executable else 0o644)
         harness = base / "harness.py"
-        harness.write_text(Path(__file__).with_name("check_harness.py").read_text())
-        harness.chmod(0o644)
+
+        def stage() -> None:
+            """Materialize immutable inputs outside the workflow event loop."""
+            for folder, files in (
+                ("project", project.files),
+                ("verification", verification.files),
+            ):
+                target = base / folder
+                target.mkdir(parents=True, exist_ok=False)
+                for file in files:
+                    path = target / file.path
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(file.content)
+                    path.chmod(0o755 if file.executable else 0o644)
+            harness.write_text(Path(__file__).with_name("check_harness.py").read_text())
+            harness.chmod(0o644)
+
+        await _disk_io(stage)
         name = "aiae-build-" + uuid4().hex
         command = [
             "docker",

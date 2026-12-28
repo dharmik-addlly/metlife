@@ -1,13 +1,46 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { PaperClipIcon, ChevronRightIcon, XMarkIcon } from "@heroicons/react/24/outline";
-import { isReviewQuestion, suggestedReviewAnswer } from "./Lifecycle/reviewNoteAnswers";
+import { isReviewQuestion, suggestedReviewAnswer, unresolved } from "./Lifecycle/reviewNoteAnswers";
 import { lifecycleViews } from "./Lifecycle/stages";
 import { Spinner } from "../../util/Loader";
 
+
+function questionStatus(jobs, active) {
+  const saving = new Set();
+  let result = null;
+  const suggestions = new Map();
+  const errors = [];
+  for (const job of jobs) {
+    if (job.intent === "suggest") {
+      const status = job === active ? "Preparing a suggestion…" : "Suggestion queued";
+      suggestions.set(job.noteIds[0], { ...job, status });
+    } else if (job.pending) {
+      for (const id of job.noteIds) saving.add(id);
+    } else if (job.saved) {
+      result = job;
+      for (const id of job.noteIds) suggestions.delete(id);
+    } else if (job.error) errors.push(job);
+  }
+  return { saving, result, suggestions, errors };
+}
+
+function suggestionFor(request, note, used) {
+  if (!request?.body) return null;
+  if (used[note.id] === request.key) return { used: true };
+  return { text: suggestedReviewAnswer(request.body, note.text), body: request.body };
+}
+
+function QuestionStatus({ draft, saving, request }) {
+  const status = saving ? "Saving…" : request?.pending ? request.status
+    : request?.error ? "Suggestion failed" : draft?.trim() ? (unresolved.test(draft.trim()) ? "Needs a decision" : "Draft ready")
+    : request?.body ? "Suggestion ready" : null;
+  return status && <span className="mt-1 block text-xs text-primary-ink">{status}</span>;
+}
+
 export default function ConversationReviewNotes({
   systemId, artifact, review, openTarget, visible, busy, disabled, lockedByRequest, selectedNotes,
-  onToggleNote, onViewAnswer, onSubmit, result, changeStatus,
+  onToggleNote, onViewAnswer, onSubmit, jobs, active, changeStatus,
 }) {
   const notes = useMemo(() => review.groups?.flatMap((group) => group.notes) ?? [], [review.groups]);
   const open = useMemo(() => notes.filter((note) => isReviewQuestion(note) && !note.answer), [notes]);
@@ -17,11 +50,12 @@ export default function ConversationReviewNotes({
   const [drafts, setDrafts] = useState({});
   const [success, setSuccess] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [usedSuggestion, setUsedSuggestion] = useState(null);
+  const [used, setUsed] = useState({});
   const heading = useRef(null);
   const listId = useId();
   const answerId = useId();
-  const handled = useRef(null);
+  const [handled, setHandled] = useState(null);
+  const openedTarget = useRef(null);
   const artifactHref = Object.entries(lifecycleViews).find(([, view]) => view.kind === artifact.kind)?.[0];
   const label = artifact.title ?? "Business requirements";
   const version = artifact.revision == null ? "" : artifact.draft
@@ -32,25 +66,34 @@ export default function ConversationReviewNotes({
     : null;
 
   useEffect(() => {
-    if (visible && openTarget) heading.current?.focus({ preventScroll: true });
-  }, [openTarget, visible]);
-  useEffect(() => {
-    if (!result?.saved || handled.current === result.runId) return;
+    if (!visible || !openTarget || openedTarget.current === openTarget || review.loading) return;
     const frame = requestAnimationFrame(() => {
-      handled.current = result.runId;
-      const next = open.find((note) => note.id !== result.noteId);
-      setSelectedId(next?.id ?? null);
-      setEditing(null);
-      setSuccess(true);
-      setDrafts((current) => {
-        const fresh = { ...current };
-        delete fresh[result.noteId];
-        return fresh;
-      });
-      document.getElementById(next ? `${listId}-${next.id}` : listId)?.focus();
+      openedTarget.current = openTarget;
+      heading.current?.focus({ preventScroll: true });
+      if (openTarget.noteId) {
+        setSelectedId(openTarget.noteId);
+        if (answered.some((note) => note.id === openTarget.noteId)) setEditing(openTarget.noteId);
+      }
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, result, listId]);
+  }, [openTarget, visible, review.loading, answered]);
+  const { result, saving, suggestions, errors } = questionStatus(jobs, active);
+  const openRows = open.filter((note) => !result?.noteIds.includes(note.id));
+  const filled = openRows.filter((note) => drafts[note.id]?.trim());
+  const ready = filled.filter((note) => !saving.has(note.id));
+  const blocked = disabled || busy || review.error || review.loading;
+
+  // A reply can arrive while the reviewer is typing in another question.
+  // Only advance the selection if the saved form is still the active one.
+  if (result && handled !== result.key) {
+    setHandled(result.key);
+    setSuccess(true);
+    setDrafts(Object.fromEntries(Object.entries(drafts).filter(([id]) => !result.noteIds.includes(id))));
+    if (result.noteIds.includes(selectedId)) {
+      setSelectedId(openRows[0]?.id ?? null);
+      setEditing(null);
+    }
+  }
 
   const select = (note, update = false) => {
     setSuccess(false);
@@ -61,53 +104,63 @@ export default function ConversationReviewNotes({
     ...note, artifactId: artifact.artifact_id, revision: artifact.revision,
     draft: Boolean(artifact.draft), artifactTitle: label,
   });
-  const openRows = result?.saved ? open.filter((note) => note.id !== result.noteId) : open;
+  const submit = (rows) => {
+    if (blocked || !rows.length) return;
+    setSuccess(false);
+    onSubmit(rows.map((note) => ({ note: bound(note), text: drafts[note.id] })), "answer");
+    const next = openRows.find((note) => !saving.has(note.id) && !rows.includes(note));
+    if (next && !editing && rows.some((note) => note.id === selectedId)) {
+      setSelectedId(next.id);
+      document.getElementById(`${listId}-${next.id}`)?.focus();
+    }
+  };
 
   const form = (note) => {
-    const active = result?.noteId === note.id && !result.saved;
-    const suggestion = active && result.intent === "suggest" ? suggestedReviewAnswer(result.body, note.text) : "";
+    const request = suggestions.get(note.id);
+    const suggestion = suggestionFor(request, note, used);
+    const locked = blocked || saving.has(note.id);
     const draft = drafts[note.id] ?? note.answer?.text ?? "";
-    return <form onSubmit={(event) => {
-      event.preventDefault();
-      if (!busy && !disabled && !review.error && draft.trim()) onSubmit(bound(note), "answer", draft);
-    }} className="space-y-3 pb-4 pl-5">
+    const invalid = unresolved.test(draft.trim());
+    return <div className="space-y-3 pb-4 pl-5">
       <div>
         <label htmlFor={answerId} className="mb-1.5 block text-xs font-medium text-ink">Your answer</label>
         <textarea id={answerId} rows={3} maxLength={2000} value={draft}
           onChange={(event) => setDrafts((current) => ({ ...current, [note.id]: event.target.value }))}
           placeholder="Enter the decision for this question"
-          disabled={disabled || busy || review.error}
+          disabled={disabled || saving.has(note.id) || review.error} aria-invalid={invalid}
           className="block w-full resize-y rounded-ctl border border-line-input bg-surface px-3 py-2 text-ui leading-5 text-ink focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60" />
       </div>
+      {invalid && <p className="text-xs text-danger-700">Enter a decision or leave this question blank.</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn btn--primary btn--sm" disabled={disabled || busy || review.error || !draft.trim()}>
-          Save answer
-        </button>
-        <button type="button" className="link min-h-8 text-ui" disabled={disabled || busy || review.error}
-          onClick={() => onSubmit(bound(note), "suggest", "")}>Ask AIAE</button>
+        <button type="button" className="link min-h-8 text-ui" disabled={locked || request?.pending}
+          onClick={() => onSubmit([{ note: bound(note), text: "" }], "suggest")}>Ask AIAE</button>
+        {note.answer && <button type="button" className="btn btn--primary btn--sm"
+          disabled={locked || !draft.trim() || invalid || draft.trim() === note.answer.text}
+          onClick={() => submit([note])}>Save update</button>}
       </div>
-      {active && result.pending && <p role="status" className="flex items-center gap-2 text-xs text-ink-2">
-        <Spinner size={13} />{result.intent === "answer" ? "Saving answer…" : "Preparing a suggestion…"}
-      </p>}
-      {active && result.error && <p role="alert" className="text-xs text-danger-700">{result.error}</p>}
-      {suggestion && usedSuggestion === result.runId && <p role="status" className="text-xs text-ink-2">
+      {saving.has(note.id) && <p role="status" className="text-xs text-ink-2">Saving your answer and checking related changes…</p>}
+      {request?.pending &&
+        <p role="status" className="flex items-center gap-2 text-xs text-ink-2"><Spinner size={13} />{request.status}</p>}
+      {request?.error && <p role="alert" className="text-xs text-danger-700">{request.error}</p>}
+      {suggestion?.used && <p role="status" className="text-xs text-ink-2">
         Suggestion added. Review it before saving.
       </p>}
-      {suggestion && usedSuggestion !== result.runId && <div className="rounded-ctl border border-line bg-n-25 p-3 text-ui">
+      {suggestion?.text && !suggestion.used && <div className="rounded-ctl border border-line bg-n-25 p-3 text-ui">
         <p className="text-xs font-semibold text-ink-2">Suggested answer</p>
-        <p className="mt-1 break-words text-ink">{suggestion}</p>
-        <button type="button" className="link mt-2 min-h-8 text-xs" disabled={disabled || busy} onClick={() => {
-          setDrafts((current) => ({ ...current, [note.id]: suggestion }));
-          setUsedSuggestion(result.runId);
+        <p className="mt-1 break-words text-ink">{suggestion.text}</p>
+        <button type="button" className="link mt-2 min-h-8 text-xs" disabled={locked || suggestion.text.length > 2000} onClick={() => {
+          setDrafts((current) => ({ ...current, [note.id]: suggestion.text }));
+          setUsed((current) => ({ ...current, [note.id]: request.key }));
           document.getElementById(answerId)?.focus();
         }}>Use suggestion</button>
       </div>}
-      {active && result.intent === "suggest" && !result.pending && !result.error && !suggestion && result.body &&
-        <p className="whitespace-pre-wrap break-words text-ui text-ink-2">{result.body}</p>}
-    </form>;
+      {suggestion?.body && !suggestion.text &&
+        <p className="whitespace-pre-wrap break-words text-ui text-ink-2">{suggestion.body}</p>}
+    </div>;
   };
 
-  return <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5">
+  return <>
+  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5">
     <header className="py-4">
       <h2 ref={heading} id={listId} tabIndex={-1} className="type-section-title">Open questions</h2>
       {source ? <Link className="link mt-1 inline-block text-xs" to={source}>{sourceLabel}</Link>
@@ -120,11 +173,11 @@ export default function ConversationReviewNotes({
     {disabled && !review.loading && <p className="mb-3 text-xs text-ink-2">{lockedByRequest
       ? "Finish or close the change request before saving an answer."
       : "Only the assigned section reviewer can send an answer."}</p>}
-    {success && <p role="status" className="mb-2 text-ui text-success-700">
-      {openRows.length ? "Answer saved. Next question is ready." : "Answer saved."}
+    {success && result?.saved && <p role="status" className="mb-2 text-ui text-success-700">
+      {result.noteIds.length > 1 ? "Answers saved." : openRows.length ? "Answer saved. Next question is ready." : "Answer saved."}
     </p>}
-    {result?.saved && result.body && !result.changeRunId && result.body !== "Answer saved." &&
-      <p className="mb-2 text-ui text-ink-2">{result.body.replace(/^Answer saved\.\s*/, "")}</p>}
+    {success && result?.saved && result.body && !/^Answers? saved\.$/.test(result.body) &&
+      <p className="mb-2 text-ui text-ink-2">{result.body.replace(/^Answers? saved\.\s*/, "")}</p>}
     {changeStatus}
     {!review.loading && !review.error && !openRows.length && <p className="border-t border-line py-5 text-ui text-ink-2">No open questions for this version.</p>}
     <ul className="divide-y divide-line border-b border-line">
@@ -138,6 +191,8 @@ export default function ConversationReviewNotes({
             <ChevronRightIcon aria-hidden="true" className={`mt-1 size-3 shrink-0 text-ink-2 ${expanded ? "rotate-90" : ""}`} />
             <span className="min-w-0">
               <span className={`[overflow-wrap:anywhere] ${expanded ? "block whitespace-pre-wrap font-semibold" : "line-clamp-2"}`}>{note.text}</span>
+              {!expanded && <QuestionStatus draft={drafts[note.id]} saving={saving.has(note.id)}
+                request={suggestions.get(note.id)} />}
             </span>
           </button>
           <div id={`${id}-answer`} hidden={!expanded}>{expanded && form(note)}</div>
@@ -153,7 +208,7 @@ export default function ConversationReviewNotes({
           <p className="whitespace-pre-wrap break-words text-ink-2">{note.answer.text}</p>
           <div className="flex flex-wrap gap-3">
             {note.answer.conversationId && onViewAnswer && <button type="button" className="link text-xs" onClick={() => onViewAnswer(note.answer)}>View in chat</button>}
-            <button type="button" className="link text-xs" disabled={disabled || busy} onClick={() => select(note, true)}>Update answer</button>
+            <button type="button" className="link text-xs" disabled={disabled || saving.has(note.id)} onClick={() => select(note, true)}>Update answer</button>
           </div>
           {editing === note.id && form(note)}
         </li>)}
@@ -169,7 +224,19 @@ export default function ConversationReviewNotes({
         </li>)}
       </ul>
     </details>}
-  </div>;
+  </div>
+  {errors.map((job) => <p role="alert" key={job.key} className="px-4 py-2 text-xs text-danger-700">{job.error}</p>)}
+  {openRows.length > 0 && !disabled && <footer className="shrink-0 border-t border-line bg-surface px-4 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="text-xs text-ink-2" role="status">{filled.length} of {openRows.length} filled</span>
+      <button type="button" className="btn btn--primary btn--sm" onClick={() => submit(ready)}
+        disabled={blocked || !ready.length || ready.some((note) => unresolved.test(drafts[note.id].trim()))}>
+        {saving.size && !ready.length ? <><Spinner size={13} />Saving…</> : openRows.length === 1 ? "Submit answer" : "Submit answers"}
+      </button>
+    </div>
+    {openRows.length > 1 && <p className="mt-2 text-xs text-ink-2">Questions left blank stay open.</p>}
+  </footer>}
+  </>;
 }
 
 export function ReviewNoteAttachments({ notes, onRemove, disabled }) {

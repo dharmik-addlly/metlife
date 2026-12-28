@@ -10,14 +10,22 @@ quality and confers no approval.
 
 ## Coverage and traceability
 
-- Create a coverage entry for every distinct required capability, numbered requirement,
+- For named coverage subjects return exactly one verdict per subject using the
+  supplied schema. Report independent gaps as separate findings. Outside this
+  indexed scope create a coverage entry for every distinct required capability, numbered requirement,
   named journey, control, decision, exclusion, and required data object. Include an
   evidence quote, exact candidate location or ID, verdict, and explanation.
+- For supported behavior, use the shortest sufficient exact evidence and one
+  concise explanation. Avoid repeating the same verdict in findings. Group a
+  shared root cause once and retain each affected ID and distinct expected effect.
 - Use coverage status `covered` only for faithful representation, `missing` when absent,
   `conflict` when the candidate contradicts evidence, and `unsupported` when the
   candidate adds a material claim without evidence.
-- For each `covered` item, supply `candidate_quote` copied verbatim from the actual candidate. Omit it only for a named citation-only subject explicitly designated by this call. The supporting evidence must support every operation claimed by that coverage item. Split
-  compound needs into separate verdicts when only some clauses are supported.
+- For each covered item, select the supplied evidence reference when available.
+  If citing without a reference, copy candidate_quote verbatim from the actual
+  candidate unless this call designates a named citation-only subject. Check that
+  the evidence supports every operation claimed by that coverage item. Split
+  partially supported needs into separate verdicts only outside named subjects.
   A label such as “user administration” cannot establish that users can be
   created, edited and deactivated. Keep the source ID on each applicable row.
 - For an explicitly numbered source need, prefix each applicable `evidence` field
@@ -29,8 +37,9 @@ quality and confers no approval.
 - Check both directions: every evidenced requirement must appear, and every candidate
   claim must have evidence. Check the complete candidate without imposing
   category quotas or requiring data objects for work without data dependencies.
-- Set `item_key` to the affected REQ identifier when targeted repair is possible. Use null
-  only for a baseline-wide defect.
+- For local findings set `item_key` to the exact subject ID requested by the stage
+  (e.g. scenario, test case or requirement). Use null for a global defect or when
+  no reliable owner exists. Never invent an ID.
 
 ## Decisions and behavioral correctness
 

@@ -15,9 +15,12 @@ from core.v1.services.code_change.edit_transaction import (
     PreparedEdit,
     atomic_write,
     digest,
+    replace_file,
 )
+from core.v1.services.code_change.layout import absent
 from core.v1.services.code_change.repository import LocalRepository
 from core.v1.services.code_change.repository_context import workspace_bytes
+from core.v1.services.code_change.repository_utils import git
 from model.database.v1 import CodeRun, CodeRunEvent
 from utils.v1.errors import ConflictError
 
@@ -45,8 +48,12 @@ def save_journal(
             {
                 "path": edit.path,
                 "mode": edit.mode,
-                "before": base64.b64encode(edit.before).decode(),
-                "after": base64.b64encode(edit.after).decode(),
+                "before": base64.b64encode(edit.before).decode()
+                if edit.before is not None
+                else None,
+                "after": base64.b64encode(edit.after).decode()
+                if edit.after is not None
+                else None,
             }
             for edit in edits
         ],
@@ -90,9 +97,16 @@ async def recover_journal(
         if item["path"] not in run.plan["files"]:
             raise ConflictError("Recovery path is outside the approved plan.")
         before, after = (
-            base64.b64decode(item[key], validate=True) for key in ("before", "after")
+            base64.b64decode(item[key], validate=True)
+            if item[key] is not None
+            else None
+            for key in ("before", "after")
         )
-        current = workspace_bytes(worktree, item["path"])
+        if (worktree / item["path"]).exists():
+            current = workspace_bytes(worktree, item["path"])
+        else:
+            absent(worktree, item["path"])
+            current = None
         allowed = {digest(after)} if committed else {digest(before), digest(after)}
         if digest(current) not in allowed:
             raise ConflictError(
@@ -107,11 +121,24 @@ async def recover_journal(
                     "Recovery staging file is invalid; journal retained."
                 )
             partial = temporary.read_bytes()
-            if not (before.startswith(partial) or after.startswith(partial)):
+            if not (
+                any(
+                    data is not None and data.startswith(partial)
+                    for data in (before, after)
+                )
+            ):
                 raise ConflictError("Recovery staging file contains unrelated changes.")
             temporary.unlink()
     if not committed:
-        for item, before, current in prepared:
+        for item, before, current in reversed(prepared):
             if current != before:
-                atomic_write(worktree / item["path"], before, item["mode"], token)
+                replace_file(
+                    worktree,
+                    PreparedEdit(item["path"], current, before, item["mode"]),
+                    token,
+                )
+            if before is None:
+                await git(
+                    "update-index", "--force-remove", "--", item["path"], cwd=worktree
+                )
     path.unlink()

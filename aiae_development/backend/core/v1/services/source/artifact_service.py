@@ -75,12 +75,6 @@ from utils.v1.guardrails import (
 from utils.v1.project_access import project_open_condition
 from utils.v1.section_access import can_edit_section
 
-_UPLOAD_ROLES = {
-    RoleKey.BUSINESS_OWNER,
-    RoleKey.DATA_OWNER,
-    RoleKey.TECHNICAL_OWNER,
-    RoleKey.QA_LEAD,
-}
 logger = logging.getLogger(__name__)
 
 

@@ -7,9 +7,11 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
 
+from config.v1.agent_run_config import agent_run_config
 from core.v1.api.agents.agent_stream_api import router
 from core.v1.integrations.gemini.dependency import get_agent_stream_provider
 from core.v1.services.agents.graph import AgentGraphManager, get_agent_graph
+from core.v1.services.agents.runtime.controller import MemoryStore
 from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
     ClarificationQuestionOutput,
@@ -120,7 +122,11 @@ class AgentLifecycleCase(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTes
                 _package_result("after review"),
             ]
         )
-        self.graph = AgentGraphManager(checkpointer=InMemorySaver())
+        self.graph = (
+            AgentGraphManager(native_store=MemoryStore())
+            if agent_run_config.AIAE_AGENT_ENGINE == "native"
+            else AgentGraphManager(checkpointer=InMemorySaver())
+        )
         await self.graph.connect()
         self.app = FastAPI()
 

@@ -17,8 +17,12 @@ import { createUuid } from "../../../util/createUuid";
 import { isUsable } from "../../../util/intake";
 import { isContextReviewRun } from "../Lifecycle/stages";
 import FilePreview from "../FilePreview";
-import { contextProgress } from "./contextProgress";
-import { answerFromDraft, clarificationSourceFiles, readClarificationList, updatedAnswer } from "./clarificationFields";
+import { finishContextView } from "./contextProgress";
+import {
+  answerFromDraft, answerOptions, clarificationSourceFiles, readClarificationList,
+  fillRecommendations, selectedOptions, toggleOption, updatedAnswer,
+} from "./clarificationFields";
+import { clarificationSubmissionKey } from "../../../features/context/submissionKeys";
 import {
   useCreateAgentRunMutation,
   useLazyGetAgentRunQuery,
@@ -49,6 +53,7 @@ function normalizeQuestion(message) {
     question: message.body,
     topic: message.question_topic?.trim(),
     reason: message.question_reason,
+    ...answerOptions(message),
     sourceReferences: readClarificationList(message.question_source_references_text, message.source_references),
     required: message.is_required !== false,
     sequenceNo: message.sequence_no ?? 0,
@@ -205,11 +210,7 @@ function ClarificationQuestionsContent({
         setBatch(nextBatch);
         setConversationAuthor(conv.created_by_id);
         if (contextDraftId && nextBatch?.answered) {
-          contextProgress.write(systemId, (current) =>
-            current.finished?.includes("clarification")
-              ? current
-              : { ...current, finished: [...(current.finished ?? []), "clarification"] },
-          );
+          finishContextView(systemId, "clarification");
         }
       }
       return conv;
@@ -392,6 +393,7 @@ function ClarificationQuestionsContent({
   const savedDrafts = Object.fromEntries([...(batch?.answers ?? [])]
     .sort((a, b) => (a.sequence_no ?? 0) - (b.sequence_no ?? 0))
     .map((answer) => [answer.reply_to_message_id || answer.question_id, answer.body]));
+  const canFill = activeQuestions.some((q) => q.recommended && !drafts[q.id]?.trim());
   const unanswered = activeQuestions.filter((q) =>
     (q.required || (editing && savedDrafts[q.id])) && !answerFromDraft(q, drafts[q.id]));
   const edits = editing ? activeQuestions.map((q) => updatedAnswer(q, drafts[q.id], savedDrafts[q.id])).filter(Boolean) : [];
@@ -430,17 +432,16 @@ function ClarificationQuestionsContent({
     setError("");
     advanceAfterRun.current = contextDraftId ?? null;
     try {
+      const command = retry ? { action: "retry_current_step", conversation_id: conversationId } : {
+        action: "submit_answers",
+        conversation_id: conversationId,
+        question_batch_id: batch.batchId,
+        answers: editing ? edits : activeQuestions.map((q) => answerFromDraft(q, drafts[q.id])).filter(Boolean),
+        ...(editing ? { replaces_package_id: contextDraftId } : {}),
+      };
+      const idempotencyKey = await clarificationSubmissionKey(command, failedContextRun);
       const payload = await createAgentRun({
-        systemId,
-        idempotencyKey: createUuid(),
-        toastContext: { intentional: true },
-        command: retry ? { action: "retry_current_step", conversation_id: conversationId } : {
-          action: "submit_answers",
-          conversation_id: conversationId,
-          question_batch_id: batch.batchId,
-          answers: editing ? edits : activeQuestions.map((q) => answerFromDraft(q, drafts[q.id])).filter(Boolean),
-          ...(editing ? { replaces_package_id: contextDraftId } : {}),
-        },
+        systemId, command, idempotencyKey, toastContext: { intentional: true },
       }).unwrap();
       const run = unwrapApi(payload) ?? payload;
 
@@ -515,14 +516,7 @@ function ClarificationQuestionsContent({
         </div>
       )}
       {sourcesChanged && (
-        <section className="card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <p className="text-[13px] text-ink-2">{editing
-            ? "New documents were uploaded after these questions. Request changes from the Context review to include them."
-            : "New documents were uploaded. Prepare an updated Context Package to include them."}</p>
-          {editable && !editing && <button type="button" className="btn btn--secondary" onClick={() => startContext()}>
-            Prepare updated Context
-          </button>}
-        </section>
+        <SourcesChangedNotice editing={editing} editable={editable} onPrepare={() => startContext()} />
       )}
       <section className={`flex min-h-0 flex-1 flex-col overflow-hidden ${noQuestions ? "bg-canvas" : "bg-surface"}`}>
         <PageHeader compact localControls title={batch ? "Clarification questions" : "Prepare Context"}
@@ -646,6 +640,16 @@ function ClarificationQuestionsContent({
                   {contextReviewAction?.label ?? "Review Context"} <ArrowRightIcon className="h-4 w-4" aria-hidden="true" />
                 </button>
               </> : <>
+                {!editing && canFill && (
+                  <button type="button" className="btn btn--secondary" disabled={busy || sourcesChanged}
+                    onClick={() => {
+                      setDrafts((prev) => fillRecommendations(activeQuestions, prev));
+                      setAttempted(false);
+                      setError("");
+                    }}>
+                    Use recommended answers
+                  </button>
+                )}
                 {editing && <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => { setEditing(false); setError(""); }}>Cancel</button>}
                 <button type="button" className="btn btn--primary" disabled={busy || sourcesChanged || (editing && (!canEdit || (!edits.length && !unanswered.length)))} onClick={() => submitAnswers()}>
                   {submitting ? "Checking answers…" : editing ? "Save and update Context" : "Submit answers"}
@@ -664,10 +668,59 @@ function ClarificationQuestionsContent({
   );
 }
 
+function SourcesChangedNotice({ editing, editable, onPrepare }) {
+  return (
+    <section className="card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+      <p className="text-[13px] text-ink-2">{editing
+        ? "New documents were uploaded after these questions. Request changes from the Context review to include them."
+        : "New documents were uploaded. Prepare an updated Context Package to include them."}</p>
+      {editable && !editing && <button type="button" className="btn btn--secondary" onClick={onPrepare}>
+        Prepare updated Context
+      </button>}
+    </section>
+  );
+}
+
+function AnswerOptions({ question, labelledBy, draft, onChange, disabled }) {
+  if (!question.options.length) return null;
+  const selected = selectedOptions(question, draft);
+  return (
+    <fieldset disabled={disabled} className="mb-2 min-w-0" aria-labelledby={labelledBy}>
+      <legend className="mb-2 text-ui text-ink-2">
+        {question.multiple ? "Choose one or more" : "Choose one"} or write your own answer.
+      </legend>
+      <div className="flex flex-wrap gap-2">
+        {question.options.map((option) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={selected.includes(option)}
+            onClick={() => onChange(toggleOption(question, draft, option))}
+            className="flex max-w-full items-center gap-2 rounded-ctl border border-line bg-surface px-3 py-2 text-left text-ui text-ink hover:border-ai-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ai-600 aria-pressed:border-ai-600 aria-pressed:bg-ai-50 aria-pressed:text-ai-700"
+          >
+            {selected.includes(option) && <CheckCircleIcon aria-hidden="true" className="h-4 w-4 shrink-0" />}
+            <span className="min-w-0 wrap-anywhere">
+              {option}
+              {option === question.recommended && <span className="ml-2 type-caption">Recommended</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 function AnswerControl({ name, question, labelledBy, draft, onChange, invalid, reviewing, disabled }) {
   const errorId = `cq-${name}-error`;
   return (
     <div className="mt-3">
+      {!reviewing && !question.options.length && question.recommended && (
+        <button type="button" disabled={disabled} className="mb-2 text-left text-ui text-ai-700"
+          onClick={() => onChange(question.recommended)}>
+          Recommended · {question.recommended}
+        </button>
+      )}
+      {!reviewing && <AnswerOptions question={question} labelledBy={labelledBy} draft={draft} onChange={onChange} disabled={disabled} />}
       {reviewing ? (
         <p className="type-paragraph rounded-ctl border border-line bg-surface px-3 py-2.5 whitespace-pre-wrap text-ink">
           {draft || "Left blank"}

@@ -10,7 +10,7 @@ import hashlib
 from pathlib import Path
 
 from config.v1.build_config import BuildConfig
-from core.v1.services.build.container_process import run_container
+from core.v1.services.build.container_process import image_inspections, run_container
 from utils.v1.errors import ConflictError
 
 
@@ -70,10 +70,31 @@ async def _build(settings: BuildConfig, image: str, dockerfile: Path) -> str:
             raise ConflictError("Docker completed the build but the image is missing.")
 
 
+async def _installed(image: str) -> str | None:
+    """Share overlapping lookups only. Always recheck mutable tags on later calls."""
+    pending = image_inspections.get()
+    if pending is None:
+        return await _inspect(image)
+    task = pending.get(image)
+    if task is None or task.done():
+        task = asyncio.create_task(_inspect(image))
+        pending[image] = task
+
+        def release(done: asyncio.Task[str | None]) -> None:
+            """Release the reference even if all waiting callers cancelled."""
+            if pending.get(image) is done:
+                pending.pop(image)
+            if not done.cancelled():
+                done.exception()
+
+        task.add_done_callback(release)
+    return await asyncio.shield(task)
+
+
 async def image_identity(settings: BuildConfig, image: str) -> str:
     """Reuse installed images; build missing ones only from configured recipes."""
     try:
-        if identity := await _inspect(image):
+        if identity := await _installed(image):
             return identity
         if not settings.AIAE_BUILD_AUTO_BUILD_IMAGES:
             raise ConflictError(

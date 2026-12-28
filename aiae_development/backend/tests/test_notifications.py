@@ -1155,7 +1155,7 @@ class NotificationTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTest
     async def test_failure_details_explain_recovery_without_leaking_internal_messages(
         self,
     ):
-        user, principal = await self.person("project_owner")
+        _, principal = await self.person("project_owner")
         run = AgentRun(
             system_id=self.project.id,
             system_version_id=self.project.working_version_id,
@@ -1237,7 +1237,7 @@ class NotificationTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTest
         self.assertEqual(len(second["items"]), 5)
         self.assertEqual(first["items"][0]["title"], "Notice 0")
         self.assertEqual(second["items"][-1]["title"], "Notice 24")
-        user, principal = await self.person()
+        user, _ = await self.person()
         await service.put(
             self.session,
             self.admin.workspace_id,

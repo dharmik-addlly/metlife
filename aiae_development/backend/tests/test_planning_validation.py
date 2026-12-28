@@ -2,7 +2,8 @@
 
 import unittest
 
-from core.v1.services.planning.schemas import TaskCriterion
+from core.v1.services.planning.revisions import apply_task_revision
+from core.v1.services.planning.schemas import TaskCriterion, TaskPlan, TaskPlanRevision
 from core.v1.services.planning.validation import (
     requirement_sections,
     validate_obligations,
@@ -16,6 +17,39 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class PlanningValidationTests(unittest.TestCase):
+    def test_generated_plan_derives_owners_and_preserves_saved_test_assignments(self):
+        for model in (TaskPlan, TaskPlanRevision):
+            schema = model.model_json_schema()
+            self.assertNotIn("coverage", schema["properties"])
+            task = schema["$defs"]["ImplementationTask"]
+            self.assertNotIn("test_ids", task["properties"])
+        saved = task_plan()
+        self.assertEqual(TaskPlan.model_validate_json(saved.model_dump_json()), saved)
+        raw = saved.model_dump(
+            exclude={"coverage": True, "tasks": {"__all__": {"test_ids"}}}
+        )
+        draft = TaskPlan.model_validate(raw)
+        self.assertEqual(draft.coverage[0].task_ids, ["TASK-001", "TASK-002"])
+        self.assertTrue(all(t.test_ids == [] for t in draft.tasks))
+        validate_task_plan(draft, {"REQ-001"}, set())
+        with self.assertRaises(ProviderUnavailableError):
+            validate_task_plan(draft, {"REQ-001", "REQ-002"}, set())
+
+    def test_repair_reindexes_changed_owners_and_keeps_unchanged_evidence(self):
+        saved = task_plan()
+        added = saved.tasks[0].model_copy(
+            update={"task_id": "TASK-003", "requirement_ids": ["REQ-002"]}
+        )
+        revised = apply_task_revision(
+            saved, TaskPlanRevision(tasks=[added], remove_task_ids=[])
+        )
+        self.assertEqual(revised.coverage[0], saved.coverage[0])
+        self.assertEqual(revised.coverage[1].task_ids, ["TASK-003"])
+        removed = apply_task_revision(
+            revised, TaskPlanRevision(tasks=[], remove_task_ids=["TASK-003"])
+        )
+        self.assertEqual(saved, removed)
+
     def test_plan_round_trips_and_validates_more_than_one_thousand_tasks(self):
         plan = task_plan()
         template = plan.tasks[0]

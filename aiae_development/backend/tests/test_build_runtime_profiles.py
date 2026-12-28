@@ -1,5 +1,6 @@
 """Check stack-neutral selection, manifests, native coverage and report integrity."""
 
+import asyncio
 import base64
 import json
 import sys
@@ -38,7 +39,11 @@ from core.v1.services.build.validation import (
     validate_project,
     validate_suite,
 )
-from model.api.v1.build_runtime import BuildRuntimeSelection, RuntimeCommand
+from model.api.v1.build_runtime import (
+    BuildRuntimeProfile,
+    BuildRuntimeSelection,
+    RuntimeCommand,
+)
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.build_fixture import build_evidence
 from tests.native_build_fixture import (
@@ -51,6 +56,32 @@ from utils.v1.errors import ConflictError
 
 
 class RuntimeContractTests(unittest.TestCase):
+    def test_multi_profile_planning_and_selection_share_operator_options(self):
+        from core.v1.services.build.runtime_selection import _profile_capabilities
+        from core.v1.services.delivery_stages.architecture_profile import (
+            acceptance_environment,
+        )
+
+        paths = [
+            RUNTIME_PROFILES_DIR / f
+            for f in ("profiles.json", "python-browser.json", "react-fastapi.json")
+        ]
+        settings = BuildConfig(_env_file=None, AIAE_BUILD_PROFILE_FILES=paths)
+        profiles = settings.AIAE_BUILD_PROFILES
+        choices = acceptance_environment(profiles)
+        self.assertEqual(len(profiles), 5)
+        for profile in profiles:
+            self.assertIn(profile.id, choices)
+            profile.environment["TEST_KEY"] = "private-operator-value"
+            profile.managed_files["extra.txt"] = "private-managed-content"
+            evidence = _profile_capabilities(profile)
+            self.assertEqual(evidence["id"], profile.id)
+            self.assertIn("TEST_KEY", evidence["environment_keys"])
+            self.assertNotIn("private-operator-value", json.dumps(evidence))
+            self.assertNotIn("private-managed-content", json.dumps(evidence))
+        with self.assertRaisesRegex(ValidationError, "Duplicate runtime profile ID"):
+            BuildConfig(_env_file=None, AIAE_BUILD_PROFILE_FILES=paths * 2)
+
     def test_http_setup_checks_real_status_and_required_json_state(self):
         from core.v1.services.build import profile_harness
 
@@ -108,6 +139,33 @@ class RuntimeContractTests(unittest.TestCase):
             self.assertNotIn("private-value", str(err.exception))
             self.assertNotIn("token=", str(err.exception))
 
+    def test_generated_setup_labels_are_redacted_without_skipping_the_http_check(self):
+        from core.v1.services.build import profile_harness
+
+        request = Request("http://127.0.0.1:8000/tasks", data=b"{}")
+        with (
+            patch.dict(
+                profile_harness.os.environ,
+                {"AIAE_ACCEPTANCE_URL": "http://127.0.0.1:8000"},
+            ),
+            patch.object(profile_harness, "build_opener") as opener,
+        ):
+            for label in (
+                "Register test@example.com",
+                "Create task 'private'",
+                "x" * 200,
+            ):
+                with self.subTest(label=label):
+                    opener.return_value.open.side_effect = HTTPError(
+                        request.full_url, 403, "private", None, None
+                    )
+                    with self.assertRaisesRegex(
+                        AssertionError, "expected HTTP 201, observed HTTP 403"
+                    ) as err:
+                        profile_harness.require_http_setup(request, 201, step=label)
+                    self.assertNotIn(label, str(err.exception))
+            self.assertEqual(opener.return_value.open.call_count, 3)
+
     def test_repaired_case_runs_first_without_dropping_regression_cases(self):
         from core.v1.services.build import profile_harness
 
@@ -124,6 +182,18 @@ class RuntimeContractTests(unittest.TestCase):
 
         def collect(args, *, plugins):
             self.assertIn("--maxfail=1", args)
+            before = sys.modules.get("conftest")
+            for partition in ("part-001", "part-002"):
+                path = Path("/verification") / partition / "test_example.py"
+                helper = SimpleNamespace(__file__=str(path.with_name("conftest.py")))
+                config.pluginmanager = Mock()
+                config.pluginmanager.get_plugin.return_value = helper
+                collector = SimpleNamespace(path=path, config=config)
+                hook = plugins[0].pytest_make_collect_report(collector)
+                next(hook)
+                self.assertIs(sys.modules["conftest"], helper)
+                hook.close()
+                self.assertIs(sys.modules.get("conftest"), before)
             plugins[-1].pytest_collection_modifyitems(config, items)
             return 0
 
@@ -134,6 +204,8 @@ class RuntimeContractTests(unittest.TestCase):
                 {
                     "pytest": SimpleNamespace(
                         main=collect,
+                        hookimpl=lambda **_: lambda fn: fn,
+                        Module=SimpleNamespace,
                         fixture=lambda fn=None, **_: (
                             fn if fn is not None else lambda f: f
                         ),
@@ -148,6 +220,60 @@ class RuntimeContractTests(unittest.TestCase):
             [item.name for item in items], ["test_g5", "test_first", "test_last"]
         )
         config.hook.pytest_deselected.assert_called_once()
+
+    def test_affected_group_collects_all_failures_before_stopping(self):
+        from core.v1.services.build import profile_harness
+
+        command = acceptance_argv(
+            {"acceptance_filter_args": ["-k", "${TEST_NAMES}"]},
+            ["python", "-m", "pytest", "/verification"],
+            ["test_first", "test_second", "test_other"],
+            isolated=True,
+            priority_cases=("test_first", "test_second"),
+        )
+        session = SimpleNamespace(shouldfail=False, testsfailed=0)
+        config = SimpleNamespace(option=SimpleNamespace(maxfail=1))
+        first, second, other = (
+            SimpleNamespace(name=name, session=session, config=config)
+            for name in ("test_first", "test_second", "test_other")
+        )
+
+        def collect(args, *, plugins):
+            self.assertIn("--maxfail=1", args)
+            group = plugins[-1]
+
+            def run(item, following):
+                protocol = group.pytest_runtest_protocol(item, following)
+                next(protocol)
+                self.assertEqual(config.option.maxfail, 0)
+                session.testsfailed += 1
+                with self.assertRaises(StopIteration):
+                    next(protocol)
+                self.assertEqual(config.option.maxfail, 1)
+
+            run(first, second)
+            self.assertFalse(session.shouldfail)
+            run(second, other)
+            self.assertTrue(session.shouldfail)
+            self.assertEqual(session.testsfailed, 2)
+            return 1
+
+        with (
+            patch.object(profile_harness.sys, "argv", command[2:]),
+            patch.dict(
+                sys.modules,
+                {
+                    "pytest": SimpleNamespace(
+                        main=collect,
+                        hookimpl=lambda **_: lambda fn: fn,
+                        Module=SimpleNamespace,
+                        fixture=lambda fn=None, **_: fn or (lambda f: f),
+                    )
+                },
+            ),
+            self.assertRaises(SystemExit),
+        ):
+            profile_harness.main()
 
     def test_probe_and_standard_verification_share_read_only_inputs(self):
         runner = ProfileBuildRunner(native_profile("python"), "image", 120)
@@ -266,6 +392,52 @@ class RuntimeContractTests(unittest.TestCase):
             "playwright.sync_api",
             native_acceptance_instruction(native_profile("python-pytest")),
         )
+
+    def test_verifier_reuses_browser_but_closes_each_test_context(self):
+        from core.v1.services.build import profile_harness
+
+        browser = Mock()
+        contexts = [Mock(), Mock()]
+        browser.new_context.side_effect = contexts
+        playwright = Mock()
+        playwright.chromium.launch.return_value = browser
+        manager = Mock()
+        manager.__enter__ = Mock(return_value=playwright)
+        manager.__exit__ = Mock(return_value=False)
+
+        def collect(args, *, plugins):
+            runner = plugins[0]
+            launch = runner._aiae_chromium()
+            shared = next(launch)
+            for context in contexts:
+                fixture = runner.aiae_browser_context(shared, None)
+                self.assertIs(next(fixture), context)
+                fixture.close()
+                context.close.assert_called_once()
+            launch.close()
+            return 0
+
+        with (
+            patch.dict(
+                sys.modules,
+                {
+                    "pytest": SimpleNamespace(
+                        main=collect,
+                        hookimpl=lambda **_: lambda fn: fn,
+                        fixture=lambda fn=None, **_: fn or (lambda f: f),
+                    ),
+                    "playwright.sync_api": SimpleNamespace(
+                        sync_playwright=lambda: manager
+                    ),
+                },
+            ),
+            patch.object(sys, "argv", ["profile_harness.py", "pytest"]),
+            self.assertRaises(SystemExit) as exit_code,
+        ):
+            profile_harness._run_pytest("pytest")
+        self.assertEqual(exit_code.exception.code, 0)
+        playwright.chromium.launch.assert_called_once()
+        browser.close.assert_called_once()
 
     def test_visual_browser_retries_only_a_native_startup_crash_once(self):
         chromium = Mock()
@@ -458,6 +630,97 @@ class RuntimeContractTests(unittest.TestCase):
 
 
 class RuntimeSelectionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_two_verifiers_require_both_native_reports_and_cleanup(self):
+        profile = BuildRuntimeProfile.model_validate(
+            json.loads((RUNTIME_PROFILES_DIR / "react-fastapi.json").read_text())[0]
+        )
+        suite = native_verification("python")
+        suite.cases = [
+            suite.cases[0].model_copy(
+                update={"test_id": f"TC-{i:03}", "test_name": f"test_{i}"}
+            )
+            for i in range(12)
+        ]
+        runner = ProfileBuildRunner(profile, "sha256:test", 30)
+        active = set()
+        both_started = asyncio.Event()
+
+        def report(kind, path, names):
+            xml = "<testsuite>" + "".join(f'<testcase name="{n}"/>' for n in names)
+            return "AIAE_NATIVE_REPORT=" + json.dumps(
+                {
+                    "kind": kind,
+                    "path": path,
+                    "content": base64.b64encode(
+                        (xml + "</testsuite>").encode()
+                    ).decode(),
+                }
+            )
+
+        async def run(command, name, timeout, **kwargs):
+            if command[-1] == "checks":
+                return (
+                    0,
+                    False,
+                    "\n".join(
+                        report("developer", path, [path])
+                        for path in profile.developer_reports
+                    ),
+                )
+            if "verify" in command or "verify_secondary" in command:
+                active.add(name)
+                if len(active) == 2:
+                    both_started.set()
+                await asyncio.wait_for(both_started.wait(), 2)
+                if "verify_secondary" in command:
+                    return 0, False, ""
+                return 0, False, report("acceptance", "acceptance.xml", command[-6:])
+            return 0, False, ""
+
+        with (
+            TemporaryDirectory() as directory,
+            patch("core.v1.services.build.profile_runner.run_container", run),
+            patch("core.v1.services.build.profile_runner.remove_container") as cleanup,
+        ):
+            result = await runner.check(
+                native_project("python"), suite, Path(directory), 0
+            )
+        self.assertFalse(result.passed)
+        self.assertIn("acceptance-2.xml", result.log)
+        self.assertEqual(len(active), 2)
+        self.assertEqual(cleanup.await_count, 2)
+
+    async def test_preflight_overlaps_idle_start_and_blocks_setup_on_failure(self):
+        profile = native_profile("python").model_copy(
+            update={"acceptance_server": ["python", "app.py"]}
+        )
+        started = asyncio.Event()
+        calls = []
+
+        async def run(command, name, timeout, **kwargs):
+            calls.append(command[-1])
+            if command[-1] == "verify_imports":
+                await asyncio.wait_for(started.wait(), timeout=2)
+                return 1, False, "Missing verification import"
+            self.assertEqual(command[-1], "idle")
+            started.set()
+            return 0, False, ""
+
+        with (
+            TemporaryDirectory() as tmp,
+            patch(
+                "core.v1.services.build.profile_runner.run_container", side_effect=run
+            ),
+            patch("core.v1.services.build.profile_runner.remove_container") as cleanup,
+        ):
+            result = await ProfileBuildRunner(profile, "image", 120).check(
+                native_project("python"), native_verification("python"), Path(tmp), 0
+            )
+        self.assertCountEqual(calls, ["verify_imports", "idle"])
+        self.assertFalse(result.passed)
+        self.assertIn("Missing verification import", result.log)
+        cleanup.assert_awaited_once()
+
     async def test_candidate_startup_failure_stops_before_independent_verification(
         self,
     ):

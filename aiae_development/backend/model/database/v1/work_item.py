@@ -17,6 +17,7 @@ from sqlalchemy import (
 )
 
 from model.database.v1.base import GUID, Base
+from utils.v1.constant import MAX_WORK_ITEM_TITLE_LENGTH
 
 
 class WorkItem(Base):
@@ -48,7 +49,7 @@ class WorkItem(Base):
     item_revision = Column(Integer, nullable=False)
     item_type = Column(String(40), nullable=False)
     item_key = Column(String(100), nullable=False)
-    title = Column(String(240), nullable=False)
+    title = Column(String(MAX_WORK_ITEM_TITLE_LENGTH), nullable=False)
     description = Column(Text, nullable=False)
     acceptance_criteria = Column(Text, nullable=False)
     status = Column(String(24), nullable=False)

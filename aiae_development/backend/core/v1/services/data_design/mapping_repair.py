@@ -1,19 +1,247 @@
-"""Resolve reviewer locations against the exact mapping draft under review.
+"""Scope repairs to the reviewed mapping rows.
 
-Only unambiguous row references can drive a partial retry. The caller still
-checks every binding and reviews the entire design before saving it.
+Preserve approved bindings and fall back to full checks when the scope is unclear.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from core.v1.services.agents.runtime.quality_review_models import ReviewFinding
+from pydantic import Field
+
+from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.decision_evidence import question_key
+from core.v1.services.agents.runtime.evidence_scope import repair_sources
+from core.v1.services.agents.runtime.quality_review import COVERAGE_ID
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    ReviewFinding,
+)
+from core.v1.services.agents.runtime.schemas import StructuredOutput
+from core.v1.services.data_design.rendering import (
+    DataDesignValidationError,
+    MappingValidationError,
+)
 from core.v1.services.data_design.schemas import (
     DataSourceCatalog,
+    FeatureFeasibility,
+    FieldMapping,
     MappingFeasibilityDesign,
+    TargetEntity,
+    TargetField,
+    UnmappedSourceField,
 )
 
 FieldKey = tuple[str, str]
+
+
+def _binding_inputs(
+    draft: MappingFeasibilityDesign, finding: ReviewFinding
+) -> set[FieldKey]:
+    """Resolve absent bindings only from exact, known source field references."""
+    known = {
+        (r.source_id, r.source_field) for r in (*draft.mappings, *draft.unmapped_fields)
+    }
+    correction = finding.correction
+    if not re.search(r"\bSRC-\d+\b", correction):
+        # Synthesized coverage findings carry the actual locations in the issue.
+        # A qualified input must stay scoped even when the reviewer also
+        # supplied a separate, detailed finding for the same missing binding.
+        correction = finding.issue
+        if not re.search(r"\bSRC-\d+\.\w", correction):
+            sources = set(re.findall(r"\bSRC-\d+\b", correction))
+            if sources and sources <= {source for source, _ in known}:
+                return {key for key in known if key[0] in sources}
+            return set()
+    refs = re.findall(r"\b(SRC-\d{3})\.([\w.-]+)", correction)
+    keys = {(source, name.rstrip(".")) for source, name in refs}
+    if len(refs) != len(re.findall(r"\bSRC-\d+\b", correction)) or not keys <= known:
+        return set()
+    return keys
+
+
+def _named_edits(entity: TargetEntity, correction: str) -> set[tuple[str, str | None]]:
+    """Include siblings named alongside the indexed field of the same entity."""
+    names = set(re.findall(rf"\b{re.escape(entity.entity_id)}\.([\w]+)", correction))
+    edits: set[tuple[str, str | None]] = {
+        (entity.entity_id, f.name) for f in entity.fields if f.name in names
+    }
+    if re.search(
+        r"\badd (?:a |an )?[^.;\n]{1,100}\b(?:field|state)\b", correction, re.I
+    ):
+        edits.add((entity.entity_id, None))
+    return edits
+
+
+def _cited_siblings(correction: str, index: int, field: int) -> set[int]:
+    """Group a list of field pointers only when it includes the primary edit."""
+    pattern = rf"/target_entities/{index}/fields/([0-9]{{1,6}})(?=[\s,;).]|$)"
+    for clause in re.split(r"[.;\n]", correction.replace(r"\/", "/")):
+        positions = {int(pos) for pos in re.findall(pattern, clause)}
+        if field in positions:
+            return positions
+    return {field}
+
+
+def mapping_scope(
+    sources: tuple[AISource, ...],
+    owners: set[str],
+    required: set[str],
+    *,
+    propagate: bool = True,
+) -> tuple[set[str], tuple[AISource, ...]]:
+    """Keep complete stories and shared rules. Recheck dependent stories too."""
+    if not owners or not owners < required:
+        return required, sources
+    baselines = [s for s in sources if s.category == "requirement_baseline"]
+    if len(baselines) != 1 or not isinstance(baselines[0].content, str):
+        return required, sources
+    baseline = baselines[0]
+    sections = re.split(r"(?m)(?=^## )", baseline.content)
+    keys = [
+        match[1] if (match := re.match(r"## (REQ-\d+)\b", part)) else None
+        for part in sections
+    ]
+    if sorted(k for k in keys if k) != sorted(required):
+        return required, sources
+    # A change propagates to consumers. Their prerequisites remain evidence,
+    # but need another verdict only if their own fields also changed.
+    consumers = {key: set() for key in required}
+    prerequisites = {key: set() for key in required}
+    for key, part in zip(keys, sections, strict=True):
+        if key:
+            for other in set(re.findall(r"\bREQ-\d+\b", part)) - {key}:
+                if other not in required:
+                    return required, sources
+                consumers[other].add(key)
+                prerequisites[key].add(other)
+
+    def reachable(start: set[str], links: dict[str, set[str]]) -> set[str]:
+        """Collect all nodes reachable from the starting set."""
+        found = set(start)
+        pending = list(start)
+        while pending:
+            linked = links[pending.pop()] - found
+            pending.extend(linked)
+            found.update(linked)
+        return found
+
+    affected = reachable(owners, consumers) if propagate else owners
+    keep = reachable(affected, prerequisites)
+    if keep == required:
+        return affected, sources
+    content = "".join(
+        part for key, part in zip(keys, sections, strict=True) if not key or key in keep
+    )
+    return affected, tuple(
+        replace(s, content=content, cacheable=False) if s is baseline else s
+        for s in sources
+    )
+
+
+def _resolve_row(
+    draft: MappingFeasibilityDesign, path: str
+) -> tuple[str, FieldMapping | UnmappedSourceField | FeatureFeasibility | str] | None:
+    """Resolve only real rows, attributes and nested list indices in this draft."""
+    match = re.fullmatch(
+        r"(mappings|unmapped_fields|feature_feasibility|unresolved_questions)"
+        r"(?:\[([0-9]{1,6})\]|/([0-9]{1,6}))"
+        r"(?:[./]([a-z_]+)(?:\[([0-9]{1,6})\]|/([0-9]{1,6}))?)?"
+        r"(?: \((MAP-[0-9]{3})\))?",
+        path,
+    )
+    if not match:
+        return None
+    section, indexed, pointed, attribute, subscript, pointer, mapping_id = (
+        match.groups()
+    )
+    rows = getattr(draft, section)
+    index = int(indexed or pointed)
+    if index >= len(rows):
+        return None
+    row = rows[index]
+    if mapping_id and mapping_id != getattr(row, "mapping_id", None):
+        return None
+    if attribute and attribute not in getattr(type(row), "model_fields", {}):
+        return None
+    if nested := subscript or pointer:
+        values = getattr(row, attribute)
+        if not isinstance(values, list) or int(nested) >= len(values):
+            return None
+    return section, row
+
+
+def _shared_assessment_edit(
+    draft: MappingFeasibilityDesign, review: ArtifactQualityReview
+) -> ReviewFinding | None:
+    """Route a duplicated shared conflict to its explicit assessment edit.
+
+    A failed coverage check can synthesize an extra finding at "ref".
+    Never infer an owner from that handle. Both findings remain in repair
+    feedback and the shared contract must pass again after the edit.
+    """
+    failed = [r for r in review.coverage if r.status != "covered"]
+    if (
+        len(review.findings) != 2
+        or len(failed) != 1
+        or any(c.status != "consistent" for c in review.decision_checks)
+    ):
+        return None
+    row = failed[0]
+    edit, summary = sorted(review.findings, key=lambda f: f.item_key is None)
+    if (
+        row.status != "conflict"
+        or row.candidate_location != "ref"
+        or summary.item_key is not None
+        or summary.location != row.candidate_location
+        or summary.evidence != row.evidence
+        or summary.issue != row.explanation
+        or summary.correction != row.coverage_correction
+    ):
+        return None
+    target = _resolve_row(draft, edit.location.removeprefix("/"))
+    if (
+        not target
+        or not isinstance(target[1], FeatureFeasibility)
+        or target[1].requirement_id != edit.item_key
+    ):
+        return None
+    pattern = r"\b(?:REQ-\d{3,}|ENT-\d{3,}\.\w+)\b"
+    anchors = set(re.findall(pattern, edit.issue))
+    required = {r.requirement_id for r in draft.feature_feasibility}
+    fields = {
+        f"{e.entity_id}.{f.name}" for e in draft.target_entities for f in e.fields
+    }
+    if (
+        edit.item_key not in anchors
+        or not anchors.intersection(fields)
+        or not anchors <= required | fields
+        or anchors != set(re.findall(pattern, summary.issue))
+        or not set(re.findall(pattern, row.evidence)) <= anchors
+        or re.search(r"\bMAP-\d+\b", edit.correction)
+    ):
+        return None
+    return edit
+
+
+class TargetFieldEdit(StructuredOutput):
+    """Add a field or replace its definition without changing its name."""
+
+    entity_id: str
+    field: TargetField
+
+
+class MappingSourceField(StructuredOutput):
+    """Identify an existing catalog field that needs its binding reconsidered."""
+
+    source_id: str
+    source_field: str
+
+
+class TargetFieldsPatch(StructuredOutput):
+    """Return the target definitions and any additional dependent source fields."""
+
+    edits: list[TargetFieldEdit] = Field(min_length=1)
+    source_fields: list[MappingSourceField]
 
 
 @dataclass(frozen=True)
@@ -22,6 +250,249 @@ class MappingRepair:
 
     draft: MappingFeasibilityDesign
     fields: frozenset[FieldKey]
+    target_fields: frozenset[tuple[str, str | None]] = frozenset()
+    feasibility_ids: frozenset[str] = frozenset()
+    whole_assessment: bool = False
+    verified_ids: frozenset[str] = frozenset()
+    resolved_questions: frozenset[str] = frozenset()
+    supplemental_ids: frozenset[str] | None = None
+    recheck_shared: bool = False
+
+    def patch_sources(self, sources: tuple[AISource, ...]) -> tuple[AISource, ...]:
+        """Trim supplemental originals only on explicit, valid reviewer selections."""
+        return repair_sources(sources, self.supplemental_ids)
+
+    @classmethod
+    def from_validation(
+        cls,
+        draft: MappingFeasibilityDesign,
+        issue: MappingValidationError,
+        catalog: DataSourceCatalog,
+        required: set[str],
+    ) -> MappingRepair | None:
+        """Keep valid rows, but never reuse a verdict before independent review."""
+        known = {(s.source_id, f.name) for s in catalog.sources for f in s.fields}
+        if not (issue.fields or issue.requirements) or not issue.fields <= known:
+            return None
+        previous = [row.requirement_id for row in draft.feature_feasibility]
+        # A field error may precede the first assessment integrity check.
+        incomplete = set(previous) != required or len(previous) != len(required)
+        return cls(
+            draft,
+            issue.fields,
+            feasibility_ids=issue.requirements,
+            whole_assessment=(incomplete and bool(issue.fields))
+            or bool(set(previous) - required),
+        )
+
+    @classmethod
+    def from_review(
+        cls, draft: MappingFeasibilityDesign, review: ArtifactQualityReview
+    ) -> MappingRepair | None:
+        """Only retain explicit prior passes, never inferred or disputed verdicts."""
+        # The validator synthesizes findings for failed coverage. Recover their
+        # owner only from an exact match on both evidence and candidate location.
+        failed = {
+            (row.candidate_location, row.evidence): owner[1]
+            for row in review.coverage
+            if row.status != "covered" and (owner := COVERAGE_ID.match(row.evidence))
+        }
+        findings = [
+            finding.model_copy(update={"item_key": owner})
+            if finding.item_key is None
+            and (owner := failed.get((finding.location, finding.evidence)))
+            else finding
+            for finding in review.findings
+        ]
+        repair = cls.from_findings(draft, findings)
+        shared_edit = None if repair else _shared_assessment_edit(draft, review)
+        if shared_edit:
+            repair = cls.from_findings(draft, [shared_edit])
+        if not repair or repair.whole_assessment:
+            return repair
+        if any(c.status != "consistent" for c in review.decision_checks):
+            return replace(repair, whole_assessment=True)
+        known = {row.requirement_id for row in draft.feature_feasibility}
+        affected = set(repair.feasibility_ids)
+        verified = set()
+        for row in review.coverage:
+            if shared_edit and row.status != "covered":
+                continue  # Paired with the explicit assessment correction above.
+            owner = COVERAGE_ID.match(row.evidence)
+            if owner and owner[1] in known:
+                if row.status == "covered":
+                    verified.add(owner[1])
+                else:
+                    affected.add(owner[1])
+            elif row.status != "covered":
+                return replace(repair, whole_assessment=True)
+        return replace(
+            repair,
+            feasibility_ids=frozenset(affected),
+            verified_ids=frozenset(verified),
+            recheck_shared=shared_edit is not None,
+            supplemental_ids=(
+                frozenset(
+                    ref for f in review.findings for ref in f.repair_source_ids or ()
+                )
+                if all(f.repair_source_ids is not None for f in review.findings)
+                else None
+            ),
+        )
+
+    def reusable_assessments(
+        self,
+        owners: set[str],
+        mappings: list[FieldMapping],
+        excluded: list[UnmappedSourceField],
+    ) -> dict[str, FeatureFeasibility]:
+        """Allow explicit reconfirmation only for previously verified stable inputs."""
+        if self.whole_assessment or excluded != self.draft.unmapped_fields:
+            return {}
+        eligible = (self.verified_ids & owners) - self.feasibility_ids
+        old = {row.mapping_id: row for row in self.draft.mappings}
+        new = {row.mapping_id: row for row in mappings}
+        for key in old.keys() | new.keys():
+            if old.get(key) != new.get(key):
+                for index in (old, new):
+                    if key in index:
+                        eligible = eligible.difference(index[key].requirement_ids)
+        return {
+            row.requirement_id: row
+            for row in self.draft.feature_feasibility
+            if row.requirement_id in eligible
+        }
+
+    def affected_requirements(
+        self,
+        entities: list[TargetEntity],
+        mappings: list[FieldMapping],
+        excluded: list[UnmappedSourceField],
+    ) -> set[str]:
+        """Follow changed input and destination bindings on both sides of the patch."""
+        all_ids = {f.requirement_id for f in self.draft.feature_feasibility}
+        if self.whole_assessment or excluded != self.draft.unmapped_fields:
+            return all_ids
+        old = {r.mapping_id: r for r in self.draft.mappings}
+        new = {r.mapping_id: r for r in mappings}
+        changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
+        prior = {
+            (e.entity_id, f.name): f
+            for e in self.draft.target_entities
+            for f in e.fields
+        }
+        targets = {
+            (e.entity_id, f.name)
+            for e in entities
+            for f in e.fields
+            if prior.get((e.entity_id, f.name)) != f
+        }
+        if targets - {(r.target_entity_id, r.target_field) for r in mappings}:
+            return all_ids
+        rows = [*old.values(), *new.values()]
+        inputs = {
+            (r.source_id, r.source_field) for r in rows if r.mapping_id in changed
+        }
+        targets.update(
+            (r.target_entity_id, r.target_field)
+            for r in rows
+            if r.mapping_id in changed
+        )
+        affected = set(self.feasibility_ids)
+        for row in rows:
+            if (row.source_id, row.source_field) in inputs or (
+                row.target_entity_id,
+                row.target_field,
+            ) in targets:
+                if not row.requirement_ids:
+                    return all_ids
+                affected.update(row.requirement_ids)
+        affected.update(
+            f.requirement_id
+            for f in self.draft.feature_feasibility
+            if changed.intersection(f.mapping_ids)
+        )
+        return affected or all_ids
+
+    def review_scope(
+        self, current: MappingFeasibilityDesign, sources: tuple[AISource, ...]
+    ) -> tuple[set[str], tuple[AISource, ...], dict[str, set[int]]] | None:
+        """Project only local changes. A global decision invalidates the shortcut."""
+        questions = self.draft.unresolved_questions
+        if current.unresolved_questions != questions:
+            remaining = [
+                q for q in questions if question_key(q) not in self.resolved_questions
+            ]
+            if current.unresolved_questions != remaining:
+                return None
+        if (
+            self.recheck_shared
+            or not self.verified_ids
+            or current.design_rationale != self.draft.design_rationale
+            or current.target_entities != self.draft.target_entities
+            and not self.target_fields
+        ):
+            return None
+        owners = self.affected_requirements(
+            current.target_entities, current.mappings, current.unmapped_fields
+        )
+        prior = {r.requirement_id: r for r in self.draft.feature_feasibility}
+        owners.update(
+            r.requirement_id
+            for r in current.feature_feasibility
+            if prior.get(r.requirement_id) != r
+            or r.requirement_id not in self.verified_ids
+        )
+        changed = {
+            row.mapping_id for row in current.mappings if row not in self.draft.mappings
+        }
+        owners.update(
+            f.requirement_id
+            for f in current.feature_feasibility
+            if changed.intersection(f.mapping_ids)
+        )
+        # A local transformation with unchanged bindings has explicit consumers.
+        # Story prerequisites remain evidence, even when their verdicts are reused.
+        local = bool(self.resolved_questions and changed) and [
+            m.model_dump(
+                exclude={"transformation", "null_handling", "source_references"}
+            )
+            for m in self.draft.mappings
+        ] == [
+            m.model_dump(
+                exclude={"transformation", "null_handling", "source_references"}
+            )
+            for m in current.mappings
+        ]
+        owners, sources = mapping_scope(
+            sources, owners, set(prior), propagate=not local
+        )
+        if owners >= prior.keys():
+            return None
+        needed = {
+            key
+            for f in current.feature_feasibility
+            if f.requirement_id in owners
+            for key in f.mapping_ids
+        }
+        return (
+            owners,
+            sources,
+            {
+                "mappings": {
+                    i
+                    for i, row in enumerate(current.mappings)
+                    if owners.intersection(row.requirement_ids)
+                    or row.mapping_id in needed
+                    or not row.requirement_ids
+                },
+                "feature_feasibility": {
+                    i
+                    for i, row in enumerate(current.feature_feasibility)
+                    if row.requirement_id in owners
+                },
+            },
+        )
 
     @classmethod
     def from_findings(
@@ -31,9 +502,64 @@ class MappingRepair:
         if not findings:
             return None
         by_id = {m.mapping_id: m for m in draft.mappings}
+        requirements = {row.requirement_id for row in draft.feature_feasibility}
         fields = set()
+        target_fields = set()
+        feasibility_ids = set()
+        whole_assessment = False
         for finding in findings:
-            location = finding.location.removeprefix("$.")
+            # A missing binding may not yet name the requirement that needs it.
+            if finding.item_key in requirements:
+                feasibility_ids.add(finding.item_key)
+            else:
+                whole_assessment = True
+            location = finding.location.replace(r"\/", "/").removeprefix("$.")
+            # Some reviewers wrap a JSON path in a placeholder URI. Never
+            # dereference it. Require the exact row and its independent owner.
+            if location.startswith("https://example.invalid/feature_feasibility/"):
+                local = location.removeprefix("https://example.invalid/")
+                addressed = _resolve_row(draft, local)
+                if not addressed or addressed[1].requirement_id != finding.item_key:
+                    return None
+                location = local
+            path = location.removeprefix("#").removeprefix("/")
+            if path == "mappings":
+                inputs = _binding_inputs(draft, finding)
+                owners = set(re.findall(r"\bREQ-\d{3,}\b", finding.correction))
+                if not inputs or not owners <= requirements:
+                    return None
+                fields.update(inputs)
+                feasibility_ids.update(owners)
+                continue
+            target = re.fullmatch(
+                r"target_entities(?:\[([0-9]{1,6})\]|/([0-9]{1,6}))[./]fields"
+                r"(?:(?:\[([0-9]{1,6})\]|/([0-9]{1,6}))(?:[./]([a-z_]+))?)?",
+                path,
+            )
+            if target is not None:
+                entity_index, entity_pointer, field_index, field_pointer, attribute = (
+                    target.groups()
+                )
+                index = int(entity_index or entity_pointer)
+                if index >= len(draft.target_entities):
+                    return None
+                entity = draft.target_entities[index]
+                field_position = field_index or field_pointer
+                if field_position is None:
+                    target_fields.add((entity.entity_id, None))
+                    continue
+                positions = _cited_siblings(
+                    finding.correction, index, int(field_position)
+                )
+                if max(positions) >= len(entity.fields) or (
+                    attribute and attribute not in TargetField.model_fields
+                ):
+                    return None
+                target_fields.update(
+                    (entity.entity_id, entity.fields[pos].name) for pos in positions
+                )
+                target_fields.update(_named_edits(entity, finding.correction))
+                continue
             if re.fullmatch(
                 r"(?:mappings\s*->\s*)?MAP-\d{3}(?: and MAP-\d{3})*", location
             ):
@@ -43,35 +569,102 @@ class MappingRepair:
                         return None
                     fields.add((row.source_id, row.source_field))
                 continue
-            match = re.fullmatch(
-                r"(mappings|unmapped_fields|feature_feasibility|unresolved_questions)"
-                r"(?:\[([0-9]{1,6})\]|/([0-9]{1,6}))(?:[./]([a-z_]+))?"
-                r"(?: \((MAP-[0-9]{3})\))?",
-                location.removeprefix("#").removeprefix("/"),
-            )
-            if match is None:
+            # A single row pointer may describe a shared default and several
+            # consumers. Include all explicitly named existing bindings.
+            for mid in re.findall(r"\bMAP-\d{3}\b", finding.correction):
+                if mid in by_id:
+                    binding = by_id[mid]
+                    fields.add((binding.source_id, binding.source_field))
+            resolved = _resolve_row(draft, path)
+            if resolved is None:
                 return None
-            section, indexed, pointed, attribute, mapping_id = match.groups()
-            index = int(indexed or pointed)
-            rows = getattr(draft, section)
-            if index >= len(rows):
-                return None
-            row = rows[index]
-            if attribute and attribute not in getattr(type(row), "model_fields", {}):
-                return None
-            if mapping_id and mapping_id != getattr(row, "mapping_id", None):
-                return None
+            section, row = resolved
             if section in {"mappings", "unmapped_fields"}:
                 fields.add((row.source_id, row.source_field))
-        return cls(draft, frozenset(fields))
+            elif section == "feature_feasibility":
+                feasibility_ids.add(row.requirement_id)
+            else:
+                whole_assessment = True
+        return cls(
+            draft,
+            frozenset(fields),
+            frozenset(target_fields),
+            frozenset(feasibility_ids),
+            whole_assessment,
+        )
+
+    def apply_target_patch(
+        self, patch: TargetFieldsPatch, catalog: DataSourceCatalog
+    ) -> tuple[list[TargetEntity], frozenset[FieldKey], frozenset[FieldKey]]:
+        """Apply only cited field changes and identify bindings that need review."""
+        original = {
+            (entity.entity_id, field.name): field
+            for entity in self.draft.target_entities
+            for field in entity.fields
+        }
+        edits: dict[FieldKey, TargetField] = {}
+        for edit in patch.edits:
+            key = (edit.entity_id, edit.field.name)
+            current = original.get(key)
+            allowed = (
+                (key in self.target_fields)
+                if current is not None
+                else ((edit.entity_id, None) in self.target_fields)
+            )
+            if not allowed or key in edits or current == edit.field:
+                raise DataDesignValidationError(
+                    "Each patch must change a cited field or add a missing field "
+                    "to a cited field list. Preserve all other definitions."
+                )
+            edits[key] = edit.field
+        if {entity_id for entity_id, _ in edits} != {
+            entity_id for entity_id, _ in self.target_fields
+        } or any(
+            (entity_id, name) not in edits
+            for entity_id, name in self.target_fields
+            if name is not None
+        ):
+            raise DataDesignValidationError("Address each cited target field location.")
+
+        known_inputs = {
+            (source.source_id, field.name)
+            for source in catalog.sources
+            for field in source.fields
+        }
+        inputs = {(row.source_id, row.source_field) for row in patch.source_fields}
+        if unknown := inputs - known_inputs:
+            raise DataDesignValidationError(
+                "Use only source fields in the catalog. "
+                f"Unknown fields: {sorted(unknown)}"
+            )
+        inputs.update(
+            (row.source_id, row.source_field)
+            for row in self.draft.mappings
+            if (row.target_entity_id, row.target_field) in edits
+        )
+        entities = []
+        for entity in self.draft.target_entities:
+            fields = {field.name: field for field in entity.fields}
+            fields.update(
+                (name, field)
+                for (entity_id, name), field in edits.items()
+                if entity_id == entity.entity_id
+            )
+            entities.append(entity.model_copy(update={"fields": list(fields.values())}))
+        return entities, self.fields | inputs, frozenset(edits)
 
     def catalog_slice(self, catalog: DataSourceCatalog) -> DataSourceCatalog:
         """Supply only the input fields being replaced, with original provenance."""
-        sources = []
-        for source in catalog.sources:
-            selected = [
-                f for f in source.fields if (source.source_id, f.name) in self.fields
-            ]
-            if selected:
-                sources.append(source.model_copy(update={"fields": selected}))
-        return catalog.model_copy(update={"sources": sources})
+        return slice_fields(catalog, self.fields)
+
+
+def slice_fields(
+    catalog: DataSourceCatalog, fields: frozenset[FieldKey]
+) -> DataSourceCatalog:
+    """Retain the selected fields and their original source metadata."""
+    sources = []
+    for source in catalog.sources:
+        selected = [f for f in source.fields if (source.source_id, f.name) in fields]
+        if selected:
+            sources.append(source.model_copy(update={"fields": selected}))
+    return catalog.model_copy(update={"sources": sources})

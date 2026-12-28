@@ -1,6 +1,6 @@
 import { baseApi } from "../../app/api/baseApi";
 
-export const authApi = baseApi.injectEndpoints({
+const authApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getMe: builder.query({
       query: () => ({ url: "/auth/me", method: "GET" }),
@@ -13,9 +13,6 @@ export const authApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["Me", "System"],
     }),
-    getBuildAlerts: builder.query({
-      query: () => ({ url: "/workspace/build-alerts", method: "GET" }),
-    }),
     getWorkflowAlerts: builder.query({
       query: () => ({ url: "/workspace/workflow-alerts", method: "GET" }),
     }),
@@ -27,10 +24,8 @@ export const authApi = baseApi.injectEndpoints({
 });
 
 export const {
-  useGetMeQuery,
   useLazyGetMeQuery,
   useLogoutMutation,
   useGetWorkspaceQuery,
-  useGetBuildAlertsQuery,
   useGetWorkflowAlertsQuery,
 } = authApi;

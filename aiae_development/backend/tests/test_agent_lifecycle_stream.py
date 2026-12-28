@@ -7,7 +7,10 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 
 from core.v1.services.agents.runtime.schemas import ClarificationBatchOutput
-from core.v1.services.build.handover_sources import source_documents
+from core.v1.services.build.handover_sources import (
+    read_source_documents,
+    source_document_refs,
+)
 from core.v1.services.conversation.message_service import MessageService
 from model.api.v1.conversation import MessageCreateRequest
 from model.database.v1 import Approval, Artifact, Conversation, Message
@@ -412,7 +415,7 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.REQUIREMENTS)
         self.assertEqual(len(self.provider.requests), 1)
-        files = await source_documents(
+        refs = await source_document_refs(
             self.session,
             self.principal,
             self.system.id,
@@ -425,4 +428,5 @@ class AgentLifecycleRegressionTests(AgentLifecycleCase):
             ),
             self.storage,
         )
-        self.assertEqual(files, [])
+        self.assertEqual(refs, [])
+        self.assertEqual(await read_source_documents(self.storage, refs), [])

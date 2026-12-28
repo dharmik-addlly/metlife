@@ -130,6 +130,8 @@ def _render_edit(
         if count != 1 or target.acceptance_criteria not in section:
             raise ConflictError("The saved requirement and acceptance criteria differ.")
         section = section.replace(target.acceptance_criteria, criteria, 1)
+        if before.splitlines()[1] != f"Priority: {edit.priority}":
+            section = re.sub(r"(?m)^- \*\*AIAE recommendation:\*\* .*\n", "", section)
         section = re.sub(
             r"(?m)^- \*\*Priority:\*\* [^\n]+",
             lambda _: f"- **Priority:** {edit.priority}",

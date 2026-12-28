@@ -10,6 +10,9 @@ import Dropdown from "./Dropdown";
 
 const ICON = { strokeWidth: 1.75 };
 
+// A select accepts plain labels or { id, label } for stored values such as "Yes".
+const optionId = (option) => option?.id ?? option;
+
 /** Search boxes and custom fields take the full row; selects share one. */
 function isWide(field) {
   return field.wide ?? field.type !== "select";
@@ -19,6 +22,8 @@ function isWide(field) {
     a search box and several dropdowns without the caller caring. */
 function Field({ field, value, onChange }) {
   const labelId = `filter-${field.key}`;
+  const selected = value ?? optionId(field.options?.[0]);
+  const current = field.options?.find((option) => optionId(option) === selected);
 
   return (
     <div>
@@ -48,16 +53,18 @@ function Field({ field, value, onChange }) {
           </div>
         ) : field.type === "select" ? (
           <Dropdown
-            label={value}
+            id={labelId}
+            label={current?.label ?? selected}
             ariaLabel={field.label}
             field
             full
             width={260}
-            selected={value}
+            selected={selected}
             items={field.options.map((o) => ({
-              id: o,
-              label: o,
-              onSelect: () => onChange(field.key, o),
+              id: optionId(o),
+              label: o.label ?? o,
+              wrapLabel: true,
+              onSelect: () => onChange(field.key, optionId(o)),
             }))}
           />
         ) : field.render ? (
@@ -110,7 +117,7 @@ export default function FilterBar({
   const triggerRef = useRef(null);
   const panelRef = useRef(null);
   const defaultFor = (field) =>
-    field.defaultValue ?? (field.type === "select" ? field.options?.[0] : "");
+    field.defaultValue ?? (field.type === "select" ? optionId(field.options?.[0]) : "");
 
   const activeCount = fields.filter((f) => {
     const current = value[f.key];
@@ -140,10 +147,11 @@ export default function FilterBar({
       const maxHeight = Math.max(200, Math.min(room, 560));
       const height = Math.min(natural, maxHeight);
 
-      const preferred = align === "end" ? trigger.right - width : trigger.left;
+      const panelWidth = Math.min(width, window.innerWidth - margin * 2);
+      const preferred = align === "end" ? trigger.right - panelWidth : trigger.left;
       const left = Math.min(
         Math.max(preferred, margin),
-        Math.max(margin, window.innerWidth - width - margin),
+        Math.max(margin, window.innerWidth - panelWidth - margin),
       );
 
       setAnchor({
@@ -164,7 +172,17 @@ export default function FilterBar({
     };
   }, [open, align, width]);
 
-  // Click-away and Escape, same contract as Dropdown.
+  const positioned = Boolean(anchor);
+  useEffect(() => {
+    if (open && positioned) panelRef.current?.querySelector("input, button[aria-haspopup='menu']")?.focus();
+  }, [open, positioned]);
+
+  const closePanel = () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  // Leave Escape to a nested dropdown until its menu has closed.
   useEffect(() => {
     if (!open) return undefined;
 
@@ -180,7 +198,7 @@ export default function FilterBar({
       setOpen(false);
     };
     const onKey = (e) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape" && !e.target.closest?.("[data-dropdown-menu]")) closePanel();
     };
 
     document.addEventListener("pointerdown", onPointerDown);
@@ -226,6 +244,7 @@ export default function FilterBar({
               top: anchor?.top ?? 0,
               left: anchor?.left ?? 0,
               width,
+              maxWidth: "calc(100vw - 16px)",
               maxHeight: anchor?.maxHeight ?? "min(70dvh, 560px)",
               // Measured on first paint; hidden until the anchor is known.
               visibility: anchor ? "visible" : "hidden",
@@ -237,7 +256,7 @@ export default function FilterBar({
               </span>
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={closePanel}
                 aria-label="Close filters"
                 className="icon-btn -mr-1.5 -my-1"
               >

@@ -10,6 +10,7 @@ import hashlib
 from pathlib import Path
 from uuid import uuid4
 
+from config.v1.build_config import RUNTIME_PROFILES_DIR
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.container_process import remove_container
 from core.v1.services.build.python_layout import normalize_python_layout
@@ -20,29 +21,57 @@ from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ProviderUnavailableError
 
 
+class FormattedSource(RuntimeSeeds):
+    """Retain native lint feedback alongside normalized files and cache hits."""
+
+    lint_errors: list[str] = []
+
+
 async def format_project(
     project: BuildProject,
     profile: BuildRuntimeProfile | None,
     image_id: str,
     root: Path,
+    *,
+    validate_lint: bool = False,
 ) -> BuildProject:
     """Formatting never counts as a passed check; native quality gates still run."""
     if profile is None or profile.formatter_entrypoint is None:
         return project
     protected_paths = frozenset((*profile.managed_files, "prototype.html"))
+    mounts = []
+    scripts = None
     if profile.id == "react-fastapi":
         project = normalize_python_layout(project, protected_paths)
+        if profile.formatter_entrypoint == "/opt/aiae-fullstack/format_project.py":
+            # Use the worker's trusted formatter with the pinned image's tools,
+            # including installations provisioned before lint diagnostics existed.
+            directory = RUNTIME_PROFILES_DIR.parents[4] / "dockerfiles/fullstack"
+            scripts = hashlib.sha256()
+            for filename in ("format_project.py", "format_project.mjs"):
+                path = directory / filename
+                scripts.update(hashlib.sha256(path.read_bytes()).digest())
+                target = f"/opt/aiae-fullstack/{filename}"
+                mounts.extend(
+                    ["--mount", f"type=bind,src={path},dst={target},readonly"]
+                )
 
     def cache_key(source_hash: str) -> str:
         """Bind normalized bytes to the exact formatter implementation and image."""
         return hashlib.sha256(
-            (source_hash + image_id + profile.formatter_entrypoint).encode()
+            (
+                source_hash
+                + image_id
+                + profile.formatter_entrypoint
+                + (scripts.hexdigest() if scripts else "")
+            ).encode()
         ).hexdigest()
 
     key = cache_key(files_hash(project.files))
     path = root / "format-cache" / (key + ".json")
-    if path.exists():
-        value = RuntimeSeeds.model_validate_json(path.read_text())
+    cached = path.exists()
+    if cached:
+        value = FormattedSource.model_validate_json(path.read_bytes())
     else:
         import json
 
@@ -67,6 +96,7 @@ async def format_project(
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
             "--tmpfs=/tmp:rw,size=64m",
+            *mounts,
             "--entrypoint=python3",
             image_id,
             "-I",
@@ -92,7 +122,7 @@ async def format_project(
                     "Provisioned formatter rejected source: "
                     + error.decode(errors="replace")[-1800:]
                 )
-            value = RuntimeSeeds.model_validate_json(output)
+            value = FormattedSource.model_validate_json(output)
         finally:
             if process.returncode is None:
                 process.kill()
@@ -108,6 +138,12 @@ async def format_project(
             "Formatter changed file identity or a protected runtime asset."
         )
     normalized = project.model_copy(update={"files": value.files})
+    if validate_lint and value.lint_errors:
+        raise ValueError(
+            "Native lint preflight:\n" + "\n".join(value.lint_errors)[:1800]
+        )
+    if cached:
+        return normalized
     # Normalization is idempotent. Validation and later unchanged checks must not
     # launch another formatter container for the already normalized source.
     save_snapshot(path, value)

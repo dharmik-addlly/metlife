@@ -4,8 +4,10 @@ The model owns layout, screen content and shared in-memory behavior. Both invent
 and application use the existing bounded review/cache pipeline before persistence.
 """
 
+import asyncio
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from itertools import pairwise
@@ -25,19 +27,35 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    request_digest,
 )
+from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
+from core.v1.services.data_design.complexity import simple_application_design
+from core.v1.services.data_design.evidence import compact_flow_sources
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.services.planning.validation import requirement_sections
+from core.v1.services.prototype.application_revision import assignment_hint
 from core.v1.services.prototype.browser_review import (
+    precheck_failed_journeys,
     prepare_prototype_browser,
     verify_rendered_navigation,
     verify_shared_revision,
 )
-from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.prototype.check_repair import (
+    BrowserCheckGap,
+    apply_check_revision,
+    check_findings,
+    check_revision_request,
+    plan_check_targets,
+)
+from core.v1.services.prototype.controls import refresh_decision_control
+from core.v1.services.prototype.draft_cache import _simple_screen_plan, reviewed_draft
 from core.v1.services.prototype.revision_scope import (
     affected_screens,
+    keep_screen_plan,
     validate_markup_scope,
     validate_plan_scope,
 )
@@ -50,13 +68,75 @@ from core.v1.services.prototype.schemas import (
 from core.v1.services.prototype.validation import (
     bind_criterion_tasks,
     bind_screen_coverage,
+    bind_shared_navigation,
+    complete_scoped_actions,
     criterion_catalog,
     invalid,
-    validate_application,
+    validate_navigation,
     validate_plan,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+
+
+def _planned_entry(plan: PrototypePlan) -> list[tuple[str, str]]:
+    """Exercise sign-in and its immediate onward action with shared login state."""
+    if plan.journeys:
+        journey = plan.journeys[0].screen_ids
+        entry = next(s for s in plan.screens if s.screen_id == journey[0])
+        if any(
+            field.name.casefold()
+            in {"password", "password_plaintext", "submitted_password"}
+            for field in entry.fields
+        ):
+            return list(pairwise(journey[:3]))
+    return []
+
+
+def _check_fresh_entry(plan: PrototypePlan) -> None:
+    """Check the starting controls before generating an app for isolated tests."""
+    ambiguous = []
+    for index, check in enumerate(plan.browser_checks):
+        for position, step in enumerate(check.steps):
+            if step.action == "click" and re.search(
+                r"\[data-action\s*=[^\]]+\]\s*:(?:first|last|nth)-child\b"
+                r"|(?:^|\s)\[data-(?:[\w-]+-)?row\]\s+(?:>\s*)?"
+                r"\[data-action\s*=[^\]]+\]$",
+                step.selector,
+                re.I,
+            ):
+                ambiguous.append(f"browser_checks[{index}].steps[{position}]")
+    if ambiguous:
+        invalid(
+            "Select a unique record by stable ID before its data-action in "
+            + ", ".join(ambiguous)
+            + ". A button's position or a generic row cannot identify a record. "
+            "Keep all actors, actions and expected effects unchanged."
+        )
+    if not (entry := _planned_entry(plan)):
+        return
+    screen = entry[0][0]
+    public = re.compile(
+        rf"""\[data-screen-id\s*=\s*['"]?{re.escape(screen)}['"]?\s*\]|\[data-demo-account\b"""
+    )
+    missing = [
+        f"browser_checks[{index}] ({check.title})"
+        for index, check in enumerate(plan.browser_checks)
+        if check.steps
+        and check.steps[0].action == "click"
+        and not public.search(check.steps[0].selector)
+    ]
+    if missing:
+        invalid(
+            f"Each check starts signed out on {screen}. Patch the setup of "
+            + ", ".join(missing)
+            + ". Fill the intended actor's credentials or choose [data-demo-account], "
+            "submit sign-in and navigate to the record before private actions. "
+            "Remove any initial sign-out that assumes a previous session. "
+            f'Scope public first clicks to [data-screen-id="{screen}"]. '
+            "Keep every business action, role and outcome. "
+            "Never expose private controls before sign-in."
+        )
 
 
 async def draft_prototype(
@@ -66,6 +146,7 @@ async def draft_prototype(
     *,
     storage: ArtifactStorage | None = None,
     source_documents: tuple[AISource, ...] = (),
+    on_inventory: Callable[[PrototypePlan], None] | None = None,
 ) -> AIResult:
     """Return a reviewed prototype bound to the exact approved input identities."""
     sources = (
@@ -129,6 +210,11 @@ async def draft_prototype(
         prompt_version=gemini_config.GEMINI_PROTOTYPE_PROMPT_VERSION,
         thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
     )
+    simple = not (
+        evidence.prior or tasks or evidence.review_messages
+    ) and simple_application_design(request, requirement_ids)
+    sources = compact_flow_sources(sources, include_flow=True, include_er=True)
+    request = replace(request, sources=sources)
     usage: list[AIResult] = []
     identities = [
         (
@@ -149,7 +235,9 @@ async def draft_prototype(
     ]
     prior_application = None
     previous_plan = None
+    recheck_plan_first = False
     affected = None
+    edit_prior = bool(evidence.review_messages)
     if evidence.prior:
         try:
             prior_bundle = PrototypeBundle.model_validate_json(
@@ -162,7 +250,9 @@ async def draft_prototype(
                     replace(
                         evidence.prior.source,
                         display_name="previous-screen-plan.json",
-                        content=prior_bundle.plan.model_dump_json(),
+                        content=prior_bundle.plan.model_dump_json(
+                            exclude_defaults=True
+                        ),
                     ),
                 ),
             )
@@ -180,16 +270,55 @@ async def draft_prototype(
                 and {item for item in prior_inputs if item[2] != "test_case_baseline"}
                 == {item for item in current_inputs if item[2] != "test_case_baseline"}
             )
+            # A changed upstream input requires a new review. Keep the old
+            # deliverable as the patch base, never as proof of current coverage.
+            prior_application = prior_bundle.application
+            previous_plan = prior_bundle.plan
+            recheck_plan_first = (
+                prior_inputs == current_inputs
+                and not evidence.revalidate_prior
+                and not previous_plan.open_decisions
+                and not any(s.open_decisions for s in previous_plan.screens)
+                and keep_screen_plan(evidence.review_messages)
+            )
             if (
                 prior_inputs == current_inputs
                 or qa_only_change
                 or evidence.revalidate_prior
             ):
-                prior_application = prior_bundle.application
-                previous_plan = prior_bundle.plan
                 affected = affected_screens(evidence.review_messages, previous_plan)
+            else:
+                edit_prior = True
         except ValidationError:
             pass
+
+    # The derived plan, model and prompt may change during recovery. Keep
+    # the same project, input versions, original evidence and user decisions.
+    scope = hashlib.sha256(
+        json.dumps(
+            [
+                str(evidence.system_version_id),
+                evidence.fingerprint,
+                [(str(a), str(o), k, h) for a, o, k, h in identities],
+                str(evidence.prior.object_id) if evidence.prior else None,
+                [(m.role, m.text) for m in evidence.generation_messages],
+                [
+                    (
+                        str(s.artifact_id),
+                        s.category,
+                        hashlib.sha256(
+                            s.content.encode()
+                            if isinstance(s.content, str)
+                            else s.content
+                        ).hexdigest(),
+                    )
+                    for s in request.sources
+                ],
+            ]
+        ).encode()
+    ).hexdigest()
+
+    recheck_notes: tuple[AIMessage, ...] = ()
 
     async def generate(
         current: AIRequest,
@@ -201,8 +330,18 @@ async def draft_prototype(
         recheck_rejected: Callable[[str], bool] | None = None,
         review_sources: Callable[[], tuple[AISource, ...]] | None = None,
         covered_requirements: set[str] | None = None,
+        simple_preview: bool = False,
+        precheck: Callable | None = None,
+        route_check_gap: Callable | None = None,
     ) -> BaseModel:
         """Reuse one reviewed draft or generate and validate its replacement."""
+        plan_only = current.response_schema is PrototypePlan and recheck_plan_first
+        if plan_only:
+            # The plan under review already contains the previous inventory.
+            # Leave HTML-only feedback with the HTML writer and reviewer. The
+            # independent plan review still checks every approved source and
+            # decision, and its normal cache requires the exact same candidate.
+            current = replace(current, sources=sources)
         return await reviewed_draft(
             provider,
             current,
@@ -212,11 +351,26 @@ async def draft_prototype(
             progress,
             storage,
             max_attempts=max_attempts,
+            # A markup or browser repair can consume the last drafting turn
+            # just before the first business review. Keep one bounded patch
+            # for that first rejection, using the reviewed candidate.
+            reserve_review_repair=current.response_schema is PrototypeApplication,
             initial_candidate=initial_candidate,
             recheck_rejected=recheck_rejected,
-            review_messages=evidence.generation_messages,
+            review_messages=(
+                evidence.decision_messages
+                if plan_only
+                else (*evidence.generation_messages, *recheck_notes)
+            ),
+            edit_prior=edit_prior and not plan_only,
             review_sources=review_sources,
             required_coverage_ids=covered_requirements,
+            prototype_scope=scope,
+            original_documents=source_documents,
+            screen_designs=tuple(item.source for item in evidence.additional),
+            light_first_review=simple_preview,
+            precheck=precheck,
+            repair_review_evidence=route_check_gap,
         )
 
     report_progress(
@@ -226,22 +380,51 @@ async def draft_prototype(
         message="Designing every screen and user journey",
     )
 
+    browser: asyncio.Task[str] | None = None
+
     def check_inventory(value: PrototypePlan) -> None:
         """Derive task links, then verify model-owned inventory and coverage."""
+        nonlocal browser
         bind_screen_coverage(value)
         bind_criterion_tasks(value, tasks)
+        if evidence.prior is None and not evidence.review_messages:
+            bind_shared_navigation(value)
         validate_plan(value, requirement_ids, tasks)
+        if previous_plan is None:
+            _check_fresh_entry(value)
         if previous_plan is not None and affected is not None:
             validate_plan_scope(previous_plan, value, affected)
+        # Image preparation is independent of the candidate. Share it across
+        # inventory revisions, but only start it after local validation passes.
+        if browser is None and (value.browser_checks or _planned_entry(value)):
+            browser = asyncio.create_task(prepare_prototype_browser())
 
-    plan = await generate(
-        request,
-        check_inventory,
-        render_prompt("interactive_prototype/drafting_messages", "inventory_review"),
-        initial_candidate=previous_plan if evidence.revalidate_prior else None,
-        covered_requirements=requirement_ids,
-    )
-    assert isinstance(plan, PrototypePlan)
+    try:
+        plan = await generate(
+            request,
+            check_inventory,
+            render_prompt(
+                "interactive_prototype/drafting_messages", "inventory_review"
+            ),
+            initial_candidate=previous_plan,
+            covered_requirements=requirement_ids,
+        )
+        assert isinstance(plan, PrototypePlan)
+        if on_inventory and plan.screens and plan.journeys:
+            on_inventory(plan.model_copy(deep=True))
+        planned_entry = _planned_entry(plan)
+        browser_image = None
+        if plan.browser_checks or planned_entry:
+            browser_image = (
+                await browser
+                if browser is not None
+                else await prepare_prototype_browser()
+            )
+    finally:
+        # A rejected or superseded inventory must leave no work behind.
+        if browser is not None:
+            browser.cancel()
+            await asyncio.gather(browser, return_exceptions=True)
     report_progress(
         progress,
         stage="prototype",
@@ -250,45 +433,76 @@ async def draft_prototype(
     )
     application = None
     if plan.screens:
-        plan_json = plan.model_dump_json()
+        # Prompt copy only. A missing default reconstructs the same typed plan.
+        plan_json = plan.model_dump_json(exclude_defaults=True)
         journeys = [(journey.actor, journey.screen_ids) for journey in plan.journeys]
         checks = [item.model_dump(mode="json") for item in plan.browser_checks]
-        verified_navigation = set()
-        browser_evidence: tuple[AISource, ...] = ()
-        entry_transitions = []
-        if plan.journeys:
-            journey = plan.journeys[0].screen_ids
-            entry = next(s for s in plan.screens if s.screen_id == journey[0])
-            if any(field.name.casefold() == "password" for field in entry.fields):
-                # Check the real sign-in and the immediate onward action as a
-                # sequence, with sign-in state carried into the next screen.
-                entry_transitions = list(pairwise(journey[:3]))
-        browser_image = (
-            await prepare_prototype_browser() if entry_transitions or checks else None
+        verified_navigation: dict[bytes, tuple[AISource, ...]] = {}
+        browser_cache = (
+            {"storage": storage, "cache_scope": str(evidence.artifact_id)}
+            if storage is not None
+            else {}
         )
+        shared = [
+            (screen.screen_id, action.target_screen_id)
+            for screen in plan.screens
+            for action in screen.interactions
+            if action.shared_navigation and action.target_screen_id
+        ]
+        browser_evidence: tuple[AISource, ...] = ()
+        warned_assignment = False
+
+        async def precheck(value: PrototypeApplication, finding: str) -> None:
+            """Replay failed journeys before running the full browser checks."""
+            if browser_image and checks:
+                await precheck_failed_journeys(
+                    value.html, checks, finding, browser_image
+                )
 
         async def check_application(value: PrototypeApplication) -> None:
             """Validate generated markup against the approved prototype plan."""
-            nonlocal browser_evidence
+            nonlocal browser_evidence, browser_image, warned_assignment
             browser_evidence = ()
-            transitions = validate_application(
+            if previous_plan is None and not evidence.review_messages:
+                value.html = complete_scoped_actions(
+                    plan, refresh_decision_control(value.html)
+                )
+            transitions, demo_login = validate_navigation(
                 value, plan, defer_rendered_navigation=True
             )
+            if not warned_assignment and (hint := assignment_hint(plan, value.html)):
+                warned_assignment = True
+                invalid(hint)
+            entry_transitions = (
+                list(pairwise(journeys[0][1][:3])) if demo_login else planned_entry
+            )
+            if entry_transitions and not browser_image:
+                browser_image = await prepare_prototype_browser()
             if transitions or entry_transitions or checks:
                 key = hashlib.sha256(value.html.encode()).digest()
                 if key not in verified_navigation:
-                    if entry_transitions or checks:
-                        await verify_rendered_navigation(
+                    report_progress(
+                        progress,
+                        stage="prototype",
+                        step="browser_checks",
+                        message=f"Checking navigation and {len(checks)} browser tests",
+                    )
+                    if entry_transitions or checks or shared:
+                        images = await verify_rendered_navigation(
                             value.html,
                             transitions,
                             entry_transitions=entry_transitions,
                             journeys=journeys,
                             browser_image=browser_image,
                             **({"checks": checks} if checks else {}),
+                            **({"shared_transitions": shared} if shared else {}),
+                            **browser_cache,
                         )
                     else:
-                        await verify_rendered_navigation(value.html, transitions)
-                    verified_navigation.add(key)
+                        images = await verify_rendered_navigation(
+                            value.html, transitions, **browser_cache
+                        )
+                    verified_navigation[key] = images or ()
                 report = json.dumps(
                     {
                         "html_sha256": key.hex(),
@@ -296,6 +510,9 @@ async def draft_prototype(
                         "check": "Offline Chromium exercised the listed navigation "
                         "and business checks on this preview.",
                         "sign_in_journey": entry_transitions,
+                        "primary_tour_outcome_checked": bool(
+                            journeys and checks and "prototypeTour" in value.html
+                        ),
                         "additional_transitions": transitions,
                         **(
                             {"business_checks": [item["title"] for item in checks]}
@@ -311,7 +528,9 @@ async def draft_prototype(
                         "prototype_browser_evidence",
                         "application/json",
                         report,
+                        cacheable=False,
                     ),
+                    *verified_navigation[key],
                 )
             if prior_application is not None and affected is not None:
                 screens = [screen.screen_id for screen in plan.screens]
@@ -324,56 +543,126 @@ async def draft_prototype(
                         protected,
                         sign_in=entry_transitions[0] if entry_transitions else None,
                         journeys=journeys,
+                        browser_image=browser_image,
+                        **browser_cache,
                     )
 
-        application = await generate(
-            replace(
-                request,
-                system_instruction=load_agent_prompt(
-                    AgentPromptName.PROTOTYPE_APPLICATION
-                ),
-                response_schema=PrototypeApplication,
-                # Planning and independent review still use configured reasoning.
-                # Reserve the HTML response budget for code rather than thinking.
-                thinking_level="low",
-                messages=evidence.generation_messages,
-                sources=(
-                    *sources,
-                    AISource(
-                        artifact_id=uuid5(NAMESPACE_URL, plan_json),
-                        display_name="reviewed-screen-plan.json",
-                        category="prototype_screen_plan",
-                        media_type="application/json",
-                        content=plan_json,
+        async def route_gap(
+            value: PrototypeApplication, failure: QualityReviewError
+        ) -> bool:
+            """A plan assertion cannot be added by the HTML-only editor."""
+            targets = plan_check_targets(plan, check_findings(failure.review))
+            if not targets:
+                return False
+            if recheck_notes:
+                # Never loop on a second plan correction in the same draft.
+                raise failure
+            raise BrowserCheckGap(value, failure.review, targets)
+
+        async def build_application(base: PrototypeApplication | None) -> BaseModel:
+            """Bind each HTML review and browser run to the current checks."""
+            return await generate(
+                replace(
+                    request,
+                    system_instruction=load_agent_prompt(
+                        AgentPromptName.PROTOTYPE_APPLICATION
+                    ),
+                    response_schema=PrototypeApplication,
+                    # Planning and independent review still use configured reasoning.
+                    # Reserve the HTML response budget for code rather than thinking.
+                    thinking_level="low",
+                    messages=evidence.generation_messages,
+                    sources=(
+                        *sources,
+                        AISource(
+                            artifact_id=uuid5(NAMESPACE_URL, plan_json),
+                            display_name="reviewed-screen-plan.json",
+                            category="prototype_screen_plan",
+                            media_type="application/json",
+                            content=plan_json,
+                        ),
                     ),
                 ),
-            ),
-            check_application,
-            render_prompt(
-                "interactive_prototype/drafting_messages", "application_review"
-            ),
-            max_attempts=5,
-            review_sources=lambda: browser_evidence,
-            covered_requirements={
-                item.requirement_id
-                for item in plan.coverage
-                if item.disposition == "screens"
-            },
-            # Before rendered links were checked in a browser, these valid
-            # documents could be parked as structural failures.
-            recheck_rejected=lambda detail: detail.startswith(
-                "Put the real button or link for each listed action"
-            ),
-            # A whole-prototype change can span the shared shell, every screen
-            # and app state. Anchored replacements duplicate that source in the
-            # response and can exhaust the token budget before JSON closes.
-            # Keep patching for scoped edits, and recheck unchanged candidates.
-            initial_candidate=(
-                prior_application
-                if affected is not None or not evidence.review_messages
-                else None
-            ),
-        )
+                check_application,
+                render_prompt(
+                    "interactive_prototype/drafting_messages", "application_review"
+                ),
+                max_attempts=2 if recheck_notes else 5,
+                precheck=precheck,
+                simple_preview=simple and bool(checks) and _simple_screen_plan(plan),
+                review_sources=lambda: browser_evidence,
+                covered_requirements={
+                    item.requirement_id
+                    for item in plan.coverage
+                    if item.disposition == "screens"
+                },
+                # Before rendered links were checked in a browser, these valid
+                # documents could be parked as structural failures.
+                recheck_rejected=lambda detail: detail.startswith(
+                    (
+                        "Put the real button or link for each listed action",
+                        "The syntax repair was invalid.",
+                    )
+                ),
+                initial_candidate=base,
+                route_check_gap=route_gap
+                if previous_plan is None and not edit_prior
+                else None,
+            )
+
+        try:
+            application = await build_application(prior_application)
+        except BrowserCheckGap as gap:
+            report_progress(
+                progress,
+                stage="prototype",
+                step="refining",
+                message="Checking that each change affects the intended record",
+            )
+            edit = check_revision_request(
+                request, plan, gap.application, check_findings(gap.review), gap.targets
+            )
+            # Isolate all follow-up checkpoints from the original plan and HTML.
+            # Reuse only an exact patch, and repeat the preservation checks on read.
+            scope = request_digest(edit, provider, original_scope=scope)
+            key = f"prototype-cache/{scope}.checks.json"
+            saved = await read_draft(storage, key, edit) if storage else None
+            result = saved or await provider.generate(edit)
+            usage.append(result)
+            revised = apply_check_revision(plan, result.output, gap.targets)
+            check_inventory(revised)
+            plan = revised
+            plan_json = plan.model_dump_json(exclude_defaults=True)
+            checks = [item.model_dump(mode="json") for item in plan.browser_checks]
+            verified_navigation.clear()
+            # An unsupported new assertion must never drive an HTML change.
+            await check_application(gap.application)
+            if storage is not None and saved is None:
+                await save_draft(storage, key, result.output)
+            verified = await generate(
+                request,
+                check_inventory,
+                render_prompt(
+                    "interactive_prototype/drafting_messages", "inventory_review"
+                ),
+                initial_candidate=revised,
+                max_attempts=1,
+                covered_requirements=requirement_ids,
+            )
+            if verified != revised:
+                raise gap
+            # Retain mixed application findings and all original decisions.
+            recheck_notes = (
+                AIMessage(
+                    "user",
+                    render_prompt(
+                        "shared/quality_review_messages",
+                        "previous_findings",
+                        findings=gap.detail,
+                    ),
+                ),
+            )
+            application = await build_application(gap.application)
         assert isinstance(application, PrototypeApplication)
     bundle = PrototypeBundle(
         prompt_version=request.prompt_version,

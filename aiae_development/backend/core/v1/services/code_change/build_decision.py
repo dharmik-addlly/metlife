@@ -11,7 +11,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.code_change_config import CodeChangeConfig
 from core.v1.services.code_change.build_assessment import _latest_event
+from core.v1.services.code_change.edit_authority import require_edit_authority
 from core.v1.services.code_change.repository import LocalRepository, git
 from core.v1.services.code_change.service import CodeChangeService
 from core.v1.services.code_change.service_core import _response
@@ -89,6 +91,9 @@ class _BuildDecision:
         if hashlib.sha256(diff.encode()).hexdigest() != decision.diff_sha256:
             raise ConflictError("Candidate diff changed after code review.")
         if decision.decision == "approve":
+            await require_edit_authority(
+                CodeChangeService, session, principal, run, lock=True
+            )
             assessment = CodeReviewAssessment.model_validate(
                 reviewed.payload["assessment"]
             )
@@ -106,7 +111,10 @@ class _BuildDecision:
                 )
             ).all()
             CodeChangeService._set_state(
-                run, "repair_ready" if len(attempts) < 3 else "stuck"
+                run,
+                "repair_ready"
+                if len(attempts) < CodeChangeConfig().AIAE_CODE_MAX_PATCH_ATTEMPTS
+                else "stuck",
             )
             approval.status = ApprovalStatus.CHANGES_REQUESTED
         else:

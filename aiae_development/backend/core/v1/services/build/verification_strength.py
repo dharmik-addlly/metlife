@@ -10,6 +10,7 @@ import json
 from collections import Counter
 from dataclasses import replace
 from difflib import unified_diff
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 from pydantic import Field
@@ -20,6 +21,7 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
+from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.editing import FileEdit, ProjectRepair, apply_repair
@@ -283,6 +285,26 @@ def _saved_probe(
     return None
 
 
+def _challenge_suite(suite: VerificationSuite) -> VerificationSuite:
+    """Limit design prompts to relevant test partitions and shared helpers."""
+    ids = {case.test_id for case in suite.cases}
+    try:
+        citations = verification_case_citations(suite, ids)
+    except SyntaxError, ValueError:
+        return suite
+    if citations.keys() != ids:
+        return suite
+    partitions = {path.partition("/")[0] for path, _ in citations.values()}
+    if not all(part.startswith("part-") and part[5:].isdigit() for part in partitions):
+        return suite
+    files = []
+    for file in suite.files:
+        part = file.path.partition("/")[0]
+        if part in partitions or not (part.startswith("part-") and part[5:].isdigit()):
+            files.append(file)
+    return suite.model_copy(update={"files": files})
+
+
 async def assess_verification(
     provider: AIProvider,
     request: AIRequest,
@@ -319,6 +341,24 @@ async def assess_verification(
         for key, body in case_sections(str(source.content)).items()
     }
     names = {case.test_id: case.test_name for case in suite.cases}
+    if names.keys() <= approved_cases.keys():
+        request = replace(
+            request,
+            sources=tuple(
+                replace(
+                    source,
+                    content="\n".join(
+                        body
+                        for key, body in case_sections(str(source.content)).items()
+                        if key in names
+                    ),
+                )
+                if source.category == "test_case_baseline"
+                else source
+                for source in request.sources
+            ),
+        )
+    challenge_json = _challenge_suite(suite).model_dump_json()
     name_counts = Counter(names.values())
     aliases = {name: key for key, name in names.items() if name_counts[name] == 1}
     source_json = project.model_copy(
@@ -328,6 +368,7 @@ async def assess_verification(
         (
             files_hash(project.files)
             + files_hash(suite.files)
+            + challenge_json
             + load_agent_prompt(AgentPromptName.BUILD_SENSITIVITY)
             + load_agent_prompt(AgentPromptName.BUILD_SENSITIVITY_REVIEW)
             + json.dumps(sorted(names.items()))
@@ -412,7 +453,7 @@ async def assess_verification(
                             count=f"{additional}",
                             str_names=str(names),
                             source_json=source_json,
-                            suite_model_dump_json=suite.model_dump_json(),
+                            suite_model_dump_json=challenge_json,
                         ),
                     ),
                 ),
@@ -421,12 +462,15 @@ async def assess_verification(
         )
         save_snapshot(plan_path, plan)
         fresh = plan.experiments
-    results = []
-    for index, experiment in enumerate([*retained, *fresh]):
+
+    async def run_probe(
+        index: int, experiment: VerificationChallenge | VerificationExperiment
+    ) -> VerificationExperiment:
+        """Isolate each experiment while chaining its own redesign and retry."""
+
         path = folder / f"result-{index}.json"
         if path.is_file():
-            results.append(VerificationExperiment.model_validate_json(path.read_text()))
-            continue
+            return VerificationExperiment.model_validate_json(path.read_bytes())
         attempt_root = folder / f"probe-{index}"
         attempt_root.mkdir(exist_ok=True)
         trials = []
@@ -681,7 +725,7 @@ async def assess_verification(
                                     "build/verification_strength_messages",
                                     "baseline_source_2",
                                     source_json=source_json,
-                                    suite_model_dump_json=suite.model_dump_json(),
+                                    suite_model_dump_json=challenge_json,
                                     experiment_model_dump_json=design,
                                     check_model_dump_json=check.model_dump_json(),
                                     else_none=control_reviews[-1].model_dump_json()
@@ -709,5 +753,16 @@ async def assess_verification(
         )
         if complete:
             save_snapshot(path, result)
-        results.append(result)
-    return results
+        return result
+
+    experiments = [*retained, *fresh]
+    if len(experiments) == 1:
+        return [await run_probe(0, experiments[0])]
+    width = getattr(getattr(runner, "settings", None), "AIAE_BUILD_PARALLEL_PROBES", 3)
+    return await run_independent(
+        (
+            partial(run_probe, index, experiment)
+            for index, experiment in enumerate(experiments)
+        ),
+        limit=width,
+    )

@@ -23,8 +23,8 @@ if (failures.length) {
   process.stderr.write(failures.slice(0, 5).join("\n") + "\n");
   process.exitCode = 1;
 } else {
-  await normalizeVoidHandlers(payload.files, protectedPaths);
-  process.stdout.write(JSON.stringify({ files: payload.files }));
+  const lint_errors = await normalizeVoidHandlers(payload.files, protectedPaths);
+  process.stdout.write(JSON.stringify({ files: payload.files, lint_errors }));
 }
 
 async function normalizeVoidHandlers(files, protectedPaths) {
@@ -33,7 +33,7 @@ async function normalizeVoidHandlers(files, protectedPaths) {
   const sources = frontend.filter(
     (file) => file.path.startsWith("frontend/src/") && /\.tsx?$/.test(file.path),
   );
-  if (!sources.length || !frontend.some((file) => file.path === "frontend/tsconfig.json")) return;
+  if (!sources.length || !frontend.some((file) => file.path === "frontend/tsconfig.json")) return [];
 
   const directory = await mkdtemp(join(tmpdir(), "aiae-format-"));
   const originalDirectory = process.cwd();
@@ -57,12 +57,20 @@ async function normalizeVoidHandlers(files, protectedPaths) {
     const byPath = new Map(
       sources.map((file) => [resolve(directory, file.path.slice(frontendPrefix.length)), file]),
     );
+    const diagnostics = [];
     for (const result of await lint.lintFiles([...byPath.keys()])) {
       const file = byPath.get(result.filePath);
-      if (result.output && file && !protectedPaths.has(file.path)) {
+      if (!file || protectedPaths.has(file.path)) continue;
+      if (result.output) {
         file.content = await prettier.format(result.output, { filepath: file.path, printWidth: 88 });
       }
+      for (const issue of result.messages) {
+        if (issue.severity === 2 && diagnostics.length < 8) {
+          diagnostics.push(`${file.path}:${issue.line}:${issue.column} ${issue.ruleId}: ${issue.message.slice(0, 250)}`);
+        }
+      }
     }
+    return diagnostics;
   } finally {
     process.chdir(originalDirectory);
     await rm(directory, { recursive: true, force: true });

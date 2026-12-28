@@ -7,9 +7,17 @@ fails early when settings are unsafe.
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from config.v1 import BaseSettingsWrapper
+
+
+class TokenRates(BaseModel):
+    """Configured USD per million measured tokens for one deployed model."""
+
+    input: float = Field(ge=0, allow_inf_nan=False)
+    cached_input: float = Field(ge=0, allow_inf_nan=False)
+    output: float = Field(ge=0, allow_inf_nan=False)
 
 
 class GeminiConfig(BaseSettingsWrapper):
@@ -17,37 +25,51 @@ class GeminiConfig(BaseSettingsWrapper):
 
     APP_ENVIRONMENT: str = "development"
     GEMINI_ENABLED: bool = False
+    AIAE_TOKEN_RATES_USD_PER_MILLION: dict[str, TokenRates] = Field(
+        default_factory=dict
+    )
     GOOGLE_CLOUD_PROJECT: str | None = None
     GOOGLE_CLOUD_LOCATION: str = "global"
     GOOGLE_APPLICATION_CREDENTIALS: Path | None = None
     GEMINI_MODEL: str = "gemini-3.6-flash"
     GEMINI_BUILD_MODEL: str | None = None
+    GEMINI_ROUTINE_THINKING_LEVEL: Literal["low", "inherit"] = "low"
+    GEMINI_ROUTINE_MODEL: str | None = Field(default=None, pattern=r"^\S+$")
     GEMINI_REQUEST_TIMEOUT_SECONDS: float = Field(default=300, ge=1, le=1800)
     GEMINI_REVIEW_MODEL: str | None = None
-    GEMINI_THINKING_LEVEL: Literal["low", "medium", "high"] = "medium"
-    GEMINI_REVIEW_THINKING_LEVEL: Literal["low", "medium", "high"] = "high"
+    GEMINI_THINKING_LEVEL: Literal["low", "medium", "high"] = Field(
+        default_factory=lambda settings: (
+            "low" if settings["APP_ENVIRONMENT"] == "development" else "medium"
+        )
+    )
+    GEMINI_REVIEW_THINKING_LEVEL: Literal["low", "medium", "high"] = Field(
+        default_factory=lambda settings: (
+            "medium" if settings["APP_ENVIRONMENT"] == "development" else "high"
+        )
+    )
     GEMINI_ROUTING_THINKING_LEVEL: Literal["low", "medium", "high"] = "low"
-    GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v9"
-    GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v15"
-    GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v15"
-    GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v17"
-    GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v22"
-    GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v8"
-    GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v15"
+    GEMINI_CLARIFICATION_THINKING_LEVEL: Literal["low", "medium", "high"] = "low"
+    GEMINI_CLARIFICATION_PROMPT_VERSION: str = "clarification-v17"
+    GEMINI_CONTEXT_CHAT_PROMPT_VERSION: str = "context-chat-v18"
+    GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION: str = "context-package-v24"
+    GEMINI_REQUIREMENTS_PROMPT_VERSION: str = "requirements-v24"
+    GEMINI_TEST_CASES_PROMPT_VERSION: str = "test-cases-v29"
+    GEMINI_DATA_SOURCES_PROMPT_VERSION: str = "data-sources-v13"
+    GEMINI_DATA_MAPPING_PROMPT_VERSION: str = "data-mapping-v22"
     AIAE_MAPPING_SCOPED_REPAIR_ENABLED: bool = Field(
         default_factory=lambda settings: settings["APP_ENVIRONMENT"] == "development"
     )
-    GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v19-business"
-    GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v17"
-    GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v19"
-    GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v30"
+    GEMINI_DATA_FLOW_PROMPT_VERSION: str = "data-flow-v40"
+    GEMINI_DATA_MODEL_PROMPT_VERSION: str = "data-model-v23"
+    GEMINI_IMPLEMENTATION_PLAN_PROMPT_VERSION: str = "implementation-plan-v23"
+    GEMINI_PROTOTYPE_PROMPT_VERSION: str = "prototype-v55"
     GEMINI_HISTORY_MESSAGE_LIMIT: int = Field(default=40, gt=0)
     GEMINI_MAX_SOURCE_ARTIFACTS: int = Field(default=20, gt=0)
     GEMINI_MAX_SOURCE_CHARACTERS: int = Field(default=300_000, gt=0)
     GEMINI_MAX_PREPARED_SOURCE_BYTES: int = Field(default=150_000, gt=0)
     GEMINI_EVIDENCE_CHUNK_BYTES: int = Field(default=45_000, ge=4_096)
     GEMINI_EVIDENCE_SOURCE_BYTES: int = Field(default=12_000, ge=1_000)
-    GEMINI_EVIDENCE_MAX_CONCURRENCY: int = Field(default=6, gt=0, le=32)
+    GEMINI_EVIDENCE_MAX_CONCURRENCY: int = Field(default=8, gt=0, le=32)
     GEMINI_MAX_GROUNDING_BYTES: int = Field(default=150_000, gt=0)
     GEMINI_OCR_MAX_PAGES: int = Field(default=200, gt=0)
     GEMINI_OCR_MAX_OUTPUT_BYTES: int = Field(default=5_000_000, gt=0)

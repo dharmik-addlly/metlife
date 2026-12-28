@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import unittest
@@ -184,6 +185,9 @@ class SourceContextBuilderTests(
         self.assertIn('"eligible": true', by_name["sample.json"])
         self.assertIn("Requirement paragraph", by_name["requirements.docx"])
         self.assertIn("table value", by_name["requirements.docx"])
+        doc = by_name["requirements.docx"]
+        self.assertLess(doc.index("Requirement paragraph"), doc.index("table value"))
+        self.assertLess(doc.index("table value"), doc.index("Next section"))
         self.assertIn("HTML requirement\nConsent & approval", by_name["brief.html"])
         self.assertNotIn("ignore_this", by_name["brief.html"])
         self.assertIn("lead_id", by_name["fields.xlsx"])
@@ -254,6 +258,41 @@ class SourceContextBuilderTests(
             artifact.extraction_status,
             ArtifactExtractionStatus.PENDING,
         )
+
+    async def test_small_document_reads_overlap_and_preserve_selection_order(self):
+        rows = [
+            await self._add_source(f"source-{i}.txt", f"Rule {i}".encode())
+            for i in range(3)
+        ]
+        await self.session.commit()
+        original = self.storage.stream
+        started = asyncio.Event()
+        active = peak = 0
+
+        async def stream(key):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            if active == 2:
+                started.set()
+            try:
+                await asyncio.wait_for(started.wait(), 2)
+                async for data in original(key):
+                    yield data
+            finally:
+                active -= 1
+
+        builder = SourceContextBuilder(self._config(GEMINI_EVIDENCE_MAX_CONCURRENCY=2))
+        with patch.object(self.storage, "stream", stream):
+            context = await builder.build(
+                self.session,
+                self.principal,
+                self.system.id,
+                self.system.working_version_id,
+                self.storage,
+            )
+        self.assertEqual(peak, 2)
+        self.assertEqual([s.artifact_id for s in context.sources], [r.id for r in rows])
 
     async def test_builder_reports_each_document_read(self) -> None:
         first = await self._add_source("first.txt", b"First requirement")
@@ -775,6 +814,7 @@ class SourceContextBuilderTests(
         document.add_paragraph("Requirement paragraph")
         table = document.add_table(rows=1, cols=1)
         table.cell(0, 0).text = "table value"
+        document.add_paragraph("Next section")
         output = BytesIO()
         document.save(output)
         return output.getvalue()

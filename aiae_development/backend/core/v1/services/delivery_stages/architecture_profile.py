@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterable
 
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.agents.runtime.build_profile import public_text
 from core.v1.services.delivery_stages.project_dependencies import (
     bundled_fullstack,
     project_dependencies,
@@ -19,7 +20,7 @@ from core.v1.services.delivery_stages.schemas import (
 )
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
-_FRONTEND = re.compile(r"\b(frontend|react|web ui|web client|browser)\b", re.I)
+_FRONTEND = re.compile(r"\b(frontend|react|web ui|web client)\b", re.I)
 _BACKEND = re.compile(r"\b(backend|fastapi|api)\b", re.I)
 _GATEWAY = re.compile(r"\b(gateway|ingress|waf|api management|apim)\b", re.I)
 
@@ -54,6 +55,20 @@ def architecture_profile_id(content: str) -> str | None:
     return profile_id if isinstance(profile_id, str) and profile_id else None
 
 
+def _browser_support(profile: BuildRuntimeProfile) -> str:
+    """Announce QA tooling separately from application dependencies."""
+    if (
+        bundled_fullstack(profile)
+        and profile.acceptance_server
+        and profile.environment.get("PLAYWRIGHT_BROWSERS_PATH")
+    ):
+        return (
+            " The isolated QA runner provides Playwright and headless Chromium "
+            "for browser tests. These are test tools outside the application stack."
+        )
+    return ""
+
+
 def acceptance_environment(
     profiles: list[BuildRuntimeProfile], *, pinned_id: str | None = None
 ) -> str:
@@ -73,9 +88,17 @@ def acceptance_environment(
     else:
         profile = planned_profile(profiles)
         if profile is None:
+            options = "".join(
+                f"\n- {p.id} — {public_text(p, p.description)}" for p in profiles
+            )
             return (
                 "Build has no pinned or sole fixed profile. Required tools and "
                 "services need confirmation before claiming they are provisioned."
+                + (
+                    " Available alternatives, select only one at Build:" + options
+                    if options
+                    else ""
+                )
             )
         context = f"The only configured Build profile is {profile.id}."
 
@@ -87,9 +110,9 @@ def acceptance_environment(
             f"{context} Isolated acceptance uses a real SQLite datastore in "
             "AIAE_DATA_DIR and trusted SQLite storage checks. The bundled image "
             "provides no PostgreSQL service or driver. Infrastructure in the "
-            "deployment design is outside this environment."
+            "deployment design is outside this environment." + _browser_support(profile)
         )
-    return f"{context} Provisioned tools: {profile.description}"
+    return f"{context} Provisioned tools: {public_text(profile, profile.description)}"
 
 
 def profile_instructions(profile: BuildRuntimeProfile | None) -> str:
@@ -99,25 +122,37 @@ def profile_instructions(profile: BuildRuntimeProfile | None) -> str:
             "No application Build profile is pinned yet. Use plain component roles "
             "and leave frontend and backend technology inventory unconfirmed."
         )
+    boundary = (
+        "The Build profile establishes tool availability only. Mark each node "
+        "and connection using a profile technology, datastore or protocol as "
+        "proposed unless project evidence explicitly approves that choice. "
+        "Describe planned checks in future tense. Claim a passed check only "
+        "when citing a recorded result. "
+    )
     if profile.id == "react-fastapi":
         features = [
             row.name for row in project_dependencies(profile) if row.group == "feature"
         ]
         return (
-            "Build is pinned to React with TypeScript and Vite for the frontend, "
+            boundary
+            + "Build is pinned to React with TypeScript and Vite for the frontend, "
             "and FastAPI on Python for the backend. Use the labels React frontend "
             "and FastAPI backend. To support the BRD, record selected "
             "backend feature packages by their exact provisioned names. "
-            f"Verified optional packages: {', '.join(features) or 'none listed'}. "
+            f"Available optional packages: {', '.join(features) or 'none listed'}. "
             "Document other needed dependencies and their provisioning in the design."
+            + _browser_support(profile)
         )
     if profile.id == "python-browser":
         return (
-            "Build is pinned to the Python standard library with a browser UI. "
+            boundary
+            + "Build is pinned to the Python standard library with a browser UI. "
             "Do not add React, FastAPI, or third-party application dependencies."
         )
     return (
-        f"The provisioned Build profile is {profile.id} ({profile.description}). "
+        boundary
+        + f"The provisioned Build profile is {profile.id} "
+        + f"({public_text(profile, profile.description)}). "
         "Use plain component labels and do not infer dependencies from requirements."
     )
 
@@ -143,14 +178,11 @@ def record_architecture_profile(
     for node in nodes:
         if node.label.casefold() in deployment_names or _GATEWAY.search(node.label):
             continue
-        description = f"{node.label} {node.technology}"
-        if (
-            _FRONTEND.search(node.label)
-            or not _BACKEND.search(node.label)
-            and _FRONTEND.search(description)
-        ):
+        # A client or worker can mention the API it calls in its technology.
+        # Bind the configured stack to the component's role, not that dependency.
+        if _FRONTEND.search(node.label):
             front_ids.append(node.node_id)
-        elif _BACKEND.search(description):
+        elif _BACKEND.search(node.label):
             back_ids.append(node.node_id)
 
     app_ids = front_ids + back_ids

@@ -11,6 +11,11 @@ from pydantic import BaseModel, Field
 from config.v1.metiq_config import GeminiConfig
 from core.v1.integrations.gemini.provider import GeminiAIProvider
 from core.v1.integrations.gemini.schema_compatibility import compact_schema
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    ReviewCoveragePatch,
+    SubjectReview,
+)
 from tests import test_gemini_provider as provider_fixture
 from tests.test_gemini_provider import (
     FakeClient,
@@ -26,6 +31,151 @@ class Bounded(BaseModel):
 
 
 class GeminiSchemaCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    def test_fixture_review_requires_a_pointer_or_draft_key_in_the_location(self):
+        for schema, row in (
+            (ArtifactQualityReview, "CoverageCheck"),
+            (ReviewCoveragePatch, "CoverageCorrection"),
+        ):
+            wire = compact_schema(schema, fixture_review=True)
+            field = wire["$defs"][row]["properties"]["candidate_location"]
+            self.assertRegex("Ra63f3e5e85-4", field["pattern"])
+            self.assertRegex("/tables/ENT-001/rows/1/2", field["pattern"])
+            self.assertNotRegex("ref", field["pattern"])
+            self.assertNotRegex("Ra63f3e5e85-", field["pattern"])
+            plain = schema.model_json_schema()["$defs"][row]["properties"]
+            self.assertNotIn("pattern", plain["candidate_location"])
+
+    async def test_flow_writer_cites_only_supplied_evidence_per_request(self):
+        from core.v1.services.data_design.flow_draft import FlowPart
+        from core.v1.services.data_design.schemas import FlowGraph
+
+        models = SimpleNamespace(
+            generate_content=AsyncMock(
+                return_value=FakeResponse(
+                    parsed={
+                        "steps": [],
+                        "scenario_paths": [],
+                        "unresolved_questions": [],
+                    }
+                )
+            )
+        )
+        provider = GeminiAIProvider(
+            GeminiConfig(_env_file=None, GEMINI_ENABLED=True),
+            client_factory=FakeClientFactory(FakeClient(models)),
+        )
+        original = provider_fixture.GeminiProviderTests.request()
+        a, b = original.sources
+        try:
+            for schema, primary, prior in (
+                (FlowPart, a, b),
+                (FlowPart, b, a),
+                (FlowGraph, a, b),
+            ):
+                if schema is FlowGraph:
+                    models.generate_content.return_value = FakeResponse(
+                        parsed={
+                            "start_step_id": None,
+                            "steps": [],
+                            "citations": [],
+                            "unresolved_questions": [],
+                        }
+                    )
+                await provider.generate(
+                    replace(
+                        original,
+                        response_schema=schema,
+                        sources=(
+                            primary,
+                            replace(primary, display_name="another section"),
+                            replace(prior, category="data_flow_design"),
+                        ),
+                    )
+                )
+                config = models.generate_content.await_args.kwargs["config"]
+                fields = config.response_schema["$defs"]["DataFlowCitation"][
+                    "properties"
+                ]
+                self.assertEqual(
+                    fields["artifact_id"]["enum"], [str(primary.artifact_id)]
+                )
+                self.assertNotIn("enum", fields["locator"])
+        finally:
+            await provider.aclose()
+        plain = compact_schema(FlowPart)["$defs"]["DataFlowCitation"]["properties"]
+        self.assertNotIn("enum", plain["artifact_id"])
+
+    def test_revision_grammar_binds_the_actual_plan_or_full_html_per_request(self):
+        from hashlib import sha256
+
+        from core.v1.services.agents.runtime.contracts import request_digest
+        from core.v1.services.prototype.application_revision import (
+            InvalidApplicationRevisionError,
+            apply_revision,
+            plan_revision_request,
+            revision_request,
+        )
+        from core.v1.services.prototype.schemas import PrototypeApplication
+        from tests.prototype_fixture import prototype_plan
+
+        original = provider_fixture.GeminiProviderTests.request()
+        plan = prototype_plan()
+        app = PrototypeApplication(html="<html><body>" + "案件" * 60 + "</body></html>")
+        for request, field, raw in (
+            (
+                plan_revision_request(original, plan, []),
+                "plan_sha256",
+                plan.model_dump_json(),
+            ),
+            (revision_request(original, app, excerpt="案件"), "html_sha256", app.html),
+        ):
+            digest = sha256(raw.encode()).hexdigest()
+            self.assertEqual(request.revision_binding, (field, digest))
+            schema = request.response_schema
+            wire = compact_schema(schema, revision_binding=request.revision_binding)
+            self.assertEqual(wire["properties"][field]["enum"], [digest])
+            self.assertNotIn("enum", schema.model_json_schema()["properties"][field])
+            plain = replace(request, revision_binding=None)
+            self.assertNotEqual(
+                request_digest(plain, None), request_digest(request, None)
+            )
+        stale = revision_request(original, app).response_schema(
+            html_sha256="0" * 64, edits=[]
+        )
+        with self.assertRaises(InvalidApplicationRevisionError):
+            apply_revision(app, stale)
+
+    def test_subject_grammar_bound_only_to_this_review(self):
+        original = SubjectReview.model_json_schema()
+        for ids in (("ARCH-AI-NODE-001", "ARCH-AI-EDGE-002"), ("OBL-001",)):
+            wire = compact_schema(SubjectReview, coverage_subject_ids=ids)
+            fields = wire["$defs"]["SubjectVerdict"]["properties"]
+            self.assertEqual(fields["evidence"]["enum"], list(ids))
+            self.assertNotIn("enum", fields["explanation"])
+            self.assertNotIn(
+                "enum", wire["$defs"]["ReviewFinding"]["properties"]["item_key"]
+            )
+        self.assertEqual(SubjectReview.model_json_schema(), original)
+        self.assertEqual(
+            compact_schema(ReviewCoveragePatch, coverage_subject_ids=ids),
+            compact_schema(ReviewCoveragePatch),
+        )
+
+    def test_one_html_location_for_reviews_and_corrections_only(self):
+        for model in (ArtifactQualityReview, ReviewCoveragePatch):
+            wire = compact_schema(model, coverage_location="/html")
+            for name, row in wire["$defs"].items():
+                if name in {"CoverageCheck", "CoverageCorrection"}:
+                    field = row["properties"]["candidate_location"]
+                    self.assertEqual(field["enum"], ["/html"])
+                elif name == "DecisionCheck":
+                    self.assertNotIn("enum", row["properties"]["candidate_location"])
+            plain = compact_schema(model) or model.model_json_schema()
+            location = plain["$defs"]["CoverageCheck"]["properties"][
+                "candidate_location"
+            ]
+            self.assertNotIn("enum", location)
+
     def test_schema_keywords_used_as_property_names_or_examples_are_preserved(self):
         class NamedBounds(BaseModel):
             maxLength: str = Field(max_length=3)

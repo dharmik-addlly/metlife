@@ -1,4 +1,4 @@
-export const terminalRunEvents = Object.freeze({
+const terminalRunEvents = Object.freeze({
   agent_run_completed: "completed",
   agent_run_waiting: "waiting",
   agent_run_cancelled: "cancelled",
@@ -23,17 +23,58 @@ export function runTerminalStatus(eventType) {
   return Object.hasOwn(terminalRunEvents, eventType) ? terminalRunEvents[eventType] : null;
 }
 
-/** Retain the backend's progress history and update consecutive reports of one step. */
+function stepProgress(payload) {
+  for (const unit of ["chunks", "documents"]) {
+    const completed = payload[unit + "_completed"];
+    const total = payload[unit + "_total"];
+    if (Number.isSafeInteger(total) && Number.isSafeInteger(completed) &&
+        total > 0 && completed >= 0 && completed <= total) {
+      return { completed, total };
+    }
+  }
+  return null;
+}
+
+/** Scope progress to one task even when independent work finishes out of order. */
 export function updateRunProgress(steps, sequence, payload, eventType = "workflow_progress") {
   const terminal = runTerminalStatus(eventType);
-  const failed = terminal === "failed" || terminal === "cancelled";
-  const previous = steps.map((item) => item.status === "current" ? { ...item, status: failed ? "failed" : "done" } : item);
-  if (terminal) return previous;
+  if (terminal) {
+    const status = terminal === "failed" || terminal === "cancelled" ? "failed" : "done";
+    return steps.map(item => item.status === "current" ? { ...item, status } : item);
+  }
   if (typeof payload?.message !== "string" || !payload.message.trim()) return steps;
-  const activityKey = JSON.stringify([payload.stage, payload.step ?? payload.message, payload.task_id]);
-  const entry = { id: String(sequence), message: payload.message.trim(), stage: payload.stage,
-    step: payload.step, activityKey, status: payload.status === "failed" ? "failed" : payload.status === "completed" ? "done" : "current" };
-  return previous.at(-1)?.activityKey === activityKey
-    ? [...previous.slice(0, -1), { ...entry, id: previous.at(-1).id }]
-    : [...previous, entry];
+  const { stage, step, task_id: taskId, attempt } = payload;
+  const activityKey = JSON.stringify([stage, step ?? payload.message, taskId, attempt]);
+  const failed = ["failed", "cancelled"].includes(payload.status) || step === "task_needs_repair";
+  const status = failed ? "failed" : payload.status === "completed" ? "done" : "current";
+  const entry = { id: String(sequence), sequence, message: payload.message.trim(), stage,
+    step, taskId, attempt, activityKey, status };
+  const progress = stepProgress(payload);
+  if (progress) entry.progress = progress;
+  if (step === "draft_ready" && typeof payload.draft_preview === "string") {
+    entry.draftPreview = payload.draft_preview;
+  }
+  const previous = [];
+  for (const item of steps) {
+    if (taskId && item.taskId === taskId && item.stage === stage && item.attempt > attempt) return steps;
+    if (item.status !== "current") {
+      previous.push(item);
+    } else if (item.activityKey === activityKey) {
+      entry.id = item.id;
+    } else if (!item.taskId || item.taskId === taskId || (stage && item.stage !== stage)) {
+      const stopped = item.taskId && (failed || item.attempt < attempt || step === "task_retry");
+      previous.push({ ...item, status: stopped ? "failed" : "done" });
+    } else {
+      previous.push(item);
+    }
+  }
+  return [...previous, entry];
+}
+
+/** A replayed event can lag behind the latest lifecycle snapshot. */
+export function currentRunSteps(run, steps) {
+  const last = steps.at(-1);
+  if (!run?.message || last?.taskId || last?.status !== "current" ||
+      !(last.sequence < run.event_sequence) || last.message === run.message) return steps;
+  return [...steps.slice(0, -1), { ...last, status: "done" }];
 }

@@ -19,17 +19,3 @@ def can_view_system(
 def can_manage_workspace_members(workspace_role: RoleKey | None) -> bool:
     """Return whether manage workspace members."""
     return workspace_role is RoleKey.WORKSPACE_ADMIN
-
-
-def can_manage_system_members(
-    *,
-    workspace_role: RoleKey | None,
-    primary_system_roles: set[RoleKey],
-) -> bool:
-    """Return whether manage system members."""
-    if workspace_role is RoleKey.WORKSPACE_ADMIN:
-        return True
-    return bool(
-        primary_system_roles
-        & {RoleKey.PROJECT_OWNER, RoleKey.BUSINESS_OWNER, RoleKey.TECHNICAL_OWNER}
-    )

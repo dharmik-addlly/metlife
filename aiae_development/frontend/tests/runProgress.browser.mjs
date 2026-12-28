@@ -27,6 +27,7 @@ test("saved Version 1 stays readable while Version 2 continues generating", asyn
     const saved = { artifact_id: "data-v1", revision: 1, conversation_id: "data-thread",
       approvals: [{ role: "data_owner", status: "approved" }] };
     const run = { id: "data-v2-run", action: "revise_synthetic_data", status: "running",
+      started_at: new Date(Date.now() - 70000).toISOString(),
       current_stage: "synthetic_data", message: "Generating Version 2", conversation_id: "data-thread" };
     const revised = { ...saved, artifact_id: "data-v2", revision: 2,
       approvals: [{ role: "data_owner", status: "pending" }] };
@@ -61,6 +62,7 @@ test("saved Version 1 stays readable while Version 2 continues generating", asyn
 
     await page.goto(`${origin}${base}/synthetic-data/data`);
     await page.locator("[data-run-progress]").getByText("AIAE working", { exact: true }).waitFor();
+    assert.match(await page.getByRole("timer").innerText(), /Elapsed 1m \d+s/);
     const history = page.getByRole("button", { name: "Version history", exact: true });
     await history.click();
     await page.getByRole("menuitemradio", { name: "Version 1 (saved)", exact: true }).click();
@@ -70,13 +72,16 @@ test("saved Version 1 stays readable while Version 2 continues generating", asyn
     assert.equal(await page.locator("[data-content-page] [inert]").count(), 0);
     await page.waitForFunction(() => window.workflowStreams.length === 1);
     await page.evaluate(() => window.workflowStreams[0].dispatchEvent(new MessageEvent("workflow_progress", {
-      data: JSON.stringify({ sequence: 1, payload: { message: "Checking Version 2 relationships" } }),
+      data: JSON.stringify({ sequence: 1, payload: { message: "Checking Version 2 relationships", chunks_completed: 2, chunks_total: 5 } }),
     })));
     assert.equal(await page.evaluate(() => Boolean(window.workflowStreams[0].closed)), false);
     await history.click();
     await page.getByRole("menuitemradio", { name: "In progress", exact: true }).click();
     await page.waitForURL(`**${base}/synthetic-data/data`);
     await page.locator("[data-run-progress]").getByText("Checking Version 2 relationships", { exact: true }).first().waitFor();
+    const progress = page.getByRole("progressbar", { name: "Current step progress" });
+    assert.equal(await progress.getAttribute("value"), "2");
+    assert.equal(await progress.getAttribute("max"), "5");
     assert.equal(await page.evaluate(() => window.workflowStreams.length), 1);
     await history.click();
     await page.getByRole("menuitemradio", { name: "Version 1 (saved)", exact: true }).click();
@@ -114,6 +119,8 @@ test("Requirements hand off to review while the previous running snapshot is sti
       };
     });
     const run = { id: "requirements-run", action: "decide_context_package", status: "running",
+      started_at: new Date(Date.now() - 1800000).toISOString(),
+      stage_started_at: new Date(Date.now() - 75000).toISOString(), event_sequence: 44,
       current_stage: "requirements", message: "Saving the completed user stories", conversation_id: "requirements-thread" };
     const saved = { artifact_id: "requirements-v1", revision: 1, conversation_id: run.conversation_id,
       approvals: [{ role: "business_owner", assigned_user_id: "reviewer", status: "pending" }] };
@@ -149,6 +156,11 @@ test("Requirements hand off to review while the previous running snapshot is sti
     await page.goto(`${origin}${base}/requirements/review`);
     const progress = page.locator("[data-run-progress]");
     await progress.getByText("AIAE working", { exact: true }).waitFor();
+    assert.match(await progress.getByRole("timer").textContent(), /^Elapsed 1m /);
+    await page.evaluate(() => window.workflowStream.dispatchEvent(new MessageEvent("workflow_progress", {
+      data: JSON.stringify({ sequence: 12, payload: { stage: "context", message: "Creating the package" } }),
+    })));
+    await progress.locator("header").getByText(run.message, { exact: true }).waitFor();
     await page.getByRole("button", { name: "Expand navigation" }).click();
     await page.waitForFunction(() => {
       const sidebar = document.querySelector("#app-system-sidebar").getBoundingClientRect();
@@ -160,7 +172,7 @@ test("Requirements hand off to review while the previous running snapshot is sti
     const refetch = page.waitForRequest((request) => request.url().endsWith(`${base}/lifecycle`));
     terminalSent = true;
     await page.evaluate(() => window.workflowStream.dispatchEvent(new MessageEvent("agent_run_waiting", {
-      data: JSON.stringify({ sequence: 1, payload: { message: "Ready for your approval" } }),
+      data: JSON.stringify({ sequence: 45, payload: { message: "Ready for your approval" } }),
     })));
     await refetch;
     await page.getByRole("status").filter({ hasText: "Ready for your approval" }).waitFor();
@@ -249,6 +261,67 @@ test("a failed worker event stops the progress panel before lifecycle polling ca
     assert.ok(terminalRefetches > 0);
   } finally {
     releaseMissingStatus();
+    await browser.close();
+  }
+});
+
+test("Data Flow approval hands off directly to ER while the worker starts", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.setDefaultTimeout(8000);
+    await page.addInitScript(() => {
+      localStorage.setItem("aiae-system-sidebar-collapsed", "0");
+      window.EventSource = class extends EventTarget { close() {} };
+    });
+    const routes = [];
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) routes.push(new URL(frame.url()).pathname);
+    });
+    const artifacts = Object.fromEntries(["context_package", "requirement_baseline", "data_source_catalog",
+      "data_mapping_feasibility", "data_flow_design"].map((kind) => [kind, {
+      artifact_id: kind, revision: 1, conversation_id: "design-thread",
+      approvals: [{ role: "data_owner", status: kind === "data_flow_design" ? "pending" : "approved" }],
+    }]));
+    const runs = [];
+    await page.route("**/*", (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/v1/")) {
+        const filename = resolve(dist, url.pathname.startsWith("/assets/") ? `.${url.pathname}` : "index.html");
+        assert.ok(filename.startsWith(dist + sep));
+        return route.fulfill({ path: filename });
+      }
+      const api = url.pathname.slice("/api/v1".length);
+      const json = (value) => route.fulfill({ json: value });
+      if (api === "/auth/me") return json({ principal: { id: "owner", user_id: "owner", is_workspace_admin: true } });
+      if (api === base) return json({ id, display_name: "Flow approval", status: "active", current_stage: "data_design",
+        working_version_id: "working", current_user_roles: ["data_owner"], review_gate_roles: { data_flow: ["data_owner"] } });
+      if (api === `${base}/lifecycle`) return json({ artifacts, runs, current_stage: "data_design" });
+      if (api === `${base}/agent-runs` && request.method() === "POST") {
+        const command = request.postDataJSON();
+        assert.equal(command.decision, "approve");
+        runs.push({ id: "approve-flow", action: command.action, data_design_step: command.step, status: "queued" });
+        return json(runs[0]);
+      }
+      if (api.endsWith("/artifacts/data_flow_design/content")) return json({ start_step_id: "STEP-001",
+        steps: [{ step_id: "STEP-001", name: "Save the record", kind: "outcome", transitions: [] }] });
+      if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
+      return json([]);
+    });
+    await page.goto(origin + base + "/data/flow");
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    const working = page.locator("#lifecycle-design a").filter({ hasText: "Working" });
+    await working.waitFor();
+    assert.equal(await working.getAttribute("href"), base + "/data/flow");
+    artifacts.data_flow_design.approvals[0].status = "approved";
+    Object.assign(runs[0], { status: "running", current_stage: "data_design" });
+    await page.waitForURL("**/data/model");
+    assert.equal(await working.getAttribute("href"), base + "/data/model");
+    await page.locator("[data-run-progress]").waitFor();
+    assert.ok(!routes.includes(base + "/data/mapping"));
+  } finally {
     await browser.close();
   }
 });

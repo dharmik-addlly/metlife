@@ -11,10 +11,67 @@ the selected screen and its directly affected transitions.
 
 ## Observable behavior
 
-Implement planned actions with their preconditions and an observable change in
-local state. Keep one in-memory application state for records, derived counts, role visibility
+Every click in the reviewed checks must select exactly one visible control.
+Give repeated navigation links and page buttons distinct selectors even if
+they open the same screen. Use stable IDs on repeated records and preserve
+those IDs through edits, archiving and restoration.
+For item_text, render the expected field as its own visible element within
+the correct row. If the check reads an identifier, show the identifier and
+title in separate elements. Always render the actual record values.
+
+Implement every planned interaction, including those outside the sampled tests.
+Bind each rendered action to a handler with its role, precondition, state change
+and observable outcome. Share handlers and render repeated controls from data.
+Keep one in-memory application state for records, derived counts, role visibility
 and any approved application history. A successful action updates every affected view that shows the record.
 Never show a success message when no state changed.
+After a successful write that navigates away, render its confirmation on the
+destination after the new view loads. Share alert and status rendering across
+alternate views of the same records, including lists and boards. When the
+plan supports both creation and editing, update the selected ID in edit mode.
+Validate edits against the selected record's original business dates. When a
+limit is relative to creation, use the stored creation date on edits and the
+creation event for new records. Preserve unchanged values and precision.
+Enforce permissions on optional fields at creation as well as during edits.
+Before saving an approval or edit, match subject, destination and version
+against the authoritative record. Repeat at execution and retry. Apply batch
+decisions only to eligible records. Preserve excluded records.
+Derive pass counts from explicit outcomes and required repeat evidence in
+event order. Never infer success from a substring or a historical pass.
+Count distinct transactions where required. Match detail filters, reporting
+units and time windows. Missing times are unavailable, zero is valid.
+
+Apply only the behaviors in scope. Resolve actions and links against the selected
+record and version. Block missing targets and offer a safe return. Never substitute
+a sample ID. Enforce the same access checks on navigation, shortcuts, router and
+handlers. Keep permitted reads available. Guard each write by role, permission,
+assignment, decision type and current state, including explicit overrides.
+Keep the pending assignee distinct from the eventual decision maker.
+For assigned work, bind the assignee when the work is queued. Before every
+decision require the current user's exact assignment, permitted role, pending
+status and current version. Missing assignment must block the action. Apply
+the same check to alternate buttons and group members.
+Use one execution guard for manual, scheduled, batch and resumed actions.
+Compute windows from the business clock and timestamps, never from status text.
+Check the local time window and due instant before any send or counter change.
+Use the same clock for the displayed schedule and the actual effect.
+Recheck required approvals, due time, eligibility, limits and prior execution
+per record. A denied attempt preserves pending work unless policy cancels it.
+When eligibility depends on linked records, check both references
+on the selected record and other records that refer to it. Show per-record
+results beside the action, separate from lifecycle
+state. Keep selections by ID across filters, count hidden selections and
+offer Clear. Disable empty submissions, guard repeat clicks and preserve the
+last receipt. On a decision, lock the completed version, announce the outcome
+and link to the new pending version if one exists. Show the affected scope
+before confirming a shared or irreversible change. In confirmation dialogs
+focus the safe choice, contain Tab, support Escape and restore focus.
+
+For review workflows, show the original request alongside the proposal. Support
+permitted edits, retain rejection reasons on the reviewed version and show the
+approved recovery. Distinguish acceptance, assignment and completion. When new
+evidence supersedes work, retire its timer and queue entry, preserve history
+and show who acts next.
 
 - Keep the approved order of checks, routing, task creation, approval and effects.
   Where the evidence requires it, show held or failed prerequisites before routing.
@@ -22,13 +79,23 @@ Never show a success message when no state changed.
 - Apply a decision only to an eligible record awaiting that decision. Track the
   reviewed snapshot or action in the in-memory demo. Repeating a completed action
   must leave its result and effect count unchanged. Where automatic retries are in
-  scope, use a deterministic simulated outcome and show the attempt sequence and
+  scope, simulate retries from fixture state and show the attempt sequence and
   final result with no extra operator click per attempt.
+- For reports, distinguish time-filtered activity from current state when required.
+  Label both scopes and verify each with an empty reporting period.
 - Make search, filter and sort controls change the same data shown in queues and
   any export preview. Show the scoped rows and fields before export. Keep audit
   display separate where the evidence does. For required uploads, include the
   actual file control and show captured file metadata, checklist outcomes and retry
   feedback without pretending to upload or persist a file in a real store.
+  When a workflow imports records, read the selected file in its declared
+  format before validating headers. For XLSX, read binary data with
+  file.arrayBuffer(), locate the worksheet through the ZIP central directory
+  and workbook relationships, and parse XML cells including shared strings,
+  inline strings, sparse columns and numbers. Use browser-native APIs such as
+  DecompressionStream('deflate-raw') and DOMParser offline. Bound decompressed
+  size and reject malformed files explicitly. Await parsing, discard stale
+  results on reselection, and never substitute fixtures for a failed upload.
 - Explain the demo boundaries where they affect the journey. Demo sign-in selects
   a sample identity. Mock decisions and writes affect preview data. A browser reload
   restores the sample, so the preview can demonstrate a modeled pause/resume flow
@@ -39,15 +106,29 @@ For editable flows:
 
 - Keep unsaved input per record or form in memory across internal navigation,
   or warn before leaving and offer to stay or discard explicitly. Do not lose
-  edits on a menu click, drill-through, or return to list. Discard only on a
+  edits on a menu click, drill-through, or return to list. Key drafts by
+  identity and record. Resolve aliases to one account. Check its current access
+  before rendering or acting. On revocation, sign-out, expiry or switch, clear form values,
+  selections, messages and private DOM before another user can see them.
+  Enforce approved inactivity limits with elapsed time, a scheduled expiry
+  and a guard before each protected action. Reset only for genuine activity.
+  Cancel obsolete timers. The browser advances time without user input.
+  Never claim a simulated expiry when no timer exists. Discard only on a
   deliberate action. Keep drafts separate across records and review roles.
 - On invalid submit, keep the draft and explain what to fix next to each invalid
   field. Associate the message with the input, mark it invalid, and move focus
   to the first invalid field. Announce non-field errors and saved results without
   stealing focus. Clear resolved errors on correction and allow a retry.
 - For destructive actions, name the record and consequence before confirmation.
+  Provide a clear Cancel action and a separate destructive button.
+  Do not delete from the first click. Explain that reloading resets sample data.
   Cancel changes nothing and restores focus. After a save or a review decision,
   show the new status in place and preserve the user's list filters on return.
+
+Use one eligibility check for individual, batch and scheduled actions subject
+to the same rule. When eligibility depends on related records, follow the actual
+reference direction, including records pointing to the current one. Recheck
+before committing a delayed action.
 
 Disable effects that depend on an unresolved policy, missing prerequisite or real
 external operation. Explain why beside the dependent action. A supported simulation
@@ -79,22 +160,34 @@ Put literal `hidden` on every other screen's own opening tag, for example
 `<section data-screen-id="SCR-002" hidden>` for a non-entry screen. CSS-only hiding
 does not satisfy the initial markup check. Do not put `hidden="false"` on the
 entry screen. Use the shared navigation state to toggle the hidden property.
-Put each planned cross-screen control inside its originating
-screen, with a literal `data-screen-target` on a native button or an anchor with
+When the plan has shared destinations, place their links in one labelled
+`nav[data-primary-nav]` outside the screen containers. Give each a literal
+data-screen-target and mark the current section with aria-current. Use the
+planned navigation pattern. If a menu collapses, wire its toggle with
+aria-controls and aria-expanded. Close it on navigation and restore toggle
+focus on Escape. Reset scroll and focus the new heading on navigation.
+Unless shared_navigation is true, put each targeted action (even sign-out)
+inside its origin screen. Include literal `data-screen-target` in dynamic row
+templates too. Use a native button or an anchor with
 `href="#"`. Use explicit button types and `addEventListener` for handlers. When a
 submit button declares a destination, let the form's submit handler validate,
 update state and then navigate. A delegated navigation click handler must skip
-form submitters before calling preventDefault or navigating. Clicking Sign In
-and pressing Enter must both reach the signed-in screen with a valid demo account
-and show an inline reason when validation fails.
-If the journey starts at sign-in, display a clearly labelled sample account
-button with `data-demo-account` that fills the actual form with working synthetic
-credentials. Start the first operational screen with representative synthetic
-records already visible and put the user's next action alongside them.
+form submitters before calling preventDefault or navigating.
+If the journey starts at sign-in, provide a labelled `data-demo-account`
+button that fills the approved form with synthetic values without submitting.
+Keep its account ID consistent with browser selectors and the credential lookup.
+Use `data-demo-role` for the journey actor's name. If several buttons have the
+same role, exactly one account ID must match the actor name to resolve the tie.
+Validate the required credentials on submit by click or Enter. For password
+sign-in, a wrong password must leave the form open with a visible error.
+Keep controls required by the plan's `browser_checks` reachable in their planned order.
+For record-based journeys, show representative synthetic data where it belongs.
 Give the sample records realistic names, varied statuses and linked details,
 including one actionable item. Keep the sample account, list, filters, detail
-views and counts on the same state. Use dates relative to a consistent preview
-clock so overdue and upcoming states remain demonstrable.
+views and counts on the same state. For each successful sample action, seed
+its actual prerequisites, including matching approval records, receipts and
+versions. Keep negative examples separate. Use dates relative to a consistent
+preview clock so overdue and upcoming states remain demonstrable.
 
 Expose `window.prototypePreview.navigate(screenId)` through the same navigation
 state used by the UI. Use only in-memory navigation and storage. The opaque-origin
@@ -103,75 +196,82 @@ the browser History API or external requests/resources. Omit frames, popups, dow
 workers, CSP, base tags and meta refresh. Render user text safely and support
 Unicode. Keep host controls, internal IDs and test notes out of product copy.
 
-## Visual and interaction standard
+## Interaction quality
 
-- **Hierarchy:** Use one stable application shell with visible current location
-  and one place for account actions. Start with the planned work, not a splash
-  or an unnecessary dashboard. A working view should reveal its purpose and
-  primary action without reading helper copy. Lead lists with the real record
-  name. For a record users need to inspect or review, lead with identity, status,
-  relevant facts and available next actions. Keep editing deliberate without
-  adding a screen. Keep a form first for an approved create or edit task.
-- **Alignment and typography:** Share a content grid across headers, lists and
-  forms. Keep the form column readable and aligned with its heading. Use one
-  type family and a deliberate scale for titles, section headings, input labels,
-  body and metadata. Unless an approved visual standard specifies otherwise,
-  use at least 14px for primary content, control labels and important values
-  at phone widths. Use smaller type only for secondary metadata. Wrap long
-  names before hiding information that distinguishes records.
-- **Color and density:** Follow the approved visual reference. For an AIAE
-  workspace without a specific theme, use white surfaces, a #f7f9fc canvas,
-  #16202b text, #0b57ae actions and #0f6bd1 keyboard focus. Use shared tokens.
-  Reserve accent for action and selection. Distinguish state from urgency with
-  text as well as color. Target at least 4.5:1 for body text and 3:1 for large
-  text. Use plain domain language and one name per action. No emoji icons,
-  decorative gradients, glass, fabricated badges or counters without a job.
-- **Responsive behavior:** Check the layout at 390px, 768px and wide desktop.
-  Put frequent controls first. When many filters would displace the records at
-  phone widths, keep search and essential view controls visible and disclose
-  the rest with an active count and reset. Keep record identity, status and
-  primary action usable without page-level horizontal scrolling. If a table
-  intrinsically needs width, scroll only its labelled region. Make empty and
-  filtered-empty views distinguishable and actionable.
-- **Access and recovery:** Label fields and icon-only controls, keep keyboard
-  focus visible, and support reduced motion. Use native buttons and controls
-  when available. Prefer labelled native dialogs that support Escape and
-  return focus on close. Hidden controls must not remain in the tab order.
-  No essential content or action may depend on hover, color, animation or a
-  precise pointer.
+Put <!--aiae:layout--> in head before product CSS for hidden, focus, reduced
+motion, 44px phone actions and optional status spans with
+data-tone="warning|danger|success". Use the provided color pairs unchanged.
+Hide private navigation AND its trigger until sign-in. Show each global action
+once. Collapse before translations wrap. Put phone account details in the menu.
 
-When a locale switch is requested, translate fixed and dynamic UI from one
-dictionary per language while keeping shared record and draft state. Set the
-document language, use each language's own name, and keep original source text
-and email content unchanged.
+Make the first decision clear without instructions. Lead with the subject,
+current state and one useful action at every width. Use the user's words.
+Explain a hold with its reason and next owner. Keep evidence beside decisions.
+After a change reflect it on return, including lists, counts and history.
+Preserve filters and selection. Explain empty results with a next step.
 
-## Guided demo journeys
+Use layout hooks where applicable. Mark the main action data-aiae-primary.
+data-aiae-metrics holds compact label/value pairs. data-aiae-filters holds
+search, a primary filter and details for secondary filters. Keep tested controls
+visible. For detail use data-aiae-detail with two children, work first and
+supporting facts second. For ordered workflows use ol data-aiae-steps with
+li aria-current="step" on the current step. Name completed, current and waiting
+states in text from actual data. Keep branches and optional steps truthful.
+Use local times. Name row actions by record. Label scroll regions.
 
-For a connected application, expose `window.prototypeTour.journeys` inside its sandbox.
-Use the approved primary journey and an evidenced recovery branch. A journey has a
-`title` and ordered `steps`. Each step has `title`, `hint`, a stable CSS `target`
-visible after the action, and a `run()` function. Prefer simple ID selectors such as
-`#order-details` for targets. In `run()`, operate the user's real controls instead
-of calling screen navigation or updating state directly. Titles and hints use the
-application's supported languages, keyed by language code. Follow one sample record
-from entry through the planned work to its observable
-outcome. Demonstrate the actual validation and corrected retry when applicable.
-Implement the stable selectors from the reviewed `browser_checks` on the visible
-controls or rendered outcomes they describe. The host exercises those controls
-separately from the guided demo. Show the outcome from the same application state
-used by ordinary clicks and key presses.
-The host replays steps from a fresh sample for Back and Retry, so each run must finish
-its state update before returning. Verify the final result against rendered state.
-The host supplies navigation, step count and spotlight. Keep these outside the operator UI.
+Use shared CSS variables for an expressive brand accent, neutral surfaces,
+semantic colors, spacing and controls. Align to a 4/8px rhythm. Use readable
+offline fonts for all scripts, distinct type weights, tabular numerals and
+consistent icons. Group by whitespace. Avoid stock metric tiles, nested
+panels, repeated headings and decorative gradients. Reserve shadows for layers.
+
+Wrap every field including generated selects in a visible label or match
+for to a unique id. Name icons. Keep keyboard focus visible and out of hidden
+menus. Pair each fill with readable ink in EACH theme (4.5:1, large 3:1).
+Show status text and hover, pressed, selected, busy and disabled states.
+
+When language switching is required, use one translation key for each UI string
+with a value in every supported language. For flat catalogs use a top-level I18N
+object keyed by locale and data-i18n on labels so the browser can check for
+missing translations. Route option text, placeholders,
+accessible labels, validation, feedback, status badges, counts, chart labels
+and both populated and empty views through the same lookup on every render.
+Keep internal values, source text, emails, selections, decisions and drafts intact.
+Set the document language and show language names in their own language.
+
+## One standalone application
+
+Deliver a single offline HTML document with inline styles, scripts and sample
+data. The host runs the reviewed browser checks through the actual controls.
+Omit separate guided tours, scripted demos and test harnesses. Preserve stable
+selectors from the reviewed plan. Render exact text assertions in their own
+elements, with explanations and metadata alongside. Derive outcomes from the
+same state used by ordinary clicks and key presses.
+
+For each browser check, use the same selectors and field values. A "value"
+assertion reads the live control value. "idle_seconds" advances the browser
+clock externally. Never add a test-only button, delay or bypass.
+When email input is required, validate it even on novalidate forms.
+
+## Optional native controls
+
+For repeated controls you may place these exact HTML comments once before
+the app script. AIAE inlines the selected functions into the offline file.
+Keep styling, authorization, filters and business rules in your app.
+
+- `<!--aiae:table-->` provides `previewTable(tbody, records, row => [textOrNode, ...], row => row.id)`. Replaces rows, sets data-key, treats strings as text. Pass DOM nodes for actions.
+- `<!--aiae:errors-->` provides `previewErrors(form, messagesByInputName)`. Use unique input IDs and matching elements with the ID plus "-error". Clears old errors, focuses the first invalid field and returns true when valid.
+- `<!--aiae:decision-->` provides `await previewDecision(dialog)`. Use a named native dialog with form method="dialog" and buttons with values "cancel" and "accept". Only accept returns true. Recheck permissions and selected version before applying the action.
 
 ## Before returning
 
 Silently trace the main journey from a fresh load through an actual control to
 the visible result. For applicable paths, trace invalid input, backing out with
-a draft, a destructive cancel, and a corrected retry. Check the first operating
-screen has usable sample records, and check keyboard order and narrow layout
+a draft, a destructive cancel, and a corrected retry. Check applicable sample records, keyboard order and narrow layout
 against the implementation. Treat those checks as static unless the host provides
 actual browser results. An inspection overlay or guided tour is not browser proof
 of the application workflow. Fix concrete defects before returning. Keep the
-implementation compact and return only the supplied response schema containing
-the complete HTML document, including its closing `</html>`.
+implementation compact. Follow the requested response schema. For an initial
+`PrototypeApplication`, return the complete HTML document including its closing
+`</html>`. For `PrototypeApplicationRevision`, return only the base hash and
+targeted edits. The resulting document must meet the same checks.

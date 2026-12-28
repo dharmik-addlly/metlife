@@ -8,11 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.auth import get_current_principal
-from core.v1.services.delivery_stages.architecture_profile import (
-    planned_profile,
-    record_architecture_profile,
+from core.v1.services.delivery_stages.architecture_display import (
+    component_descriptions,
+    include_runtime_profile,
 )
-from core.v1.services.delivery_stages.project_dependencies import project_dependencies
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureReview,
@@ -76,30 +75,15 @@ async def architecture(
         session, principal, system_id, artifact_id, storage
     )
     review = ArchitectureReview(**bundle.model_dump())
+    review.component_descriptions = await component_descriptions(
+        system_id, bundle, storage
+    )
     if not include_configured_stack:
         return review
     latest = await ArchitectureReader.versions(session, principal, system_id, limit=1)
     if not latest or latest[0]["artifact_id"] != str(artifact_id):
         return review
-    profiles = BuildConfig().AIAE_BUILD_PROFILES
-    profile = (
-        next(
-            (profile for profile in profiles if profile.id == bundle.build_profile_id),
-            None,
-        )
-        if bundle.build_profile_id
-        else planned_profile(profiles)
-    )
-    if profile is None:
-        return review
-    review.project_dependencies = project_dependencies(profile)
-    if bundle.build_profile_id is None:
-        recorded = record_architecture_profile(bundle, profile)
-        review.configured_build_profile_id = profile.id
-        review.configured_application_stack = [
-            row for row in recorded.technology_stack if row.layer != "azure"
-        ]
-    return review
+    return include_runtime_profile(review, BuildConfig().AIAE_BUILD_PROFILES)
 
 
 @router.post("/{system_id}/architectures/{artifact_id}/reopen")

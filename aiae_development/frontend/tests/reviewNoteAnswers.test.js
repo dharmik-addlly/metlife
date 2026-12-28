@@ -8,6 +8,21 @@ const groups = [{ title: "Open questions", notes: [{ label: "Question 1", text: 
 const record = { id: "answer", conversation_id: "thread", stage_key: "requirements", created_at: "2026-12-09T08:00:00Z",
   body: "Question 3 · Field mapping version 2\nWho approves it?\n\nResponse:\nThe Data Owner." };
 
+test("BRD sign-off status stays out of open questions without losing answers or application decisions", () => {
+  const signoff = "Has the draft Todo_Application_BRD.docx received formal approval (name, date, and signature) from both the Business Owner and the Project Representative?";
+  const items = [{ title: "Open questions", notes: [
+    { label: "Question 1", text: signoff },
+    { label: "Question 2", text: "Who approves task deletion?" },
+    { label: "Question 3", text: "Should the app block publishing until the BRD is signed?" },
+    { label: "Question 4", text: "Has the BRD been approved, and which fields must be stored?" },
+    { label: "Question 5", text: "Formal approval (name, date, and signature) of the draft Business Requirements Document from both the Business Owner and the Project Representative is required to confirm agreement with the scope, capabilities, rules, and acceptance criteria." },
+  ] }];
+  const visible = applyReviewAnswers(items, []);
+  assert.deepEqual(visible[0].notes.map((note) => note.label), ["Question 2", "Question 3", "Question 4"]);
+  const history = applyReviewAnswers(items, [{ ...record, body: record.body.replace("Who approves it?", signoff) }]);
+  assert.deepEqual(reviewCounts(history), { open: 3, answered: 1, notes: 0 });
+});
+
 test("stage questions keep the latest shared answer and leave unrelated questions open", () => {
   const rows = applyReviewAnswers([
     ...groups, { title: "Open questions", notes: [
@@ -85,4 +100,14 @@ test("review-linked chat shows only the user's text with a separate question ref
   });
   assert.equal(reviewChatTurn("Discussion:\nWhat is mapped?"), null);
   assert.equal(reviewChatTurn(record.body.replace("Who approves it?", "Who approves it?\n\nQuestion 4 · Field mapping version 2\nWho runs review?")), null);
+});
+
+test("copies the proposed decision without owner reminders or reasoning", () => {
+  const question = "When should a session end?";
+  const decision = "Expire it after 30 minutes of inactivity.";
+  const reply = "Question: " + question + "\nSuggested answer: " + decision;
+  assert.equal(suggestedReviewAnswer(reply + "\nReason: Protect privacy.", question), decision);
+  assert.equal(suggestedReviewAnswer(reply + " This is a suggestion for the owner to confirm, as it protects privacy.", question), decision);
+  const condition = " Only apply this when the account is active.";
+  assert.equal(suggestedReviewAnswer(reply + condition, question), decision + condition);
 });

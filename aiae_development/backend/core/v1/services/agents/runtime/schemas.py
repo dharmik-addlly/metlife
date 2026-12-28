@@ -5,10 +5,11 @@ responses before persistence. Extra fields are rejected so malformed or unexpect
 output cannot silently enter the lifecycle.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from utils.v1.constant import MAX_WORK_ITEM_TITLE_LENGTH
 from utils.v1.enum import QuestionAnswerMode
 
 
@@ -28,6 +29,7 @@ class ClarificationQuestionOutput(StructuredOutput):
     source_references: list[str] = Field(default_factory=list)
     answer_mode: QuestionAnswerMode
     suggested_answers: list[str] = Field(default_factory=list, max_length=7)
+    recommended_answer: str | None = Field(default=None, max_length=2000)
 
 
 class ClarificationBatchOutput(StructuredOutput):
@@ -82,6 +84,31 @@ class GroundedChatOutput(StructuredOutput):
     requirement_change: RequirementChangeProposalOutput | None = None
     stage_change: StageChangeOutput | None = None
     change_intent: Literal["apply", "advisory"] = "advisory"
+    change_blocked: bool = Field(
+        default=False,
+        description="True for a scope conflict or missing upstream approval.",
+    )
+
+
+class SavedAnswerAssessment(GroundedChatOutput):
+    """Separate an answer's actual effect from ordinary conversational intent."""
+
+    effect: Literal["update", "already_reflected", "deferred", "conflict"]
+    related_changes: list[StageChangeOutput] = Field(
+        default_factory=list, max_length=12
+    )
+
+
+class ContextPermission(StructuredOutput):
+    """A single authority claim. Use the words in the cited evidence."""
+
+    role: str = Field(min_length=1, max_length=100, pattern=r"^[^·\r\n]+$")
+    action: str = Field(min_length=1, max_length=80, pattern=r"^[^·\r\n]+$")
+    scope: str = Field(min_length=1, max_length=240, pattern=r"^[^·\r\n]+$")
+
+    def as_text(self) -> str:
+        """Render the canonical role, action and scope for a permission row."""
+        return f"Permission · {self.role} · {self.action} · {self.scope}"
 
 
 class ContextPackageStatementOutput(StructuredOutput):
@@ -90,6 +117,27 @@ class ContextPackageStatementOutput(StructuredOutput):
     text: str = Field(min_length=1)
     classification: Literal["supported", "assumption", "open_item"]
     source_references: list[str] = Field(default_factory=list)
+    permission: ContextPermission | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+
+    @model_validator(mode="after")
+    def bind_permission(self) -> ContextPackageStatementOutput:
+        """Use one canonical row for review, display and later revision."""
+        if self.permission is None and self.text.startswith("Permission · "):
+            parts = self.text.split(" · ")
+            if len(parts) != 4:
+                raise ValueError("Expected one role, action and scope.")
+            self.permission = ContextPermission(
+                role=parts[1], action=parts[2], scope=parts[3]
+            )
+        if self.permission is not None:
+            if self.classification != "supported" or not self.source_references:
+                raise ValueError("Each permission needs a source and supported status.")
+            if self.text not in {"Permission", self.permission.as_text()}:
+                raise ValueError("Use Permission as the text for a structured row.")
+            self.text = self.permission.as_text()
+        return self
 
 
 class ContextPackageSectionOutput(StructuredOutput):
@@ -144,14 +192,21 @@ class RequirementScenarioOutput(StructuredOutput):
     then: str = Field(min_length=1)
 
 
+type DeliveryPriority = Literal["must", "should", "could"]
+type PriorityRecommendation = Annotated[
+    str, Field(min_length=1, max_length=240, pattern=r"^[^\r\n]+$")
+]
+
+
 class RequirementOutput(StructuredOutput):
     """Validate the model output for requirement."""
 
     requirement_id: str = Field(pattern=r"^REQ-[0-9]{3,}$")
-    title: str = Field(min_length=1)
+    title: str = Field(min_length=1, max_length=MAX_WORK_ITEM_TITLE_LENGTH)
     description: str = Field(min_length=1)
     requirement_type: Literal["business", "functional", "non_functional", "control"]
     priority: Literal["must", "should", "could", "decision_required"]
+    priority_recommendation: PriorityRecommendation | None = None
     implementation_details: list[RequirementImplementationDetailOutput] = Field(
         min_length=1
     )
@@ -213,10 +268,22 @@ class TestCaseOutput(StructuredOutput):
     audience: Literal["business", "technical"]
     business_workflow: str | None
     business_uat: BusinessUATView | None = None
+    reuse_business_steps: bool = Field(default=False, exclude=True)
 
     @model_validator(mode="after")
     def validate_business_workflow(self) -> TestCaseOutput:
         """Keep dedicated technical checks outside business workflow groups."""
+        if self.reuse_business_steps:
+            if self.audience != "business" or self.business_uat is not None:
+                raise ValueError(
+                    "Use shared steps only for a business case without a walkthrough."
+                )
+            self.business_uat = BusinessUATView(
+                scenario=self.title,
+                steps=self.steps.copy(),
+                expected_result=self.expected_result,
+            )
+            self.reuse_business_steps = False
         if self.audience == "business" and not self.business_workflow:
             raise ValueError("Business cases require a workflow name.")
         if self.audience == "technical" and (

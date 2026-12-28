@@ -4,19 +4,30 @@ This domain reuses the existing execution, artifact, exact-input persistence and
 review machinery. It adds no planning tables or separate provider integration.
 """
 
+import asyncio
+import logging
 from dataclasses import replace
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.runtime.contracts import AIProvider
-from core.v1.services.agents.runtime.progress import ProgressReporter
+from core.v1.services.agents.runtime.contracts import AIProvider, AIResult, AISource
+from core.v1.services.agents.runtime.model_work import (
+    defer_preparation,
+    pending_preparations,
+    preparation_scope,
+)
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.lifecycle.approved_source_documents import (
     approved_source_documents,
 )
 from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
-from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.evidence_service import (
+    ApprovedEvidence,
+    ArtifactEvidenceService,
+)
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactService,
@@ -35,6 +46,79 @@ from model.api.v1.requirements import RequirementsArtifactResponse
 from utils.v1.enum import ArtifactClassification, RoleKey
 
 PLANNING_INPUTS = deliverable_inputs("implementation_plan")
+logger = logging.getLogger(__name__)
+
+
+async def draft_with_verification(
+    provider: AIProvider,
+    evidence: ApprovedEvidence,
+    progress: ProgressReporter | None,
+    *,
+    storage: ArtifactStorage,
+    source_documents: tuple[AISource, ...],
+) -> AIResult:
+    """Use spare model slots for the contract while planning owns the stage."""
+    plan = draft_implementation_plan(
+        provider, evidence, progress, storage=storage, source_documents=source_documents
+    )
+    config = agent_run_config
+    if (
+        not config.AIAE_PREPARE_BUILD_CONTRACT
+        or evidence.prior is not None
+        or evidence.review_messages
+        or evidence.build_decision_answers
+        or config.AIAE_AGENT_TOKEN_LIMIT is not None
+        or config.AIAE_BUILD_TASK_MODEL_CALLS is not None
+        or config.AIAE_BUILD_TASK_MODEL_SECONDS is not None
+        or evidence.system_version_id in config.AIAE_SMALL_BUDGET_VERSION_IDS
+        or gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY < 3
+    ):
+        return await plan
+    usage: list[AIResult] = []
+
+    async def prepare() -> None:
+        from core.v1.services.build import prepare_build_contract
+        from core.v1.services.build.structured_generation import BuildProvider
+
+        step = "prepare_build_contract"
+        try:
+            with preparation_scope.set(step):
+                prepared = await prepare_build_contract(
+                    BuildProvider(provider, usage), evidence
+                )
+        except Exception as error:
+            logger.warning("Build contract deferred: %s", type(error).__name__)
+        else:
+            pending = pending_preparations.get()
+            if prepared and (pending is None or step not in pending.tasks):
+                report_progress(
+                    progress,
+                    stage="planning",
+                    step=step,
+                    status="completed",
+                    message="Prepared the reviewed acceptance contract for Build",
+                )
+
+    task = asyncio.create_task(prepare(), name="prepare_build_contract")
+    try:
+        result = await plan
+    except BaseException:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        raise
+    if not defer_preparation(task):
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    if not usage:
+        return result
+    return replace(
+        result,
+        input_token_count=sum(r.input_token_count or 0 for r in (result, *usage)),
+        output_token_count=sum(r.output_token_count or 0 for r in (result, *usage)),
+        cached_input_token_count=sum(
+            r.cached_input_token_count or 0 for r in (result, *usage)
+        ),
+    )
 
 
 class PlanningGenerationService:
@@ -106,7 +190,7 @@ class PlanningGenerationService:
                         evidence.classification, original.classification
                     ),
                 )
-            result = await draft_implementation_plan(
+            result = await draft_with_verification(
                 provider,
                 evidence,
                 progress,

@@ -1,3 +1,4 @@
+import { waitForRun } from "../context/streamHealth.js";
 import { unwrapApi as unwrap } from "../auth/authUtils.js";
 
 // Feedback belongs to the initiating account, never to background query refreshes.
@@ -21,7 +22,7 @@ export function publishFeedback(message, requestEpoch = epoch) {
   if (!account || requestEpoch !== epoch) return;
   for (const listener of listeners) listener(message);
 }
-export function workflowChanged() {
+function workflowChanged() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("aiae:workflow-changed"));
 }
 const body = (config) => {
@@ -31,7 +32,7 @@ const body = (config) => {
 const success = (title, level = "success") => ({ title, level, category: "Project" });
 
 // Settings and people already own their feedback locally; do not duplicate it.
-export function mutationFeedback(config, data) {
+function mutationFeedback(config, data) {
   const path = config.url?.split(/[?#]/)[0] ?? "";
   const method = config.method?.toUpperCase();
   if (!method || ["GET", "HEAD", "OPTIONS"].includes(method) || config.toastContext === false) return null;
@@ -52,11 +53,6 @@ export function mutationFeedback(config, data) {
   return null;
 }
 
-const wait = (signal) => new Promise((resolve) => {
-  const finish = () => { clearTimeout(timer); signal.removeEventListener("abort", finish); resolve(); };
-  const timer = setTimeout(finish, 1500);
-  signal.addEventListener("abort", finish, { once: true });
-});
 const reviewKinds = {
   decide_context_package: ["context_package", "Context review"],
   decide_requirements: ["requirement_baseline", "Business requirements"],
@@ -73,17 +69,29 @@ const dataKinds = {
   flow: ["data_flow_design", "Data flow"],
   model: ["entity_relationship_design", "ER diagram"],
 };
-async function conversationMessages(client, url, options) {
-  const messages = [];
-  for (let offset = 0; ; offset += 100) {
-    const response = unwrap((await client.get(url, {
-      ...options, params: { message_limit: 100, message_offset: offset },
-    })).data);
-    const page = response.messages;
-    messages.push(...(page?.items ?? []));
-    if (!page?.items.length || messages.length >= page.total) return messages;
+async function conversationMessages(client, url, options, answers) {
+  const pageAt = async (offset) => unwrap((await client.get(url, {
+    ...options, params: { message_limit: 100, message_offset: offset },
+  })).data).messages;
+  const first = await pageAt(0);
+  if (!first?.items?.length || first.items.length >= first.total) return first?.items ?? [];
+  // Backend pages are ascending. Read the newest answers first and stop once
+  // every question has a response. Verify sender, timestamp and text below.
+  const missing = new Set(answers?.map(answer => answer.question_id));
+  const pages = [];
+  for (let offset = Math.floor((first.total - 1) / 100) * 100; offset > 0 && missing.size; offset -= 100) {
+    const page = await pageAt(offset);
+    for (const message of page.items) {
+      if (message.sender_type === "user") missing.delete(message.reply_to_message_id);
+    }
+    pages.push(page.items);
   }
+  return first.items.concat(...pages.reverse());
 }
+function canSlowPoll(confirmed, deciding, answering) {
+  return confirmed || !(deciding || answering);
+}
+
 async function followRun(client, config, submission) {
   const command = body(config);
   const runId = submission?.id;
@@ -123,7 +131,7 @@ async function followRun(client, config, submission) {
         }
       }
       if (!confirmed && answering && command.conversation_id) {
-        const messages = await conversationMessages(client, `${systemBase}/conversations/${command.conversation_id}`, options);
+        const messages = await conversationMessages(client, `${systemBase}/conversations/${command.conversation_id}`, options, command.answers);
         const latestAnswers = new Map();
         for (const message of messages) {
           if (message.sender_type === "user" && message.reply_to_message_id) {
@@ -156,7 +164,7 @@ async function followRun(client, config, submission) {
         acknowledged = true;
         publishFeedback({ ...success("Answers submitted. Processing your update.", "info"), key }, ownEpoch);
       }
-      await wait(controller.signal);
+      await waitForRun(controller.signal, runId, canSlowPoll(confirmed, deciding, answering));
     }
   } catch {
     // A polling failure is not proof that the action failed; inline queries and

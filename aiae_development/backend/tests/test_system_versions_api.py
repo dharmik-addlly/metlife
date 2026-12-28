@@ -134,6 +134,40 @@ class SystemMembershipAndVersionTests(
         self.assertEqual(reactivated.assignment_id, added.assignment_id)
         self.assertEqual(reactivated.status, AssignmentStatus.ACTIVE)
 
+    async def test_system_membership_management_requires_owner_or_admin(self) -> None:
+        from core.v1.services.system import SystemService
+        from core.v1.services.workspace import AccessService
+
+        member = await self._add_workspace_member(RoleKey.BUSINESS_OWNER)
+        admin = self.principal.model_copy(
+            update={"user_id": member.user_id, "email": member.email}
+        )
+        # An admin can manage the project even before assignment.
+        await SystemService._require_system_manager(self.session, admin, self.system.id)
+        owner = self.principal.model_copy(
+            update={
+                "workspace_role": RoleKey.BUSINESS_OWNER,
+                "is_workspace_admin": False,
+            }
+        )
+        # The creator has a primary technical owner assignment.
+        await AccessService.add_system_member(
+            self.session,
+            owner,
+            self.system.id,
+            SystemMemberCreateRequest(
+                user_id=member.user_id, role_key=RoleKey.REVIEWER, is_primary=True
+            ),
+            uuid4(),
+        )
+        reviewer = owner.model_copy(
+            update={"user_id": member.user_id, "email": member.email}
+        )
+        with self.assertRaises(AuthorizationError):
+            await SystemService._require_system_manager(
+                self.session, reviewer, self.system.id
+            )
+
     async def test_non_primary_member_cannot_manage_members(self) -> None:
         from core.v1.services.workspace import AccessService
 

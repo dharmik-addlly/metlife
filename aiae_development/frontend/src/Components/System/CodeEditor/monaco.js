@@ -26,8 +26,8 @@ if (typeof self !== "undefined") {
 
 loader.config({ monaco });
 
-export const LIGHT_THEME = "aiae-light";
-export const DARK_THEME = "aiae-dark";
+const LIGHT_THEME = "aiae-light";
+const DARK_THEME = "aiae-dark";
 
 const token = (name, fallback) => {
   if (typeof document === "undefined") return fallback;
@@ -183,5 +183,3 @@ export const languageFor = (name = "") => {
 
   return LANGUAGES[extension] ?? "plaintext";
 };
-
-export default monaco;

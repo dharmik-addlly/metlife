@@ -1,0 +1,142 @@
+"""Select explicit verdicts after a local plan repair.
+
+The independent reviewer always receives the complete candidate and evidence.
+Only a complete prior set of verdicts can justify omitting unchanged rows.
+"""
+
+import re
+from collections import defaultdict
+from dataclasses import dataclass
+
+from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.quality_review import COVERAGE_ID
+from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.planning.schemas import TaskPlan
+from core.v1.services.planning.validation import requirement_sections
+
+type Subjects = dict[str, tuple[str, str]]
+_OWNER = re.compile(
+    r"tasks\[(\d+)\]\.source_criteria\[\d+\]\.acceptance_criteria\[\d+\]"
+)
+_REFERENCE = re.compile(r"\b(?:TASK|REQ|TC|SCR|OBL)-\d+\b", re.IGNORECASE)
+_LOCAL = {"description", "acceptance_criteria", "source_criteria", "ui_intent"}
+
+
+@dataclass(frozen=True)
+class PlanReview:
+    """Remember one rejected, fully validated plan during its own repair loop."""
+
+    plan: TaskPlan
+    subjects: Subjects
+    supplemental: tuple[AISource, ...]
+    verdict: ArtifactQualityReview
+
+    def pending(
+        self,
+        after: TaskPlan,
+        subjects: Subjects,
+        supplemental: tuple[AISource, ...],
+        evidence: tuple[AISource, ...],
+    ) -> Subjects:
+        """Include connected owners, every failed row and all test prerequisites."""
+        if (
+            supplemental != self.supplemental
+            or self.subjects != subjects
+            or len(self.plan.tasks) != len(after.tasks)
+            or self.plan.model_dump(exclude={"tasks"})
+            != after.model_dump(exclude={"tasks"})
+            or after.open_decisions
+            or any(d.status != "consistent" for d in self.verdict.decision_checks)
+        ):
+            return subjects
+
+        verdicts = {}
+        for row in self.verdict.coverage:
+            match = COVERAGE_ID.match(row.evidence)
+            if not match or match[1] in verdicts:
+                return subjects
+            verdicts[match[1]] = row.status
+        if verdicts.keys() != subjects.keys():
+            return subjects
+
+        baselines = [
+            s.content for s in evidence if s.category == "requirement_baseline"
+        ]
+        if len(baselines) != 1 or not isinstance(baselines[0], str):
+            return subjects
+        sections = requirement_sections(baselines[0])
+        affected = set()
+        connections = defaultdict(set)
+        for i, (old, new) in enumerate(zip(self.plan.tasks, after.tasks, strict=True)):
+            if new.open_decisions or new.blockers:
+                return subjects
+            if old != new:
+                if old.model_dump(exclude=_LOCAL) != new.model_dump(exclude=_LOCAL):
+                    return subjects
+                affected.add(i)
+            # Inspect both texts so removing a reference invalidates its former peers.
+            references = set(_REFERENCE.findall(old.model_dump_json()))
+            for owner in new.requirement_ids:
+                if owner not in sections:
+                    return subjects
+                references.update(_REFERENCE.findall(sections[owner]))
+            if old != new:
+                references.update(_REFERENCE.findall(new.model_dump_json()))
+            for key in (
+                *references,
+                new.task_id,
+                *new.depends_on,
+                *new.requirement_ids,
+                *new.test_ids,
+                *new.data_references,
+            ):
+                connections[key.strip().casefold()].add(i)
+            for key in new.write_keys:
+                connections[key].add(i)
+        if not affected:
+            return subjects
+
+        owners = {}
+        required = set()
+        for key, (path, _) in subjects.items():
+            if key.startswith("TC-"):
+                required.add(key)
+                if verdicts[key] != "covered":
+                    return subjects
+                continue
+            if not re.fullmatch(r"OBL-\d+", key):
+                return subjects
+            indices = set()
+            for part in path.split(", "):
+                match = _OWNER.fullmatch(part)
+                if not match or int(match[1]) >= len(after.tasks):
+                    return subjects
+                indices.add(int(match[1]))
+            connections[key.casefold()].update(indices)
+            owners[key] = indices
+            if verdicts[key] != "covered":
+                affected.update(indices)
+        for finding in self.verdict.findings:
+            match = re.match(r"tasks\[(\d+)\](?:\.|$)", finding.location)
+            if not match or int(match[1]) >= len(after.tasks):
+                return subjects
+            affected.add(int(match[1]))
+            for key in _REFERENCE.findall(finding.model_dump_json()):
+                if key.casefold() not in connections:
+                    return subjects
+                affected.update(connections[key.casefold()])
+
+        # Traverse the bipartite graph once, including transitive prerequisites.
+        groups = defaultdict(list)
+        for name, peers in connections.items():
+            if len(peers) > 1:
+                for index in peers:
+                    groups[index].append(name)
+        todo = list(affected)
+        while todo:
+            for name in groups[todo.pop()]:
+                peers = connections.pop(name, set())
+                todo.extend(peers - affected)
+                affected.update(peers)
+        required.update(key for key, indices in owners.items() if indices & affected)
+        return {k: v for k, v in subjects.items() if k in required} or subjects

@@ -1,5 +1,6 @@
 """Command evidence stays authoritative while events carry small references."""
 
+import asyncio
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -33,7 +34,33 @@ class CodeCheckEvidenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["status"], "failed")
         self.assertEqual(payload["exit_code"], 1)
 
-    async def test_check_saves_output_once_and_emits_a_result_reference(self) -> None:
+    async def exercise_checks(self, *, overlap=False, changed=False):
+        result = {
+            "status": "passed",
+            "exit_code": 0,
+            "argv": ["test-runner", "report.xml"],
+            "stdout": "x" * 6000,
+            "stderr": "",
+            "output_truncated": True,
+            "kind": "test",
+            "test_report": {
+                "tests": 1,
+                "failures": 0,
+                "errors": 0,
+                "skipped": 0,
+            },
+        }
+        ready = asyncio.Event()
+        calls = []
+
+        async def execute(profile, worktree, report):
+            calls.append(report)
+            if overlap:
+                if len(calls) == 2:
+                    ready.set()
+                await asyncio.wait_for(ready.wait(), 2)
+            return dict(result)
+
         run = SimpleNamespace(
             id=uuid4(),
             state="edits_ready",
@@ -56,6 +83,7 @@ class CodeCheckEvidenceTests(unittest.IsolatedAsyncioTestCase):
             report_format="junit",
         )
         with (
+            patch.object(service_check.agent_run_config, "AIAE_BUILD_CHECK_SLOTS", 2),
             patch.object(
                 service_check,
                 "CodeChangeConfig",
@@ -77,33 +105,20 @@ class CodeCheckEvidenceTests(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 service_check.LocalRepository,
                 "diff",
-                AsyncMock(return_value=(["app.py"], "diff")),
-            ),
-            patch.object(
-                service_check, "approved_profiles", AsyncMock(return_value=[profile])
-            ),
-            patch.object(service_check, "require_edit_authority", AsyncMock()),
-            patch.object(
-                service_check,
-                "execute_check",
                 AsyncMock(
-                    return_value={
-                        "status": "passed",
-                        "exit_code": 0,
-                        "argv": ["test-runner", "report.xml"],
-                        "stdout": "x" * 6000,
-                        "stderr": "",
-                        "output_truncated": True,
-                        "kind": "test",
-                        "test_report": {
-                            "tests": 1,
-                            "failures": 0,
-                            "errors": 0,
-                            "skipped": 0,
-                        },
-                    }
+                    side_effect=[
+                        (["app.py"], "diff"),
+                        (["app.py"], "changed" if changed else "diff"),
+                    ]
                 ),
             ),
+            patch.object(
+                service_check,
+                "approved_profiles",
+                AsyncMock(return_value=[profile, profile] if overlap else [profile]),
+            ),
+            patch.object(service_check, "require_edit_authority", AsyncMock()),
+            patch.object(service_check, "execute_check", side_effect=execute),
             patch.object(service_check, "_response", side_effect=lambda value: value),
         ):
             await CodeChangeService.check(
@@ -123,7 +138,21 @@ class CodeCheckEvidenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             event.payload, {"check_result_id": str(check.id), "status": "passed"}
         )
-        self.assertEqual(run.state, "review_ready")
+        self.assertEqual(run.state, "blocked" if changed else "review_ready")
+        if overlap:
+            self.assertEqual(len(set(calls)), 2)
+            self.assertEqual(
+                [r.sequence for r in records if isinstance(r, CodeCheckResult)], [5, 6]
+            )
+
+    async def test_check_saves_output_once_and_emits_a_result_reference(self):
+        await self.exercise_checks()
+
+    async def test_parallel_checks_keep_order_and_unique_reports(self):
+        await self.exercise_checks(overlap=True)
+
+    async def test_changed_candidate_invalidates_check_result(self):
+        await self.exercise_checks(changed=True)
 
 
 if __name__ == "__main__":

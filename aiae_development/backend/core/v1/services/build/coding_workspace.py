@@ -7,12 +7,26 @@ and remove the complete sandbox on timeout, cancellation or source-integrity fai
 import asyncio
 import hashlib
 import json
+import re
 from fnmatch import fnmatchcase
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
-from core.v1.services.build.container_process import remove_container, run_container
+from pydantic import Field, JsonValue
+
+from core.v1.services.agents.runtime.tools import (
+    Action,
+    Contract,
+    Policy,
+    Tool,
+    ToolSession,
+)
+from core.v1.services.build.container_process import (
+    _disk_io,
+    remove_container,
+    run_container,
+)
 from core.v1.services.build.profile_runner import ProfileBuildRunner
 from core.v1.services.build.schemas import BuildProject
 from core.v1.services.build.validation import files_hash
@@ -26,6 +40,52 @@ def command_excerpt(output: str) -> str:
     return output[:850] + "\n[command output cropped]\n" + output[-850:]
 
 
+def lint_locations(lines: list[str]) -> dict[str, list[int]]:
+    """Keep Ruff and ESLint locations before the command log is shortened."""
+    locations: dict[str, list[int]] = {}
+    path = None
+    count = 0
+    for line in lines:
+        if match := re.fullmatch(r"/work/project/(frontend/.+\.[jt]sx?)", line):
+            path = match[1]
+            continue
+        if ruff := re.fullmatch(r"\s*-->\s+(backend/.+\.py):(\d{1,7}):\d+", line):
+            file, number = ruff[1], int(ruff[2])
+        elif path and (js := re.match(r"\s*(\d{1,7}):\d+\s+error\b", line)):
+            file, number = path, int(js[1])
+        else:
+            continue
+        locations.setdefault(file, []).append(number)
+        count += 1
+        if count == 32:
+            break
+    return locations
+
+
+class DeveloperRun(Contract):
+    """Bind execution to a validated copy of the requested snapshot and commands."""
+
+    project: BuildProject
+    indices: list[int]
+    timeout: float = Field(gt=0, le=3600)
+    diagnostics: list[RuntimeCommand]
+
+
+class DeveloperReceipt(Contract):
+    """Retain exact sandbox diagnostics including receipts for reused checks."""
+
+    source_sha256: str
+    exit_code: int
+    timed_out: bool
+    commands: list[dict[str, JsonValue]]
+    diagnostics: list[dict[str, JsonValue]] | None = None
+    output: str
+    output_truncated: bool | None = None
+    output_sha256: str | None = None
+    latency_ms: int
+    reused: bool | None = None
+
+
 class CodingWorkspace:
     """Expose provisioned checks and allowed diagnostics in one task sandbox."""
 
@@ -33,6 +93,25 @@ class CodingWorkspace:
         """Pin runtime policy and allocate a unique per-task sandbox identity."""
         self.profile, self.image_id, self.root = profile, image_id, root
         self.name = "aiae-coding-" + uuid4().hex
+        self._tools = ToolSession(
+            [
+                Tool(
+                    Policy(
+                        name="developer_check",
+                        description="Run provisioned sandbox checks",
+                        permission="developer.execute",
+                        risk="execute",
+                        seconds=3600,
+                    ),
+                    DeveloperRun,
+                    DeveloperReceipt,
+                    self._execute,
+                    lambda _: frozenset({self.name}),
+                )
+            ],
+            frozenset({"developer.execute"}),
+            approve=self._authorize,
+        )
         self.started = self.prepared = False
         self._failed_quality_check: tuple[tuple[str, tuple[int, ...]], dict] | None = (
             None
@@ -53,14 +132,13 @@ class CodingWorkspace:
         self.started = self.prepared = False
         self._failed_quality_check = None
 
-    async def _invoke(
+    def _stage(
         self,
         project: BuildProject,
         indices: list[int],
         diagnostics: list[RuntimeCommand],
-        timeout: float,
-    ) -> tuple[int, bool, str, list[dict], list[dict]]:
-        """Synchronize source and collect configured-command results."""
+    ) -> None:
+        """Serialize only validated inputs to the sandbox mount."""
         source = self.root / "project"
         (source / "coding_harness.py").write_bytes(
             Path(__file__).with_name("coding_harness.py").read_bytes()
@@ -74,6 +152,26 @@ class CodingWorkspace:
                 }
             )
         )
+
+    def _prepare(self) -> None:
+        """Create the fixed controller files before launching the container."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        for folder in ("project", "verification"):
+            (self.root / folder).mkdir(exist_ok=True)
+        (self.root / "runtime.json").write_text(self.profile.model_dump_json())
+        (self.root / "profile_harness.py").write_bytes(
+            Path(__file__).with_name("profile_harness.py").read_bytes()
+        )
+
+    async def _invoke(
+        self,
+        project: BuildProject,
+        indices: list[int],
+        diagnostics: list[RuntimeCommand],
+        timeout: float,
+    ) -> tuple[int, bool, str, list[dict], list[dict]]:
+        """Synchronize source and collect configured-command results."""
+        await _disk_io(self._stage, project, indices, diagnostics)
         command = [
             "docker",
             "exec",
@@ -128,6 +226,8 @@ class CodingWorkspace:
                     record["output_excerpt"] = command_excerpt(
                         "\n".join(command_output)
                     )
+                    if self.profile.commands[record["index"]].stage == "lint":
+                        record["lint_locations"] = lint_locations(command_output)
                 command_output.clear()
                 records.append(record)
             except ValueError:
@@ -150,7 +250,30 @@ class CodingWorkspace:
         diagnostics: list[RuntimeCommand] | None = None,
     ) -> dict:
         """Reuse dependencies and detach setup networking before checks."""
-        diagnostics = diagnostics or []
+        action = Action(
+            name="developer_check",
+            arguments={
+                "project": project.model_dump(mode="json"),
+                "indices": indices,
+                "timeout": timeout,
+                "diagnostics": [
+                    cmd.model_dump(mode="json") for cmd in diagnostics or ()
+                ],
+            },
+        )
+        (result,) = await self._tools.run([action])
+        return result.output | {
+            "tool_queue_ms": round(result.queue_ms, 3),
+            "tool_execution_ms": round(result.execution_ms, 3),
+        }
+
+    async def _authorize(self, action: Action) -> bool:
+        """Apply the operator's provisioned developer policy before container access."""
+        indices = action.arguments["indices"]
+        diagnostics = [
+            RuntimeCommand.model_validate(row)
+            for row in action.arguments["diagnostics"]
+        ]
         if (not indices and not diagnostics) or len(indices) != len(set(indices)):
             raise ValueError("Choose distinct provisioned command indices.")
         if any(
@@ -175,11 +298,32 @@ class CodingWorkspace:
             raise ValueError(
                 "Diagnostic command is outside the provisioned tool policy."
             )
+        return True
+
+    async def _execute(self, request: DeveloperRun) -> dict:
+        """Run the approved request under exclusive ownership of the warm container."""
+        project, timeout = request.project, request.timeout
+        indices, diagnostics = request.indices, request.diagnostics
         source_sha = files_hash(project.files)
         check_key = (source_sha, tuple(indices))
         cached = self._failed_quality_check
         if not diagnostics and cached and cached[0] == check_key:
             return cached[1] | {"reused": True, "latency_ms": 0}
+        if cached and cached[0][0] == source_sha and not diagnostics:
+            failed = {c["index"]: c for c in cached[1]["commands"] if c["exit_code"]}
+            if set(indices) <= failed.keys():
+                # Only echo measured failures. No successful check is inferred.
+                return {
+                    "source_sha256": source_sha,
+                    "commands": [failed[i] for i in indices],
+                    "exit_code": failed[indices[0]]["exit_code"],
+                    "timed_out": False,
+                    "latency_ms": 0,
+                    "reused": True,
+                    "output": "\n".join(
+                        failed[i].get("output_excerpt", "") for i in indices
+                    ),
+                }
         self._failed_quality_check = None
         start = perf_counter()
         records, diagnostic_records, log, code, expired = [], [], "", 0, False
@@ -189,13 +333,7 @@ class CodingWorkspace:
             return max(0.01, timeout - (perf_counter() - start))
 
         if not self.started:
-            self.root.mkdir(parents=True, exist_ok=True)
-            for folder in ("project", "verification"):
-                (self.root / folder).mkdir(exist_ok=True)
-            (self.root / "runtime.json").write_text(self.profile.model_dump_json())
-            (self.root / "profile_harness.py").write_bytes(
-                Path(__file__).with_name("profile_harness.py").read_bytes()
-            )
+            await _disk_io(self._prepare)
             self.started = True
             code, expired, log = await run_container(
                 ProfileBuildRunner(self.profile, self.image_id, int(timeout)).command(
@@ -239,7 +377,7 @@ class CodingWorkspace:
             records.extend(checked)
             log += output
         self.counter += 1
-        (self.root / f"command-{self.counter}.log").write_text(log)
+        await _disk_io((self.root / f"command-{self.counter}.log").write_text, log)
         if (
             expired
             or not (records or diagnostic_records)

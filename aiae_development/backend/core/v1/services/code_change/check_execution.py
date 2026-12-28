@@ -15,6 +15,11 @@ from config.v1.code_change_config import CodeChangeConfig
 from core.v1.services.build.container_process import run_container
 from core.v1.services.build.image_provisioning import _inspect
 from core.v1.services.code_change.repository_utils import _inside
+from core.v1.services.code_change.sandbox_pool import (
+    choose_context,
+    installed,
+    remote_check,
+)
 from core.v1.services.code_change.verification import test_report
 from model.api.v1.code_verification import CodeCheckProfile
 from utils.v1.errors import ConflictError
@@ -24,13 +29,15 @@ async def execute_check(
     profile: CodeCheckProfile, worktree: Path, report: Path
 ) -> dict:
     """Return executed results; unavailable isolation never falls back to the host."""
-    image = CodeChangeConfig().AIAE_CODE_CHECK_IMAGE
+    settings = CodeChangeConfig()
+    image = settings.AIAE_CODE_CHECK_IMAGE
+    context = choose_context(getattr(settings, "AIAE_CODE_DOCKER_CONTEXTS", []))
     if not image:
         raise ConflictError(
             "Provision AIAE_CODE_CHECK_IMAGE before running code checks."
         )
     try:
-        image_id = await _inspect(image)
+        image_id = await installed(context, image) if context else await _inspect(image)
     except OSError as error:
         raise ConflictError(
             "Docker is unavailable for isolated code checks."
@@ -73,7 +80,12 @@ async def execute_check(
         base64.b64encode(json.dumps(profile.argv).encode()).decode(),
     ]
     try:
-        docker_code, timed_out, output = await run_container(command, name, 120)
+        if context:
+            docker_code, timed_out, output = await remote_check(
+                context, worktree, command, name
+            )
+        else:
+            docker_code, timed_out, output = await run_container(command, name, 120)
     except OSError as error:
         docker_code, timed_out, output = 1, False, str(error)
     result = None
@@ -110,6 +122,7 @@ async def execute_check(
         "output_truncated": stdout_limited or stderr_limited,
         "kind": profile.kind,
         "profile_argv": profile.argv,
+        "docker_context": context,
         "sandbox_image_id": image_id,
     }
     if profile.kind == "test":

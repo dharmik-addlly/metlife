@@ -7,8 +7,10 @@ then creates concise Markdown while preserving the provider output as canonical 
 import json
 import logging
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -16,16 +18,55 @@ from pydantic import BaseModel
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.data_design.schemas import (
     DataFlowDesign,
+    DataFlowStep,
     DataSourceCatalog,
+    Entity,
     EntityRelationshipDesign,
     FieldMapping,
+    FlowViewTarget,
     MappingFeasibilityDesign,
+    ScenarioPath,
     TargetEntity,
     UnmappedSourceField,
 )
 from utils.v1.errors import ProviderUnavailableError
 
+if TYPE_CHECKING:
+    from core.v1.services.data_design.flow_draft import PlannedStep
+
 logger = logging.getLogger(__name__)
+
+_PLANNED_STORE_NOTICE = (
+    "Application-created store does not yet exist; "
+    "schema and implementation are pending engineering delivery."
+)
+
+
+def separate_store_notice(catalog: DataSourceCatalog) -> tuple[DataSourceCatalog, bool]:
+    """Move the common lifecycle notice out of individual source gaps."""
+    stores = [
+        source
+        for source in catalog.sources
+        if source.origin == "application_created" and source.existence == "missing"
+    ]
+    if len(stores) < 2:
+        return catalog, False
+    sources = [
+        source.model_copy(
+            update={
+                "gaps": [
+                    gap
+                    for gap in source.gaps
+                    if gap.strip().casefold() != _PLANNED_STORE_NOTICE.casefold()
+                ]
+            }
+        )
+        if source in stores
+        else source
+        for source in catalog.sources
+    ]
+    return catalog.model_copy(update={"sources": sources}), True
+
 
 _MERMAID_LABEL_ESCAPES = str.maketrans(
     {character: f"#{ord(character)};" for character in '"%#\\`|<>'}
@@ -43,10 +84,85 @@ class RenderedDataDesign:
 class DataDesignValidationError(ProviderUnavailableError):
     """Keep an internal correction hint while exposing the normal provider error."""
 
-    def __init__(self, detail: str) -> None:
+    def __init__(self, detail: str, *, message: str | None = None) -> None:
         """Create a provider-compatible error with an actionable repair detail."""
-        super().__init__("provider_invalid_response")
+        super().__init__("provider_invalid_response", message=message)
         self.detail = detail
+
+
+class ModelValidationError(DataDesignValidationError):
+    """Identify the tables involved in a local ER validation failure."""
+
+    def __init__(self, detail: str, entities: set[str]) -> None:
+        """Record the affected entities alongside the structural defect."""
+        super().__init__(detail)
+        self.entities = entities
+
+
+class MappingValidationError(DataDesignValidationError):
+    """Carry exact catalog keys or story IDs, without parsing model-facing text."""
+
+    def __init__(
+        self,
+        detail: str,
+        *,
+        section: str,
+        fields: set[tuple[str, str]] | None = None,
+        requirements: set[str] | None = None,
+    ) -> None:
+        """Keep repair targets private and limit public feedback to requirement IDs."""
+        public_ids = sorted(
+            key for key in requirements or () if re.fullmatch(r"REQ-\d{3,6}", key)
+        )
+        message = None
+        if section == "feasibility" and public_ids:
+            message = (
+                f"Feasibility check failed for {', '.join(public_ids[:6])}. "
+                "The previous version is unchanged."
+            )
+        super().__init__(detail, message=message)
+        self.section = section
+        self.fields = frozenset(fields or ())
+        self.requirements = frozenset(requirements or ())
+
+
+class WorkflowValidationError(DataDesignValidationError):
+    """A workflow view must be repaired against the canonical graph."""
+
+    def __init__(self, detail: str) -> None:
+        # Model feedback can contain document text. Show only bounded IDs.
+        """Record the workflow validation details for the repair request."""
+        ids = dict.fromkeys(
+            re.findall(r"\b(?:REQ-\d{3,6}(?:-SC-\d{2,6})?|STEP-\d{3})\b", detail)
+        )
+        affected = f" for {', '.join(list(ids)[:6])}" if ids else ""
+        super().__init__(
+            detail,
+            message=f"Data Flow could not validate the workflow paths{affected}. "
+            "The draft has not passed review.",
+        )
+
+
+def _validate_unique_rules(entity: Entity) -> None:
+    """Reject duplicate rules and invalid or unresolved field combinations."""
+    available = {field.name: field for field in entity.fields}
+    seen = set()
+    for rule in entity.unique_rules:
+        names = frozenset(rule.fields)
+        identity = names, rule.condition
+        if (
+            identity in seen
+            or len(names) != len(rule.fields)
+            or not names <= available.keys()
+            or any(available[name].evidence_status == "unresolved" for name in names)
+            or (len(names) == 1 and not rule.condition)
+        ):
+            raise ModelValidationError(
+                f"{entity.entity_id}: use distinct, resolved fields in composite or "
+                "conditional rules. Use unique for one unconditional field.",
+                {entity.entity_id},
+            )
+        seen.add(identity)
 
 
 class DataDesignRenderer:
@@ -98,10 +214,38 @@ class DataDesignRenderer:
                     )
 
     @staticmethod
+    def invalid_authorities(
+        output: DataSourceCatalog, sources: tuple[AISource, ...]
+    ) -> dict[str, str]:
+        """Identify only the generated stores lacking a grounded creation quote."""
+        texts = [
+            (str(source.artifact_id), " ".join(source.content.split()))
+            for source in sources
+            if isinstance(source.content, str)
+        ]
+        issues = {}
+        for item in output.sources:
+            if item.origin != "application_created":
+                continue
+            quote = " ".join((item.creation_authority or "").split())
+            if not quote or not any(
+                quote in text and any(key in ref for ref in item.source_references)
+                for key, text in texts
+            ):
+                issues[item.source_id] = (
+                    f"{item.source_id} ({item.name}): creation_authority must "
+                    "copy an exact creation-authority quote from an artifact "
+                    "named in this source's source_references. Current quote: "
+                    + repr((item.creation_authority or "")[:500])
+                )
+        return issues
+
+    @staticmethod
     def reference_ids(output: BaseModel, sources: tuple[AISource, ...]) -> None:
         """Reject invented immutable IDs and filename/ID mismatches in citations."""
         by_id = {str(source.artifact_id): source.display_name for source in sources}
         if isinstance(output, DataFlowDesign):
+            issues = []
             allowed: dict[UUID, list[AISource]] = {}
             for source in sources:
                 if source.category != "data_flow_design":
@@ -109,11 +253,12 @@ class DataDesignRenderer:
             for step in output.steps:
                 for cite in step.evidence:
                     if cite.artifact_id not in allowed:
-                        DataDesignRenderer._invalid(
+                        issues.append(
                             f"{step.step_id} cites unavailable evidence "
                             f"{cite.artifact_id}. Use a supplied supporting artifact, "
                             "not a previous flow draft."
                         )
+                        continue
                     anchor = cite.locator.rsplit("#", 1)[-1].strip()
                     if re.fullmatch(r"(?:REQ|ENT|MAP|SRC|TC)-[0-9]{3}", anchor):
                         supplied = allowed[cite.artifact_id]
@@ -127,36 +272,20 @@ class DataDesignRenderer:
                         ):
                             exact = rf"(?<![\w-]){re.escape(anchor)}(?![\w-])"
                             if not any(re.search(exact, text) for text in texts):
-                                DataDesignRenderer._invalid(
+                                issues.append(
                                     f"{step.step_id} cites {anchor}, which is absent "
                                     "from the cited artifact. Use its exact locator."
                                 )
+            if issues:
+                raise DataDesignValidationError("\n".join(issues))
+            return
         if isinstance(output, DataSourceCatalog):
-            authority_issues = []
-            for item in output.sources:
-                if item.origin != "application_created":
-                    continue
-                quote = item.creation_authority
-                if not quote or not any(
-                    isinstance(source.content, str)
-                    and " ".join(quote.split()) in " ".join(source.content.split())
-                    and any(
-                        str(source.artifact_id) in reference
-                        for reference in item.source_references
-                    )
-                    for source in sources
-                ):
-                    authority_issues.append(
-                        f"{item.source_id} ({item.name}): creation_authority must "
-                        "copy an exact creation-authority quote from an artifact "
-                        "named in this source's source_references. Current quote: "
-                        + repr((quote or "")[:500])
-                    )
+            authority_issues = DataDesignRenderer.invalid_authorities(output, sources)
             if authority_issues:
                 DataDesignRenderer._invalid(
                     "Application-created sources require an exact creation "
                     "authority quote and a reference to its supplied artifact.\n"
-                    + "\n".join(authority_issues)
+                    + "\n".join(authority_issues.values())
                 )
 
         def visit(value: object) -> None:
@@ -193,14 +322,27 @@ class DataDesignRenderer:
                 for child in value:
                     visit(child)
 
+        if isinstance(output, MappingFeasibilityDesign):
+            invalid = set()
+            issues = []
+            for row in output.mappings:
+                try:
+                    visit(row.model_dump(mode="json"))
+                except DataDesignValidationError as exc:
+                    invalid.add((row.source_id, row.source_field))
+                    issues.append(f"{row.mapping_id}: {exc.detail}")
+            if issues:
+                raise MappingValidationError(
+                    "\n".join(issues), section="citations", fields=invalid
+                )
+            return
         visit(output.model_dump(mode="json"))
 
     @staticmethod
-    def sources(
-        output: BaseModel, requirement_ids: set[str] | None = None
-    ) -> RenderedDataDesign:
-        """Render a source catalog after checking stable source identities."""
-        value = DataSourceCatalog.model_validate(output)
+    def source_structure(
+        value: DataSourceCatalog, requirement_ids: set[str] | None = None
+    ) -> None:
+        """Reject unusable catalog shapes before sending them to a reviewer."""
         DataDesignRenderer._unique([item.source_id for item in value.sources], "source")
         non_data = [item.requirement_id for item in value.non_data_requirements]
         DataDesignRenderer._unique(non_data, "non-data requirement")
@@ -213,7 +355,23 @@ class DataDesignRenderer:
             DataDesignRenderer._invalid(
                 "An empty catalog must explain every non-data requirement."
             )
+
+    @staticmethod
+    def sources(
+        output: BaseModel, requirement_ids: set[str] | None = None
+    ) -> RenderedDataDesign:
+        """Render a source catalog after checking stable source identities."""
+        value = DataSourceCatalog.model_validate(output)
+        DataDesignRenderer.source_structure(value, requirement_ids)
         lines = ["# Data Sources", ""]
+        display, planned = separate_store_notice(value)
+        if planned:
+            lines.extend(
+                [
+                    "Planned stores will be created during implementation.",
+                    "",
+                ]
+            )
         DataDesignRenderer._list(
             lines,
             "Requirements Without Data Dependencies",
@@ -222,7 +380,7 @@ class DataDesignRenderer:
                 for item in value.non_data_requirements
             ],
         )
-        for source in value.sources:
+        for source in display.sources:
             lines.extend(
                 [
                     f"## {source.source_id}: {source.name}",
@@ -230,8 +388,17 @@ class DataDesignRenderer:
                     f"- System: {source.system_name}",
                     f"- Type: {source.source_type}",
                     f"- Direction: {source.direction}",
-                    f"- Exists: {source.existence}",
-                    f"- Access: {source.access}",
+                    *(
+                        ["- Planned application store"]
+                        if planned
+                        and source.origin == "application_created"
+                        and source.existence == "missing"
+                        and source.access == "missing"
+                        else [
+                            f"- Exists: {source.existence}",
+                            f"- Access: {source.access}",
+                        ]
+                    ),
                     f"- Sample data: {source.sample_data}",
                     "",
                     "| Field | Meaning | Type | Availability |",
@@ -266,7 +433,9 @@ class DataDesignRenderer:
         DataDesignRenderer._unique([item.mapping_id for item in mappings], "mapping")
         issues = []
         copies = defaultdict(set)
+        invalid = set()
         for item in mappings:
+            before = len(issues)
             prefix, _, field = item.source_field.rpartition(".")
             if field.casefold() in {"password", "passwd", "password_hash"} and (
                 item.target_field.casefold()
@@ -304,8 +473,11 @@ class DataDesignRenderer:
                 issues.append(
                     f"{item.mapping_id}: unknown requirement IDs {sorted(unknown)}."
                 )
+            if len(issues) > before:
+                invalid.add((item.source_id, item.source_field))
         for (source, _, entity, target), names in copies.items():
             if len(names) > 1:
+                invalid.update((source, name) for name in names)
                 issues.append(
                     f"{source} fields {sorted(names)} all copy into {entity}.{target}. "
                     "Use distinct targets or explain the evidenced combination rule."
@@ -318,12 +490,14 @@ class DataDesignRenderer:
                 item.reason,
                 re.IGNORECASE,
             ):
+                invalid.add((item.source_id, item.source_field))
                 active.append(f"{item.source_id}.{item.source_field}")
             if item.source_field not in source_fields.get(item.source_id, set()):
                 issues.append(
                     f"Unknown unmapped field {item.source_id}.{item.source_field} "
                     "in this scope."
                 )
+                invalid.add((item.source_id, item.source_field))
         if active:
             issues.append(
                 "Fields described as managed by a target entity need an explicit "
@@ -347,7 +521,11 @@ class DataDesignRenderer:
             )
 
         if issues:
-            DataDesignRenderer._invalid("\n".join(issues))
+            invalid.update(mapped & omitted)
+            invalid.update(expected - mapped - omitted)
+            raise MappingValidationError(
+                "\n".join(issues), section="bindings", fields=invalid
+            )
 
     @staticmethod
     def mapping(
@@ -355,6 +533,7 @@ class DataDesignRenderer:
         source_fields: dict[str, set[str]],
         requirement_ids: set[str],
         ready_sources: set[str] | None = None,
+        unknown_fields: set[tuple[str, str]] | None = None,
     ) -> RenderedDataDesign:
         """Render mappings and require one feasibility result per requirement."""
         value = MappingFeasibilityDesign.model_validate(output)
@@ -368,16 +547,18 @@ class DataDesignRenderer:
             requirement_ids,
         )
         mapping_ids = {item.mapping_id for item in value.mappings}
-        covered = {item.requirement_id for item in value.feature_feasibility}
-        if covered != requirement_ids:
-            DataDesignRenderer._invalid(
+        counts = Counter(item.requirement_id for item in value.feature_feasibility)
+        invalid = {key for key in requirement_ids if counts[key] != 1}
+        if counts.keys() - requirement_ids:
+            # An invented story cannot safely be retained in a partial assessment.
+            invalid = set(requirement_ids)
+        issues = []
+        if invalid or counts.keys() - requirement_ids:
+            issues.append(
                 "Feasibility must include every approved requirement exactly once."
             )
-        DataDesignRenderer._unique(
-            [item.requirement_id for item in value.feature_feasibility], "feasibility"
-        )
-        issues = []
         for item in value.feature_feasibility:
+            before = len(issues)
             if unknown := set(item.mapping_ids) - mapping_ids:
                 issues.append(
                     f"{item.requirement_id}: unknown mapping IDs {sorted(unknown)}."
@@ -421,33 +602,34 @@ class DataDesignRenderer:
                     f"{item.requirement_id} cannot be fully feasible while it still "
                     "needs additional data or a business decision."
                 )
-            if (
-                item.status == "fully_feasible"
-                and not no_data
-                and (
-                    not selected_mappings
-                    or any(
-                        mapping.status != "confirmed" for mapping in selected_mappings
-                    )
+            if item.status == "fully_feasible" and not no_data:
+                blocked = [
+                    row.mapping_id
+                    for row in selected_mappings
+                    if row.status != "confirmed"
                     or (
-                        ready_sources is not None
-                        and any(
-                            mapping.source_id not in ready_sources
-                            for mapping in selected_mappings
-                        )
+                        ready_sources is not None and row.source_id not in ready_sources
                     )
-                )
-            ):
-                issues.append(
-                    f"{item.requirement_id} needs confirmed mappings from verified, "
-                    "accessible sources or explicitly authorized new data contracts."
-                )
+                    or (row.source_id, row.source_field) in (unknown_fields or ())
+                ]
+                if not selected_mappings or blocked:
+                    issues.append(
+                        f"{item.requirement_id} needs confirmed mappings from "
+                        "verified, accessible sources or explicitly authorized "
+                        "new data contracts. "
+                        f"Unconfirmed or unavailable bindings: {blocked}. "
+                        "Keep required bindings and report the supported scope."
+                    )
             if item.status != "fully_feasible" and not item.additional_data_needed:
                 issues.append(
                     f"{item.requirement_id} must name the additional data needed."
                 )
+            if len(issues) > before and item.requirement_id in requirement_ids:
+                invalid.add(item.requirement_id)
         if issues:
-            DataDesignRenderer._invalid("\n".join(issues))
+            raise MappingValidationError(
+                "\n".join(issues), section="feasibility", requirements=invalid
+            )
         lines = [
             "# Field Mapping and Feasibility",
             "",
@@ -502,40 +684,25 @@ class DataDesignRenderer:
         return DataDesignRenderer._finish(value, lines)
 
     @staticmethod
-    def flow(
-        output: BaseModel,
-        requirement_ids: set[str],
-        data_ids: set[str],
-    ) -> RenderedDataDesign:
-        """Render a flow after checking its shape, traceability, and reachable exits."""
-        value = DataFlowDesign.model_validate(output)
-        step_ids = {item.step_id for item in value.steps}
-        DataDesignRenderer._unique([item.step_id for item in value.steps], "flow step")
-        if value.steps:
-            DataDesignRenderer._subset({value.start_step_id}, step_ids, "start step")
-        elif value.start_step_id is not None:
-            DataDesignRenderer._invalid("An empty flow must have start_step_id=null.")
-        lineage_ids = data_ids | step_ids
+    def flow_topology(
+        steps: Sequence[DataFlowStep | PlannedStep], start_step_id: str | None
+    ) -> list[str]:
+        """Validate routes before drafting details and again on the merged graph."""
+        issues = []
+        step_ids = {step.step_id for step in steps}
         outgoing: dict[str, list[str]] = {}
         incoming: dict[str, list[str]] = {step_id: [] for step_id in step_ids}
         outcomes = []
-        for item in value.steps:
-            for direction, references in (
-                ("input", item.input_ids),
-                ("output", item.output_ids),
-            ):
-                unknown = sorted(set(references) - lineage_ids)
-                if unknown:
-                    DataDesignRenderer._invalid(
-                        f"{item.step_id} has unknown {direction} references: "
-                        + ", ".join(unknown)
-                        + ". Use approved source, mapping or entity IDs, "
-                        "or an existing flow step ID."
-                    )
+        for item in steps:
             targets = [edge.to_step_id for edge in item.transitions]
-            DataDesignRenderer._subset(set(targets), step_ids, "next step")
-            outgoing[item.step_id] = targets
-            for target in targets:
+            if missing := set(targets) - step_ids:
+                issues.append(
+                    f"{item.step_id} has unknown next steps {sorted(missing)}."
+                )
+            outgoing[item.step_id] = [
+                target for target in targets if target in step_ids
+            ]
+            for target in outgoing[item.step_id]:
                 incoming[target].append(item.step_id)
             count = len(targets)
             if (
@@ -543,28 +710,24 @@ class DataDesignRenderer:
                 or (item.kind == "action" and count != 1)
                 or (item.kind in {"router", "decision"} and count < 2)
             ):
-                DataDesignRenderer._invalid(
+                issues.append(
                     f"{item.step_id} is a {item.kind} with {count} transitions. "
                     "Use zero for an outcome, one for an action, and at least "
                     "two for a router or decision."
                 )
             if item.kind == "outcome":
                 outcomes.append(item.step_id)
-            if item.kind == "router" and (item.input_ids or item.output_ids):
-                DataDesignRenderer._invalid(
-                    f"{item.step_id} is a router and cannot consume or produce data."
-                )
             conditions = [
                 " ".join(edge.condition.casefold().split()).rstrip(".!?")
                 for edge in item.transitions
             ]
             if len(set(conditions)) != count:
-                DataDesignRenderer._invalid(
+                issues.append(
                     f"{item.step_id} has duplicate branch conditions. "
                     "Give each distinct route a distinct condition."
                 )
             if count > 1 and set(conditions) & {"always", "continue", "next", "then"}:
-                DataDesignRenderer._invalid(
+                issues.append(
                     f"{item.step_id} mixes an unconditional transition with "
                     "other branches. State when each route applies."
                 )
@@ -576,40 +739,118 @@ class DataDesignRenderer:
             if answers and (
                 item.kind != "decision" or count != 2 or set(answers) != {"yes", "no"}
             ):
-                DataDesignRenderer._invalid(
+                issues.append(
                     f"{item.step_id} uses Yes or No without exactly one of each. "
                     "Use Yes and No together for a binary decision, or name the cases."
                 )
-            DataDesignRenderer._subset(
-                set(item.requirement_ids), requirement_ids, "requirement"
+        if start_step_id in step_ids:
+            disconnected = step_ids - DataDesignRenderer._reachable(
+                [start_step_id], outgoing
             )
-        non_data_ids = {item.requirement_id for item in value.non_data_requirements}
-        DataDesignRenderer._unique(
-            [item.requirement_id for item in value.non_data_requirements],
-            "non-data requirement",
-        )
-        DataDesignRenderer._subset(non_data_ids, requirement_ids, "requirement")
-        starts = [value.start_step_id] if value.start_step_id is not None else []
-        if DataDesignRenderer._reachable(starts, outgoing) != step_ids:
-            DataDesignRenderer._invalid(
-                "Every data flow step must be reachable from the start."
-            )
+            if disconnected:
+                issues.append(
+                    "Every data flow step must be reachable from the start. "
+                    f"Disconnected: {sorted(disconnected)}."
+                )
         trapped = step_ids - DataDesignRenderer._reachable(outcomes, incoming)
         if trapped:
-            DataDesignRenderer._invalid(
+            issues.append(
                 "No outcome is reachable from these steps: "
                 + ", ".join(sorted(trapped))
                 + ". Model an evidenced end state for the path or retry."
             )
+        return issues
+
+    @staticmethod
+    def flow(
+        output: BaseModel,
+        requirement_ids: set[str],
+        data_ids: set[str],
+        *,
+        scenario_ids: set[str] | None = None,
+        sources: tuple[AISource, ...] | None = None,
+        missing_roles: list[str] | None = None,
+    ) -> RenderedDataDesign:
+        """Render a flow after checking its shape, traceability, and reachable exits."""
+        value = DataFlowDesign.model_validate(output)
+        step_ids = {item.step_id for item in value.steps}
+        issues = []
+        if sources is not None:
+            try:
+                DataDesignRenderer.reference_ids(value, sources)
+            except DataDesignValidationError as exc:
+                issues.append(exc.detail)
+        if missing_roles:
+            issues.append(
+                f"Show the read or write of {', '.join(missing_roles)} "
+                "in step inputs or outputs."
+            )
+        if len(step_ids) != len(value.steps):
+            issues.append("Every flow step identifier must be unique.")
+        if value.steps and value.start_step_id not in step_ids:
+            issues.append(f"Unknown start step {value.start_step_id}.")
+        elif not value.steps and value.start_step_id is not None:
+            issues.append("An empty flow must have start_step_id=null.")
+        lineage_ids = data_ids | step_ids
+        issues.extend(
+            DataDesignRenderer.flow_topology(value.steps, value.start_step_id)
+        )
+        for item in value.steps:
+            for write in item.record_writes:
+                if (
+                    write.entity_id not in item.output_ids
+                    or write.entity_id not in data_ids
+                ):
+                    issues.append(
+                        f"{item.step_id}: include {write.entity_id} in outputs."
+                    )
+                if len(write.fields) != len(set(write.fields)) or (
+                    write.operation == "create" and not write.fields
+                ):
+                    issues.append(f"{item.step_id}: list each created field once.")
+            for direction, references in (
+                ("input", item.input_ids),
+                ("output", item.output_ids),
+            ):
+                unknown = sorted(set(references) - lineage_ids)
+                if unknown:
+                    issues.append(
+                        f"{item.step_id} has unknown {direction} references: "
+                        + ", ".join(unknown)
+                        + ". Use approved source, mapping or entity IDs, "
+                        "or an existing flow step ID."
+                    )
+            if item.kind == "router" and (item.input_ids or item.output_ids):
+                issues.append(
+                    f"{item.step_id} is a router and cannot consume or produce data."
+                )
+            if unknown_ids := set(item.requirement_ids) - requirement_ids:
+                issues.append(
+                    f"{item.step_id} cites unknown requirements {sorted(unknown_ids)}."
+                )
+        non_data_ids = {item.requirement_id for item in value.non_data_requirements}
+        if len(non_data_ids) != len(value.non_data_requirements):
+            issues.append("Every non-data requirement identifier must be unique.")
+        if extra := non_data_ids - requirement_ids:
+            issues.append(f"Unknown non-data requirements {sorted(extra)}.")
         covered = {req for item in value.steps for req in item.requirement_ids}
-        if covered & non_data_ids:
-            DataDesignRenderer._invalid(
-                "A requirement cannot be both data-relevant and non-data."
+        if overlap := covered & non_data_ids:
+            issues.append(
+                f"Requirements classified as both flow and non-data: {sorted(overlap)}."
             )
-        if covered | non_data_ids != requirement_ids:
-            DataDesignRenderer._invalid(
-                "Classify every approved requirement as flow-covered or non-data."
+        if missing := requirement_ids - covered - non_data_ids:
+            issues.append(
+                "Classify every approved requirement as flow-covered or non-data. "
+                f"Missing: {sorted(missing)}."
             )
+        try:
+            DataDesignRenderer._validate_workflows(value, scenario_ids)
+        except WorkflowValidationError as exc:
+            if not issues:
+                raise
+            issues.append(exc.detail)
+        if issues:
+            raise DataDesignValidationError("\n".join(issues))
         lines = ["# End-to-End Data Flow", ""]
         if value.steps:
             lines.extend(["```mermaid", "flowchart TD"])
@@ -636,6 +877,20 @@ class DataDesignRenderer:
             DataDesignRenderer._list(lines, "Outputs", item.output_ids)
             DataDesignRenderer._list(lines, "Rules", item.rules)
             DataDesignRenderer._list(lines, "Failure Handling", item.failure_handling)
+        DataDesignRenderer._list(
+            lines,
+            "Workflow Views",
+            [
+                f"{workflow.label} ({workflow.entry_step_id})"
+                for workflow in value.workflows or []
+                if not workflow.scenario_ids
+            ],
+        )
+        DataDesignRenderer._list(
+            lines,
+            "Scenarios Without an Application Path",
+            [f"{item.scenario_id}: {item.reason}" for item in value.non_flow_scenarios],
+        )
         if value.non_data_requirements:
             DataDesignRenderer._list(
                 lines,
@@ -649,6 +904,315 @@ class DataDesignRenderer:
             lines, "Questions to Resolve", value.unresolved_questions
         )
         return DataDesignRenderer._finish(value, lines)
+
+    @staticmethod
+    def _missing_landmarks(
+        path: ScenarioPath,
+        outgoing: dict[str, list[str]],
+        incoming: dict[str, list[str]],
+    ) -> set[str]:
+        """A result on an unrelated branch cannot complete this journey."""
+        trigger = path.trigger_step_id
+        results = set(path.result_step_ids)
+        required = {trigger, *path.required_step_ids}
+        if missing := (required | results) - outgoing.keys():
+            return missing
+        forward = DataDesignRenderer._reachable(
+            [trigger], outgoing | {key: [] for key in results}
+        )
+        backward = DataDesignRenderer._reachable(path.result_step_ids, incoming)
+        return (results - forward) | (required - (forward & backward))
+
+    @staticmethod
+    def ambiguous_journeys(views: Sequence[FlowViewTarget]) -> set[str]:
+        """Identify every journey missing a distinct branch selection."""
+        groups = defaultdict(list)
+        for view in views:
+            if view.kind == "journey":
+                signature = frozenset(
+                    (b.from_step_id, b.condition) for b in view.required_branches
+                )
+                groups[signature].append(view.label)
+        return {
+            label
+            for signature, labels in groups.items()
+            if not signature or len(labels) > 1
+            for label in labels
+        }
+
+    @staticmethod
+    def _validate_workflows(
+        value: DataFlowDesign, scenario_ids: set[str] | None
+    ) -> None:
+        """Validate workflow views against the graph and approved scenario IDs."""
+        issues = []
+        workflows = value.workflows or []
+        if scenario_ids is not None and value.steps and not workflows:
+            issues.append(
+                "Return selectable workflows with branches from the complete flow."
+            )
+        labels = [workflow.label.casefold() for workflow in workflows]
+        if len(labels) != len(set(labels)):
+            issues.append("Every workflow label must be unique.")
+        canonical = {
+            step.step_id: {edge.condition: edge.to_step_id for edge in step.transitions}
+            for step in value.steps
+        }
+        overview_targets = {target.label: target for target in value.required_views}
+        journeys = value.journey_paths()
+        paths = {path.scenario_id: path for path in value.scenario_paths}
+        if len(paths) != len(value.scenario_paths):
+            issues.append(
+                "Use one path per scenario ID with additional_runs for other starts."
+            )
+        if len({k.casefold() for k in overview_targets}) != len(value.required_views):
+            issues.append("Give each required overview a distinct title.")
+        ambiguous = DataDesignRenderer.ambiguous_journeys(value.required_views)
+        for title, target in overview_targets.items():
+            if missing_steps := set(target.required_step_ids) - canonical.keys():
+                issues.append(f"{title} needs unknown steps {sorted(missing_steps)}.")
+            for branch in target.required_branches:
+                if branch.condition not in canonical.get(branch.from_step_id, {}):
+                    issues.append(
+                        f"{title} needs a missing branch at {branch.from_step_id}: "
+                        f"{branch.condition}. Update required_views.required_branches "
+                        "to reference the exact intended transition condition."
+                    )
+            if title in ambiguous:
+                issues.append(f"Give {title} a distinct journey selection branch.")
+        if scenario_ids is not None:
+            shown = {v.label for v in workflows if not v.scenario_ids}
+            if absent := overview_targets.keys() - shown:
+                issues.append(f"Missing required overview views: {sorted(absent)}.")
+        requirements = {step.step_id: step.requirement_ids for step in value.steps}
+        covered_scenarios = set()
+        for workflow in workflows:
+            if scenario_ids is not None and (
+                len(workflow.scenario_ids) > 1
+                or covered_scenarios.intersection(workflow.scenario_ids)
+            ):
+                issues.append(
+                    "Give each scenario one distinct selectable path. "
+                    f"Check {workflow.label}."
+                )
+            covered_scenarios.update(workflow.scenario_ids)
+            label = workflow.label
+            if workflow.entry_step_id not in canonical:
+                issues.append(
+                    f"Workflow {label} has an unknown entry step "
+                    f"{workflow.entry_step_id}."
+                )
+                continue
+            if not workflow.branches and canonical[workflow.entry_step_id]:
+                issues.append(f"Select at least one branch for {label}.")
+            if label.casefold() == "complete flow":
+                issues.append("Use a distinct name from Complete flow.")
+            outgoing: dict[str, list[str]] = {workflow.entry_step_id: []}
+            seen_branches = set()
+            for branch in workflow.branches:
+                key = (branch.from_step_id, branch.condition)
+                target = canonical.get(branch.from_step_id, {}).get(branch.condition)
+                if target not in canonical or key in seen_branches:
+                    issues.append(
+                        f"Workflow {label} repeats or references a missing branch "
+                        f"from {branch.from_step_id}: {branch.condition}."
+                    )
+                    continue
+                seen_branches.add(key)
+                outgoing.setdefault(branch.from_step_id, []).append(target)
+                outgoing.setdefault(target, [])
+            if DataDesignRenderer._reachable([workflow.entry_step_id], outgoing) != set(
+                outgoing
+            ):
+                issues.append(
+                    f"Every branch in {label} must be reachable from its entry."
+                )
+            incoming: dict[str, list[str]] = {step: [] for step in outgoing}
+            for source, targets in outgoing.items():
+                for target in targets:
+                    incoming[target].append(source)
+            exits = [step for step, targets in outgoing.items() if not targets]
+            if not workflow.scenario_ids and (target := overview_targets.get(label)):
+                for path in journeys.get(label, ()):
+                    if gaps := DataDesignRenderer._missing_landmarks(
+                        path, outgoing, incoming
+                    ):
+                        issues.append(
+                            f"{label} must show {path.scenario_id} from "
+                            f"{path.trigger_step_id} through {sorted(gaps)} "
+                            f"to {path.result_step_ids} before handoff."
+                        )
+                missing_steps = set(target.required_step_ids) - outgoing.keys()
+                missing_choices = [
+                    (b.from_step_id, b.condition)
+                    for b in target.required_branches
+                    if (b.from_step_id, b.condition) not in seen_branches
+                ]
+                if missing_steps or missing_choices:
+                    issues.append(
+                        f"{label} omits steps {sorted(missing_steps)} "
+                        f"or choices {missing_choices}."
+                    )
+            for case in workflow.scenario_ids:
+                path = paths.get(case)
+                if path is None:
+                    continue
+                if path.additional_runs:
+                    issues.append(
+                        f"{case} has multiple starts. Use named workflows "
+                        "instead of a single legacy case view."
+                    )
+                    continue
+                if missing := [
+                    key for key in path.required_step_ids if not outgoing.get(key)
+                ]:
+                    issues.append(
+                        f"{case} must continue through {missing} before its results."
+                    )
+                if workflow.entry_step_id != path.trigger_step_id or set(exits) != set(
+                    path.result_step_ids
+                ):
+                    issues.append(
+                        f"{case} must start at {path.trigger_step_id} and reach "
+                        f"{path.result_step_ids}. Selected endpoints: {exits}."
+                    )
+            if DataDesignRenderer._reachable(exits, incoming) != set(outgoing):
+                issues.append(f"Workflow {label} contains a path with no exit.")
+            handoffs = {step for step in exits if canonical[step]}
+            if handoffs != set(workflow.handoff_step_ids):
+                issues.append(
+                    f"Finish each path in {label} or explicitly list the continuing "
+                    f"steps in handoff_step_ids: {sorted(handoffs)}."
+                )
+            cited = {req for step in outgoing for req in requirements[step]}
+            unrelated = [
+                case
+                for case in workflow.scenario_ids
+                if "-SC-" in case and case.partition("-SC-")[0] not in cited
+            ]
+            if unrelated or (
+                workflow.scenario_ids and not workflow.branches and len(canonical) > 1
+            ):
+                issues.append(
+                    f"Show the actual path and cite the owning requirement in {label} "
+                    f"for {unrelated or workflow.scenario_ids}."
+                )
+        excluded = {item.scenario_id for item in value.non_flow_scenarios}
+        if len(excluded) != len(value.non_flow_scenarios):
+            issues.append("List each non-flow scenario once.")
+        if overlap := covered_scenarios.intersection(excluded):
+            issues.append(
+                "Scenarios cannot be both shown and excluded: "
+                + ", ".join(sorted(overlap))
+            )
+        if scenario_ids is not None:
+            # Legacy artifacts carry separate selectable routes. New versions
+            # verify the approved cases against landmarks in the shared graph.
+            classified = (covered_scenarios or set(paths)) | excluded
+            if paths and set(paths) != scenario_ids - excluded:
+                issues.append(
+                    "Match scenario_paths to all application scenarios exactly."
+                )
+            missing = sorted(scenario_ids - classified)
+            unknown = sorted(classified - scenario_ids)
+            if missing or unknown:
+                issues.append(
+                    "Reconcile approved scenario IDs in the shared flow. "
+                    f"Missing: {missing}. "
+                    f"Unknown: {unknown}."
+                )
+        if issues:
+            raise WorkflowValidationError("\n".join(issues))
+
+    @staticmethod
+    def check_application_writes(
+        model: EntityRelationshipDesign, catalog: dict, mapping: dict, flow: dict
+    ) -> None:
+        """Check ER-local additions without changing any approved source or mapping."""
+        stores = {
+            source["source_id"]: {field["name"] for field in source["fields"]}
+            for source in catalog["sources"]
+            if source.get("origin") == "application_created"
+            and source.get("creation_authority")
+        }
+        approved = {
+            (target["entity_id"], field["name"])
+            for target in mapping["target_entities"]
+            for field in target["fields"]
+        }
+        owners = defaultdict(set)
+        for row in mapping["mappings"]:
+            if row["status"] == "confirmed":
+                owners[row["target_entity_id"], row["source_id"]].add(row["mapping_id"])
+        uses = {
+            step["step_id"]: set(step["input_ids"]) | set(step["output_ids"])
+            for step in flow["steps"]
+        }
+        issues = []
+        affected = set()
+        for entity in model.entities:
+            for field in entity.fields:
+                write = field.generated_by
+                if not write:
+                    continue
+                name = f"{entity.entity_id}.{field.name}"
+                bindings = owners[entity.entity_id, write.source_id]
+                if (
+                    not bindings
+                    or write.source_id not in stores
+                    or field.name in stores[write.source_id]
+                    or (entity.entity_id, field.name) in approved
+                    or field.mapping_ids
+                    or field.evidence_status != "proposed"
+                ):
+                    affected.add(entity.entity_id)
+                    issues.append(
+                        f"{name}: generated_by requires a new proposed field without "
+                        "mapping IDs on an existing application-owned store."
+                    )
+                for step in write.step_ids:
+                    if not uses.get(step, set()).intersection(
+                        bindings | {entity.entity_id}
+                    ):
+                        affected.add(entity.entity_id)
+                        issues.append(
+                            f"{name}: {step} must use the entity or its mappings."
+                        )
+        if issues:
+            raise ModelValidationError("\n".join(issues), affected)
+
+    @staticmethod
+    def check_field_contract(
+        output: EntityRelationshipDesign, targets: list[dict]
+    ) -> None:
+        """Return all field contract differences together for a single model patch."""
+        approved = {
+            (entity["entity_id"], field["name"]): field
+            for entity in targets
+            for field in entity["fields"]
+        }
+        issues = []
+        affected = set()
+        for entity in output.entities:
+            for field in entity.fields:
+                original = approved.get((entity.entity_id, field.name))
+                if original is None:
+                    continue  # Flow-backed additions are reviewed separately.
+                if (
+                    field.data_type.casefold() != original["data_type"].casefold()
+                    or field.required != original["required"]
+                ):
+                    affected.add(entity.entity_id)
+                    issues.append(
+                        f"{entity.entity_id}.{field.name} must keep "
+                        f"{original['data_type']}, required={original['required']}."
+                    )
+        if issues:
+            raise ModelValidationError(
+                "Restore approved fields or identify a necessary mapping change "
+                "with its flow step in mapping_blockers.\n" + "\n".join(issues),
+                affected,
+            )
 
     @staticmethod
     def model(
@@ -699,9 +1263,10 @@ class DataDesignRenderer:
         if approved_fields is not None:
             for entity_id, expected_fields in approved_fields.items():
                 if expected_fields - fields[entity_id]:
-                    DataDesignRenderer._invalid(
+                    raise ModelValidationError(
                         f"Preserve approved fields for {entity_id}: "
-                        f"{sorted(expected_fields - fields[entity_id])}"
+                        f"{sorted(expected_fields - fields[entity_id])}",
+                        {entity_id},
                     )
         retained_mappings = {
             mid
@@ -717,15 +1282,24 @@ class DataDesignRenderer:
                     for mid in sorted(missing_mappings)
                 )
             )
+        missing_evidence = [
+            (entity.entity_id, field.name, field.evidence_status)
+            for entity in value.entities
+            for field in entity.fields
+            if field.evidence_status in {"observed", "approved"}
+            and not (field.source_references or field.mapping_ids)
+        ]
+        if missing_evidence:
+            raise ModelValidationError(
+                "Each listed field has no evidence reference or approved mapping. "
+                "Cite the supporting source or correct the evidence status for all: "
+                + ", ".join(
+                    f"{eid}.{name} ({status})" for eid, name, status in missing_evidence
+                ),
+                {eid for eid, _, _ in missing_evidence},
+            )
         for entity in value.entities:
             for field in entity.fields:
-                if field.evidence_status in {"observed", "approved"} and not (
-                    field.source_references or field.mapping_ids
-                ):
-                    DataDesignRenderer._invalid(
-                        f"{entity.entity_id}.{field.name} is {field.evidence_status} "
-                        "but has no evidence reference or approved mapping."
-                    )
                 if field.evidence_status == "unresolved" and (
                     field.primary_key or field.unique
                 ):
@@ -754,12 +1328,15 @@ class DataDesignRenderer:
         )
         unique_endpoints = set()
         for entity in value.entities:
+            _validate_unique_rules(entity)
             primary = [field for field in entity.fields if field.primary_key]
             for field in entity.fields:
                 if field.unique or (field.primary_key and len(primary) == 1):
                     unique_endpoints.add((entity.entity_id, field.name))
         key_issues = []
+        affected = set()
         for relation in value.relationships:
+            pair = {relation.from_entity_id, relation.to_entity_id}
             endpoints = (
                 f"{relation.relationship_id}: "
                 f"{relation.from_entity_id}.{relation.from_field}"
@@ -772,8 +1349,8 @@ class DataDesignRenderer:
                 relation.from_field not in fields[relation.from_entity_id]
                 or relation.to_field not in fields[relation.to_entity_id]
             ):
-                DataDesignRenderer._invalid(
-                    f"{endpoints}: each endpoint must exist in its entity."
+                raise ModelValidationError(
+                    f"{endpoints}: each endpoint must exist in its entity.", pair
                 )
             from_field = field_details[relation.from_entity_id][relation.from_field]
             to_field = field_details[relation.to_entity_id][relation.to_field]
@@ -783,17 +1360,19 @@ class DataDesignRenderer:
                 and relation.from_minimum == 1
                 and to_field.required is False
             ):
-                DataDesignRenderer._invalid(
+                raise ModelValidationError(
                     f"{endpoints}: from_minimum=1 requires every "
                     f"{relation.to_entity_id} row to have a parent, but "
                     f"{relation.to_field} is explicitly nullable. Set "
                     "from_minimum=0 when the child can exist before the association, "
-                    "or document the evidence requiring a non-null foreign key."
+                    "or document the evidence requiring a non-null foreign key.",
+                    pair,
                 )
             if from_field.data_type.casefold() != to_field.data_type.casefold():
-                DataDesignRenderer._invalid(
+                raise ModelValidationError(
                     f"{endpoints}: types {from_field.data_type} and "
-                    f"{to_field.data_type} differ."
+                    f"{to_field.data_type} differ.",
+                    pair,
                 )
             if relation.status == "proposed" and not relation.rationale.strip():
                 DataDesignRenderer._invalid(
@@ -807,8 +1386,10 @@ class DataDesignRenderer:
             if relation.status == "supported" and relation.cardinality == "one_to_many":
                 parent_key = (relation.from_entity_id, relation.from_field)
                 if parent_key not in unique_endpoints:
+                    affected.update(pair)
                     key_issues.append(f"{endpoints} requires a unique parent field.")
                 if (relation.to_entity_id, relation.to_field) in unique_endpoints:
+                    affected.update(pair)
                     key_issues.append(
                         f"{endpoints}: the child field cannot be unique on its own "
                         "when the parent supports multiple child records."
@@ -821,13 +1402,15 @@ class DataDesignRenderer:
                     and (relation.to_entity_id, relation.to_field) in unique_endpoints
                 )
             ):
+                affected.update(pair)
                 key_issues.append(f"{endpoints} requires unique fields on both sides.")
         if key_issues:
-            DataDesignRenderer._invalid(
+            raise ModelValidationError(
                 "\n".join(key_issues)
                 + "\nAlign the keys, direction, and cardinality with the evidence. "
                 "If uniqueness or a composite join remains unconfirmed, mark the "
-                "link proposed and explain its basis."
+                "link proposed and explain its basis.",
+                affected,
             )
         lines = ["# Entity Relationship Diagram", "", value.design_rationale, ""]
         if value.entities:

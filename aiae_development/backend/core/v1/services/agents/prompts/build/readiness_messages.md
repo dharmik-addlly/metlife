@@ -19,7 +19,8 @@ at Build approval. Use blocking only when no safe approved implementation is pos
 
 <!-- Purpose: Requires one evidence-backed assessment per decision without copying source text. -->
 <!-- prompt: assess_every_decision_in_readiness_catalog_return -->
-Assess every decision in readiness_catalog. Copy the EVI identifier next to the
-supporting evidence. Omit the host-bound evidence quote fields. Keep the required
-verbatim owner-reply passage in implementation_choice when the contract calls for it.
+Assess every decision in readiness_catalog. Cite its EVI identifier when present.
+Otherwise copy the supporting source's artifact_id into source_artifact_id and its
+exact text into source_quote. Preserve required owner replies in implementation_choice
+verbatim.
 <!-- /prompt -->

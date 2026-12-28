@@ -6,12 +6,14 @@ business-only unexecuted UAT sheet before reporting those post-delivery cases pa
 
 import csv
 import json
-from io import BytesIO, StringIO
-from zipfile import ZipFile
+from io import StringIO
 
-from core.v1.services.build.acceptance_reporting import acceptance_results, case_csv
+from core.v1.services.build.acceptance_reporting import (
+    acceptance_results,
+    automated_coverage,
+    case_csv,
+)
 from core.v1.services.build.business_uat import UATScope
-from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.build.validation import files_hash
 from core.v1.services.build.verification_integrity import case_requirement_links
@@ -112,6 +114,7 @@ def qualify_handover_entries(
     summary = json.loads(required("handover-summary.json"))
     summary.update(
         acceptance_cases=results,
+        automated_coverage=automated_coverage(bundle, results),
         acceptance_pass_percentage=100
         * sum(c["automated_result"] == "passed" for c in results)
         / len(results),
@@ -133,26 +136,3 @@ def qualify_handover_entries(
     return [
         (path, replacements.get(path, content), mode) for path, content, mode in files
     ]
-
-
-def qualify_handover_archive(
-    bundle: BuildBundle, baseline: str, scope: UATScope, delivery: dict, data: bytes
-) -> bytes:
-    """Qualify an already assembled archive when supplied by an existing caller."""
-    if not any(
-        case.capability == "delivery.handover"
-        for case in bundle.verification.platform_cases
-    ):
-        return data
-    with ZipFile(BytesIO(data)) as archive:
-        files = [
-            (
-                entry.filename,
-                archive.read(entry),
-                bool((entry.external_attr >> 16) & 0o111),
-            )
-            for entry in archive.infolist()
-        ]
-    return BuildReader._zip(
-        qualify_handover_entries(bundle, baseline, scope, delivery, files)
-    )

@@ -9,8 +9,8 @@ from uuid import UUID
 
 from langgraph.graph import END, StateGraph
 from langgraph.runtime import Runtime
-from langgraph.types import interrupt
 
+from core.v1.services.agents.graph.gates import interrupt
 from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
 from core.v1.services.delivery_stages.service import DeliveryStageService

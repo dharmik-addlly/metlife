@@ -187,6 +187,8 @@ class ApplicationRouteTests(unittest.TestCase):
             ("/api/v1/systems/{system_id}/implementation-plans/{artifact_id}", "GET"),
             ("/api/v1/systems/{system_id}/prototypes/{artifact_id}", "GET"),
             ("/api/v1/systems/{system_id}/prototypes/{artifact_id}/preview", "GET"),
+            ("/api/v1/systems/{system_id}/prototypes/{artifact_id}/review", "GET"),
+            ("/api/v1/systems/{system_id}/prototypes/{artifact_id}/download", "GET"),
         }
 
         self.assertEqual({(path, method) for path, method, _ in operations}, expected)

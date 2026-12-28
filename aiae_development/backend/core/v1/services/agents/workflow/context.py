@@ -21,7 +21,6 @@ from core.v1.services.agents.workflow.types import (
 )
 from core.v1.services.conversation.conversation_service import ConversationService
 from core.v1.services.conversation.scope_service import ConversationScopeService
-from core.v1.services.system import SystemService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.build import ReviseBuildAction, StartBuildAction
@@ -50,6 +49,7 @@ from model.api.v1.requirements import (
     StartRequirementsAction,
     StartTestCasesAction,
 )
+from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
 from utils.v1.enum import LifecycleStage
 
 
@@ -70,13 +70,6 @@ class ContextInvocation:
         conversation_id = payload.conversation_id
         if conversation_id is not None:
             return conversation_id, False
-        if isinstance(payload, StartContextAction):
-            await SystemService.start_context(
-                session,
-                principal,
-                system_id,
-                correlation_id,
-            )
         if isinstance(payload, ChatAction):
             stage_key = payload.stage_key
         elif isinstance(payload, StartTestCasesAction):
@@ -125,6 +118,9 @@ class ContextInvocation:
             system_id,
             stage_key=stage_key,
             view_key=view_key,
+            start_context=isinstance(payload, StartContextAction),
+            reuse_project=isinstance(payload, ChatAction)
+            and view_key == PROJECT_CONVERSATION_VIEW_KEY,
             correlation_id=correlation_id,
             commit=commit,
         )

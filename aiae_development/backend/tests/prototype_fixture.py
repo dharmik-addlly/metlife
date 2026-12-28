@@ -19,7 +19,6 @@ from core.v1.services.prototype.schemas import (
     PrototypePlan,
     PrototypeScreen,
 )
-from core.v1.services.prototype.validation import STATES
 from model.database.v1 import AccessAssignment, Approval
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
@@ -29,6 +28,8 @@ from utils.v1.enum import (
     LifecycleStage,
     RoleKey,
 )
+
+STATES = {"normal", "empty", "loading", "invalid", "success", "error", "denied"}
 
 
 def prototype_plan(title="Contact review") -> PrototypePlan:

@@ -11,6 +11,11 @@ RUN mkdir -p /opt/aiae-fullstack \
     && cat /tmp/requirements.txt /tmp/requirements-features.txt > /opt/aiae-fullstack/requirements.txt \
     && python -m pip download --only-binary=:all: --dest /opt/wheels -r /opt/aiae-fullstack/requirements.txt \
     && python -m pip install --no-index --find-links=/opt/wheels -r /tmp/requirements.txt \
+    && python -m venv /work/venv \
+    && /work/venv/bin/python -m pip install --no-index --find-links=/opt/wheels -r /tmp/requirements.txt \
+    && /work/venv/bin/python -m pip check \
+    && mv /work/venv /opt/aiae-fullstack/base-venv \
+    && cp /tmp/requirements.txt /opt/aiae-fullstack/base-pins.txt \
     && rm /tmp/requirements.txt /tmp/requirements-features.txt
 COPY fullstack/package.json fullstack/package-lock.json /opt/aiae-fullstack/
 RUN cd /opt/aiae-fullstack \

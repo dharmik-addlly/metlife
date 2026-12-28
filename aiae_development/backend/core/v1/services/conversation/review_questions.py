@@ -15,10 +15,14 @@ from core.v1.services.conversation.review_reply import (
 )
 
 REVIEW_TITLES = {
+    "context_package": "Context review",
     "requirement_baseline": "Business requirements",
+    "data_source_catalog": "Data sources",
     "data_mapping_feasibility": "Field mapping",
     "data_flow_design": "Data flow",
     "entity_relationship_design": "ER diagram",
+    "architecture_design": "Architecture",
+    "html_prototype": "Interactive prototype",
     "implementation_plan": "Implementation plan",
 }
 
@@ -40,13 +44,47 @@ class ReviewQuestion:
         )
 
 
-def saved_questions(kind: str, revision: int, raw: bytes) -> tuple[ReviewQuestion, ...]:
+def _document_signoff(text: str) -> bool:
+    """Recognize standalone BRD status requests in previously saved revisions."""
+    text = " ".join(text.casefold().split())
+    document = (
+        r"(?:the )?(?:draft )?(?:business requirements document|"
+        r"(?:[\w.-]+[_-])?brd(?:\.(?:docx?|pdf))?)"
+    )
+    if re.fullmatch(
+        rf"has {document} (?:received (?:formal )?(?:approval|sign[- ]off)"
+        r"|been (?:formally )?(?:approved|signed off))"
+        r"(?: \(name, date, and signature\))?"
+        r"(?: (?:from|by) (?:both )?(?:the )?business owner"
+        r"(?: and (?:the )?project representative)?)?\??",
+        text,
+    ):
+        return True
+    return bool(
+        re.fullmatch(
+            rf"formal approval \(name, date, and signature\) of {document} "
+            r"[^?;]+ is required to confirm agreement with [^?;]+",
+            text,
+        )
+    )
+
+
+def saved_questions(
+    kind: str, revision: int, raw: bytes, *, include_status: bool = False
+) -> tuple[ReviewQuestion, ...]:
     """Extract reviewable questions from a saved Markdown or JSON artifact."""
     title = REVIEW_TITLES.get(kind)
     if title is None:
         return ()
     content = raw.decode("utf-8", errors="replace")
-    if kind == "requirement_baseline":
+    if kind == "context_package":
+        groups = {
+            "Question": [
+                re.sub(r"\s+\[[^\n]+?\s\|\s[0-9a-f-]{36}\]", "", item).strip()
+                for item in re.findall(r"^- \*\*Open item:\*\* (.+)$", content, re.M)
+            ]
+        }
+    elif kind == "requirement_baseline":
         items: list[str] = []
         for section in re.split(r"^## ", content, flags=re.M)[1:]:
             heading, _, body = section.partition("\n")
@@ -68,7 +106,11 @@ def saved_questions(kind: str, revision: int, raw: bytes) -> tuple[ReviewQuestio
         if not isinstance(value, dict):
             return ()
         groups = {"Question": value.get("unresolved_questions")}
-        if kind == "implementation_plan" and isinstance(value.get("plan"), dict):
+        if kind == "architecture_design":
+            groups["Question"] = value.get("unresolved_inputs")
+        if kind in {"html_prototype", "implementation_plan"} and isinstance(
+            value.get("plan"), dict
+        ):
             groups["Decision"] = value["plan"].get("open_decisions")
     result = []
     for label, values in groups.items():
@@ -82,6 +124,9 @@ def saved_questions(kind: str, revision: int, raw: bytes) -> tuple[ReviewQuestio
             and text.strip() != "None recorded"
         ]
         for number, text in enumerate(dict.fromkeys(texts), 1):
+            # Number before filtering to preserve saved question references.
+            if not include_status and label == "Question" and _document_signoff(text):
+                continue
             result.append(ReviewQuestion(f"{label} {number}", title, revision, text))
     return tuple(result)
 

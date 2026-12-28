@@ -17,6 +17,9 @@ class CodeChangeConfig(BaseSettingsWrapper):
     AIAE_CODE_REPO_ROOT: str = ""
     AIAE_CODE_WORKTREE_ROOT: str = ""
     AIAE_CODE_REPOSITORIES: dict[str, list[str]] = {}
+    AIAE_CODE_DOCKER_CONTEXTS: list[str] = Field(default_factory=list, max_length=16)
+    AIAE_CODE_MCP_TOOLS: dict[str, str] = {}
+    AIAE_CODE_ADAPTIVE_ROUNDS: int = Field(default=8, ge=2, le=16)
     AIAE_CODE_PILOT_ENABLED: bool = False
     AIAE_CODE_CHECKS_ENABLED: bool = False
     AIAE_CODE_CHECK_IMAGE: str = Field(

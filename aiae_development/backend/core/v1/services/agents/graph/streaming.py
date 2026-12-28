@@ -5,13 +5,15 @@ before the workflow layer converts them into public events."""
 
 import logging
 from collections.abc import AsyncIterator, Mapping
-from contextlib import aclosing
+from contextlib import aclosing, suppress
+from dataclasses import replace
 from uuid import UUID
 
-from langgraph.graph.state import CompiledStateGraph
-from langgraph.types import Command
+from langgraph.types import Command, StateSnapshot
 from sqlalchemy import select
 
+from core.v1.services.agents.graph.boundary import Snapshot
+from core.v1.services.agents.graph.checkpoints import WorkflowGraph
 from core.v1.services.agents.graph.resume import (
     prepare_answers_resume,
     prepare_data_design_decision_resume,
@@ -30,7 +32,10 @@ from core.v1.services.agents.runtime.state import (
     BuildRetryOrigin,
     ContextAgentState,
 )
-from core.v1.services.lifecycle.evidence_queries import approved_input
+from core.v1.services.lifecycle.evidence_queries import (
+    approved_input,
+    require_current_draft,
+)
 from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import (
     ClarificationAnswersRequest,
@@ -46,13 +51,54 @@ from model.api.v1.delivery_stage import (
 from model.api.v1.planning import DecidePlanningAction
 from model.api.v1.prototype import DecidePrototypeAction
 from model.api.v1.requirements import DecideRequirementsAction, DecideTestCasesAction
-from model.database.v1 import AuditEvent, System
-from utils.v1.enum import LifecycleStage
+from model.database.v1 import AgentRun, Approval, AuditEvent, System
+from utils.v1.enum import ApprovalStatus, ContextDecision, LifecycleStage
 from utils.v1.errors import ConflictError, ProviderUnavailableError
 from utils.v1.section_access import require_command_editor
 
 logger = logging.getLogger(__name__)
 _RECOVERY_COMMAND = "aiae_workflow_correlation_id"
+
+_MAPPING_HANDOFF = {
+    "data_sources_check": "data_source_readiness",
+    "data_sources_started": "data_sources_agent",
+    "data_mapping_started": "data_mapping_agent",
+    "waiting_for_data_sources": "data_source_gate",
+    "waiting_for_data_mapping_approval": "data_mapping_gate",
+}
+
+
+async def _require_mapping_checkpoint(
+    snapshot: StateSnapshot | Snapshot,
+    expected_state: ContextAgentState,
+    runtime: AgentRuntimeContext,
+) -> None:
+    """Resume only the original command and the exact saved handoff artifact."""
+    require_checkpoint_scope(
+        snapshot.values, expected_state, runtime, allow_actor_change=True
+    )
+    phase = snapshot.values.get("phase")
+    if (
+        (snapshot.metadata or {}).get(_RECOVERY_COMMAND) != str(runtime.correlation_id)
+        or len(snapshot.tasks) != 1
+        or snapshot.tasks[0].name != _MAPPING_HANDOFF.get(phase)
+        or (snapshot.interrupts and not phase.startswith("waiting_for_"))
+    ):
+        raise ConflictError("The Field Mapping handoff has changed.")
+    if phase in {"data_mapping_started", "waiting_for_data_mapping_approval"}:
+        artifact_id = snapshot.values.get("data_design_artifact_id")
+        if not artifact_id:
+            raise ConflictError("The Field Mapping checkpoint is incomplete.")
+        await require_current_draft(
+            runtime.session,
+            UUID(expected_state["system_id"]),
+            UUID(expected_state["system_version_id"]),
+            "data_source_catalog"
+            if phase == "data_mapping_started"
+            else "data_mapping_feasibility",
+            UUID(artifact_id),
+        )
+
 
 # These nodes generate an artifact and can be resumed before a result is saved.
 _RECOVERABLE_GENERATION_NODES = {
@@ -71,6 +117,24 @@ _RECOVERABLE_GENERATION_NODES = {
 }
 
 
+def _failed_generation(
+    snapshot: StateSnapshot | Snapshot,
+) -> tuple[str, str, str] | None:
+    """Only a single failed generation can resume without another decision."""
+    if snapshot.interrupts or len(snapshot.tasks) != 1:
+        return None
+    task = snapshot.tasks[0]
+    owner = (snapshot.metadata or {}).get(_RECOVERY_COMMAND)
+    if (
+        task.name not in _RECOVERABLE_GENERATION_NODES
+        or task.error is None
+        or not isinstance(owner, str)
+        or not owner
+    ):
+        return None
+    return owner, task.name, task.id
+
+
 async def _checkpoint_update(
     update: dict[str, object],
 ) -> AsyncIterator[dict[str, object]]:
@@ -78,10 +142,113 @@ async def _checkpoint_update(
     yield update
 
 
+async def _cancelled_generation(
+    snapshot: Snapshot, runtime: AgentRuntimeContext
+) -> bool:
+    """Cancellation can fence the final write before the node records an error."""
+    if (
+        snapshot.interrupts
+        or len(snapshot.tasks) != 1
+        or snapshot.tasks[0].name not in _RECOVERABLE_GENERATION_NODES
+        or snapshot.tasks[0].error is not None
+        or not snapshot.config.get("configurable", {}).get("fence")
+    ):
+        return False
+    owner = snapshot.metadata.get(_RECOVERY_COMMAND)
+    if not owner:
+        return False
+    try:
+        command = UUID(owner)
+    except ValueError:
+        return False
+    state = snapshot.values
+    return bool(
+        await runtime.session.scalar(
+            select(AgentRun.id)
+            .join(System, System.id == AgentRun.system_id)
+            .where(
+                AgentRun.correlation_id == command,
+                AgentRun.system_id == UUID(state["system_id"]),
+                AgentRun.system_version_id == UUID(state["system_version_id"]),
+                AgentRun.system_version_id == System.working_version_id,
+                AgentRun.conversation_id == UUID(state["conversation_id"]),
+                AgentRun.status == "cancelled",
+                AgentRun.cancel_requested_at.is_not(None),
+                AgentRun.attempt_count > 0,
+            )
+            .limit(1)
+        )
+    )
+
+
 class AgentGraphStreaming:
     """Prepare and stream new runs, decisions, answers, and retries."""
 
-    _graph: CompiledStateGraph | None
+    _graph: WorkflowGraph | None
+
+    async def prepare_generation_reclaim(
+        self,
+        state: ContextAgentState,
+        runtime: AgentRuntimeContext,
+        answers: ClarificationAnswersRequest | None = None,
+    ) -> AsyncIterator[dict[str, object]] | None:
+        """Continue a reclaimed native command at its last published successor.
+
+        A worker can die between publishing a transition and persisting the
+        public event. Only the interrupted command owns that successor. Before
+        its first transition the original request still needs normal admission.
+        """
+        require_initial_scope(state, runtime)
+        graph = self._require_graph()
+        saved = await graph.aget_state(graph_config(state))
+        if not isinstance(saved, Snapshot) or not saved.values:
+            return None
+        if saved.metadata.get(_RECOVERY_COMMAND) != str(runtime.correlation_id):
+            # A fresh revision or answer still has to validate its preceding
+            # gate. A reclaimed start must never reset another command's head.
+            if answers is not None or state["operation"].endswith("revision"):
+                return None
+            raise ConflictError("A newer workflow has superseded this recovery.")
+        require_checkpoint_scope(saved.values, state, runtime)
+        kind = saved.metadata["aiae_transition_kind"]
+        phase = saved.values.get("phase", "")
+        if answers is not None:
+            # Starting the gate retains its interrupt until the answer commits.
+            if saved.interrupts and kind != "waiting":
+                return None
+            if phase in {"clarification_started", "context_draft_started"} and (
+                saved.values.get("question_batch_id") != str(answers.question_batch_id)
+                or saved.values.get("replaces_context_package_id")
+                != (
+                    str(answers.replaces_package_id)
+                    if answers.replaces_package_id
+                    else None
+                )
+            ):
+                raise ConflictError("The saved answer batch has changed.")
+        elif any(
+            saved.values.get(field) != state[field]
+            for field in ("operation", "artifact_ids", "correlation_id")
+            if field in state
+        ):
+            raise ConflictError("The interrupted generation inputs have changed.")
+        if kind == "waiting" and saved.interrupts:
+            return _checkpoint_update({"__interrupt__": saved.interrupts})
+        if kind == "completed" and phase == "completed" and not saved.tasks:
+            return _checkpoint_update({"__completed__": True})
+        if (
+            not saved.interrupts
+            and len(saved.tasks) == 1
+            and kind in {"advanced", "started", "cancelled"}
+        ):
+            node = saved.tasks[0].name
+            if (
+                node in _RECOVERABLE_GENERATION_NODES
+                or node in {"data_source_readiness", "final_tests_agent"}
+                or (phase.startswith("waiting_for_") and node.endswith("_gate"))
+            ):
+                return self._updates(graph, None, saved.config, runtime)
+        raise ConflictError("The interrupted generation cannot resume at this step.")
 
     async def prepare_stream(
         self,
@@ -110,6 +277,24 @@ class AgentGraphStreaming:
         if state["operation"] in revision_phases:
             snapshot = await graph.aget_state(config)
             require_checkpoint_scope(snapshot.values, state, runtime_context)
+            # Answering during review consumes the decision gate before the
+            # correction runs. Resume that exact failed node with its draft.
+            step = snapshot.values.get("data_design_step")
+            if (
+                snapshot.values.get("phase") == "data_design_revising"
+                and step in {"mapping", "flow", "model"}
+                and state["operation"] == f"data_{step}_revision"
+                and (origin := _failed_generation(snapshot))
+                and origin[1] == f"data_{step}_agent"
+            ):
+                return await self.prepare_retry_stream(
+                    state,
+                    runtime_context,
+                    recovery_checkpoint_id=snapshot.config["configurable"].get(
+                        "checkpoint_id"
+                    ),
+                    recovery_origin=origin,
+                )
             if (
                 state["operation"]
                 == snapshot.values.get("operation")
@@ -208,10 +393,48 @@ class AgentGraphStreaming:
         expected_state: ContextAgentState,
         request: ContextPackageDecisionRequest,
         runtime_context: AgentRuntimeContext,
+        *,
+        reclaim_approval: bool = False,
     ) -> AsyncIterator[dict[str, object]]:
-        """Validate a decision resume before response headers are sent."""
+        """Validate a decision or recover its already-approved Requirements step."""
 
         graph = self._require_graph()
+        if reclaim_approval and request.decision is ContextDecision.APPROVE:
+            require_initial_scope(expected_state, runtime_context)
+            config = graph_config(expected_state)
+            snapshot = await graph.aget_state(config)
+            phase = snapshot.values.get("phase")
+            if (
+                (snapshot.metadata or {}).get(_RECOVERY_COMMAND)
+                == str(runtime_context.correlation_id)
+                and snapshot.values.get("context_package_artifact_id")
+                == str(request.package_artifact_id)
+                and snapshot.values.get("decision") == ContextDecision.APPROVE
+                and phase
+                in {"requirements_started", "waiting_for_requirements_approval"}
+            ):
+                require_checkpoint_scope(
+                    snapshot.values,
+                    expected_state,
+                    runtime_context,
+                    allow_actor_change=True,
+                )
+                artifact, _ = await approved_input(
+                    runtime_context.session,
+                    UUID(expected_state["system_id"]),
+                    UUID(expected_state["system_version_id"]),
+                    "context_package",
+                )
+                if artifact.id != request.package_artifact_id:
+                    raise ConflictError("The approved Context Package changed.")
+                if phase == "waiting_for_requirements_approval" and snapshot.interrupts:
+                    return _checkpoint_update({"__interrupt__": snapshot.interrupts})
+                if (
+                    len(snapshot.tasks) == 1
+                    and snapshot.tasks[0].name == "requirements_agent"
+                    and not snapshot.interrupts
+                ):
+                    return self._updates(graph, None, config, runtime_context)
         config, command = await prepare_decision_resume(
             graph,
             expected_state,
@@ -226,6 +449,7 @@ class AgentGraphStreaming:
         runtime_context: AgentRuntimeContext,
         *,
         recovery_checkpoint_id: str | None = None,
+        recovery_origin: tuple[str, str, str] | None = None,
         resume_interrupted_build: bool = False,
         revision_approval_id: UUID | None = None,
         build_retry_origin: BuildRetryOrigin | None = None,
@@ -236,17 +460,26 @@ class AgentGraphStreaming:
         graph = self._require_graph()
         config = graph_config(expected_state)
         snapshot = await graph.aget_state(config)
+        if isinstance(snapshot, Snapshot):
+            config = snapshot.config
         checkpoint_command = (snapshot.metadata or {}).get(_RECOVERY_COMMAND)
         command_id = str(runtime_context.correlation_id)
         failed_tasks = [task for task in snapshot.tasks if task.error is not None]
         checkpoint_id = (
-            (snapshot.config or {}).get("configurable", {}).get("checkpoint_id")
-            if build_retry_origin or recovery_checkpoint_id
-            else None
+            (getattr(snapshot, "config", None) or {})
+            .get("configurable", {})
+            .get("checkpoint_id")
         )
+        if recovery_origin is not None and (
+            not recovery_checkpoint_id
+            or _failed_generation(snapshot) != recovery_origin
+        ):
+            raise ConflictError("The failed task has changed since this retry.")
         if recovery_checkpoint_id and (
             checkpoint_id != recovery_checkpoint_id
-            or checkpoint_command not in {None, command_id}
+            or (
+                recovery_origin is None and checkpoint_command not in {None, command_id}
+            )
         ):
             raise ConflictError("A newer workflow has superseded this recovery.")
         if resume_interrupted_build and checkpoint_command != command_id:
@@ -328,11 +561,59 @@ class AgentGraphStreaming:
             and len(snapshot.tasks) == 1
             and snapshot.tasks[0].name == "build_agent"
         )
-        if snapshot.interrupts or (not interrupted_build and len(failed_tasks) != 1):
+        resume_cancelled = (
+            isinstance(snapshot, Snapshot)
+            and not recovery_checkpoint_id
+            and not resume_interrupted_build
+            and not revision_approval_id
+            and not build_retry_origin
+            and not failed_tasks
+            and await _cancelled_generation(snapshot, runtime_context)
+        )
+        if snapshot.interrupts or (
+            not interrupted_build and not resume_cancelled and len(failed_tasks) != 1
+        ):
             raise ConflictError("The workflow has no failed agent step to retry.")
         if build_retry_origin and not build_retry_origin.checkpoint_id and failed_tasks:
             build_retry_origin.checkpoint_id = checkpoint_id
-        return self._updates(graph, None, config, runtime_context)
+        draft_origin = (snapshot.metadata or {}).get(
+            "aiae_draft_origin"
+        ) or checkpoint_command
+        if (
+            failed_tasks
+            and failed_tasks[0].name
+            in {
+                "data_sources_agent",
+                "data_mapping_agent",
+                "data_flow_agent",
+                "data_model_agent",
+            }
+            and draft_origin
+            and draft_origin != command_id
+        ):
+            # A manual retry has a new audit identity. Only the cached draft
+            # lookup uses the interrupted command, after scope validation.
+            with suppress(ValueError):
+                runtime_context = replace(
+                    runtime_context,
+                    data_review_origin=(
+                        failed_tasks[0].name,
+                        UUID(str(draft_origin)),
+                    ),
+                )
+        # LangGraph keeps the original command on the failed checkpoint until
+        # the node succeeds. Bind a manual retry only after the scope checks.
+        retry_target = None
+        if (
+            checkpoint_id
+            and checkpoint_command != command_id
+            and not build_retry_origin
+            and (origin := _failed_generation(snapshot))
+        ):
+            retry_target = (checkpoint_id, origin)
+        return self._updates(
+            graph, None, config, runtime_context, retry_target=retry_target
+        )
 
     async def prepare_requirements_decision_stream(
         self,
@@ -346,9 +627,52 @@ class AgentGraphStreaming:
         | DecideSyntheticDataAction
         | DecideFinalTestsAction,
         runtime_context: AgentRuntimeContext,
+        *,
+        reclaim_approval: bool = False,
     ) -> AsyncIterator[dict[str, object]]:
-        """Prepare requirements decision stream for the next backend operation."""
+        """Resume a decision or its interrupted handoff to Field Mapping."""
         graph = self._require_graph()
+        if (
+            reclaim_approval
+            and isinstance(request, DecideRequirementsAction)
+            and request.decision is ContextDecision.APPROVE
+        ):
+            require_initial_scope(expected_state, runtime_context)
+            config = graph_config(expected_state)
+            snapshot = await graph.aget_state(config)
+            phase = snapshot.values.get("phase")
+            if phase in _MAPPING_HANDOFF:
+                await _require_mapping_checkpoint(
+                    snapshot, expected_state, runtime_context
+                )
+                if snapshot.values.get("requirement_baseline_artifact_id") != str(
+                    request.artifact_id
+                ):
+                    raise ConflictError("The Requirements handoff has changed.")
+                baseline, _ = await approved_input(
+                    runtime_context.session,
+                    UUID(expected_state["system_id"]),
+                    UUID(expected_state["system_version_id"]),
+                    "requirement_baseline",
+                )
+                approval_id = snapshot.values.get("approval_id")
+                if (
+                    baseline.id != request.artifact_id
+                    or not approval_id
+                    or not await runtime_context.session.scalar(
+                        select(Approval.id).where(
+                            Approval.id == UUID(approval_id),
+                            Approval.subject_id == baseline.id,
+                            Approval.status == ApprovalStatus.APPROVED,
+                            Approval.invalidated_at.is_(None),
+                            Approval.superseded_by_id.is_(None),
+                        )
+                    )
+                ):
+                    raise ConflictError("The approved requirements have changed.")
+                if snapshot.interrupts:
+                    return _checkpoint_update({"__interrupt__": snapshot.interrupts})
+                return self._updates(graph, None, config, runtime_context)
         config, command = await prepare_requirements_decision_resume(
             graph, expected_state, request, runtime_context
         )
@@ -372,30 +696,45 @@ class AgentGraphStreaming:
         expected_state: ContextAgentState,
         request: StartDataDesignAction,
         runtime_context: AgentRuntimeContext,
+        *,
+        reclaim: bool = False,
     ) -> AsyncIterator[dict[str, object]]:
         """Resume uploaded sources or start Data Design on an unused thread."""
         graph = self._require_graph()
         config = graph_config(expected_state)
         snapshot = await graph.aget_state(config)
-        if snapshot.values.get("phase") == "waiting_for_data_sources":
+        phase = snapshot.values.get("phase")
+        selection = (
+            [str(item) for item in request.source_artifact_ids]
+            if request.source_artifact_ids is not None
+            else None
+        )
+        if reclaim and phase not in {None, "starting", "waiting_for_data_sources"}:
+            await _require_mapping_checkpoint(snapshot, expected_state, runtime_context)
+            if snapshot.values.get("data_design_source_ids") != selection:
+                raise ConflictError("The Field Mapping source selection has changed.")
+            if snapshot.interrupts:
+                return _checkpoint_update({"__interrupt__": snapshot.interrupts})
+            # A new graph input would regenerate the catalog and invalidate every
+            # mapping batch and review checkpoint bound to its original object ID.
+            return self._updates(graph, None, config, runtime_context)
+        if phase == "waiting_for_data_sources":
             config, command = await prepare_data_sources_resume(
                 graph, expected_state, request, runtime_context
             )
             return self._updates(graph, command, config, runtime_context)
         require_initial_scope(expected_state, runtime_context)
-        expected_state["data_design_source_ids"] = (
-            [str(item) for item in request.source_artifact_ids]
-            if request.source_artifact_ids is not None
-            else None
-        )
+        expected_state["data_design_source_ids"] = selection
         return self._updates(graph, expected_state, config, runtime_context)
 
     @staticmethod
     def _updates(
-        graph: CompiledStateGraph,
+        graph: WorkflowGraph,
         input_value: ContextAgentState | Command | None,
         config: dict[str, object],
         runtime_context: AgentRuntimeContext,
+        *,
+        retry_target: tuple[str, tuple[str, str, str]] | None = None,
     ) -> AsyncIterator[dict[str, object]]:
         """Combine durable state changes with live, user-facing progress."""
 
@@ -421,17 +760,18 @@ class AgentGraphStreaming:
                 if error.retryable_generation:
                     try:
                         snapshot = await graph.aget_state(config)
-                        if (
-                            len(snapshot.tasks) == 1
-                            and snapshot.tasks[0].name in _RECOVERABLE_GENERATION_NODES
-                            and snapshot.tasks[0].error is not None
-                            and not snapshot.interrupts
-                            and (snapshot.metadata or {}).get(_RECOVERY_COMMAND)
-                            == command_id
-                        ):
-                            error.recovery_checkpoint_id = snapshot.config[
-                                "configurable"
-                            ].get("checkpoint_id")
+                        failed = _failed_generation(snapshot)
+                        checkpoint_id = (
+                            (snapshot.config or {})
+                            .get("configurable", {})
+                            .get("checkpoint_id")
+                        )
+                        if failed and checkpoint_id:
+                            if failed[0] == command_id:
+                                error.recovery_checkpoint_id = checkpoint_id
+                            elif retry_target == (checkpoint_id, failed):
+                                error.recovery_checkpoint_id = checkpoint_id
+                                error.recovery_origin = failed
                     except Exception:
                         logger.warning(
                             "Could not identify a checkpoint for automatic recovery.",

@@ -228,19 +228,47 @@ class VerificationPolicyTests(unittest.IsolatedAsyncioTestCase):
         request = initial_request(build_evidence())
         suite = verification()
         original = verification_policy(request, suite, None)
-        read = Path.read_bytes
+        from core.v1.services.build import verification_generation as qa
 
-        def revised_prompt(path: Path) -> bytes:
-            content = read(path)
-            if path.name == "verification_review_messages.md":
-                return content.replace(
-                    b"Review only these selected original cases",
-                    b"Audit the prerequisites of these selected original cases",
-                )
-            return content
+        read = qa._load_templates
 
-        with patch.object(Path, "read_bytes", revised_prompt):
+        def revised_prompt(document: str) -> dict[str, str]:
+            templates = read(document)
+            if document == "build/verification_review_messages":
+                return {k: v + " Check prerequisites." for k, v in templates.items()}
+            return templates
+
+        with patch.object(qa, "_load_templates", revised_prompt):
+            self.assertEqual(original, verification_policy(request, suite, None))
+            refreshed = qa._verification_policy()
+        with patch.object(qa, "_VERIFICATION_POLICY", refreshed):
             self.assertNotEqual(original, verification_policy(request, suite, None))
+
+    def test_resident_policy_is_stable_until_a_new_worker_loads_changed_code(self):
+        from core.v1.services.build import verification_generation as qa
+
+        current = qa.verification_policy_identity()
+        original = Path.read_bytes
+
+        def changed(path: Path) -> bytes:
+            body = original(path)
+            if path.name == "native_contract.py":
+                return body + b"\n# New validator"
+            return body
+
+        with patch.object(Path, "read_bytes", changed):
+            self.assertEqual(current, qa.verification_policy_identity())
+            self.assertNotEqual(current, qa._verification_policy())
+
+    def test_feature_assignment_change_expires_inherited_verification(self):
+        request = initial_request(build_evidence())
+        suite = verification()
+        before = verification_policy(request, suite, None)
+        with patch(
+            "core.v1.services.build.verification_generation._case_features",
+            return_value={"TC-001": ["Different requirement"]},
+        ):
+            self.assertNotEqual(before, verification_policy(request, suite, None))
 
     def test_delivery_changes_invalidate_build_recovery_but_not_qa(self):
         request = initial_request(build_evidence())

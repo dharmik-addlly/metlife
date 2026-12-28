@@ -75,3 +75,18 @@ class DevelopmentStandardsTests(unittest.TestCase):
         ):
             self.assertIn(standards, load_agent_prompt(role))
         self.assertNotIn(standards, load_agent_prompt(AgentPromptName.BUILD_REVIEW))
+
+    def test_framework_guidance_and_review_cover_the_same_failure_modes(self):
+        generation = " ".join(load_agent_prompt(AgentPromptName.BUILD).split())
+        review = " ".join(load_agent_prompt(AgentPromptName.BUILD_REVIEW).split())
+        for expected, risk in (
+            ("Call Hooks unconditionally", "broken Hook order"),
+            ("stale responses", "stale requests"),
+            ("exclude private fields", "response filtering"),
+            ("roll back failures", "transaction rollback"),
+            ("blocking work off the event loop", "blocking I/O"),
+        ):
+            with self.subTest(risk=risk):
+                self.assertIn(expected, generation)
+                self.assertIn(risk, review)
+        self.assertNotIn("a root that implements multiple screen bodies", review)

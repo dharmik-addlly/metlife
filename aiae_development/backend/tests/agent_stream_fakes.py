@@ -25,12 +25,13 @@ from utils.v1.enum import (
 from utils.v1.errors import DomainError
 
 
-def _iterator(updates: list[dict[str, object]]) -> AsyncIterator[dict[str, object]]:
-    async def iterate() -> AsyncIterator[dict[str, object]]:
-        for update in updates:
-            yield update
-
-    return iterate()
+async def _iterator(
+    updates: list[dict[str, object]] | Exception,
+) -> AsyncIterator[dict[str, object]]:
+    if isinstance(updates, Exception):
+        raise updates
+    for update in updates:
+        yield update
 
 
 class FakeGraph:
@@ -56,18 +57,10 @@ class FakeGraph:
 
 
 class FailingGraph(FakeGraph):
-    @staticmethod
-    def _failure() -> AsyncIterator[dict[str, object]]:
-        async def iterate() -> AsyncIterator[dict[str, object]]:
-            raise RuntimeError(
-                "postgresql://admin:secret@db/internal prompt PRIVATE KEY"
-            )
-            yield {}
-
-        return iterate()
-
     async def prepare_stream(self, _state, _runtime):
-        return self._failure()
+        return _iterator(
+            RuntimeError("postgresql://admin:secret@db/internal prompt PRIVATE KEY")
+        )
 
 
 def parse_sse(body: str) -> list[tuple[str, dict[str, object]]]:

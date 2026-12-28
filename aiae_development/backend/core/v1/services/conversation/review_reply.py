@@ -3,17 +3,20 @@
 Identify accepted answers in saved conversation turns.
 """
 
+import json
 import re
 
 from core.v1.services.agents.runtime.schemas import ReviewAnswerOutput
 
+REVIEW_BATCH = "Review answers\n"
 RESPONSE_SEPARATOR = "\n\nResponse:\n"
 DISCUSSION_SEPARATOR = "\n\nDiscussion:\n"
 REVIEW_HEADER = re.compile(
     r"^(?P<item>Question|Assumption|Unmapped field|Clarification|Scope note|Decision)"
     r" \d+ · "
-    r"(?P<artifact>Business requirements|Requirements|Field mapping|"
-    r"Data flow|ER diagram|Implementation plan) "
+    r"(?P<artifact>Context review|Business requirements|Requirements|Data sources|"
+    r"Field mapping|Data flow|ER diagram|Architecture|Interactive prototype|"
+    r"Implementation plan) "
     r"(?P<version_type>version|working draft based on version) (?P<revision>\d+)\n"
 )
 
@@ -35,7 +38,9 @@ _ADVICE_REQUEST = re.compile(
 _RECORD_ONLY = re.compile(
     r"\b(?:(?:just|only) (?:save|record) (?:this|the answer|my answer)|"
     r"(?:do not|don['’]t) (?:change|edit|revise|update) "
-    r"(?:the |any )?(?:business )?requirements?\b|"
+    r"(?:(?:the |any )?(?:business )?requirements?|(?:the )?(?:draft|artifact|"
+    r"context|field mapping|data flow|ER diagram|architecture|prototype|"
+    r"implementation plan))\b|"
     r"(?:do not|don['’]t) apply (?:this|the change)\b)",
     re.I,
 )
@@ -52,6 +57,11 @@ def review_revision_target(body: str) -> str | None:
     ):
         return header["revision"]
     return None
+
+
+def allows_review_revision(body: str) -> bool:
+    """Honor a user's instruction to record an answer without applying changes."""
+    return not _RECORD_ONLY.search(body.partition(DISCUSSION_SEPARATOR)[2])
 
 
 def has_answer(body: str) -> bool:
@@ -101,6 +111,51 @@ def explicit_review_answer(body: str, *, suggestion: bool = False) -> str | None
         return None
     answer = context + RESPONSE_SEPARATOR + text
     return answer if has_answer(answer) else None
+
+
+def review_items(body: str) -> list[str]:
+    """Decode a group without interpreting separators inside individual answers."""
+    if not body.startswith(REVIEW_BATCH):
+        return [body]
+    try:
+        items = json.loads(body.removeprefix(REVIEW_BATCH))
+    except ValueError, RecursionError:
+        return []
+    if (
+        not isinstance(items, list)
+        or len(items) < 2
+        or not all(isinstance(item, str) for item in items)
+    ):
+        return []
+    return items
+
+
+def explicit_replies(body: str, *, suggestion: bool = False) -> list[str]:
+    """Accept the entire submission or none of it. Suggestions stay single-item."""
+    items = review_items(body)
+    if len(items) == 1:
+        answer = explicit_review_answer(discussion_body(body), suggestion=suggestion)
+        return [answer] if answer else []
+    if suggestion:
+        return []
+    answers = []
+    seen = set()
+    revisions = set()
+    for item in items:
+        answer = explicit_review_answer(item)
+        header = REVIEW_HEADER.match(item)
+        if not answer or not header:
+            return []
+        context, _, text = answer.partition(RESPONSE_SEPARATOR)
+        question = context[header.end() :].strip()
+        if question in seen or len(text) > 2000 or RESPONSE_SEPARATOR in item:
+            return []
+        revisions.add((header["artifact"], header["version_type"], header["revision"]))
+        if len(revisions) > 1:
+            return []
+        seen.add(question)
+        answers.append(answer)
+    return answers
 
 
 def confirmed_answer(

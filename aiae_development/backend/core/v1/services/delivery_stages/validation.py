@@ -6,11 +6,10 @@ successful checks.
 """
 
 import json
-import operator
 import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
@@ -21,10 +20,11 @@ from core.v1.services.delivery_stages.architecture_profile import (
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
+    ArchitectureReferenceIssues,
+    ArchitectureView,
     CaseFixture,
     FixtureCount,
     FixtureFilter,
-    FixtureValue,
     SyntheticDataset,
     SyntheticTable,
 )
@@ -44,107 +44,173 @@ def validate_architecture(
     }
     if {v.kind for v in output.views} != {"infrastructure", "ai"}:
         invalid("Supply infrastructure and AI views exactly once.")
+    issues = defaultdict(list)
+    references = ArchitectureReferenceIssues(edges={}, requirements=[])
     all_ids = set()
     for view in output.views:
         if view.not_applicable is not None:
             if view.kind != "ai" or (
                 view.nodes or view.edges or view.controls or view.assumptions
             ):
-                invalid("Only an empty AI view can be marked not applicable.")
-            _validate_architecture_evidence(
-                "No runtime AI",
-                view.not_applicable.evidence,
-                requirement_ids,
-                artifact_text,
+                issues["views"].append(
+                    "Only an empty AI view can be marked not applicable."
+                )
+            issues["ai.not_applicable"].extend(
+                _architecture_evidence_issues(
+                    "No runtime AI",
+                    view.not_applicable.evidence,
+                    requirement_ids,
+                    artifact_text,
+                )
             )
             continue
         ids = {n.node_id for n in view.nodes}
         if not ids:
-            invalid("A diagram needs components or an explicit no-AI explanation.")
-        if len(ids) != len(view.nodes):
-            invalid("Architecture node IDs must be unique within a view.")
-        if ids & all_ids:
-            invalid("Architecture node IDs must be unique across both views.")
-        if any(
-            not value.strip()
-            for node in view.nodes
-            for value in (
-                node.node_id,
-                node.label,
-                node.responsibility,
-                node.technology,
+            issues[view.kind].append(
+                "A diagram needs components or an explicit no-AI explanation."
             )
-        ):
-            invalid("Architecture nodes need meaningful IDs and descriptions.")
-        for node in view.nodes:
+            continue
+        if len(ids) != len(view.nodes):
+            issues[view.kind].append(
+                "Architecture node IDs must be unique within a view."
+            )
+        if ids & all_ids:
+            issues["views"].append(
+                "Architecture node IDs must be unique across both views."
+            )
+        all_ids.update(ids)
+        for index, node in enumerate(view.nodes):
+            errors = issues[f"{view.kind}.nodes[{index}]"]
             label = f"Architecture node {node.node_id}"
-            _validate_architecture_evidence(
-                label, node.evidence, requirement_ids, artifact_text
+            if not all(
+                value.strip()
+                for value in (
+                    node.node_id,
+                    node.label,
+                    node.responsibility,
+                    node.technology,
+                )
+            ):
+                issues[view.kind].append(
+                    f"{label} needs a meaningful ID and description."
+                )
+            errors.extend(
+                _architecture_evidence_issues(
+                    label, node.evidence, requirement_ids, artifact_text
+                )
             )
             if node.status is None:
-                invalid(f"{label} needs an approved, proposed or unresolved status.")
-        edge_keys = [
-            (edge.source, edge.target, edge.label, edge.protocol) for edge in view.edges
-        ]
-        if len(edge_keys) != len(set(edge_keys)):
-            invalid("Remove duplicate architecture connections.")
-        for edge in view.edges:
-            if edge.source not in ids or edge.target not in ids:
-                invalid("Architecture connections must reference existing nodes.")
-            if not edge.label.strip() or not edge.protocol.strip():
-                invalid("Architecture connections need a label and protocol.")
-            label = f"Architecture connection {edge.source} to {edge.target}"
-            _validate_architecture_evidence(
-                label, edge.evidence, requirement_ids, artifact_text
-            )
-            if edge.status is None:
-                invalid(f"{label} needs an approved, proposed or unresolved status.")
-        connected = set()
-        pending = [next(iter(ids))]
-        while pending:
-            node = pending.pop()
-            if node in connected:
-                continue
-            connected.add(node)
-            pending.extend(
-                e.target if e.source == node else e.source
-                for e in view.edges
-                if node in (e.source, e.target)
-            )
-        if connected != ids:
-            invalid("Every node must connect to the architecture view's main graph.")
-        all_ids |= ids
+                errors.append(
+                    f"{label} needs an approved, proposed or unresolved status."
+                )
+        _check_connections(
+            view, ids, requirement_ids, artifact_text, issues, references
+        )
     stack_keys = set()
     for item in output.technology_stack:
         key = (item.layer, item.name.strip().casefold())
         if key in stack_keys or not set(item.component_ids) <= all_ids:
-            invalid(
-                "List each technology once per layer and "
+            issues["technology_stack"].append(
+                f"{item.name}: List each technology once per layer and "
                 "link it to existing components."
             )
         stack_keys.add(key)
-    coverage = [r.requirement_id for r in output.coverage]
-    if len(set(coverage)) != len(coverage) or set(coverage) != requirement_ids:
-        invalid("Account for every approved requirement exactly once.")
+    coverage = {r.requirement_id for r in output.coverage}
+    coverage_structure_only = True
+    references.requirements.extend(sorted(requirement_ids - coverage))
+    if len(coverage) != len(output.coverage) or coverage != requirement_ids:
+        issues["coverage"].append(
+            "Account for every approved requirement exactly once. "
+            f"Missing {sorted(requirement_ids - coverage)}. "
+            f"Unexpected {sorted(coverage - requirement_ids)}. "
+            f"Expected {len(requirement_ids)} rows, received {len(output.coverage)}."
+        )
     for row in output.coverage:
         if row.representation == "design_note":
             if row.node_ids or not row.rationale.strip():
-                invalid(f"{row.requirement_id} needs a design note without node IDs.")
+                coverage_structure_only = False
+                issues["coverage"].append(
+                    f"{row.requirement_id} needs a design note without node IDs."
+                )
         elif not row.node_ids or not set(row.node_ids) <= all_ids:
-            invalid(f"{row.requirement_id} must reference real architecture nodes.")
+            references.requirements.append(row.requirement_id)
+            issues["coverage"].append(
+                f"{row.requirement_id} must reference real architecture nodes."
+            )
     if require_deployment:
-        _validate_deployment(output, artifact_text)
+        issues["deployment"].extend(_deployment_issues(output, artifact_text))
+    problems = {key: values for key, values in issues.items() if values}
+    if problems:
+        report = {"architecture_errors": problems}
+        if (
+            (references.edges or references.requirements)
+            and coverage_structure_only
+            and len(coverage) == len(output.coverage)
+            and coverage <= requirement_ids
+            and problems.keys() <= {"coverage", *references.edges}
+        ):
+            report["reference_repairs"] = references.model_dump()
+        invalid(json.dumps(report, ensure_ascii=False))
 
 
-def _validate_deployment(
-    output: ArchitectureDesign, artifacts: Mapping[str, str]
+def _check_connections(
+    view: ArchitectureView,
+    ids: set[str],
+    requirement_ids: set[str],
+    artifact_text: Mapping[str, str],
+    issues: defaultdict[str, list[str]],
+    references: ArchitectureReferenceIssues,
 ) -> None:
+    """Report every broken connection while walking only known endpoints."""
+    neighbors = defaultdict(set)
+    seen = set()
+    for index, edge in enumerate(view.edges):
+        errors = issues[f"{view.kind}.edges[{index}]"]
+        key = (edge.source, edge.target, edge.label, edge.protocol)
+        if key in seen:
+            issues[view.kind].append(
+                f"Remove duplicate architecture connections at edge {index}."
+            )
+        seen.add(key)
+        if edge.source not in ids or edge.target not in ids:
+            references.edges.setdefault(view.kind, []).append(index)
+            issues[view.kind].append(f"Edge {index} must reference existing nodes.")
+        else:
+            neighbors[edge.source].add(edge.target)
+            neighbors[edge.target].add(edge.source)
+        if not edge.label.strip() or not edge.protocol.strip():
+            issues[view.kind].append(f"Edge {index} needs a label and protocol.")
+        label = f"Architecture connection {edge.source} to {edge.target}"
+        errors.extend(
+            _architecture_evidence_issues(
+                label, edge.evidence, requirement_ids, artifact_text
+            )
+        )
+        if edge.status is None:
+            errors.append(f"{label} needs an approved, proposed or unresolved status.")
+    connected = set()
+    pending = [view.nodes[0].node_id]
+    while pending:
+        node = pending.pop()
+        if node not in connected:
+            connected.add(node)
+            pending.extend(neighbors[node] - connected)
+    if connected != ids:
+        issues[view.kind].append(
+            f"Connect these nodes to the main graph: {sorted(ids - connected)}. "
+            f"Use patches.add_edges for the {view.kind} view. "
+            f"The graph has {len(view.edges)} edges and needs at least {len(ids) - 1}."
+        )
+
+
+def _deployment_issues(
+    output: ArchitectureDesign, artifacts: Mapping[str, str]
+) -> list[str]:
     """Check the workspace's proposed deployment or the source of an override."""
     if output.deployment_override is not None:
-        _validate_architecture_evidence(
+        return _architecture_evidence_issues(
             "Deployment override", [output.deployment_override], set(), artifacts
         )
-        return
 
     infrastructure = next(
         view for view in output.views if view.kind == "infrastructure"
@@ -188,61 +254,45 @@ def _validate_deployment(
         ):
             missing.append(name)
     if missing:
-        invalid(
+        return [
             "Complete the proposed Azure deployment in the infrastructure view and "
             "Azure technology inventory. Add a single node for each listed service and "
             "map it and its directly connected consumers in component_ids. Missing or "
             f"unmapped services: {', '.join(missing)}. Use a deployment override only "
             "when an exact quote from approved project evidence establishes it."
-        )
+        ]
+    return []
 
 
-def _validate_architecture_evidence(
+def _architecture_evidence_issues(
     label: str,
     evidence: Sequence[str | ArchitectureEvidence],
     requirement_ids: set[str],
     artifacts: Mapping[str, str],
-) -> None:
+) -> list[str]:
     """Check exact IDs and artifact quotes before semantic review."""
     if not evidence:
-        invalid(f"{label} needs at least one approved evidence reference.")
+        return [f"{label} needs at least one approved evidence reference."]
+    issues = []
     for item in evidence:
         reference_id = item if isinstance(item, str) else item.reference_id
         if reference_id in requirement_ids:
             if isinstance(item, ArchitectureEvidence) and item.quote is not None:
-                invalid(f"{label} must omit the quote when citing {reference_id}.")
+                issues.append(
+                    f"{label} must omit the quote when citing {reference_id}."
+                )
             continue
         if reference_id not in artifacts:
-            invalid(f"{label} cites unapproved evidence {reference_id!r}.")
+            issues.append(f"{label} cites unapproved evidence {reference_id!r}.")
+            continue
         quote = (
             " ".join(item.quote.split())
             if isinstance(item, ArchitectureEvidence) and item.quote
             else ""
         )
         if not quote or quote not in artifacts[reference_id]:
-            invalid(f"{label} needs an exact quote from artifact {reference_id}.")
-
-
-def _matches_count_filter(cell: FixtureValue, condition: FixtureFilter) -> bool:
-    """Evaluate one count predicate against a typed fixture cell."""
-    value = condition.value
-    if condition.operator in {"eq", "ne"}:
-        equal = isinstance(cell, bool) == isinstance(value, bool) and cell == value
-        return equal if condition.operator == "eq" else not equal
-    if cell is None:
-        return False
-    compare = {
-        "lt": operator.lt,
-        "le": operator.le,
-        "gt": operator.gt,
-        "ge": operator.ge,
-    }[condition.operator]
-    if type(cell) in (int, float) and type(value) in (int, float):
-        return compare(cell, value)
-    if isinstance(cell, str) and isinstance(value, str):
-        # Accept explicit ISO dates/timestamps, including unequal UTC offsets.
-        return compare(datetime.fromisoformat(cell), datetime.fromisoformat(value))
-    raise ValueError("Ordered filters require numbers or ISO dates of the same kind.")
+            issues.append(f"{label} needs an exact quote from artifact {reference_id}.")
+    return issues
 
 
 def _fixture_count_error(
@@ -285,7 +335,7 @@ def _fixture_count_error(
             index
             for index, row in enumerate(table.rows, 1)
             if (selected_rows is None or index in selected_rows)
-            and all(_matches_count_filter(row[col], f) for col, f in predicates)
+            and all(f.matches(row[col]) for col, f in predicates)
         ]
     except TypeError, ValueError:
         return f"{label}: use comparable numbers or timezone-consistent ISO dates."
@@ -308,8 +358,7 @@ def _fixture_count_error(
                 if condition.operator == "eq":
                     column = table.columns.index(condition.column)
                     available = sum(
-                        column < len(row)
-                        and _matches_count_filter(row[column], condition)
+                        column < len(row) and condition.matches(row[column])
                         for row in table.rows
                     )
                     if available < check.expected:
@@ -526,6 +575,134 @@ def _breakdown_errors(
     return errors
 
 
+_EXISTING_RECORDS = re.compile(
+    r"(?im)^\s*-\s*[^\n:]+?\b(?:exists?|are prepared(?: for [^:\n]+)?)\s*:\s*([^\n]+)"
+)
+_RECORD_NAME = re.compile(
+    r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}\b|"
+    r"\b[a-zA-Z][\w]*(?:[-_][\w]+)+\b|"
+    r"""["\x60]([^"\x60]+)["\x60]"""
+)
+
+
+def _record_modifier(token: re.Match[str]) -> bool:
+    """Distinguish an attribute or session state from a named record."""
+    name = token[0]
+    if token[1] or "@" in name:
+        return False
+    before = token.string[: token.start()]
+    after = token.string[token.end() :]
+    if re.search(r"\b(?:named|called|id)\s+$", before, re.I):
+        return False
+    if re.search(
+        r"\b(?:whose|with|without|has|lacks|explicit)\s+$", before, re.I
+    ) and re.match(
+        r"\s+(?:permission|flag|attribute|field|setting|set to)\b", after, re.I
+    ):
+        return True
+    return bool(
+        re.fullmatch(r"(?:signed|logged)-(?:in|out)", name, re.I)
+        and re.match(r"\s+(?:session|account|user)\b", after, re.I)
+    )
+
+
+def named_preconditions(case_text: str) -> set[str]:
+    """Extract explicit stored identifiers from prerequisite inventories only."""
+    match = _PRECONDITIONS.search(case_text)
+    if not match:
+        return set()
+    names = set()
+    for listing in _EXISTING_RECORDS.findall(match[1]):
+        # Parentheses describe owners and attributes, not additional column IDs.
+        for token in _RECORD_NAME.finditer(listing):
+            if _record_modifier(token):
+                continue
+            name = token[1] or token[0]
+            prefix = listing[: token.start()]
+            if (
+                prefix.count("(") == prefix.count(")")
+                or "@" in name
+                or re.search(r"\bnamed\s+\w+\s+$", prefix, re.I)
+                or re.search(r"\b(?:created by|assigned to|owned by)\s+$", prefix, re.I)
+            ):
+                names.add(name)
+    return names
+
+
+def shared_fixture_keys(
+    cases: Mapping[str, str], dataset: SyntheticDataset, model: EntityRelationshipDesign
+) -> dict[str, list[str]]:
+    """Locate repeated exact catalog keys without treating mentions as requirements."""
+    fields = {
+        entity.entity_id: [f.name for f in entity.fields if f.primary_key]
+        for entity in model.entities
+    }
+    keys = set()
+    for table in dataset.tables:
+        primary = fields[table.entity_id]
+        if len(primary) == 1:
+            column = table.columns.index(primary[0])
+            keys.update(
+                row[column] for row in table.rows if isinstance(row[column], str)
+            )
+    owners = defaultdict(list)
+    for case_id, text in cases.items():
+        if section := _PRECONDITIONS.search(text):
+            names = {
+                token[1] or token[0]
+                for token in _RECORD_NAME.finditer(section[1])
+                if not _record_modifier(token)
+                and not re.match(r"\s+set to\b", section[1][token.end() :], re.I)
+            }
+            for name in sorted(names & keys):
+                owners[name].append(case_id)
+    return {name: ids for name, ids in owners.items() if len(ids) > 1}
+
+
+def _missing_named_records(
+    required: set[str], item: CaseFixture, tables: dict[str, SyntheticTable]
+) -> set[str]:
+    """Check what the case actually loads. A prose setup is not a stored record."""
+    if not required:
+        return set()
+    records = (
+        (row for table in tables.values() for row in table.rows)
+        if item.seed_mode == "shared"
+        else (
+            tables[ref.entity_id].rows[ref.row - 1]
+            for ref in item.rows
+            if ref.entity_id in tables and ref.row <= len(tables[ref.entity_id].rows)
+        )
+    )
+    stored = {value for row in records for value in row if isinstance(value, str)}
+    return required - stored
+
+
+def named_record_error(test_id: str, missing: set[str]) -> str:
+    """Use the same repair evidence during generation, approval and Build."""
+    return (
+        f"{test_id} must seed named prerequisite records: "
+        + ", ".join(sorted(missing))
+        + ". Include the corresponding rows, parents and approved attributes. "
+        "Runtime instructions alone cannot establish an existing record."
+    )
+
+
+def missing_named_prerequisites(
+    output: SyntheticDataset, cases: Mapping[str, str]
+) -> dict[str, str]:
+    """Check the actual rows selected by each case before its first review."""
+    tables = {table.entity_id: table for table in output.tables}
+    errors = {}
+    for item in output.scenario_coverage:
+        if not isinstance(item, CaseFixture) or item.test_id not in cases:
+            continue
+        names = named_preconditions(cases[item.test_id])
+        if missing := _missing_named_records(names, item, tables):
+            errors[item.test_id] = named_record_error(item.test_id, missing)
+    return errors
+
+
 def validate_fixture_coverage(
     output: SyntheticDataset,
     tests: set[str] | Mapping[str, str],
@@ -549,6 +726,18 @@ def validate_fixture_coverage(
             )
             continue
         seen.add(item.test_id)
+        for query in item.read_scope or ():
+            table = tables.get(query.entity_id)
+            if table is None or any(
+                f.column not in table.columns for f in query.filters
+            ):
+                errors.append(
+                    f"{item.test_id} reads an unknown table or filter column."
+                )
+            elif item.disposition != "fixture":
+                errors.append(
+                    f"{item.test_id} cannot declare queries without a fixture."
+                )
         has_execution_input = item.execution_input is not None
         case_text = tests[item.test_id] if isinstance(tests, Mapping) else None
         prerequisites = _PRECONDITIONS.search(case_text or "")
@@ -566,6 +755,9 @@ def validate_fixture_coverage(
                 f"{item.test_id} requires an empty isolated seed. Use fixture with "
                 "seed_mode=isolated, rows=[], and the approved runtime setup."
             )
+        named = named_preconditions(case_text or "")
+        if missing_names := _missing_named_records(named, item, tables):
+            errors.append(named_record_error(item.test_id, missing_names))
         global_counts = (approved_totals or {}).get(item.test_id, ())
         if item.disposition != "fixture":
             if (
@@ -686,9 +878,8 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
             continue
         fields = {f.name: f for f in entities[key].fields}
         checks += 1
-        if len(table.columns) != len(set(table.columns)) or set(table.columns) != set(
-            fields
-        ):
+        columns = set(table.columns)
+        if len(table.columns) != len(columns) or columns != fields.keys():
             errors.append(
                 {
                     "table": key,
@@ -768,6 +959,10 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
                 }
             )
             continue
+        # A repair addresses the original table, not positions in the isolated subset.
+        positions = defaultdict(list)
+        for entity, index in sorted(selected):
+            positions[entity].append(index)
         fixture = output.model_copy(
             update={
                 "scenario_coverage": [],
@@ -775,9 +970,7 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
                     table.model_copy(
                         update={
                             "rows": [
-                                row
-                                for index, row in enumerate(table.rows, 1)
-                                if (table.entity_id, index) in selected
+                                table.rows[i - 1] for i in positions[table.entity_id]
                             ]
                         }
                     )
@@ -787,7 +980,10 @@ def validate_dataset(output: SyntheticDataset, model: EntityRelationshipDesign) 
         )
         report = validate_dataset(fixture, model)
         checks += report["checks"]
-        errors.extend({**error, "test_id": case.test_id} for error in report["errors"])
+        for error in report["errors"]:
+            if error.get("row"):
+                error["row"] = positions[error["table"]][error["row"] - 1]
+            errors.append({**error, "test_id": case.test_id})
     return {
         "ok": not errors,
         "checks": checks,
@@ -831,6 +1027,7 @@ def _validate_relationships(
             else relation.required is True
         )
         seen_references = set()
+        target = values.get((relation.from_entity_id, relation.from_field), set())
         if child and relation.to_field in child.columns:
             position = child.columns.index(relation.to_field)
             for index, row in enumerate(child.rows, 1):
@@ -839,6 +1036,20 @@ def _validate_relationships(
                 value = row[position]
                 checks += 1
                 token = json.dumps(value, sort_keys=True)
+                if value is not None and token not in target:
+                    errors.append(
+                        {
+                            "table": child.entity_id,
+                            "row": index,
+                            "field": relation.to_field,
+                            "parent_table": relation.from_entity_id,
+                            "message": (
+                                f"Foreign key has no referenced parent value: {token}. "
+                                f"Required parent: {relation.from_entity_id}."
+                                f"{relation.from_field}."
+                            ),
+                        }
+                    )
                 if (
                     value is None
                     and parent_required
@@ -861,17 +1072,7 @@ def _validate_relationships(
                 seen_references.add(token)
         # ER one-to-many edges run from the parent key to the child reference.
         source = values.get((relation.to_entity_id, relation.to_field), set())
-        target = values.get((relation.from_entity_id, relation.from_field), set())
         checks += len(source)
-        for missing in sorted(source - target):
-            errors.append(
-                {
-                    "table": relation.to_entity_id,
-                    "row": None,
-                    "field": relation.to_field,
-                    "message": "Foreign key has no referenced parent value: " + missing,
-                }
-            )
 
         if relation.to_minimum == 1:
             checks += len(target)
@@ -922,8 +1123,10 @@ def valid_type(value: object, declaration: str) -> bool:
             UUID(value)
         elif kind == "date":
             date.fromisoformat(value)
-        elif kind in {"datetime", "timestamp", "timestamptz"}:
+        elif kind in {"datetime", "timestamp", "timestamptz", "timestamp_utc"}:
             parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if kind == "timestamp_utc" and parsed.utcoffset() != timedelta(0):
+                return False
             if kind == "timestamptz" and parsed.utcoffset() is None:
                 return False
         elif kind in {"json", "jsonb"}:

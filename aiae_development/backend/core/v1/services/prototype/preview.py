@@ -10,6 +10,7 @@ import re
 from html import escape
 from pathlib import Path
 
+from core.v1.services.prototype.controls import label_support
 from core.v1.services.prototype.schemas import PrototypeBundle
 from core.v1.services.prototype.validation import PREVIEW_CSP
 
@@ -42,13 +43,18 @@ def runnable_application_html(html: str) -> str:
             "          e.preventDefault();",
             1,
         )
-    navigation = """<script data-aiae-navigation>
+    navigation = (
+        label_support(html)
+        + """<style>
+[hidden]:not([hidden="until-found"]){display:none!important}</style>
+<script data-aiae-navigation>
 document.addEventListener('click',event=>{
 const button=event.target instanceof Element
 ?event.target.closest('button[data-screen-target]:not([type])'):null;
 if(button&&!button.form)button.type='button';
 },true);
 </script>"""
+    )
     return re.sub(
         r"</body\s*>",
         lambda match: navigation + match[0],
@@ -75,12 +81,6 @@ def application_document(html: str, notice: str, states: dict[str, list[str]]) -
         r"(<head\b[^>]*>)", lambda match: match[0] + policy, html, count=1, flags=re.I
     )
     bridge = """<script>(()=>{
-document.querySelectorAll('label:not([for])').forEach((label,index)=>{
-const control=label.querySelector('input,select,textarea')||label.nextElementSibling;
-if(!control?.matches('input,select,textarea'))return;
-if(!control.id){let id='aiae-preview-field-'+index;
-while(document.getElementById(id))id+='-field';control.id=id;}
-label.htmlFor=control.id;});
 document.querySelectorAll('dialog,[role="dialog"]').forEach((dialog,index)=>{
 if(dialog.getAttribute('aria-label')||dialog.getAttribute('aria-labelledby'))return;
 const title=dialog.querySelector('h1,h2,h3,[data-dialog-title]');if(!title)return;
@@ -223,6 +223,22 @@ document.getElementById('mobile').onclick=()=>frame.style.maxWidth='390px';
 document.getElementById('desktop').onclick=()=>frame.style.maxWidth='100%';
 show(picker.value);
 </script></body></html>"""
+
+
+def standalone_html(bundle: PrototypeBundle) -> str:
+    """Keep the same application isolated when opened locally without HTTP headers."""
+    document = escape(
+        render_preview(bundle, notice="Interactive prototype"), quote=True
+    )
+    return (
+        '<!doctype html><html><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>{escape(bundle.plan.title)}</title>"
+        "<style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}"
+        "</style></head><body>"
+        '<iframe title="Interactive prototype" sandbox="allow-scripts allow-forms" '
+        f'srcdoc="{document}"></iframe></body></html>'
+    )
 
 
 def render_screen_tour(bundle: PrototypeBundle) -> str:

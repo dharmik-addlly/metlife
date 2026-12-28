@@ -17,28 +17,40 @@ import socket
 import sqlite3
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
-from time import perf_counter, sleep
+from time import perf_counter, sleep, time
 from typing import TYPE_CHECKING
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator, Iterator
+    from email.message import Message
+    from typing import IO
 
-    from playwright.sync_api import Browser, BrowserType, Page
+    from playwright.sync_api import Browser, BrowserContext, BrowserType, Page
 
 ACCEPTANCE_CONTROL_PORT = 8001
 APP_STARTUP_SECONDS = 20
-MAX_BUSINESS_CLOCK_OFFSET_SECONDS = 31 * 24 * 60 * 60
+# Business cycles can span several months. Session expiry stays independent.
+MAX_BUSINESS_CLOCK_DAYS = 366
+MAX_SESSION_CLOCK_DAYS = 31
 ACCEPTANCE_ADMIN_KEYS = (
     "AIAE_ACCEPTANCE_ADMIN_EMAIL",
     "AIAE_ACCEPTANCE_ADMIN_PASSWORD",
 )
+# Preserve each verifier's original JUnit bytes across the two groups.
+SPLIT_REPORTS = {
+    "verify": "acceptance.xml",
+    "verify_secondary": "acceptance-2.xml",
+    "verify_affected": "affected.xml",
+    "verify_affected_secondary": "affected-2.xml",
+}
 
 
 def wait_for_application(
@@ -134,6 +146,24 @@ def _write_clock_offset(path: Path, seconds: int) -> None:
         temporary_path.replace(path)
 
 
+def _advance_clock(query: str, offset: int, max_days: int) -> int:
+    """Validate an advance before changing either isolated test clock."""
+    requested = parse_qs(query, keep_blank_values=True).get("seconds", [])
+    if len(requested) != 1:
+        raise ValueError("Supply one integer seconds value.")
+    seconds = int(requested[0])
+    if seconds <= 0 or offset + seconds > max_days * 86400:
+        raise ValueError(f"Total clock advance must be within {max_days} days.")
+    return offset + seconds
+
+
+def _history_name(value: object) -> str:
+    """Pass a symbolic fixture name only, never a path, record payload or command."""
+    if not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,47}", value):
+        raise ValueError("Expected a simple historical fixture name.")
+    return value
+
+
 def serve_controlled_application(
     command: list[str],
     project: Path,
@@ -146,16 +176,34 @@ def serve_controlled_application(
     """Expose process, storage and clock fixtures only in disposable acceptance QA."""
     data_directory = data_directory.resolve()
     clock_path = data_directory / ".business-clock-offset"
-    environment = {**environment, "AIAE_ACCEPTANCE_CLOCK_FILE": str(clock_path)}
+    session_path = data_directory / ".session-clock"
+    environment = {
+        **environment,
+        "AIAE_ACCEPTANCE_CLOCK_FILE": str(clock_path),
+        "AIAE_ACCEPTANCE_SESSION_CLOCK_FILE": str(session_path),
+    }
     clock_offset = 0
+    session_start = None
+    session_offset = 0
     server_process = None
     storage_lock = None
     generation = 0
 
-    def start() -> None:
+    environment.pop("AIAE_ACCEPTANCE_HISTORY", None)
+
+    def start(history: str | None = None, *, between_polls: bool = False) -> None:
         """Launch the test application and wait for its port to accept connections."""
         nonlocal server_process, generation
-        server_process = subprocess.Popen(command, cwd=project, env=environment)
+        startup = (
+            environment
+            if history is None
+            else {**environment, "AIAE_ACCEPTANCE_HISTORY": history}
+        )
+        if between_polls:
+            # A manual action can race an automatic poll after a clock advance.
+            # Use the documented interval for this process only.
+            startup = {**startup, "SCHEDULER_POLL_INTERVAL_SECONDS": "3600"}
+        server_process = subprocess.Popen(command, cwd=project, env=startup)
         wait_for_application(app_port, process=server_process)
         generation += 1
 
@@ -174,7 +222,6 @@ def serve_controlled_application(
 
         def log_message(self, format: str, *args: object) -> None:
             """Keep control requests out of the application test logs."""
-            pass
 
         def do_GET(self) -> None:
             """Handle read requests through the shared control dispatcher."""
@@ -186,10 +233,21 @@ def serve_controlled_application(
 
         def respond(self) -> None:
             """Run the requested fixture action and return its JSON result or error."""
-            nonlocal clock_offset, storage_lock
+            nonlocal clock_offset, session_start, session_offset, storage_lock
             try:
                 url = urlsplit(self.path)
                 if self.command == "POST" and url.path in {"/restart", "/reset"}:
+                    history = None
+                    between_polls = url.query == "between_polls=1"
+                    if url.query:
+                        if (
+                            url.path != "/reset"
+                            or environment.get("AIAE_ISOLATED_ACCEPTANCE") != "1"
+                            or not (between_polls or url.query.startswith("history="))
+                        ):
+                            raise ValueError("A fixture requires an isolated reset.")
+                        if not between_polls:
+                            history = _history_name(url.query.removeprefix("history="))
                     if storage_lock is not None:
                         raise ValueError("Release the storage lock before restart.")
                     stop()
@@ -198,19 +256,32 @@ def serve_controlled_application(
                         data_directory.mkdir()
                         _write_clock_offset(clock_path, 0)
                         clock_offset = 0
-                    start()
+                        session_start = None
+                        session_offset = 0
+                    start(history, between_polls=between_polls)
                     result = {"generation": generation, "ready": True}
                 elif self.command == "POST" and url.path == "/clock/advance":
-                    requested = parse_qs(url.query).get("seconds", [])
-                    if len(requested) != 1:
-                        raise ValueError("Supply one integer seconds value.")
-                    seconds = int(requested[0])
-                    next_offset = clock_offset + seconds
-                    if seconds <= 0 or next_offset > MAX_BUSINESS_CLOCK_OFFSET_SECONDS:
-                        raise ValueError("Total clock advance must be within 31 days.")
+                    next_offset = _advance_clock(
+                        url.query, clock_offset, MAX_BUSINESS_CLOCK_DAYS
+                    )
                     _write_clock_offset(clock_path, next_offset)
                     clock_offset = next_offset
                     result = {"offset_seconds": clock_offset}
+                elif self.command == "POST" and url.path == "/session-clock/freeze":
+                    if session_start is None:
+                        epoch = int(time())
+                        _write_clock_offset(session_path, epoch)
+                        session_start = epoch
+                    result = {"unix_seconds": session_start + session_offset}
+                elif self.command == "POST" and url.path == "/session-clock/advance":
+                    if session_start is None:
+                        raise ValueError("Freeze the session clock before advancing.")
+                    next_offset = _advance_clock(
+                        url.query, session_offset, MAX_SESSION_CLOCK_DAYS
+                    )
+                    _write_clock_offset(session_path, session_start + next_offset)
+                    session_offset = next_offset
+                    result = {"unix_seconds": session_start + session_offset}
                 elif self.command == "POST" and url.path == "/storage/unlock":
                     if storage_lock is not None:
                         storage_lock.rollback()
@@ -465,8 +536,16 @@ def acceptance_argv(
 class SetupRedirectHandler(HTTPRedirectHandler):
     """Keep the response status attributable to the requested setup operation."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+    def redirect_request(
+        self,
+        _req: Request,
+        _fp: IO[bytes],
+        _code: int,
+        _msg: str,
+        _headers: Message,
+        _newurl: str,
+    ) -> None:
+        """Keep redirects visible as setup responses instead of following them."""
 
 
 def require_http_setup(
@@ -477,8 +556,10 @@ def require_http_setup(
     expected_fields: dict | None = None,
 ) -> dict | None:
     """Execute a prerequisite on the isolated application and verify its outcome."""
-    if not re.fullmatch(r"[A-Za-z0-9 _-]{1,64}", step):
-        raise AssertionError("Use a short, non-sensitive label for acceptance setup.")
+    # A generated display label can contain fixture data. Redact it before
+    # logging, while still running every URL, status and response assertion.
+    if not isinstance(step, str) or not re.fullmatch(r"[A-Za-z0-9 _-]{1,64}", step):
+        step = "prerequisite"
     label = f"Acceptance setup [{step}]"
     if not 200 <= expected_status <= 299:
         raise AssertionError(f"{label}: expected a successful setup status.")
@@ -527,78 +608,338 @@ def require_http_setup(
     return payload
 
 
+def _parallel_developer_tests(profile: dict) -> bool:
+    """Only the provisioned pytest and Vitest suites have separate reports."""
+    return (
+        profile["id"] == "react-fastapi"
+        and profile.get("parallel_static_checks", False)
+        and profile.get("build_cpus", 1) >= 2
+        and profile["developer_reports"] == ["backend.xml", "frontend.xml"]
+    )
+
+
+def _check_groups(
+    commands: list[dict],
+    parallel: bool,
+    *,
+    parallel_installs: bool = False,
+    parallel_tests: bool = False,
+) -> Iterator[list[dict]]:
+    """Keep setup, install, static verification and test phases separate."""
+    group = []
+    for command in commands:
+        stage = command["stage"]
+        if group:
+            previous = group[0]["stage"]
+            if (
+                parallel
+                and previous in {"lint", "typecheck"}
+                and stage in {"lint", "typecheck"}
+            ):
+                group.append(command)
+                continue
+            if (
+                (parallel_installs and previous == stage == "install")
+                or (parallel_tests and previous == stage == "test")
+            ) and all(item["cwd"] != command["cwd"] for item in group):
+                group.append(command)
+                continue
+            yield group
+        group = [command]
+    if group:
+        yield group
+
+
+def _run_group(group: list[dict], execute: Callable[[dict], int]) -> list[int]:
+    """Serialize checks within a directory and report outcomes in plan order."""
+    lanes: dict[str, list[int]] = {}
+    for index, command in enumerate(group):
+        lanes.setdefault(command["cwd"], []).append(index)
+    if len(lanes) == 1:
+        return [execute(command) for command in group]
+    results = [0] * len(group)
+
+    def run_lane(indices: list[int]) -> None:
+        """Execute the assigned commands in order within one parallel lane."""
+        for index in indices:
+            results[index] = execute(group[index])
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(run_lane, lanes.values()))
+    return results
+
+
+def _enable_workbook_verification(wheels: Path) -> None:
+    """Expose only the pinned, pure-Python spreadsheet tools in the QA image."""
+    # The verifier runs under python -I outside the application's venv.
+    # Import checks and pytest must see the same immutable tooling.
+    packages = (
+        wheels / "openpyxl-3.1.5-py2.py3-none-any.whl",
+        wheels / "et_xmlfile-2.0.0-py3-none-any.whl",
+    )
+    if all(package.is_file() for package in packages):
+        sys.path.extend(str(p) for p in packages if str(p) not in sys.path)
+
+
+def _reset_url(
+    control: str | None, markers: list, between_polls: list | None = None
+) -> str | None:
+    """Resolve the isolated startup selector before touching the test store."""
+    if between_polls:
+        if (
+            not control
+            or markers
+            or len(between_polls) != 1
+            or between_polls[0].args
+            or between_polls[0].kwargs
+        ):
+            raise ValueError("Expected a single isolated aiae_between_polls marker.")
+        return control + "/reset?between_polls=1"
+    if not markers:
+        return control + "/reset" if control else None
+    if (
+        not control
+        or len(markers) != 1
+        or len(markers[0].args) != 1
+        or markers[0].kwargs
+    ):
+        raise ValueError("Expected one isolated aiae_history(name) marker.")
+    return control + "/reset?history=" + _history_name(markers[0].args[0])
+
+
+def _run_pytest(phase: str) -> None:
+    """Register the isolated runner and select the requested acceptance cases."""
+    import pytest
+
+    class IsolatedApplication:
+        """Provide the optional application reset fixture to the test runner."""
+
+        @pytest.hookimpl(wrapper=True)
+        def pytest_make_collect_report(
+            self, collector: pytest.Collector
+        ) -> Generator[None, pytest.CollectReport, pytest.CollectReport]:
+            """Resolve a sibling conftest only while collecting its test file."""
+            # In importlib mode pytest registers each partition's helpers
+            # under a qualified name. Never add QA directories to sys.path.
+            if not isinstance(collector, pytest.Module):
+                return (yield)
+            helper = collector.path.with_name("conftest.py")
+            local = collector.config.pluginmanager.get_plugin(str(helper))
+            if local is None or getattr(local, "__file__", None) != str(helper):
+                return (yield)
+            previous = sys.modules.get("conftest")
+            sys.modules["conftest"] = local
+            try:
+                return (yield)
+            finally:
+                if previous is None:
+                    sys.modules.pop("conftest", None)
+                else:
+                    sys.modules["conftest"] = previous
+
+        @pytest.fixture
+        def assert_developer_result(self) -> Callable[[str, str], None]:
+            """Supply a source-bound assertion for a named developer result."""
+            return assert_passed_developer_result
+
+        @pytest.fixture(scope="session")
+        def _aiae_chromium(self) -> Iterator[Browser]:
+            """Launch only for browser cases, once in this isolated verifier."""
+            from playwright.sync_api import sync_playwright
+
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(
+                    headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"]
+                )
+                try:
+                    yield browser
+                finally:
+                    browser.close()
+
+        @pytest.fixture
+        def aiae_browser_context(
+            self, _aiae_chromium: Browser, isolated_application: None
+        ) -> Iterator[BrowserContext]:
+            """Use fresh storage, cookies and pages after each application reset."""
+            context = _aiae_chromium.new_context()
+            try:
+                yield context
+            finally:
+                context.close()
+
+        @pytest.fixture
+        def assert_http_setup(self) -> Callable[..., dict | None]:
+            """Keep failed prerequisites distinct from later case assertions."""
+
+            def verify(
+                request: Request,
+                expected_status: int,
+                *,
+                step: str,
+                expected_fields: dict | None = None,
+            ) -> dict | None:
+                """Report an unmet HTTP prerequisite as a focused test failure."""
+                try:
+                    return require_http_setup(
+                        request,
+                        expected_status,
+                        step=step,
+                        expected_fields=expected_fields,
+                    )
+                except AssertionError as error:
+                    pytest.fail(str(error), pytrace=False)
+
+            return verify
+
+        def pytest_configure(self, config: pytest.Config) -> None:
+            """Declare the optional startup fixture to strict pytest collectors."""
+            config.addinivalue_line(
+                "markers",
+                "aiae_history(name): load approved pre-existing business records",
+            )
+            config.addinivalue_line(
+                "markers",
+                "aiae_between_polls: isolate a manual action between scheduler ticks",
+            )
+
+        @pytest.fixture(autouse=True)
+        def isolated_application(self, request: pytest.FixtureRequest) -> None:
+            # Baseline cases are independent, including repeated example data.
+            """Reset the app before each case when control is configured."""
+            url = _reset_url(
+                os.environ.get("AIAE_ACCEPTANCE_CONTROL_URL"),
+                list(request.node.iter_markers("aiae_history")),
+                list(request.node.iter_markers("aiae_between_polls")),
+            )
+            if url:
+                reset = Request(url, data=b"", method="POST")
+                with build_opener(ProxyHandler({})).open(
+                    reset, timeout=APP_STARTUP_SECONDS + 10
+                ) as response:
+                    result = json.load(response)
+                if not result.get("ready"):
+                    raise RuntimeError("Acceptance application reset failed.")
+
+    args = sys.argv[2:]
+    plugins = [IsolatedApplication()] if phase == "pytest" else []
+    if phase == "task_pytest":
+        # The in-process profile invokes python -m pytest from the project cwd.
+        sys.path[0] = os.getcwd()
+    priority = {}
+    if args[:1] == ["--aiae-priority-cases"]:
+        priority = {name: index for index, name in enumerate(json.loads(args[1]))}
+        args = args[2:]
+    wanted = None
+    if args[:1] == ["--aiae-exact-cases"]:
+        wanted = set(json.loads(args[1]))
+        args = args[2:]
+    if wanted is not None or priority:
+
+        class ExactCases:
+            """Select approved case names and run known failures first."""
+
+            @pytest.hookimpl(wrapper=True, tryfirst=True)
+            def pytest_runtest_protocol(
+                self, item: pytest.Item, nextitem: pytest.Item | None
+            ) -> Generator[None, bool | None, bool | None]:
+                """Finish an affected group before stopping on its first failure."""
+                if item.name not in priority:
+                    return (yield)
+                options = item.config.option
+                limit = options.maxfail
+                options.maxfail = 0
+                try:
+                    outcome = yield
+                finally:
+                    options.maxfail = limit
+                if (
+                    (nextitem is None or nextitem.name not in priority)
+                    and limit
+                    and item.session.testsfailed >= limit
+                ):
+                    item.session.shouldfail = "Affected checks failed."
+                return outcome
+
+            def pytest_collection_modifyitems(
+                self, config: pytest.Config, items: list[pytest.Item]
+            ) -> None:
+                """Keep the full selection and reorder only priority cases."""
+                if wanted is not None:
+                    omitted = [item for item in items if item.name not in wanted]
+                    config.hook.pytest_deselected(items=omitted)
+                    items[:] = [item for item in items if item.name in wanted]
+                if priority:
+                    items.sort(key=lambda item: priority.get(item.name, len(priority)))
+
+        plugins.append(ExactCases())
+    sys.exit(pytest.main(args, plugins=plugins))
+
+
+def _venv_setup(
+    argv: list[str], project: Path, image: Path = Path("/opt/aiae-fullstack")
+) -> list[str]:
+    """Copy the image's isolated base packages only for matching runtime pins."""
+    if argv != ["python3", "-m", "venv", "/work/venv"]:
+        return argv
+    seed = image / "base-venv"
+    pins = image / "base-pins.txt"
+    manifest = project / "backend/requirements.txt"
+    if (
+        not (seed / "bin/python").is_file()
+        or not pins.is_file()
+        or not manifest.is_file()
+    ):
+        return argv
+    try:
+        base = pins.read_bytes()
+    except OSError:
+        return argv
+    if not base.endswith(b"\n") or not manifest.read_bytes().startswith(base):
+        return argv
+    # Preserve venv symlinks. The standard offline pip install still processes
+    # every project pin and optional dependency in this disposable copy.
+    # The server disables bytecode writes. Keep source mtimes so each new
+    # process can use the seed's timestamp-validated bytecode.
+    return ["cp", "-R", "--preserve=timestamps", str(seed), "/work/venv"]
+
+
+def _frontend_install(
+    argv: list[str], frontend: Path, image: Path = Path("/opt/aiae-fullstack")
+) -> list[str]:
+    """Reuse the image's offline install only for an identical managed frontend."""
+    if argv != [
+        "npm",
+        "ci",
+        "--offline",
+        "--ignore-scripts",
+        "--cache=/opt/npm-cache",
+        "--no-audit",
+        "--no-fund",
+    ]:
+        return argv
+    seed = image / "node_modules"
+    if not (seed / ".package-lock.json").is_file() or any(
+        (frontend / name).exists()
+        for name in ("node_modules", ".npmrc", "npm-shrinkwrap.json")
+    ):
+        return argv
+    try:
+        for name in ("package.json", "package-lock.json"):
+            if (frontend / name).read_bytes() != (image / name).read_bytes():
+                return argv
+    except OSError:
+        return argv
+    # Never share a writable Vite cache or generated files between attempts.
+    return ["cp", "-R", "--preserve=timestamps", str(seed), "node_modules"]
+
+
 def main() -> None:
     """Execute only the requested environment or check phase as a non-root user."""
     phase = sys.argv[1]
+    if phase in {"verify_imports", "pytest"}:
+        _enable_workbook_verification(Path("/opt/wheels"))
     if phase in {"pytest", "task_pytest"}:
-        import pytest
-
-        class IsolatedApplication:
-            """Provide the optional application reset fixture to the test runner."""
-
-            @pytest.fixture
-            def assert_developer_result(self) -> Callable[[str, str], None]:
-                """Supply a source-bound assertion for a named developer result."""
-                return assert_passed_developer_result
-
-            @pytest.fixture
-            def assert_http_setup(self) -> Callable[..., dict | None]:
-                """Keep failed prerequisites distinct from later case assertions."""
-
-                def verify(*args, **kwargs) -> dict | None:
-                    try:
-                        return require_http_setup(*args, **kwargs)
-                    except AssertionError as error:
-                        pytest.fail(str(error), pytrace=False)
-
-                return verify
-
-            @pytest.fixture(autouse=True)
-            def isolated_application(self) -> None:
-                # Baseline cases are independent, including repeated example data.
-                """Reset the app before each case when control is configured."""
-                if control := os.environ.get("AIAE_ACCEPTANCE_CONTROL_URL"):
-                    request = Request(control + "/reset", data=b"", method="POST")
-                    with build_opener(ProxyHandler({})).open(
-                        request, timeout=APP_STARTUP_SECONDS + 10
-                    ) as response:
-                        result = json.load(response)
-                    if not result.get("ready"):
-                        raise RuntimeError("Acceptance application reset failed.")
-
-        args = sys.argv[2:]
-        plugins = [IsolatedApplication()] if phase == "pytest" else []
-        if phase == "task_pytest":
-            # The in-process profile invokes python -m pytest from the project cwd.
-            sys.path[0] = os.getcwd()
-        priority = {}
-        if args[:1] == ["--aiae-priority-cases"]:
-            priority = {name: index for index, name in enumerate(json.loads(args[1]))}
-            args = args[2:]
-        wanted = None
-        if args[:1] == ["--aiae-exact-cases"]:
-            wanted = set(json.loads(args[1]))
-            args = args[2:]
-        if wanted is not None or priority:
-
-            class ExactCases:
-                """Select approved case names and run known failures first."""
-
-                def pytest_collection_modifyitems(
-                    self, config: pytest.Config, items: list[pytest.Item]
-                ) -> None:
-                    """Keep the full selection and reorder only priority cases."""
-                    if wanted is not None:
-                        omitted = [item for item in items if item.name not in wanted]
-                        config.hook.pytest_deselected(items=omitted)
-                        items[:] = [item for item in items if item.name in wanted]
-                    if priority:
-                        items.sort(
-                            key=lambda item: priority.get(item.name, len(priority))
-                        )
-
-            plugins.append(ExactCases())
-        sys.exit(pytest.main(args, plugins=plugins))
+        return _run_pytest(phase)
     if phase == "idle":
         sleep(3600)
         return
@@ -624,7 +965,9 @@ def main() -> None:
         return
     project = work / "project"
     isolated = bool(profile.get("acceptance_server"))
-    if phase in {"verify", "verify_probe"}:
+    if phase in SPLIT_REPORTS or phase == "verify_probe":
+        if phase not in {"verify", "verify_probe"}:
+            profile["acceptance_reports"] = [SPLIT_REPORTS[phase]]
         args = sys.argv[2:]
         options = {}
         if args[:1] == ["--aiae-priority-cases"]:
@@ -663,7 +1006,9 @@ def main() -> None:
         }
     )
     environment.pop("AIAE_ISOLATED_ACCEPTANCE", None)
+    environment.pop("AIAE_ACCEPTANCE_HISTORY", None)
     environment.pop("AIAE_ACCEPTANCE_CLOCK_FILE", None)
+    environment.pop("AIAE_ACCEPTANCE_SESSION_CLOCK_FILE", None)
     for key in ACCEPTANCE_ADMIN_KEYS:
         environment.pop(key, None)
     if phase == "visual":
@@ -681,16 +1026,16 @@ def main() -> None:
             return
         os.chdir(project)
         os.execvpe(argv[0], argv, environment)
-    code = 0
-    static_failed = False
-    for command in profile["commands"]:
-        if (command["stage"] in {"setup", "install"}) != (phase == "setup"):
-            continue
-        if isolated and command["stage"] == "acceptance":
-            continue
-        if static_failed and command["stage"] not in {"lint", "typecheck"}:
-            break
+
+    def execute(command: dict) -> int:
+        """Run one harness command with its configured arguments."""
         argv = command["argv"]
+        if (
+            phase == "setup"
+            and profile["id"] == "react-fastapi"
+            and command["stage"] == "setup"
+        ):
+            argv = _venv_setup(argv, project)
         if phase in {"probe", "task"} and command["stage"] == "acceptance":
             argv = acceptance_argv(profile, argv, sys.argv[2:], isolated=False)
         for placeholder, value in values.items():
@@ -698,6 +1043,13 @@ def main() -> None:
         directory = (project / command["cwd"]).resolve()
         if not directory.is_relative_to(project.resolve()):
             raise RuntimeError("Command cwd escaped the disposable project.")
+        if (
+            phase == "setup"
+            and profile["id"] == "react-fastapi"
+            and command["stage"] == "install"
+            and command["cwd"] == "frontend"
+        ):
+            argv = _frontend_install(argv, directory)
         started = perf_counter()
         print("Running " + command["stage"] + ": " + json.dumps(argv), flush=True)
         result = subprocess.run(argv, cwd=directory, env=environment, check=False)
@@ -714,18 +1066,43 @@ def main() -> None:
             ),
             flush=True,
         )
-        if result.returncode:
-            code = result.returncode
-            # A semantic control may introduce an unused import or style warning.
-            # Keep its lint failure in evidence, but let the unchanged acceptance
-            # assertions execute. Only their mapped failures prove sensitivity.
-            static_failed |= command["stage"] == "typecheck" or (
-                command["stage"] == "lint" and phase != "probe"
+        return result.returncode
+
+    selected = [
+        item
+        for item in profile["commands"]
+        if (item["stage"] in {"setup", "install"}) == (phase == "setup")
+        and not (isolated and item["stage"] == "acceptance")
+        and (phase != "acceptance_build" or item["stage"] == "build")
+    ]
+    code = 0
+    static_failed = False
+    for group in _check_groups(
+        selected,
+        profile.get("parallel_static_checks", False),
+        parallel_installs=profile.get("parallel_installs", False),
+        # The provisioned pytest and Vitest commands have independent work
+        # directories and JUnit reports. Keep the build gate ahead of both.
+        parallel_tests=_parallel_developer_tests(profile),
+    ):
+        if static_failed and group[0]["stage"] not in {"lint", "typecheck"}:
+            break
+        results = _run_group(group, execute)
+        for command, exit_code in zip(group, results, strict=True):
+            if not exit_code:
+                continue
+            code = exit_code
+            stage = command["stage"]
+            # A fault detection probe needs an actual mapped assertion failure.
+            static_failed |= stage == "typecheck" or (
+                stage == "lint" and phase != "probe"
             )
-            if command["stage"] not in {"lint", "typecheck"} and not (
-                phase == "probe" and command["stage"] == "test"
-            ):
-                break
+        if (
+            any(results)
+            and group[0]["stage"] not in {"lint", "typecheck"}
+            and not (phase == "probe" and group[0]["stage"] == "test")
+        ):
+            break
     else:
         if isolated and phase == "probe":
             code = 0

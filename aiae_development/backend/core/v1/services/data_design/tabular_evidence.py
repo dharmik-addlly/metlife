@@ -12,6 +12,7 @@ import re
 from collections import Counter
 from dataclasses import replace
 from datetime import date, datetime, time
+from functools import partial
 from io import BytesIO
 from pathlib import PurePath
 
@@ -21,7 +22,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import render_prompt
-from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
+from core.v1.services.agents.runtime.concurrency import run_independent
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AISource,
+)
 from core.v1.services.agents.runtime.schemas import StructuredOutput
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -196,7 +203,6 @@ async def prepare_workbooks(
 ) -> SourceContext:
     """Reuse a verified profile or classify and profile one immutable workbook."""
     identities = {item.artifact_id: item for item in context.object_identities}
-    prepared = []
     version = hashlib.sha256(
         (
             _LAYOUT_PROMPT
@@ -205,10 +211,12 @@ async def prepare_workbooks(
             + ":profile-v2"
         ).encode()
     ).hexdigest()
-    for source in context.sources:
+    session_lock = asyncio.Lock()
+
+    async def prepare(source: AISource) -> AISource:
+        """Read workbook metadata for the sources included in this run."""
         if PurePath(source.display_name).suffix.lower() != ".xlsx":
-            prepared.append(source)
-            continue
+            return source
         identity = identities[source.artifact_id]
         # Both the upload category and the filename inform layout classification.
         layout_key = hashlib.sha256(
@@ -230,11 +238,13 @@ async def prepare_workbooks(
         ):
             profile = cached.get("profile")
         else:
-            obj = await session.get(ArtifactObject, identity.object_id)
-            if obj is None:
-                raise ProviderUnavailableError("source_evidence_incomplete")
-            object_key = obj.object_key
-            await session.commit()
+            # Only immutable reads, parsing and model calls may overlap.
+            async with session_lock:
+                obj = await session.get(ArtifactObject, identity.object_id)
+                if obj is None:
+                    raise ProviderUnavailableError("source_evidence_incomplete")
+                object_key = obj.object_key
+                await session.commit()
             data = b"".join([part async for part in storage.stream(object_key)])
             if hashlib.sha256(data).hexdigest() != identity.checksum_sha256:
                 raise ProviderUnavailableError("source_evidence_incomplete")
@@ -281,7 +291,7 @@ async def prepare_workbooks(
             and _has_test_cases(source.display_name, profile)
         ):
             profile = None
-        prepared.append(
+        return (
             replace(
                 source,
                 category="tabular_profile",
@@ -290,4 +300,10 @@ async def prepare_workbooks(
             if profile is not None
             else source
         )
+
+    # Each open workbook also retains its decompressed preview in memory.
+    prepared = await run_independent(
+        (partial(prepare, source) for source in context.sources),
+        limit=min(3, gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY),
+    )
     return replace(context, sources=tuple(prepared))

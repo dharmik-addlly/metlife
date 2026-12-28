@@ -15,10 +15,69 @@ from core.v1.services.agents.prompts import render_prompt
 from utils.v1.errors import ProviderUnavailableError
 
 
+def validation_summary(error: BaseException) -> str | None:
+    """Expose validation categories and trusted locations, never task content."""
+    if not isinstance(error, ProviderUnavailableError):
+        return None
+    if error.error_code not in {
+        "provider_invalid_response",
+        "provider_output_truncated",
+    }:
+        return None
+    if isinstance(error, StructuredResponseError):
+        issues = error.diagnostics["issues"]
+        schema = error.diagnostics["schema"]
+        if issues and "path" in issues[0]:
+            path = ".".join(str(part) for part in issues[0]["path"])
+            return (
+                f"{schema} failed schema validation at {path}."
+                if path
+                else (f"{schema} failed schema validation.")
+            )
+        return f"{schema} failed response validation ({error.diagnostics['category']})."
+    if getattr(error, "validation_locations", None):
+        return error.message
+    if hasattr(error, "review"):
+        return "The independent review found evidence or coverage gaps."
+    if hasattr(error, "diagnostics"):
+        return "The automated review returned an incomplete or invalid verdict."
+    return "The generated output failed a stage validation check."
+
+
+def rejection_key(error: BaseException) -> str | None:
+    """Compare exact failures privately, including the input and candidate identity."""
+    if not isinstance(error, ProviderUnavailableError):
+        return None
+    if error.error_code != "provider_invalid_response":
+        return None
+    detail = getattr(error, "detail", None)
+    if not isinstance(detail, str) or not detail:
+        return None
+    candidate = getattr(error, "rejected_candidate_hash", None)
+    if isinstance(error, StructuredResponseError):
+        candidate = error.diagnostics.get("response_sha256")
+    if not candidate:
+        return None
+    return hashlib.sha256(
+        json.dumps(
+            [
+                type(error).__name__,
+                getattr(error, "validation_input_hash", None),
+                candidate,
+                detail,
+            ],
+            ensure_ascii=True,
+        ).encode()
+    ).hexdigest()
+
+
 class StructuredResponseError(ProviderUnavailableError):
     """Preserve the stable API code and a bounded, safe description of the failure."""
 
     recoverable_response = True
+    input_token_count: int | None = None
+    output_token_count: int | None = None
+    cached_input_token_count: int | None = None
 
     def __init__(
         self,

@@ -12,8 +12,15 @@ Adding or removing screens requires prototype-wide feedback.
 
 ## Journeys and screens
 
-For each main journey, identify its entry and the visible result that shows
-completion. Preserve distinct blocked and pending outcomes where required.
+Trace each approved action through its allowed role, required inputs, saved
+change and visible confirmation. Cover both adding and changing a record
+when both are required. Check scope for the specific actor and record before
+presenting editable fields. Keep every required intermediate navigation step.
+
+Keep each screen purpose and coverage rationale to one short sentence. State
+each rule once on its owning interaction. Reference it by ID elsewhere.
+For each main journey identify its entry, visible outcome and any distinct
+blocked or pending outcomes. Omit duplicate explanations and test prose.
 
 - Plan one journey per distinct user goal. Give its actor, entry conditions, ordered
   screen IDs, observable result and applicable recovery. The primary journey comes
@@ -22,15 +29,30 @@ completion. Preserve distinct blocked and pending outcomes where required.
   Copy the journey actor exactly from the entry screen's roles. Use the approved
   role label, not an expanded job title. Describe the job function in the journey goal.
   For every consecutive pair in `screen_ids`, record a labeled interaction on the
-  first screen with `target_screen_id` equal to the next. Omit nonessential detours.
+  first screen with `target_screen_id` equal to the next. Include return links
+  only where a return action is useful. Mark shared links shared_navigation=true
+  for section destinations and a single global sign-out in the navigation.
+  Keep sign-in, row actions and decisions local. Omit nonessential detours.
 - Use the fewest screens that complete the journeys. Each screen belongs to a
-  journey. Use stable `SCR-…` IDs and unique paths without spaces or route parameters.
+  journey. Use stable `SCR-…` IDs. Give each screen a unique local `route` starting
+  with one slash, like `/work-items/detail`. Use only ASCII letters, digits, slash,
+  hyphen and underscore. Omit hashes, parameters, query strings and spaces.
   List the roles, required fields, applicable states and owning requirement IDs.
   Cite approved data mappings or mark the mapping pending. Include `normal` and
   only the supported additional states.
+- Include read-only results, filters, required inputs and editable fields for
+  each action. Match the field inventory to each browser assertion and the
+  approved report measures. A display label cannot substitute for a binding.
+  For a transient input with no stored field, cite its approved action and
+  requirement as the data_reference. Never invent a column for a password.
+  Keep credential inputs separate from session state. Check when a record
+  first exists before exposing its fields for editing.
 - For each primary action, describe the applicable precondition, action, and visible
   result in `behavior`. Include the invalid or blocked path and what happens to
   user input when the evidence requires it. Use `target_screen_id` for navigation.
+  For each required drill-down, give the summary a labeled interaction that opens
+  the matching records with the selected filters and permissions intact. Include
+  actions within a screen as well as links between screens.
   Example with an approved consent rule: a user selects Continue without confirming
   consent. The screen stays open, an error appears beside Consent, and the draft
   remains available.
@@ -41,61 +63,115 @@ completion. Preserve distinct blocked and pending outcomes where required.
   screen requirement links. Every requirement listed on any screen must use
   `screens`. A `no_ui` or `blocked` requirement cannot be listed on any screen.
   If the whole scope has no UI, return empty screens
-  and journeys. Use approved task identities only when supplied.
+  and journeys. Without a criterion catalog omit criterion_coverage and task_ids.
+  Omit optional nulls, empty defaults and false flags.
+
+Before returning, match each create action to the approved required inputs,
+including administration screens. List every user-supplied input in that
+screen's fields. In browser checks, fill each required input or verify its
+approved default before submitting. For password-based account creation include a masked initial
+password control when required. Never display a stored verifier. Keep generated
+values server-managed. Show promised status indicators in the owning screen's
+fields or states. Trace each action named in a browser check through its steps.
 
 ## Design
 
-Use approved brand and locale evidence. In `design_guidance`, specify:
+Infer the main job from approved actions, frequency, actors and decisions.
+In `design_guidance` name its best surface and why in one sentence. Match
+the work: a queue for triage, comparison for choices, a focused form for
+submission, an editor for creation. Use an overview only for actual oversight.
+Honor approved brand, locale, navigation and accessibility. Specify shared
+type, color roles, density and responsive shell once.
 
-- **What leads:** Name the first useful view after access, what the actor needs
-  to understand on arrival, and the primary action. Default to the working view
-  unless the approved flow calls for an overview. Explain what each approved
-  role can see and do using the approved policy, not an invented permission.
-- **What stays consistent:** Define the shared navigation, current location,
-  account controls, typography, alignment and semantic status treatment.
-  For record views, name the facts and next action users need before editing.
-  For data views, identify the columns, filters and actions essential during
-  routine use versus what can move behind a disclosure at narrow widths.
-- **What happens when work is interrupted:** For editable journeys, include
+- **Navigation.** Decide from the frequent journeys and visible destinations.
+  Prefer a compact sidebar for repeated switching among workspaces or long
+  labels, a top bar for a few short destinations that fit, and a focused
+  header with Back for a linear task. Count sections per role. Collapse
+  before translated labels wrap. Preserve order, location and return path.
+- **First view.** Lead with the role's work after access unless an overview
+  is required. Name the first useful content and primary action on desktop
+  and phone. Fit the first queue decision, record status or form input above
+  the fold. Use compact summaries over stacked counters. Keep creation forms and secondary
+  filters behind labelled controls on list screens. Include those opening
+  steps in the planned browser checks. Exercise long names and empty, invalid
+  and populated states. Use only approved permissions and block disputed grants.
+- **Interruptions.** For editable journeys, include
   the outcome of invalid input, return to list, and leaving with unsaved work
   where relevant. Describe the behavior in the existing interaction fields.
   Keep this within the planned screen unless the approved workflow needs another.
 
-Add no view just to fill space. Put infrastructure choices and QA diagnostics
-in their own artifacts, not the product UI.
+For staged work, distinguish automated transitions, human decisions and
+waiting. In existing screen purposes and interactions identify what the user
+must see to decide, who acts next and how to tell it worked. Group by user
+goal. Don't mirror service boundaries, agent names or specification chapters.
+Keep simple tasks direct. Never invent stages, counts or actions.
 
 Follow the original workflow where supplied when planning check order, eligible work,
 review tasks, and approval effects. If derived artifacts disagree and no recorded
 decision resolves the conflict, describe it and leave the dependent action blocked.
-When upload, filtering, sorting or export is required, give each a usable control and
-a visible result. Plan a local export preview showing the authorized filtered records.
-Present role choice as a demo account, and represent database restart or other
-backend-only proof as a boundary of the preview.
+For required uploads, filtering, sorting and exports, give each a usable control
+and a visible result. Preview exports with authorized filtered records only.
+If roles are needed, use demo accounts. Leave backend-only proof to product tests.
 
-Describe one synthetic record that can carry the main journey, plus only the
-fixtures needed to show a real choice or recovery. Tie the visible output to
-those same records. A reviewer should be able to trace the same record across
-lists, details, handoffs and counts without changing its identity.
+Seed one realistic example per distinct outcome. Reference it by ID across
+lists, details, handoffs and counts. Derive totals from those same records.
 
-For critical state-changing or data-scoped interactions, include up to three
-`browser_checks` ordered from highest risk. Use the primary completed journey and
-the most important blocked or repeated action, where applicable. Start each check at
-the initial screen and use only actual visible controls. Give each step a stable CSS
-selector that the HTML must implement. Use click, fill, select by displayed label, or
-check for input. Assert exact text, visible item count, or visibility from the rendered
-result. For a prohibited effect, assert an unchanged outcome or count as well as
-the reason. For a repeated action, compare the visible count before and after retry.
-For filtered data, use one included and one excluded fixture and assert the scoped
-result. Finish each check with a meaningful result assertion. Leave these checks
-empty only when no such interaction is in scope. Keep the checks out of operator UI.
-When the browser check needs an attachment or external fixture, use an approved
-synthetic case that has it ready in the preview, and verify the upload control
-separately. Keep the actual file and integration proof in the executable tests.
+## Browser checks
 
-If the project calls for language switching, plan one application with a shared
-language control and one active language at a time. Preserve navigation, current
-selection, form input and decisions when switching. Treat names, record IDs and
-original-language document or email content as data, not translatable UI labels.
+Select `browser_checks` by consequence and access risk. Aim for at most eight.
+Use up to 16 when critical actions require independent starts or incompatible roles.
+Stay within 192 steps total. Never duplicate a sequence under a different title.
+If coverage cannot fit, keep every journey, identify untested actions in open_decisions
+and do not claim verification. Give each check a unique title of at most 120
+characters and 2–24 steps including setup and assertions. Leave
+empty only when no interaction is in scope. Each starts fresh at the initial
+screen. Verify starting values, roles and thresholds. Use visible controls
+and stable CSS selectors tied to the exact record and version. Click, fill,
+select by displayed label or check inputs. Assert visibility, counts, values
+or exact text on a dedicated element. Use item_text on a list to assert
+one exact, visible record value without comparing the entire list. For a select,
+use text to check an enabled option by its exact label. After a mutation,
+assert the new effect on the target before switching records. For creation,
+verify a new record with submitted values or an exact count change. A seeded
+row cannot prove creation. Scope repeated controls by record and version.
+Put the main journey first. Verify assignment and completion where required.
+
+Combine related risks within the same journey. Cover applicable cases only.
+
+- When eligibility depends on a directed relationship or exclusion, test a
+  reversed or disallowed link as well as the permitted direction. Keep other
+  qualifying values equal. Check the actual excluded record and the unchanged
+  action count, even when the permitted record succeeds.
+
+- For editable records, change a field, leave, return and assert the unsaved
+  input with action "value" before saving. Cancel a destructive action, verify
+  the record remains, then confirm removal through visible controls.
+- For shared navigation, target the control in nav[data-primary-nav] in every
+  browser check. If a selector places the action inside a screen, declare it
+  as a local action and use a matching control in each required screen.
+- Switch accounts with an unsaved draft. Verify the new user's blank field
+  with action "value" and value "" and verify isolation of saved records.
+- For inactivity, use "idle_seconds" on a visible protected element with
+  seconds as a decimal string (1–86400). Check access before expiry, reset
+  with real activity, advance through expiry and immediately assert that
+  sign-in replaces private data. Never click a private control after expiry.
+  The browser advances time. Keep test controls out of the UI.
+- Test alternate entry permissions. For read-only access, open the section,
+  assert actual data and count zero enabled writes. Exercise different
+  decisions on distinct records, rejection and resubmission where required.
+  Use distinct authorized actors for handoffs unless both assignments are
+  evidenced. Check that superseding work cancels the pending item first.
+- For denied, repeated or unmatched events, check the reason and unchanged
+  state or effect count. For filters and exports include one matching and
+  one excluded sample. For date totals check a period with no matching records.
+  When relevant, pair the main assertion with a repeat, empty selection or
+  superseded record assertion in the same check. Verify the last valid result
+  survives and the obsolete action is no longer available.
+- Use approved synthetic attachments for dependent steps. Verify the upload
+  control separately and reserve real integration proof for executable tests.
+- For language switching, preserve location, selection, drafts, decisions and
+  original record content. Use one active language. Assert translated dynamic
+  text after a filter or record change.
 
 ## Output
 

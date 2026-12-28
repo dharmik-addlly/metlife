@@ -8,7 +8,10 @@ from types import SimpleNamespace
 from uuid import uuid4
 from zipfile import ZipFile
 
-from core.v1.services.build.handover_sources import source_documents
+from core.v1.services.build.handover_sources import (
+    read_source_documents,
+    source_document_refs,
+)
 from core.v1.services.build.reader import BuildReader
 from core.v1.services.context.context_evidence import ContextEvidence
 from core.v1.services.context.input_fingerprint import InputFingerprint
@@ -155,7 +158,7 @@ class HandoverSourceTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTe
         held.scan_status = ArtifactScanStatus.REJECTED
         await self.session.commit()
         package_id = await self._seed_archived_context()
-        files = await source_documents(
+        refs = await source_document_refs(
             self.session,
             self.principal,
             self.system.id,
@@ -164,6 +167,7 @@ class HandoverSourceTests(FoundationDatabaseTestCase, unittest.IsolatedAsyncioTe
             ),
             self.storage,
         )
+        files = await read_source_documents(self.storage, refs)
         by_path = {path: content for path, content, _ in files}
         self.assertEqual(by_path["sources/" + str(used.id) + "-brief.txt"], data)
         self.assertEqual(

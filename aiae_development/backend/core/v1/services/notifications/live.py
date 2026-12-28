@@ -5,20 +5,15 @@ then reads the inbox through the authenticated notification API.
 """
 
 import asyncio
-import logging
-from collections import defaultdict
-from collections.abc import AsyncIterator, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator
 from uuid import UUID
 
-import asyncpg
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from config.v1.database_config import db_config
+from utils.v1.connections.signals import PostgresSignals
 
 CHANNEL = "aiae_notifications_changed"
-logger = logging.getLogger(__name__)
 
 
 def recipient_key(workspace_id: UUID, user_id: UUID) -> str:
@@ -35,60 +30,12 @@ async def signal_recipient(
     )
 
 
-class NotificationSignals:
-    """Use one Postgres listener per API process, not one per browser connection."""
+class NotificationSignals(PostgresSignals):
+    """Share one API listener for inbox refreshes and durable run cursors."""
 
     def __init__(self) -> None:
-        """Track local browser subscriptions by recipient."""
-        self._subscribers: dict[str, set[asyncio.Event]] = defaultdict(set)
-
-    @contextmanager
-    def subscribe(self, key: str) -> Iterator[asyncio.Event]:
-        """Register a wake-up event for the lifetime of one browser connection."""
-        changed = asyncio.Event()
-        self._subscribers[key].add(changed)
-        try:
-            yield changed
-        finally:
-            subscribers = self._subscribers[key]
-            subscribers.discard(changed)
-            if not subscribers:
-                del self._subscribers[key]
-
-    def received(
-        self, _connection: asyncpg.Connection, _pid: int, _channel: str, key: str
-    ) -> None:
-        """Wake local subscribers for the recipient in the PostgreSQL message."""
-        for changed in self._subscribers.get(key, ()):
-            changed.set()
-
-    async def listen(self) -> None:
-        """Reconnect after a database disconnect and refresh waiting clients."""
-        while True:
-            connection = None
-            try:
-                disconnected = asyncio.Event()
-                connection = await asyncpg.connect(
-                    db_config.get_psycopg_connection_string(),
-                    **db_config.asyncpg_connect_args,
-                )
-                connection.add_termination_listener(
-                    lambda _, stopped=disconnected: stopped.set()
-                )
-                await connection.add_listener(CHANNEL, self.received)
-                for listeners in self._subscribers.values():
-                    for changed in listeners:
-                        changed.set()
-                await disconnected.wait()
-            except OSError, asyncpg.PostgresError, asyncpg.InterfaceError:
-                logger.warning("Notification listener unavailable; will reconnect.")
-            finally:
-                if connection is not None and not connection.is_closed():
-                    try:
-                        await connection.close(timeout=5)
-                    except OSError, asyncpg.PostgresError, asyncpg.InterfaceError:
-                        connection.terminate()
-            await asyncio.sleep(5)
+        """Use the existing channel with disjoint inbox and run keys."""
+        super().__init__(CHANNEL)
 
     async def stream(self, key: str, *, duration: float = 30) -> AsyncIterator[str]:
         """Only send refresh signals. The existing API authorizes every inbox read."""

@@ -26,11 +26,16 @@ from core.v1.services.build.verification_integrity import (
     reject_placeholder_assertions,
 )
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
+from core.v1.services.planning.preflight import (
+    require_named_fixtures,
+    require_test_owners,
+)
 from core.v1.services.planning.schemas import ImplementationTask, PlanningBundle
 from core.v1.services.planning.test_dependencies import UNMAPPED_TEST_NOTE
 from core.v1.services.prototype.preview import render_preview
 from core.v1.services.prototype.schemas import PrototypeBundle, PrototypeInput
 from core.v1.services.requirements.case_baseline import (
+    deferred_tests,
     optional_case_holds,
     post_deployment_cases,
 )
@@ -38,14 +43,21 @@ from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
 
 
-def generation_policy_identity(*, before_correction_review: bool = False) -> str:
-    """Invalidate saved approvals when their enforcing controller code changes."""
+def _generation_policy(before_correction_review: bool) -> str:
+    """Read the controller sources once while importing this worker."""
     root = Path(__file__).parent
     digest = hashlib.sha256()
     for name in (
         "validation.py",
+        "preflight.py",
         "checkpoint.py",
         "correction_review.py",
+        "coding_agent.py",
+        "coding_tools.py",
+        "diagnosis.py",
+        "source_evidence.py",
+        "runtime_seeds.py",
+        "client_preflight.py",
         "drafting.py",
         "editing.py",
         "model_generation.py",
@@ -60,6 +72,7 @@ def generation_policy_identity(*, before_correction_review: bool = False) -> str
         "verification_strength.py",
         "task_scope.py",
         "../planning/test_dependencies.py",
+        "../planning/preflight.py",
         "../requirements/case_baseline.py",
         "../agents/runtime/quality_review.py",
     ):
@@ -68,6 +81,14 @@ def generation_policy_identity(*, before_correction_review: bool = False) -> str
             continue
         digest.update(name.encode() + b"\0" + (root / name).read_bytes())
     return digest.hexdigest()
+
+
+_GENERATION_POLICIES = {before: _generation_policy(before) for before in (False, True)}
+
+
+def generation_policy_identity(*, before_correction_review: bool = False) -> str:
+    """Use the resident generation code for the lifetime of this worker."""
+    return _GENERATION_POLICIES[before_correction_review]
 
 
 def build_decision_id(note: str) -> str:
@@ -96,7 +117,7 @@ def deferred_acceptance_cases(
     """Record selected holds and operational checks separately from executed tests."""
     if not candidates:
         return []
-    holds = optional_case_holds(baseline) | post_deployment_cases(baseline)
+    holds = deferred_tests(baseline)
     selected = candidates.intersection(holds)
     if not selected:
         return []
@@ -111,10 +132,7 @@ def deferred_acceptance_cases(
 
 def open_build_decisions(evidence: ApprovedEvidence) -> set[str]:
     """Collect notes without deciding which ones require business authority."""
-    sources = {
-        row.source.category: row.source.content
-        for row in (evidence, *evidence.additional)
-    }
+    sources = {s.category: s.content for s in evidence.execution_sources()}
     plan = PlanningBundle.model_validate_json(sources["implementation_plan"])
     return actionable_plan_decisions(
         plan,
@@ -130,9 +148,7 @@ def actionable_plan_decisions(
     unmapped = {
         case.test_id for case in plan.test_dependencies if case.status == "unmapped"
     }
-    deferred = unmapped.intersection(
-        optional_case_holds(test_baseline) | post_deployment_cases(test_baseline)
-    )
+    deferred = unmapped.intersection(deferred_tests(test_baseline))
     prefixes = tuple(key + UNMAPPED_TEST_NOTE for key in deferred)
     return {
         note
@@ -147,7 +163,7 @@ def source_contract(
 ) -> tuple[PlanningBundle, set[str]]:
     """Require the exact same approved baseline in the plan and prototype."""
     rows = (evidence, *evidence.additional)
-    sources = {r.source.category: r.source.content for r in rows}
+    sources = {s.category: s.content for s in evidence.execution_sources()}
     plan = PlanningBundle.model_validate_json(sources["implementation_plan"])
     prototype = PrototypeBundle.model_validate_json(sources["html_prototype"])
     actual = {
@@ -174,16 +190,13 @@ def source_contract(
         )
     except ValueError as error:
         raise ConflictError(str(error)) from error
-    if blocked_cases := sorted(unmapped - deferred):
-        raise ConflictError(
-            "Reconcile unmapped approved acceptance tests before Build: "
-            + ", ".join(blocked_cases)
-        )
-    if (
-        open_build_decisions(evidence) - resolved_decisions
-        or any(not task_is_runnable(t) for t in plan.plan.tasks)
-        or any(c.disposition == "blocked" for c in prototype.plan.coverage)
+    if any(not task_is_runnable(t) for t in plan.plan.tasks) or any(
+        c.disposition == "blocked" for c in prototype.plan.coverage
     ):
+        raise ConflictError("Resolve approved-plan/prototype blockers before Build.")
+    require_named_fixtures(baseline, str(sources["synthetic_dataset"]))
+    require_test_owners(plan, baseline)
+    if actionable_plan_decisions(plan, prototype, baseline) - resolved_decisions:
         raise ConflictError("Resolve approved-plan/prototype blockers before Build.")
     if not cases - deferred:
         raise ConflictError(
@@ -299,8 +312,49 @@ def _required_environment_key(node: ast.AST) -> str | None:
     return None
 
 
-def _configuration_fallbacks(files: list[ProjectFile]) -> list[str]:
-    """Identify embedded defaults for deployment-owned Python settings."""
+def _jwt_validation_issues(tree: ast.Module, path: str) -> list[str]:
+    """Reject explicit PyJWT validation bypasses in generated application code."""
+    decoders = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            decoders.update(
+                (alias.asname or alias.name) + ".decode"
+                for alias in node.names
+                if alias.name == "jwt"
+            )
+        elif isinstance(node, ast.ImportFrom) and node.module == "jwt":
+            decoders.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name == "decode"
+            )
+    if not decoders:
+        return []
+    issues = []
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call) or ast.unparse(call.func) not in decoders:
+            continue
+        for arg in call.keywords:
+            if arg.arg != "options" or not isinstance(arg.value, ast.Dict):
+                continue
+            for key, value in zip(arg.value.keys, arg.value.values, strict=True):
+                if (
+                    isinstance(key, ast.Constant)
+                    and key.value
+                    in {"verify_iat", "verify_exp", "verify_nbf", "verify_signature"}
+                    and isinstance(value, ast.Constant)
+                    and value.value is False
+                ):
+                    issues.append(
+                        f"{path}:{call.lineno}: Keep JWT {key.value} enabled. "
+                        "Use real UTC for token timestamps. Apply an isolated "
+                        "session clock only to inactivity checks."
+                    )
+    return issues
+
+
+def _configuration_issues(files: list[ProjectFile]) -> list[str]:
+    """Check deployment settings and token validation in application Python."""
     issues = []
     for file in files:
         path = PurePosixPath(file.path)
@@ -314,6 +368,7 @@ def _configuration_fallbacks(files: list[ProjectFile]) -> list[str]:
             tree = ast.parse(file.content)
         except SyntaxError:
             continue  # The runtime reports syntax errors with its own diagnostics.
+        issues.extend(_jwt_validation_issues(tree, file.path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and (key := _required_environment_key(node)):
                 defaults = [
@@ -358,7 +413,7 @@ def validate_project(
     """Require real files for every approved task without accepting new task IDs."""
     validate_files(project.files)
     paths = {f.path for f in project.files}
-    issues = _configuration_fallbacks(project.files)
+    issues = _configuration_issues(project.files)
     if profile:
         try:
             validate_native_project(project, profile)
@@ -484,26 +539,42 @@ def files_hash(files: list[ProjectFile]) -> str:
     return digest.hexdigest()
 
 
-def executor_identity() -> str:
-    """Bind reused execution evidence to the actual trusted checker implementation."""
+def _executor_controller() -> str:
+    """Fingerprint resident runner code separately from files copied at execution."""
     root = Path(__file__).parent
     digest = hashlib.sha256()
     for name in (
         "runner.py",
-        "check_harness.py",
         "development.py",
         "profile_runner.py",
-        "profile_harness.py",
         "native_contract.py",
         "container_process.py",
         "formatting.py",
         "python_layout.py",
         "runtime_seeds.py",
-        "coding_harness.py",
         "coding_workspace.py",
         "coding_agent.py",
         "coding_tools.py",
         "coding_contracts.py",
+        "coding_memory.py",
+        "incremental_checks.py",
+    ):
+        digest.update(name.encode() + b"\0" + (root / name).read_bytes())
+    return digest.hexdigest()
+
+
+_EXECUTOR_CONTROLLER = _executor_controller()
+
+
+def executor_identity() -> str:
+    """Keep live inputs live when the executor copies them from disk."""
+    root = Path(__file__).parent
+    digest = hashlib.sha256(_EXECUTOR_CONTROLLER.encode())
+    for name in (
+        "check_harness.py",
+        "coding_harness.py",
+        "profile_harness.py",
+        "runtime_profiles/react-fastapi.json",
     ):
         digest.update(name.encode() + b"\0" + (root / name).read_bytes())
     return digest.hexdigest()

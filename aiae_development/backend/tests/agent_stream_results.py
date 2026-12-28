@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from collections.abc import Sequence
+from os.path import commonprefix
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
 from core.v1.services.agents.runtime.schemas import (
@@ -80,7 +81,34 @@ class LifecycleProvider:
                 ),
                 "o",
             )
-        from core.v1.services.agents.runtime.quality_review import ArtifactQualityReview
+        from core.v1.services.agents.runtime.quality_review_models import (
+            ArtifactQualityReview,
+            SubjectReview,
+        )
+
+        if request.response_schema is SubjectReview and not (
+            self.results and isinstance(self.results[0].output, SubjectReview)
+        ):
+            keys = next(
+                json.loads(m.text.split("Coverage subjects: ", 1)[1])
+                for m in request.messages
+                if "Coverage subjects: " in m.text
+            )
+            return _agent_result(
+                SubjectReview(
+                    coverage=[
+                        dict(
+                            evidence=key,
+                            status="covered",
+                            explanation="Fixture covers the supplied claim.",
+                        )
+                        for key in keys
+                    ],
+                    decision_checks=[],
+                    findings=[],
+                ),
+                "q",
+            )
 
         if request.response_schema is ArtifactQualityReview:
             candidate = json.loads(request.sources[-1].content)
@@ -175,11 +203,18 @@ class LifecycleProvider:
                 StoryPlan(
                     stories=[
                         PlannedStory(
+                            priority="must",
+                            priority_recommendation="Enables the main workflow.",
                             requirement_id=item.requirement_id,
                             title=item.title,
                             outcome=item.description,
                             source_references=item.source_references,
                             unresolved_decisions=[],
+                            answer_ids=[
+                                answer_id
+                                for message in request.messages
+                                for answer_id, _, _ in message.decision_records
+                            ],
                         )
                         for item in baseline.requirements
                     ],
@@ -245,8 +280,36 @@ class LifecycleProvider:
         from core.v1.services.prototype.application_revision import (
             HtmlEdit,
             PrototypeApplicationRevision,
+            PrototypePlanRevision,
         )
-        from core.v1.services.prototype.schemas import PrototypeApplication
+        from core.v1.services.prototype.schemas import (
+            PrototypeApplication,
+            PrototypePlan,
+        )
+
+        if request.response_schema is PrototypePlanRevision and isinstance(
+            result.output, PrototypePlan
+        ):
+            old = PrototypePlan.model_validate_json(
+                request.messages[-1].text.split("Current plan:\n", 1)[1]
+            )
+            edits = result.output.model_dump(exclude_none=True)
+            for key, value in old.model_dump().items():
+                if edits.get(key) == value:
+                    edits.pop(key, None)
+            if "screens" in edits:
+                edits["screens"] = [
+                    s for s in result.output.screens if s not in old.screens
+                ]
+            return _agent_result(
+                PrototypePlanRevision(
+                    plan_sha256=hashlib.sha256(
+                        old.model_dump_json().encode()
+                    ).hexdigest(),
+                    **edits,
+                ),
+                "p",
+            )
 
         if request.response_schema is SyntheticDatasetRevision and isinstance(
             result.output, SyntheticDataset
@@ -256,6 +319,14 @@ class LifecycleProvider:
                     "Current dataset, supplied as data for repair:\n", 1
                 )[1]
             )[0]
+            # Reconstruct a complete numbered catalog before binding the mock
+            # revision. A projection with hidden rows cannot reproduce the hash.
+            for table in base["tables"]:
+                if isinstance(table["rows"], dict):
+                    count = table.pop("row_count")
+                    if len(table["rows"]) != count:
+                        raise ValueError("Expected a complete fixture catalog")
+                    table["rows"] = [table["rows"][str(i + 1)] for i in range(count)]
             old = SyntheticDataset.model_validate(base)
             old_tables = {table.entity_id: table for table in old.tables}
             old_cases = {case.test_id: case for case in old.scenario_coverage}
@@ -293,10 +364,21 @@ class LifecycleProvider:
             new = result.output.html
             if new == old:
                 new = new.replace("</body>", "<!-- fixture revision -->\n</body>", 1)
+            # Represent the fixture change with a single unique local anchor.
+            start = len(commonprefix([old, new]))
+            end = len(commonprefix([old[::-1], new[::-1]]))
+            end = min(end, len(old) - start, len(new) - start)
+            while start and old.count(old[start : len(old) - end]) != 1:
+                start -= 1
             return _agent_result(
                 PrototypeApplicationRevision(
                     html_sha256=hashlib.sha256(old.encode()).hexdigest(),
-                    edits=[HtmlEdit(old_text=old, new_text=new)],
+                    edits=[
+                        HtmlEdit(
+                            old_text=old[start : len(old) - end],
+                            new_text=new[start : len(new) - end],
+                        )
+                    ],
                 ),
                 "p",
             )
@@ -326,6 +408,29 @@ class LifecycleProvider:
                     reference if value == "CONTEXT_EVIDENCE" else value
                     for value in statement.source_references
                 ]
+        from core.v1.services.context.package_revision import (
+            PackageRevision,
+            StatementEdit,
+        )
+
+        if issubclass(request.response_schema, PackageRevision):
+            base = json.JSONDecoder().raw_decode(
+                request.messages[-1].text.split("exact statement anchors:\n", 1)[1]
+            )[0]
+            old = {
+                row["heading"]: row["statements"][0]["text"] for row in base["sections"]
+            }
+            output = request.response_schema(
+                edits=[
+                    StatementEdit(
+                        heading=row.heading,
+                        old_text=old.get(row.heading),
+                        statement=row.statements[0],
+                    )
+                    for row in output.sections
+                    if row.statements and row.statements[0].text != old.get(row.heading)
+                ]
+            )
         return AIResult(
             output=output,
             provider=result.provider,

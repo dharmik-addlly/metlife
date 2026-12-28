@@ -18,6 +18,9 @@ from utils.v1.enum import ApprovalStatus, RoleKey
 
 
 class CodePatchDatabaseFixture(FoundationDatabaseTestCase, RepositoryFixture):
+    package_hash = "a" * 64
+    package_size = 2
+
     async def asyncSetUp(self):
         await RepositoryFixture.asyncSetUp(self)
         await self.open_foundation_database()
@@ -56,8 +59,8 @@ class CodePatchDatabaseFixture(FoundationDatabaseTestCase, RepositoryFixture):
                 container_name="tests",
                 object_key=str(uuid4()),
                 blob_version_id="1",
-                checksum_sha256="a" * 64,
-                size_bytes=2,
+                checksum_sha256=self.package_hash,
+                size_bytes=self.package_size,
                 content_type="application/json",
                 storage_status="available",
             )
@@ -70,7 +73,7 @@ class CodePatchDatabaseFixture(FoundationDatabaseTestCase, RepositoryFixture):
             created_by_id=self.principal.user_id,
             repo_path="repo",
             base_sha=self.sha,
-            context_fingerprint="a" * 64,
+            context_fingerprint=self.package_hash,
             state="workspace_ready",
             intent="Change the approved value",
             plan={"files": ["src/service.ts"]},

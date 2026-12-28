@@ -10,7 +10,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { titleizeKey } from "../../../features/systems/systemMappers";
-import { azureDeploymentGroups, infrastructureLabel, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "./infrastructureStack";
+import { aiNodeStatus, azureDeploymentGroups, infrastructureLabels, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack, runtimeBindings, workflowLabels } from "./infrastructureStack";
 import Drawer from "../../../util/Drawer";
 import DiagramWorkspace from "../../../util/DiagramWorkspace";
 import Dropdown from "../../../util/Dropdown";
@@ -408,14 +408,16 @@ export function ArchitectureDiagram({ value, changeRequestCount = 0, onOpenChang
   const selected = nodes.get(drawer?.id);
   const selectedAzure = drawer?.kind === "azure" ? drawer : null;
   const profileId = value.build_profile_id ?? value.configured_build_profile_id;
-  const labelFor = (node) => infrastructure ? infrastructureLabel(node, profileId) : node.label;
+  const labels = infrastructure ? infrastructureLabels(applicationNodes, profileId) : workflowLabels(applicationNodes);
+  const labelFor = (node) => labels.get(node.node_id) ?? node.label;
+  const bindings = runtimeBindings(value);
   const selectedTechnology = selected && !value.build_profile_id && infrastructure && profileId === "react-fastapi"
     ? { "React frontend": "React, TypeScript and Vite", "FastAPI backend": "Python and FastAPI" }[labelFor(selected)] ?? selected.technology
     : selected?.technology;
   const edges = view.edges ?? [];
   const mainEdges = infrastructure ? primaryInfrastructureConnections(applicationNodes, edges) : edges;
   const applicationDiagram = layoutGraph(applicationNodes.map((node) => architectureNode({
-    ...node, label: labelFor(node),
+    ...node, label: labelFor(node), status: infrastructure ? node.status : aiNodeStatus(node, bindings),
   })), mainEdges, vertical, 112);
   const groups = topology ? azureDeploymentGroups(topology.azureServices, nodes) : [];
   const diagram = withDeployment(applicationDiagram, groups, vertical, canvasWidth);
@@ -488,6 +490,7 @@ export function ArchitectureDiagram({ value, changeRequestCount = 0, onOpenChang
         </DiagramWorkspace>
       </figure> : <>
         {aiStack && <dl className="card mb-3 flex flex-wrap gap-x-8 gap-y-2 px-4 py-3 text-sm" aria-label="Runtime AI stack">
+          {aiStack.orchestration && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">Orchestration</dt><dd className="font-semibold">{aiStack.orchestration}</dd></div>}
           {aiStack.platform && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">AI adapter</dt><dd className="font-semibold">{aiStack.platform}</dd></div>}
           <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">LLM</dt><dd className="font-semibold">{aiStack.model}</dd></div>
           {aiStack.observability && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">AI observability</dt><dd className="font-semibold">{aiStack.observability}</dd></div>}
@@ -510,7 +513,7 @@ export function ArchitectureDiagram({ value, changeRequestCount = 0, onOpenChang
       </section>}
     </Drawer>}
     {selected && <Drawer title={labelFor(selected)} description={selectedTechnology} onClose={closeDetails}>
-      <p className="type-paragraph">{selected.responsibility}</p>
+      <p className="type-paragraph">{value.component_descriptions?.[selected.node_id] || selected.responsibility}</p>
       {selected.status && <span className="tag mt-3">{titleizeKey(selected.status)}</span>}
       {connections.length > 0 && <section className="mt-5 border-t border-line pt-4">
         <h3 className="text-sm font-semibold">Connections</h3>
@@ -627,7 +630,7 @@ export const MappingReview = memo(function MappingReview({ value, sources = [] }
               <th role="rowheader" scope="row" className="min-w-0 text-left font-normal sm:w-[24%] sm:px-5 sm:py-3 sm:align-top">
                 <p aria-hidden="true" className={mobileLabel}>{dataSourceLabel}</p>
                 <p className="text-[14px] leading-5 font-semibold text-ink" title={row.source_field}>{row.sourceLabel}</p>
-                <p className="type-caption mt-1" title={row.sourceName}>{row.sourceDisplayName}</p>
+                <p className="type-caption mt-1" title={row.sourceName}>{row.sourceFileName ?? row.sourceDisplayName}</p>
               </th>
               <td role="cell" className="min-w-0 sm:w-[23%] sm:px-5 sm:py-3 sm:align-top">
                 <p aria-hidden="true" className={mobileLabel}>Destination</p>

@@ -108,6 +108,13 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
             )
         return result
 
+    async def test_cancelled_build_returns_only_project_tasks_and_logs(self):
+        result = await self.failure_activity(
+            "Build cancelled", event_type="agent_run_cancelled", status="cancelled"
+        )
+        self.assertEqual(set(result), {"tasks", "logs"})
+        self.assertEqual(result["tasks"][0]["status"], "stopped")
+
     async def test_saved_task_repair_is_visible_during_an_active_run(self):
         result = await self.failure_activity(
             "Checks need repair. Source and results saved.",
@@ -210,6 +217,71 @@ class BuildActivityTests(unittest.IsolatedAsyncioTestCase):
                 "continuing the build" in row["message"] and not row["earlier_attempt"]
                 for row in result["logs"]
             )
+        )
+
+    def test_task_requests_show_review_and_repair_without_changing_task_status(self):
+        run = SimpleNamespace(id=uuid4(), status="running")
+        tasks = {
+            key: {"status": "not_started", "logs": []}
+            for key in ("TASK-001", "TASK-002")
+        }
+        events = []
+
+        def add(kind, step, **payload):
+            events.append(
+                SimpleNamespace(
+                    run_id=run.id,
+                    sequence=len(events) + 1,
+                    created_at=datetime.now(UTC),
+                    event_type=kind,
+                    payload={"step": step, "message": "private", **payload},
+                )
+            )
+
+        add("workflow_progress", "task_implementation", task_id="TASK-001")
+        add("agent_run_recovered", "build_resumed")
+        add("workflow_progress", "task_implementation", task_id="TASK-001")
+        for step, status, recovery in (
+            ("VerificationContract", "running", False),
+            ("ArtifactQualityReview", "running", False),
+            ("ArtifactQualityReview", "completed", False),
+            ("VerificationContract", "running", True),
+            ("VerificationSuite", "running", False),
+            ("VerificationSuite", "running", False),
+        ):
+            add(
+                "workflow_observation",
+                step,
+                status=status,
+                observation={"build_task": "TASK-001", "recovery": recovery},
+            )
+        add("workflow_progress", "task_completed", task_id="TASK-001")
+        add("workflow_observation", "CodingTurn", status="failed", observation={})
+        add(
+            "workflow_observation",
+            "CodingTurn",
+            status="running",
+            observation={"build_task": "TASK-002"},
+        )
+        self.assertEqual(project_task_events(tasks, [run], events), [])
+        first = tasks["TASK-001"]
+        self.assertTrue(first["logs"][0]["earlier_attempt"])
+        self.assertEqual(
+            [log["message"] for log in first["logs"][1:-1]],
+            [
+                "Build resumed after a worker interruption",
+                "private",
+                "Preparing the acceptance test plan",
+                "Reviewing acceptance tests",
+                "Acceptance test review finished",
+                "Revising the acceptance test plan",
+                "Writing acceptance tests",
+            ],
+        )
+        self.assertEqual(first["status"], "completed")
+        self.assertEqual(tasks["TASK-002"]["status"], "not_started")
+        self.assertEqual(
+            tasks["TASK-002"]["logs"][0]["message"], "Preparing the next code change"
         )
 
     def test_unattributed_parallel_failure_is_preserved_at_build_level(self):

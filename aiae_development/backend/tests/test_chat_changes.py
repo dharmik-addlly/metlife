@@ -1,5 +1,6 @@
 """Project Conversation starts a revision only for explicit, authorized requests."""
 
+import json
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
     RequirementChangeProposalOutput,
     ReviewAnswerOutput,
+    SavedAnswerAssessment,
     StageChangeOutput,
 )
 from core.v1.services.context.artifact_comparison import comparison_request
@@ -33,6 +35,28 @@ from utils.v1.enum import MessageKind, RoleKey
 
 
 class ChangeIntentTests(TestCase):
+    def test_batch_rejects_incomplete_duplicate_or_suggestion_turns(self):
+        from core.v1.services.conversation.review_reply import explicit_replies
+
+        first = "Question 1 · Field mapping version 1\nWho?\n\nDiscussion:\nManagers."
+        second = "Question 2 · Field mapping version 1\nWhen?\n\nDiscussion:\nTBD"
+        stale = second.replace("TBD", "Today.").replace("version 1", "version 2")
+        for items in (
+            [first, first],
+            [first, second],
+            [first, stale],
+            [first, ""],
+            [first, None],
+        ):
+            self.assertFalse(explicit_replies("Review answers\n" + json.dumps(items)))
+        self.assertFalse(
+            explicit_replies(
+                "Review answers\n"
+                + json.dumps([first, second.replace("TBD", "Today.")]),
+                suggestion=True,
+            )
+        )
+
     def test_redraw_commands_take_precedence_over_incidental_comparison_words(self):
         for message in (
             "Regenerate the actual Data Flow artifact as a new draft version. "
@@ -275,6 +299,65 @@ class ChatChangesTests(RequirementsLifecycleCase):
         )
         self.assertEqual(messages[-1].body, "Answer saved.")
 
+    async def test_batch_answers_share_one_review_but_reach_later_stages_separately(
+        self,
+    ):
+        from core.v1.services.build.decisions import prior_owner_replies
+        from core.v1.services.lifecycle.decision_context import load_decision_messages
+        from core.v1.services.lifecycle.review_answers import list_review_answers
+
+        questions = ["Who may archive tasks?", "When do sessions expire?"]
+        answers = ["Only managers can archive.", "After one hour of inactivity."]
+
+        def baseline(context_id):
+            result = requirements_result(context_id)
+            return [
+                replace(
+                    result,
+                    output=result.output.model_copy(
+                        update={"open_questions": questions}
+                    ),
+                )
+            ]
+
+        await self.approve_context(baseline)
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        artifact = UUID(
+            self._event_data(
+                self.requirements_started_response, "requirements_completed"
+            )["requirement_baseline_artifact_id"]
+        )
+        items = [
+            f"Question {i} · Business requirements version 1\n{q}\n\nDiscussion:\n{a}"
+            for i, (q, a) in enumerate(zip(questions, answers, strict=True), 1)
+        ]
+        reply = await self.chat(
+            "Review answers\n" + json.dumps(items),
+            intent="answer",
+            review_artifact=artifact,
+        )
+        self.assertEqual(reply.body, "Answers saved.")
+        self.assertEqual(len(self.provider.requests), 1)
+        saved = await list_review_answers(
+            self.session, self.principal, self.system.id, artifact
+        )
+        self.assertCountEqual(
+            [row["body"] for row in saved],
+            [item.replace("Discussion:", "Response:") for item in items],
+        )
+        version_id = self.system.working_version_id
+        messages = await load_decision_messages(
+            self.session, self.system.id, version_id
+        )
+        for answer in answers:
+            self.assertIn(answer, messages[0].text)
+        prior = await prior_owner_replies(
+            self.session, self.system.id, version_id, self.system.workspace_id
+        )
+        self.assertEqual(len({row.id for row in prior}), 2)
+        self.assertCountEqual([row.answer for row in prior], answers)
+
     async def test_plain_chat_matches_one_saved_question_without_an_attachment(self):
         questions = [
             "Which roles can archive tasks?",
@@ -326,10 +409,14 @@ class ChatChangesTests(RequirementsLifecycleCase):
         self.assertFalse(user_turn.review_answer_body)
         self.assertNotIn(
             '"question_ref": 1, "question":',
-            self.provider.requests[-1].system_instruction,
+            "\n".join(m.text for m in self.provider.requests[-1].messages),
         )
         reply = await self.chat(user_text, output=decision, review_artifact=artifact)
-        prompt = self.provider.requests[-1].system_instruction
+        request = self.provider.requests[-1]
+        self.assertNotIn(questions[0], request.system_instruction)
+        self.assertEqual(request.messages[0].role, "user")
+        self.assertIn(user_text, request.messages[-1].text)
+        prompt = request.messages[0].text
         self.assertIn(
             '"question_ref": 1, "question": "Which roles can archive tasks?"', prompt
         )
@@ -349,7 +436,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
         await self.chat(
             "How long should the due-soon window be?", review_artifact=artifact
         )
-        next_prompt = self.provider.requests[-1].system_instruction
+        next_prompt = self.provider.requests[-1].messages[0].text
         self.assertNotIn('"question_ref": 1, "question":', next_prompt)
         self.assertIn('"question_ref": 2, "question":', next_prompt)
 
@@ -410,7 +497,14 @@ class ChatChangesTests(RequirementsLifecycleCase):
         )
 
     async def test_requirements_review_answer_queues_one_revision(self):
-        context_id = await self.approve_context()
+        prompt = "How should advisors record consent before scheduling contact?"
+
+        def baseline(context_id):
+            result = requirements_result(context_id)
+            result.output.open_questions = [prompt, "Which timezone applies?"]
+            return [result]
+
+        context_id = await self.approve_context(baseline)
         self.grant_roles(RoleKey.BUSINESS_OWNER)
         await self.session.commit()
         base = self._event_data(
@@ -447,11 +541,51 @@ class ChatChangesTests(RequirementsLifecycleCase):
             .output.requirements[0]
             .model_copy(update={"title": "Require written consent"})
         )
+        from core.v1.services.requirements.answer_batch import AnswerPlan, AnswerReview
+
+        changed.implementation_details[0].detail = answer
         self.provider = LifecycleProvider([_agent_result(changed, "r")])
+        generate = self.provider.generate
+
+        async def review_answer(request):
+            if request.response_schema is AnswerPlan:
+                key = next(iter(json.loads(request.messages[-1].text)["answers"]))
+                return _agent_result(
+                    AnswerPlan(
+                        targets=[{"answer_id": key, "requirement_ids": ["REQ-001"]}]
+                    ),
+                    "map",
+                )
+            if request.response_schema is AnswerReview:
+                key = next(iter(json.loads(request.messages[-1].text)["answers"]))
+                return _agent_result(
+                    AnswerReview(
+                        checks=[
+                            {
+                                "answer_id": key,
+                                "requirement_id": "REQ-001",
+                                "verdict": "verified",
+                                "evidence": answer,
+                                "issue": "",
+                            }
+                        ]
+                    ),
+                    "check",
+                )
+            return await generate(request)
+
+        self.provider.generate = review_answer
         response = await self.client.post(
             f"/systems/{self.system.id}/agent-stream", json=run.request_payload
         )
         revised = self._event_data(response, "requirements_completed")
+        updated = next(
+            data.decode()
+            for data in self.storage.values.values()
+            if b"## REQ-001 " in data and b"Require written consent" in data
+        )
+        self.assertNotIn(prompt, updated)
+        self.assertIn("- Which timezone applies?", updated)
         self.assertNotEqual(
             revised["requirement_baseline_artifact_id"],
             base["requirement_baseline_artifact_id"],
@@ -802,6 +936,41 @@ class ChatChangesTests(RequirementsLifecycleCase):
             "context_package_artifact_id"
         ]
         self.assertNotEqual(revised, original)
+
+    async def test_answer_effect_routes_one_verified_change_and_honors_no_change(self):
+        self.app.include_router(question_router, prefix="/systems")
+        artifact = await self.draft_context()
+        result = await self.client.get(f"/systems/{self.system.id}/review-questions")
+        group = next(
+            g for g in result.json()["groups"] if g["kind"] == "context_package"
+        )
+        note = group["notes"][0]
+        question = f"{note['label']} · Context review version 1\n{note['text']}"
+
+        async def save(effect, answer):
+            return await self.chat(
+                f"{question}\n\nDiscussion:\n{answer}",
+                stage="context",
+                intent="answer",
+                review_artifact=artifact,
+                review_kind="context_package",
+                output=SavedAnswerAssessment(
+                    effect=effect,
+                    evidence_basis="conversation",
+                    answer="Checked against the current scope.",
+                ),
+            )
+
+        first = await save("already_reflected", "Keep the existing consent rule.")
+        self.assertIsNone(first.change_run_id)
+        self.assertIn("already covers", first.body)
+        self.assertIs(self.provider.requests[0].response_schema, SavedAnswerAssessment)
+        second = await save("update", "Expire consent after 30 minutes.")
+        self.assertIsNotNone(second.change_run_id, second.body)
+        run = await self.session.get(AgentRun, second.change_run_id)
+        self.assertEqual(run.action, "decide_context_package")
+        self.assertIn("30 minutes", run.request_payload["comment"])
+        self.assertTrue(run.request_payload["revise_after_request"])
 
     async def test_project_questions_can_open_and_revise_a_pending_context_question(
         self,

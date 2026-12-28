@@ -169,6 +169,27 @@ class BuildContractTests(unittest.TestCase):
                 replace(evidence, additional=changed), set(task.open_decisions)
             )
 
+    def test_session_clock_repair_must_preserve_jwt_validation(self):
+        plan, _ = source_contract(build_evidence())
+        candidate = project()
+        auth = ProjectFile(path="auth.py", content="import jwt")
+        candidate.files.append(auth)
+        for imports, decoder in (
+            ("import jwt", "jwt.decode"),
+            ("import jwt as tokens", "tokens.decode"),
+            ("from jwt import decode as read", "read"),
+        ):
+            for key in ("verify_iat", "verify_exp", "verify_nbf", "verify_signature"):
+                auth.content = (
+                    f'{imports}\n{decoder}(token, options={{"{key}": False}})'
+                )
+                with self.assertRaisesRegex(ValueError, f"auth.py:2: Keep JWT {key}"):
+                    validate_project(candidate, plan)
+                auth.content = auth.content.replace("False", "True")
+                validate_project(candidate, plan)
+        auth.content = 'other.decode(data, options={"verify_iat": False})'
+        validate_project(candidate, plan)
+
     def test_source_signing_defaults_are_rejected_without_echoing_values(self):
         plan, _ = source_contract(build_evidence())
         candidate = project()

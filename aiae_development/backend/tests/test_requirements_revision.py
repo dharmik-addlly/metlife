@@ -8,7 +8,16 @@ from sqlalchemy import select
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.services.agents.runtime.schemas import ContextPackageOutput
-from model.database.v1 import AgentRun, Approval, AuditEvent, WorkItem
+from core.v1.services.requirements.approved_revision import RequirementAddition
+from core.v1.services.requirements.story_revision import StoryRevision
+from model.database.v1 import (
+    AgentRun,
+    Approval,
+    Artifact,
+    AuditEvent,
+    Execution,
+    WorkItem,
+)
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import (
     LifecycleProvider,
@@ -147,10 +156,14 @@ class RequirementsRevisionTests(RequirementsLifecycleCase):
 
         def results(package_id):
             valid = requirements_result(package_id)
-            with_question = valid.output.model_copy(
-                update={"open_questions": ["What is the inactivity timeout?"]}
+            with_question = StoryRevision(
+                open_questions=["What is the inactivity timeout?"]
             )
-            return [valid, replace(valid, output=with_question), valid]
+            return [
+                valid,
+                replace(valid, output=with_question),
+                replace(valid, output=StoryRevision(open_questions=[])),
+            ]
 
         context_id = await self.approve_context(results)
         self.grant_roles(RoleKey.BUSINESS_OWNER, RoleKey.QA_LEAD)
@@ -357,6 +370,88 @@ class RequirementsRevisionTests(RequirementsLifecycleCase):
             [context_id, original_id],
             "requirements",
         )
+
+    async def test_existing_addition_keeps_the_approved_version_and_stage(self):
+        context_id = await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        event = self._event_data(
+            self.requirements_started_response, "requirements_completed"
+        )
+        original = UUID(event["requirement_baseline_artifact_id"])
+        approval = await self.decide(
+            event["conversation_id"], "decide_requirements", original
+        )
+        self.assertEqual(approval.status_code, 200, approval.text)
+        await self.session.refresh(self.system)
+        previous = self.system.current_stage
+        self.app.include_router(lifecycle_router, prefix="/systems")
+        request_id = uuid4()
+        requests = f"/systems/{self.system.id}/artifacts/{original}/change-requests"
+        recorded = await self.client.post(
+            requests,
+            json={
+                "id": str(request_id),
+                "comment": "New requirement · Require consent before contact.",
+            },
+        )
+        self.assertEqual(recorded.status_code, 201, recorded.text)
+        started = await self.client.post(requests + f"/{request_id}/draft")
+        self.assertEqual(started.status_code, 202, started.text)
+        prior = requirements_result(context_id)
+        proof = dict(
+            requirement_id="REQ-001",
+            evidence=prior.output.requirements[0].implementation_details[0].detail,
+        )
+        covered = RequirementAddition(requirement=None, covered_by=[proof])
+        self.provider = LifecycleProvider([replace(prior, output=covered)])
+        response = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "start_requirements",
+                "conversation_id": started.json()["conversation_id"],
+            },
+        )
+        self.assertEqual(
+            parse_sse(response.text)[-1][0], "workflow_completed", response.text
+        )
+        self.assertIn("Already covered by REQ-001", response.text)
+        self.assertNotIn("waiting_for_requirements_approval", response.text)
+        self.assertEqual(len(self.provider.requests), 1)
+        await self.session.refresh(self.system)
+        self.assertEqual(self.system.current_stage, previous)
+        self.assertEqual(
+            list(
+                await self.session.scalars(
+                    select(Artifact.id).where(
+                        Artifact.system_id == self.system.id,
+                        Artifact.kind == "requirement_baseline",
+                    )
+                )
+            ),
+            [original],
+        )
+        self.assertEqual(
+            list(
+                await self.session.scalars(
+                    select(Approval.status).where(
+                        Approval.subject_id == original,
+                        Approval.invalidated_at.is_(None),
+                        Approval.superseded_by_id.is_(None),
+                    )
+                )
+            ),
+            ["approved"],
+        )
+        execution = await self.session.scalar(
+            select(Execution).where(
+                Execution.thread_id == started.json()["conversation_id"],
+                Execution.agent_key == "requirement_change_proposal",
+            )
+        )
+        self.assertEqual(execution.status, "succeeded")
+        self.assertIsNone(execution.output_artifact_id)
+        self.assertEqual(execution.input_token_count, 12)
 
     async def test_saved_approved_change_creates_draft_with_fresh_reviews(self) -> None:
         context_id = await self.approve_context()

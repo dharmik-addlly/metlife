@@ -10,7 +10,11 @@ from uuid import UUID
 from langgraph.runtime import Runtime
 
 from core.v1.services.agents.runtime.progress import report_progress
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    ContextAgentState,
+    require_agent_context,
+)
 from core.v1.services.build import BuildGenerationService
 from utils.v1.errors import ArtifactInputsChanged
 
@@ -20,9 +24,7 @@ async def build_agent(
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Build, check and repair the current approved plan and prototype."""
-    context = runtime.context
-    if context is None:
-        raise RuntimeError("Agent runtime context is required.")
+    context = require_agent_context(runtime.context)
     generate = partial(
         BuildGenerationService.generate,
         context.session,
@@ -46,6 +48,16 @@ async def build_agent(
             message="Applying updated project inputs and resuming the build",
         )
         response = await generate()
+    if response is None:
+        report_progress(
+            runtime.stream_writer,
+            stage="build",
+            step="no_applicable_revision",
+            status="completed",
+            message="No approved task matched a current correction. "
+            "No changes were made. Build review remains open.",
+        )
+        return {"phase": "build_revision", "approval_ids": []}
     context.results.set("build", response)
     return {
         "build_artifact_id": str(response.artifact_id),

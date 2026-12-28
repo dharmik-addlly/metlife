@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import replace
 
 from config.v1.build_config import BuildConfig
@@ -19,6 +19,7 @@ from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.build.checkpoint import extends_reviewed_qa
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.schemas import BuildBundle, BuildProject
+from core.v1.services.build.structured_generation import reported_total
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.validation import files_hash
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
@@ -39,6 +40,7 @@ class IndependentTasks:
         """Keep a per-run candidate pool; no shared SQLAlchemy session is used."""
         self.limit = limit
         self.builder = builder
+        self.pending_writes: dict[str, set[str]] = {}
         self.pending: dict[
             str, tuple[asyncio.Future[AIResult[BuildBundle]], BuildBundle]
         ] = {}
@@ -54,7 +56,71 @@ class IndependentTasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
-    def launch(
+    def next_ready(
+        self, available: list[ImplementationTask]
+    ) -> ImplementationTask | None:
+        """Integrate in-flight writes before a new task editing the same files."""
+        if not available:
+            return None
+        first = available[0]
+        if first.task_id in self.pending:
+            return first
+        # A new dependency may become ready while an older wave is still full.
+        # Never let a direct consume() run an extra worker outside that limit.
+        if self.limit is not None and len(self.pending) >= self.limit:
+            return next(task for task in available if task.task_id in self.pending)
+        if not first.write_keys:
+            return first
+        return next(
+            (
+                task
+                for task in available
+                if self.pending_writes.get(task.task_id, set()).intersection(
+                    first.write_keys
+                )
+            ),
+            first,
+        )
+
+    def launchable(
+        self, eligible: list[ImplementationTask], scope: TaskBuildScope
+    ) -> list[ImplementationTask]:
+        """Reserve capacity and shared writes before starting any execution."""
+        if (
+            self.limit == 1
+            or scope.previous is None
+            or {t.task_id for t in scope.previous.project.tasks}
+            != set(scope.completed_task_ids)
+        ):
+            return []
+        claimed = set().union(*self.pending_writes.values())
+        wave = []
+        for task in eligible:
+            if self.limit is not None and len(self.pending) + len(wave) >= self.limit:
+                break
+            if task.task_id in self.pending or claimed.intersection(task.write_keys):
+                continue
+            wave.append(task)
+            claimed.update(task.write_keys)
+        return wave
+
+    async def first_finished(
+        self, preferred: ImplementationTask, eligible: list[ImplementationTask]
+    ) -> ImplementationTask:
+        """Consume a finished sibling without blocking on a slower plan entry."""
+        if preferred.task_id not in self.pending:
+            return preferred
+        candidates = [task for task in eligible if task.task_id in self.pending]
+        if len(candidates) < 2:
+            return preferred
+        done, _ = await asyncio.wait(
+            [self.pending[t.task_id][0] for t in candidates],
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        # Plan order breaks ties. consume() owns exceptions and recovery.
+        return next(t for t in candidates if self.pending[t.task_id][0] in done)
+
+    async def launch(
         self,
         eligible: list[ImplementationTask],
         scope: TaskBuildScope,
@@ -64,20 +130,15 @@ class IndependentTasks:
         progress: ProgressReporter | None,
         *,
         saved_retries: dict[str, BuildBundle] | None = None,
+        before_start: Callable[[list[ImplementationTask]], Awaitable[None]]
+        | None = None,
     ) -> None:
         """Start a wave only after a common tested scaffold and frozen QA exist."""
-        if (
-            self.limit == 1
-            or scope.previous is None
-            or {t.task_id for t in scope.previous.project.tasks}
-            != set(scope.completed_task_ids)
-        ):
-            return
-        for task in eligible:
-            if self.limit is not None and len(self.pending) >= self.limit:
-                break
-            if task.task_id in self.pending:
-                continue
+        wave = self.launchable(eligible, scope)
+        if wave and before_start:
+            await before_start(wave)
+        for task in wave:
+            self.pending_writes[task.task_id] = set(task.write_keys)
             previous = (saved_retries or {}).get(task.task_id, scope.previous)
             candidate_scope = replace(scope, task=task, previous=previous)
             self.pending[task.task_id] = (
@@ -105,6 +166,7 @@ class IndependentTasks:
         prior_is_failed_sibling: bool = False,
     ) -> AIResult[BuildBundle]:
         """Requalify merged bytes, or regenerate against the new head on a conflict."""
+        self.pending_writes.pop(scope.task.task_id, None)
         entry = self.pending.pop(scope.task.task_id, None)
         if entry is None:
             return await self.builder(
@@ -169,6 +231,9 @@ class IndependentTasks:
             progress,
             task_scope=_integration_scope(scope, base, current, branch),
         )
+        timings = dict(branch.stage_timings_ms)
+        for stage, elapsed in checked.output.stage_timings_ms.items():
+            timings[stage] = timings.get(stage, 0) + elapsed
         output = checked.output.model_copy(
             update={
                 "model_requests": [
@@ -176,6 +241,15 @@ class IndependentTasks:
                     *checked.output.model_requests,
                 ],
                 "model_calls": branch.model_calls + checked.output.model_calls,
+                "stage_timings_ms": timings,
+                "generation_feedback": [
+                    *branch.generation_feedback,
+                    *checked.output.generation_feedback,
+                ],
+                "coding_observations": [
+                    *branch.coding_observations,
+                    *checked.output.coding_observations,
+                ],
                 "latency_ms": branch.latency_ms + checked.output.latency_ms,
             }
         )
@@ -183,10 +257,15 @@ class IndependentTasks:
             checked,
             output=output,
             latency_ms=result.latency_ms + checked.latency_ms,
-            input_token_count=(result.input_token_count or 0)
-            + (checked.input_token_count or 0),
-            output_token_count=(result.output_token_count or 0)
-            + (checked.output_token_count or 0),
+            input_token_count=reported_total(
+                (result.input_token_count, checked.input_token_count)
+            ),
+            output_token_count=reported_total(
+                (result.output_token_count, checked.output_token_count)
+            ),
+            cached_input_token_count=reported_total(
+                (result.cached_input_token_count, checked.cached_input_token_count)
+            ),
             response_hash=hashlib.sha256(output.model_dump_json().encode()).hexdigest(),
         )
 
@@ -234,6 +313,7 @@ def _integration_scope(
     integrated = branch.model_copy(
         update={
             "project": project,
+            "project_memory": current.project_memory,
             "task_execution": metadata,
             "status": "checks_failed",
             "reviews": [],

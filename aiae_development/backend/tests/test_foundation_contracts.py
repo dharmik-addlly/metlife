@@ -15,7 +15,7 @@ from utils.v1.enum import (
     SystemStatus,
 )
 from utils.v1.errors import ConflictError, NotFoundError
-from utils.v1.permissions import can_manage_system_members, can_view_system
+from utils.v1.permissions import can_view_system
 from utils.v1.request_context import get_request_correlation_id
 
 
@@ -187,26 +187,6 @@ class PermissionTests(unittest.TestCase):
             can_view_system(
                 workspace_role=RoleKey.BUSINESS_OWNER,
                 system_roles={RoleKey.REVIEWER},
-            )
-        )
-
-    def test_system_membership_management_requires_owner_or_admin(self) -> None:
-        self.assertTrue(
-            can_manage_system_members(
-                workspace_role=RoleKey.WORKSPACE_ADMIN,
-                primary_system_roles=set(),
-            )
-        )
-        self.assertTrue(
-            can_manage_system_members(
-                workspace_role=RoleKey.BUSINESS_OWNER,
-                primary_system_roles={RoleKey.TECHNICAL_OWNER},
-            )
-        )
-        self.assertFalse(
-            can_manage_system_members(
-                workspace_role=RoleKey.BUSINESS_OWNER,
-                primary_system_roles={RoleKey.REVIEWER},
             )
         )
 

@@ -8,7 +8,11 @@ from uuid import UUID
 
 from langgraph.runtime import Runtime
 
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    ContextAgentState,
+    require_agent_context,
+)
 from core.v1.services.planning import PlanningGenerationService
 
 
@@ -16,9 +20,7 @@ async def planning_agent(
     state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
 ) -> dict[str, object]:
     """Generate one exact-baseline planning and pause for named reviewers."""
-    context = runtime.context
-    if context is None:
-        raise RuntimeError("Agent runtime context is required.")
+    context = require_agent_context(runtime.context)
     response = await PlanningGenerationService.generate(
         context.session,
         context.principal,

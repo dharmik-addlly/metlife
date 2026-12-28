@@ -9,13 +9,13 @@ from uuid import UUID
 
 from langgraph.graph import END, StateGraph
 from langgraph.runtime import Runtime
-from langgraph.types import interrupt
 
 from core.v1.services.agents.graph.data_sources import (
     after_source_readiness,
     data_source_gate,
     data_source_readiness,
 )
+from core.v1.services.agents.graph.gates import interrupt
 from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.nodes import (
     data_flow_agent,
@@ -23,7 +23,11 @@ from core.v1.services.agents.nodes import (
     data_model_agent,
     data_sources_agent,
 )
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    ContextAgentState,
+    require_agent_context,
+)
 from core.v1.services.data_design import DataDesignDecisionService
 from model.api.v1.data_design import (
     DataDesignDecisionRequest,
@@ -39,20 +43,13 @@ _NEXT = {
 }
 
 
-def _runtime(runtime: Runtime[AgentRuntimeContext]) -> AgentRuntimeContext:
-    """Return the request scoped runtime dependencies."""
-    if runtime.context is None:
-        raise RuntimeError("Agent runtime context is required.")
-    return runtime.context
-
-
 async def _decision_gate(
     state: ContextAgentState,
     runtime: Runtime[AgentRuntimeContext],
     step: DataDesignStep,
 ) -> dict[str, object]:
     """Pause for and record a decision on one exact Data Design artifact."""
-    context = _runtime(runtime)
+    context = require_agent_context(runtime.context)
     by_policy = await optional_review(context, state, state["data_design_artifact_id"])
     payload = (
         {
@@ -174,10 +171,23 @@ def attach_data_design_workflow(builder: StateGraph) -> None:
         if step is DataDesignStep.MODEL:
             builder.add_conditional_edges(
                 "data_model_agent",
+                lambda state: {
+                    "data_mapping_repair": "repair",
+                    "data_flow_repair": "flow",
+                }.get(state["phase"], "review"),
+                {
+                    "repair": "data_mapping_agent",
+                    "flow": "data_flow_agent",
+                    "review": "data_model_gate",
+                },
+            )
+        elif step is DataDesignStep.MAPPING:
+            builder.add_conditional_edges(
+                "data_mapping_agent",
                 lambda state: (
-                    "repair" if state["phase"] == "data_mapping_repair" else "review"
+                    "model" if state["phase"] == "data_model_started" else "review"
                 ),
-                {"repair": "data_mapping_agent", "review": "data_model_gate"},
+                {"model": "data_model_agent", "review": "data_mapping_gate"},
             )
         else:
             builder.add_edge(f"data_{step.value}_agent", f"data_{step.value}_gate")

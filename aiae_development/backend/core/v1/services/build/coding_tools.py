@@ -19,18 +19,26 @@ from core.v1.services.build.editing import SourceAnchorMismatch
 from core.v1.services.build.schemas import BuildProject, ProjectFile
 
 
-def tool_context(observations_json: str) -> str:
+def _crop_source(page: dict, limit: int) -> None:
+    """Keep numbered source lines intact so the next page starts at a real line."""
+    text = page["text"]
+    if len(text) > limit:
+        end = text.rfind("\n", 0, limit + 1)
+        page["text"] = text[:end] if end > 0 else text[:limit]
+        page["truncated"] = True
+        if end <= 0:
+            page["partial_line"] = True
+            return
+    if page.get("truncated") and "start_line" in page:
+        page["next_start_line"] = page["start_line"] + len(page["text"].splitlines())
+
+
+def tool_context(observations_json: str, *, limit: int = 20000) -> str:
     """Bound model context while retaining the complete journal outside the prompt."""
-    if len(observations_json) <= 20000:
+    if len(observations_json.encode()) <= limit:
         return observations_json
     data = json.loads(observations_json)
-    for reads in (data.get("reads", []), data.get("evidence_reads", [])):
-        for read in reads:
-            if len(read["text"]) > 2000:
-                read["text"] = read["text"][:2000]
-                read["truncated"] = True
-                if "offset" in read:
-                    read["next_offset"] = read["offset"] + len(read["text"])
+    pages = [*data.get("reads", []), *data.get("evidence_reads", [])]
     for search in data.get("searches", []):
         if len(search["matches"]) > 3:
             search["matches"] = search["matches"][:3]
@@ -45,7 +53,59 @@ def tool_context(observations_json: str) -> str:
     data["context_note"] = render_prompt(
         "build/coding_tools_messages", "cropped_tool_context"
     )
-    return json.dumps(data)
+    # Search results, diagnostic excerpts and JSON escaping share the page budget.
+    # Recompute actual UTF-8 cost so large logs cannot crowd out the entire history.
+    # Keep more complete lines when only metadata pushed pages over the limit.
+    for size in (
+        limit,
+        3 * limit // 4,
+        limit // 2,
+        limit // 4,
+        limit // 8,
+        limit // 16,
+        limit // 32,
+    ):
+        _trim_results(data, pages, size)
+        compact = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        if len(compact.encode()) <= limit:
+            return compact
+    # Metadata alone may exceed a small budget. Retain the check verdict and
+    # cursors for the pages we can include. All originals remain in the journal.
+    for key in ("searches", "evidence_reads", "reads"):
+        while data.get(key):
+            data[key].pop()
+            compact = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+            if len(compact.encode()) <= limit:
+                return compact
+    return compact
+
+
+def _trim_results(data: dict, pages: list[dict], size: int) -> None:
+    """Shorten displayed tool results while retaining command outcomes."""
+    cap = max(1, size // max(1, len(pages)))
+    for page in pages:
+        text = page["text"]
+        if "offset" not in page:
+            _crop_source(page, cap)
+        elif len(text) > cap:
+            page["text"] = text[:cap]
+            page["truncated"] = True
+            page["next_offset"] = page["offset"] + cap
+    for search in data.get("searches", []):
+        for match in search["matches"]:
+            if len(match["text"]) > size // 8:
+                match["text"] = match["text"][: size // 8]
+                search["truncated"] = True
+    if error := data.get("tool_error"):
+        data["tool_error"] = error[:size]
+    if execution := data.get("execution"):
+        output = execution.get("output", "")
+        if len(output) > size:
+            execution["output"] = output[: size // 2] + "\n…\n" + output[-size // 2 :]
+            execution["output_truncated"] = True
+        for cmd in [*execution.get("commands", []), *execution.get("diagnostics", [])]:
+            if "output_excerpt" in cmd:
+                cmd["output_excerpt"] = cmd["output_excerpt"][-max(1, size // 4) :]
 
 
 def read_evidence(artifacts: dict[str, str | dict], request: EvidenceRead) -> dict:
@@ -74,21 +134,11 @@ def read_evidence(artifacts: dict[str, str | dict], request: EvidenceRead) -> di
     }
 
 
-def source_inventory(project: BuildProject | None) -> list[dict]:
-    """Expose identities and sizes; the model requests bodies only when needed."""
-    return (
-        [
-            {
-                "path": file.path,
-                "lines": len(file.content.splitlines()),
-                "bytes": len(file.content.encode()),
-                "sha256": hashlib.sha256(file.content.encode()).hexdigest(),
-            }
-            for file in project.files
-        ]
-        if project
-        else []
-    )
+def source_inventory(project: BuildProject | None) -> dict[str, int]:
+    """Keep the current path index. Exact hashes accompany numbered reads."""
+    if project is None:
+        return {}
+    return {file.path: len(file.content.splitlines()) for file in project.files}
 
 
 def check_changed_python(
@@ -116,14 +166,16 @@ def read_source(project: BuildProject, request: SourceRead) -> dict:
     lines = file.content.splitlines()
     start, end = request.start_line - 1, request.start_line - 1 + request.line_count
     text = "\n".join(f"{i + 1}: {lines[i]}" for i in range(start, min(end, len(lines))))
-    return {
+    page = {
         "path": file.path,
         "sha256": hashlib.sha256(file.content.encode()).hexdigest(),
         "start_line": request.start_line,
         "total_lines": len(lines),
-        "text": text[:18000],
-        "truncated": end < len(lines) or len(text) > 18000,
+        "text": text,
+        "truncated": end < len(lines),
     }
+    _crop_source(page, 18000)
+    return page
 
 
 def replace_source_lines(

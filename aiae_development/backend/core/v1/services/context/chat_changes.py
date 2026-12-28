@@ -10,11 +10,19 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.schemas import (
+    GroundedChatOutput,
+    SavedAnswerAssessment,
+)
+from core.v1.services.conversation.review_questions import REVIEW_TITLES
 from core.v1.services.conversation.scope_service import ConversationScope
 from core.v1.services.lifecycle.change_requests import request_artifact_changes
+from core.v1.services.lifecycle.decision_records import dependent_artifact_ids
 from core.v1.services.lifecycle.evidence_queries import (
     deliverable_stage,
 )
+from core.v1.services.lifecycle.summary import load_revision_impact
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.build import DecideBuildAction
 from model.api.v1.context import DecideContextPackageAction, RefreshContextAction
@@ -43,7 +51,7 @@ from utils.v1.enum import (
     RoleKey,
     SystemStatus,
 )
-from utils.v1.errors import AuthorizationError, ConflictError
+from utils.v1.errors import AuthorizationError, ConflictError, DomainError
 from utils.v1.section_access import require_section_editor
 
 _CONFIRM = re.compile(
@@ -81,7 +89,7 @@ _SUPPRESS = re.compile(
     re.I,
 )
 _CHANGE = re.compile(
-    r"\b(?:change|update|revise|make|set|add|remove|replace|fix|require|rename"
+    r"\b(?:change|update|revise|make|set|add|remove|replace|fix|require|rename|include|reconstruct|redraw"
     r"|move|reorder|increase|reduce|shorten|extend|disable|enable"
     r"|should|must|needs to|needs? (?:at least|at most))\b",
     re.I,
@@ -208,6 +216,74 @@ async def _pending_thread(
     return UUID(thread) if thread else None
 
 
+async def record_related_changes(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    version_id: UUID,
+    turn: Message,
+    deliverables: dict[str, UUID],
+    sources: tuple[AISource, ...],
+    primary: RequirementChangeProposal | StageChangeProposal,
+    output: GroundedChatOutput,
+    correlation_id: UUID,
+) -> str:
+    """Record specific impacts on approved evidence without overwriting approvals."""
+    impact = await load_revision_impact(
+        session, system_id, version_id, primary.artifact_id
+    )
+    to_check = {item["kind"]: item["artifact_id"] for item in impact}
+    requested = []
+    visible = {
+        source.artifact_id for source in sources if source.category.startswith("saved_")
+    }
+    changes = (
+        output.related_changes if isinstance(output, SavedAnswerAssessment) else []
+    )
+    seen = {primary.artifact_id}
+    for change in changes:
+        target = deliverables.get(change.kind)
+        if target in seen or target not in visible:
+            continue
+        seen.add(target)
+        if target != to_check.get(change.kind):
+            # Upstream corrections must also be linked by stored approval inputs.
+            consumers = dependent_artifact_ids(system_id, version_id, target).subquery()
+            if not await session.scalar(
+                select(consumers.c.id).where(consumers.c.id == primary.artifact_id)
+            ):
+                continue
+        try:
+            async with session.begin_nested():
+                await request_artifact_changes(
+                    session,
+                    principal,
+                    system_id,
+                    target,
+                    ChangeRequestCreate(
+                        id=uuid5(NAMESPACE_URL, f"aiae:answer:{turn.id}:{target}"),
+                        comment=change.change,
+                    ),
+                    correlation_id,
+                    commit=False,
+                )
+        except DomainError:
+            # A pending review or a different owner can prevent an automatic edit.
+            to_check[change.kind] = target
+        else:
+            to_check.pop(change.kind, None)
+            requested.append(change.kind)
+    notice = ""
+    for label, kinds in (
+        ("Change requested for", requested),
+        ("Review needed for", to_check),
+    ):
+        if kinds:
+            names = [REVIEW_TITLES.get(key, key.replace("_", " ")) for key in kinds]
+            notice += f" {label} {', '.join(names)}."
+    return notice
+
+
 async def queue_chat_change(
     session: AsyncSession,
     principal: CurrentPrincipal,
@@ -219,10 +295,13 @@ async def queue_chat_change(
     stage_change: StageChangeProposal | None,
     correlation_id: UUID,
     retry_run: AgentRun | None = None,
-) -> UUID:
+    *,
+    record_approved_followup: bool = False,
+) -> UUID | None:
     """Save the requested change and queue one revision in the caller's transaction."""
     from core.v1.services.agents.jobs.service import AgentRunService
     from core.v1.services.requirements.approved_revision import queue_requirement_change
+    from core.v1.services.requirements.revision_questions import chat_change_id
 
     if scope.system.status != SystemStatus.ACTIVE:
         raise ConflictError("This project is not active.")
@@ -257,7 +336,7 @@ async def queue_chat_change(
             )
     else:
         raise ConflictError("Name the requirement or deliverable you want to change.")
-    feedback_id = uuid5(NAMESPACE_URL, f"aiae:chat-change:{human_turn.id}")
+    feedback_id = chat_change_id(human_turn.id)
     artifact = await session.get(Artifact, artifact_id)
     if (
         artifact is None
@@ -288,10 +367,24 @@ async def queue_chat_change(
             change = retry_run.request_payload["comment"]
 
     if kind in _DATA_STEPS or kind in _REVIEW_ACTIONS:
-        if scope.system.current_stage != deliverable_stage(kind):
+        current = scope.system.current_stage == deliverable_stage(kind)
+        if not current and not record_approved_followup:
             raise ConflictError("This stage is no longer open for review.")
         require_section_editor(scope, principal, kind)
-        thread = await _pending_thread(session, system_id, artifact_id)
+        thread = (
+            await _pending_thread(session, system_id, artifact_id) if current else None
+        )
+        if thread is None and record_approved_followup:
+            await request_artifact_changes(
+                session,
+                principal,
+                system_id,
+                artifact_id,
+                ChangeRequestCreate(id=feedback_id, comment=change),
+                correlation_id,
+                commit=False,
+            )
+            return None
         if thread is None:
             raise ConflictError(
                 "Chat can revise this deliverable while it awaits review."

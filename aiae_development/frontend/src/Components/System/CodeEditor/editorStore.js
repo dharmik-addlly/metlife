@@ -38,22 +38,6 @@ export const isDirty = (file, store) => {
 export const hasEdit = (file, store) =>
   Boolean(store.files[file.id] && store.files[file.id].saved !== null);
 
-/** True when the reviewer has taken the file out of the build. */
-export const isDeleted = (file, store) => Boolean(store.deleted?.[file.id]);
-
-/** Where a file sits, once it has been renamed or moved. */
-export const pathFor = (file, store) => {
-  const path = store.paths?.[file.id];
-
-  if (!path) return `${file.dir}${file.name}`;
-
-  const parts = path.split("/").filter(Boolean);
-  const name = parts.pop() ?? file.name;
-  const dir = parts.length ? `${parts.join("/")}/` : "";
-
-  return `${dir}${name}`;
-};
-
 export const setContent = (fileId, content) =>
   editorProgress.write(EDITOR_KEY, (current) => ({
     ...current,

@@ -2,6 +2,71 @@ export const isTechnicalBuildPause = (run) => run?.status === "failed" && (
   run.technical_pause ?? (run.error_code === "build_checks_failed")
 );
 
+export function duration(milliseconds) {
+  if (!Number.isFinite(milliseconds)) return "Not recorded";
+  const seconds = Math.round(milliseconds / 1000);
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+const stages = [
+  ["Setup", ["readiness", "environment", "image", "verification"]],
+  ["Code generation", ["coding", "coding_tools", "generating"]],
+  ["Recovery", ["recovery"]],
+  ["Checks", ["checks"]],
+  ["Diagnosis", ["diagnosis"]],
+  ["Repairs", ["repair", "verification_revision", "verification_repair"]],
+  ["Review", ["review", "sensitivity", "verification_review"]],
+];
+
+export function buildTaskTimings({ stage_timings_ms: timings = {} }, logs = []) {
+  let elapsed, deliveryTime;
+  const completed = logs.findLast(event => event.step === "task_completed");
+  if (completed) {
+    const run = logs.filter(event => event.run_id === completed.run_id &&
+      event.earlier_attempt === completed.earlier_attempt && event.sequence <= completed.sequence);
+    const activity = run.slice(run.findLastIndex(event =>
+      event.step === "task_completed" && event.sequence < completed.sequence) + 1);
+    const start = activity.find(event => event.step === "task_implementation");
+    const delivery = activity.findLast(event => event.step === "task_delivery");
+    const endTime = Date.parse(completed.at);
+    if (delivery) deliveryTime = endTime - Date.parse(delivery.at);
+    if (start) elapsed = endTime - Date.parse(start.at);
+    // A retry saves a new artifact. Its timers cover only the latest attempt.
+    // Use the same activity intervals shown in the timeline for the full task.
+    if (start && activity.some(event => event.step === "task_retry")) {
+      const measured = {};
+      for (const [event, ms] of taskStageDurations(activity.slice(activity.indexOf(start)))) {
+        measured[event.step] = (measured[event.step] ?? 0) + ms;
+      }
+      if (Object.keys(measured).length) timings = measured;
+    }
+  }
+  const totals = stages.map(([label, keys]) => [
+    label, keys.reduce((total, key) => total + (timings[key] ?? 0), 0),
+  ]);
+  return [["Elapsed", elapsed], ...totals, ["Delivery", deliveryTime]]
+    .filter(([, ms]) => ms > 0);
+}
+
+const measuredSteps = new Set([
+  ...stages.flatMap(([, keys]) => keys), "task_delivery", "completed", "task_completed",
+]);
+
+export function taskStageDurations(logs) {
+  const durations = new Map();
+  let start;
+  for (const event of logs) {
+    if (!measuredSteps.has(event.step)) continue;
+    if (start && start.run_id === event.run_id && start.earlier_attempt === event.earlier_attempt) {
+      if (start.step === event.step && event.step !== "repair") continue;
+      const elapsed = Date.parse(event.at) - Date.parse(start.at);
+      if (elapsed > 0) durations.set(start, elapsed);
+    }
+    start = event.step === "completed" || event.step === "task_completed" ? undefined : event;
+  }
+  return durations;
+}
+
 export function buildTaskProgress(tasks) {
   const selected = tasks.filter((task) => task.revision_selected === true);
   const measured = selected.length ? selected : tasks;
@@ -30,6 +95,9 @@ export function buildRunStatus(run, candidate, blockedTask, deliveryBlocked, all
   if (deliveryBlocked) return { label: "Delivery blocked", status: "blocked", tone: "warning" };
   if (candidate?.status === "checks_failed") return { label: "Build checks failed", status: "failed" };
   if (blockedTask || run?.status === "failed") return { label: "Build stopped", status: "blocked", tone: "warning" };
+  if (run?.status === "completed" && run.current_step === "no_applicable_revision") {
+    return { label: "Revision needs clarification", status: "blocked", tone: "warning" };
+  }
   return allComplete ? { label: "Build complete", status: "completed" } : { label: "Build not started", status: "not-started" };
 }
 

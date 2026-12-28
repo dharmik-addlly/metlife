@@ -1,12 +1,14 @@
 """Rollback-isolated API tests for architecture, data import, review and metrics."""
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from config.v1.metiq_config import gemini_config
 from core.v1.api.agents.delivery_stage_api import router as stage_router
 from core.v1.api.agents.lifecycle_api import router as lifecycle_router
 from core.v1.api.agents.metrics_api import router as metrics_router
@@ -20,6 +22,7 @@ from core.v1.services.delivery_stages.fixture_repair import SyntheticDatasetRevi
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     ArchitectureEvidence,
+    ArchitectureEvidenceRevision,
     ArchitectureOmission,
     ArchitectureRevision,
     ArchitectureStackItem,
@@ -31,6 +34,7 @@ from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactMetadata,
     GeneratedArtifactService,
 )
+from core.v1.services.lifecycle.reopening import reopen_artifact_for_qa
 from core.v1.services.prototype.schemas import PrototypeBundle
 from model.api.v1.delivery_stage import StartSyntheticDataAction
 from model.database.v1 import (
@@ -38,8 +42,10 @@ from model.database.v1 import (
     AgentRun,
     AgentRunEvent,
     Approval,
+    ApprovalInput,
     Artifact,
     ArtifactChangeRequest,
+    Conversation,
     Execution,
     Message,
     SystemVersion,
@@ -300,6 +306,25 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         )
         self.assertEqual(wrong_project.status_code, 404)
 
+    async def test_architecture_with_unresolved_authority_cannot_advance_to_tests(self):
+        await self.stage(LifecycleStage.SOLUTION_DESIGN)
+        candidate = azure_architecture()
+        candidate.unresolved_inputs = ["May managers assign tasks outside their team?"]
+        self.provider = LifecycleProvider([_agent_result(candidate, "q")])
+        response = await self._stream({"action": "start_architecture"})
+        first = self._event_data(response, "architecture_completed")[
+            "architecture_artifact_id"
+        ]
+        decision = await self._stream(
+            {
+                "action": "decide_architecture",
+                "artifact_id": first,
+                "decision": "approve",
+            }
+        )
+        self.assertNotIn("architecture_approved", decision.text)
+        self.assertIn("Resolve the open architecture questions", decision.text)
+
     async def test_architecture_revisions_are_immutable_and_approvals_advance_to_cases(
         self,
     ):
@@ -317,12 +342,13 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         candidate.views[0].edges[0].evidence = [
             ArchitectureEvidence(reference_id=str(context.id), quote=approved_quote)
         ]
-        correction = ArchitectureRevision(
-            patches=[
+        edge = candidate.views[0].edges[0]
+        correction = ArchitectureEvidenceRevision(
+            edits=[
                 dict(
-                    kind="infrastructure",
-                    remove_edge_indices=[0],
-                    add_edges=[candidate.views[0].edges[0]],
+                    location="infrastructure.edges[0]",
+                    status=edge.status,
+                    evidence=edge.evidence,
                 )
             ]
         )
@@ -542,6 +568,18 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
 
         draft, *reviews = [call.args[0] for call in called.call_args_list]
         self.assertIs(draft.response_schema, ArchitectureDesign)
+        review = reviews[0]
+        self.assertEqual(
+            review.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+        )
+        self.assertEqual(review.sources[:-1], draft.sources)
+        self.assertEqual(review.sources[-1].category, "candidate_for_review")
+        candidate = ArchitectureDesign.model_validate_json(review.sources[-1].content)
+        self.assertEqual({v.kind for v in candidate.views}, {"infrastructure", "ai"})
+        self.assertTrue(any("Coverage subjects: " in m.text for m in review.messages))
+        self.assertTrue(
+            any("Required coverage IDs: " in m.text for m in review.messages)
+        )
         self.assertEqual(
             [request.response_schema for request in reviews],
             [ArtifactQualityReview, ArtifactQualityReview, ReviewCoveragePatch],
@@ -630,6 +668,104 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         )
         self.assertEqual(missing.status_code, 404)
 
+    async def test_parallel_draft_waits_for_prototype_approval_and_reuses_review(self):
+        from core.v1.services.delivery_stages.service import draft_dataset
+        from core.v1.services.prototype.drafting import draft_prototype
+
+        await self.artifact("architecture_design", architecture())
+        self.conversation = Conversation(
+            system_id=self.system.id,
+            system_version_id=self.system.working_version_id,
+            created_by_id=self.principal.user_id,
+            stage_key=LifecycleStage.INTERACTIVE_PROTOTYPE,
+            view_key="prototype",
+            status="open",
+        )
+        self.session.add(self.conversation)
+        await self.stage(LifecycleStage.INTERACTIVE_PROTOTYPE)
+        self.provider = LifecycleProvider(
+            [
+                _agent_result(dataset(), "d"),
+                _agent_result(prototype_plan(), "a"),
+                _agent_result(application_output(), "b"),
+            ]
+        )
+        started, prepared = asyncio.Event(), asyncio.Event()
+
+        async def data(*args):
+            await started.wait()
+            result = await draft_dataset(*args)
+            prepared.set()
+            return result
+
+        async def prototype(*args, **kwargs):
+            started.set()
+            await asyncio.wait_for(prepared.wait(), 3)
+            return await draft_prototype(*args, **kwargs)
+
+        with (
+            patch("core.v1.services.delivery_stages.service.draft_dataset", data),
+            patch("core.v1.services.prototype.generation.draft_prototype", prototype),
+        ):
+            response = await self._stream({"action": "start_prototype"})
+        self.assertTrue(prepared.is_set(), response.text[-1000:])
+        prototype_id = self._event_data(response, "prototype_completed")[
+            "prototype_artifact_id"
+        ]
+        self.assertIn("prepare_synthetic_data", response.text)
+        dataset_ids = select(Artifact.id).where(
+            Artifact.system_id == self.system.id, Artifact.kind == "synthetic_dataset"
+        )
+        self.assertIsNone(await self.session.scalar(dataset_ids))
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Approval.id).where(
+                    Approval.system_id == self.system.id,
+                    Approval.gate_key == "synthetic_data",
+                )
+            )
+        )
+        self.assertEqual(
+            self.system.current_stage, LifecycleStage.INTERACTIVE_PROTOTYPE
+        )
+        await self._stream(
+            {
+                "action": "decide_prototype",
+                "artifact_id": prototype_id,
+                "decision": "approve",
+            }
+        )
+        self.provider = LifecycleProvider([])
+        worker, progress = isolated_stage_worker(self)
+        with patch.object(
+            self.provider, "generate", wraps=self.provider.generate
+        ) as generate:
+            await worker.run_once()
+        self.assertIn("synthetic_data_completed", progress)
+        generate.assert_not_awaited()
+        self.assertEqual(len((await self.session.scalars(dataset_ids)).all()), 1)
+        self.assertIsNotNone(
+            await self.session.scalar(
+                select(ApprovalInput.id)
+                .join(Approval, Approval.id == ApprovalInput.approval_id)
+                .where(
+                    Approval.subject_id.in_(dataset_ids),
+                    Approval.status == "pending",
+                    ApprovalInput.artifact_id == UUID(prototype_id),
+                )
+            )
+        )
+        self.assertIsNone(
+            await self.session.scalar(
+                select(AgentRun.id).where(
+                    AgentRun.system_id == self.system.id,
+                    AgentRun.action == "start_planning",
+                )
+            )
+        )
+        await self.session.refresh(self.system)
+        self.assertEqual(self.system.current_stage, LifecycleStage.SYNTHETIC_DATA)
+
     async def prepare_synthetic_stage(self):
         await self.artifact("architecture_design", architecture())
         await self.artifact(
@@ -643,6 +779,84 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
             ),
         )
         await self.stage(LifecycleStage.SYNTHETIC_DATA)
+
+    async def test_reopen_latest_dataset_only_before_planning_approval(self):
+        await self.prepare_synthetic_stage()
+        fixture = await self.artifact("synthetic_dataset", dataset())
+        await self.stage(LifecycleStage.PLANNING)
+        system_id, artifact_id = self.system.id, fixture.id
+
+        async def reopen(key):
+            return await reopen_artifact_for_qa(
+                self.session,
+                self.principal,
+                system_id,
+                key,
+                "Repair the inconsistent recovery checkpoint.",
+                uuid4(),
+                artifact_kind="synthetic_dataset",
+            )
+
+        with self.assertRaisesRegex(ConflictError, "newest approved"):
+            await reopen(uuid4())
+        with (
+            patch(
+                "core.v1.services.lifecycle.reopening.approved_input",
+                return_value=(Artifact(id=uuid4()), None),
+            ),
+            self.assertRaisesRegex(ConflictError, "no matching approved content"),
+        ):
+            await reopen(artifact_id)
+
+        # A direct planning stream has an Execution but no queued AgentRun.
+        planning = Execution(
+            system_id=system_id,
+            system_version_id=self.system.working_version_id,
+            run_type="implementation_plan",
+            status="running",
+        )
+        self.session.add(planning)
+        await self.session.flush()
+        with self.assertRaisesRegex(ConflictError, "active planning run"):
+            await reopen(artifact_id)
+
+        planning.status = "succeeded"
+        planning.state_version += 1
+
+        # The shared artifact fixture normally inserts approved decisions.
+        # Set the immutable planning gate and pending state before insertion.
+        approvals = []
+        approval_model = Approval
+
+        def pending_plan(**fields):
+            fields.update(
+                gate_key="implementation_planning",
+                status="pending",
+                approver_id=None,
+                decided_at=None,
+            )
+            approval = approval_model(**fields)
+            approvals.append(approval)
+            return approval
+
+        with patch(f"{__name__}.Approval", pending_plan):
+            await self.artifact("implementation_plan", "Plan for the dataset.")
+        with self.assertRaisesRegex(ConflictError, "current plan"):
+            await reopen(artifact_id)
+        for approval in approvals:
+            approval.status = "approved"
+            approval.approver_id = self.principal.user_id
+            approval.decided_at = datetime.now(UTC)
+        with self.assertRaisesRegex(ConflictError, "current plan"):
+            await reopen(artifact_id)
+        for approval in approvals:
+            approval.invalidated_at = datetime.now(UTC)
+        opened = await reopen(artifact_id)
+        self.assertTrue(opened["fresh_approvals_required"])
+        self.assertEqual(opened["source_artifact_id"], str(artifact_id))
+        self.assertEqual(opened["current_stage"], LifecycleStage.SYNTHETIC_DATA)
+        with self.assertRaisesRegex(ConflictError, "current stage"):
+            await reopen(artifact_id)
 
     async def test_synthetic_data_records_deferred_cases_without_model_work(self):
         deployed = (

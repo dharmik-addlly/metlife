@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from pydantic import ValidationError
 
+from core.v1.services.code_change import context_discovery
 from core.v1.services.code_change.context_sync import prepare_context
 from core.v1.services.code_change.repository_context import (
     read_context_files,
@@ -20,6 +21,23 @@ from utils.v1.errors import BadRequestError, ConflictError
 
 
 class RepositoryContextTests(RepositoryFixture):
+    def test_compact_discovery_retains_every_visible_path_and_size(self):
+        items = [
+            {"path": path, "bytes": i}
+            for i, path in enumerate(
+                ["AGENTS.md", "lib/a.py", "app/a.py", "src/d ir/文.py"]
+                + [f"src/library/service{i}.ts" for i in range(200)]
+            )
+        ]
+        packed = context_discovery._compact_inventory(items)
+        decoded = {
+            folder + name: size
+            for folder, files in packed.items()
+            for name, size in files.items()
+        }
+        self.assertEqual(decoded, {row["path"]: row["bytes"] for row in items})
+        self.assertLess(len(json.dumps(packed)), len(json.dumps(items)) * 0.6)
+
     async def test_search_is_pinned_and_empty_matches_are_normal(self):
         self.write("src/service.ts", "DIRTY = needle\n")
         result = await search_repository(
@@ -135,11 +153,21 @@ class RepositoryContextTests(RepositoryFixture):
         with (
             patch(
                 "core.v1.services.code_change.repository_context.git_bytes",
-                return_value=b"x" * 90_000,
+                return_value=(b"f" * 40 + b" blob 90000\n" + b"x" * 90_000 + b"\n") * 3,
             ),
             self.assertRaisesRegex(ConflictError, "200 KB"),
         ):
             await read_context_files(self.repo, sha, ["a", "b", "c"])
+
+    async def test_incomplete_blob_batch_is_rejected(self):
+        with (
+            patch(
+                "core.v1.services.code_change.repository_context.git_bytes",
+                return_value=b"malformed",
+            ),
+            self.assertRaisesRegex(ConflictError, "Invalid Git blob"),
+        ):
+            await read_context_files(self.repo, self.sha, ["a", "b"])
 
     async def test_changed_dependencies_head_and_symlinks_block_edits(self):
         worktree = await self.repository.create_worktree(

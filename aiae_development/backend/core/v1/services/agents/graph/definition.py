@@ -12,11 +12,11 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
-from langgraph.types import interrupt
 
 from core.v1.services.agents.graph.build import attach_build_workflow
 from core.v1.services.agents.graph.data_design import attach_data_design_workflow
 from core.v1.services.agents.graph.delivery_stages import attach_delivery_stages
+from core.v1.services.agents.graph.gates import interrupt
 from core.v1.services.agents.graph.planning import attach_planning_workflow
 from core.v1.services.agents.graph.prototype import attach_prototype_workflow
 from core.v1.services.agents.graph.requirements import attach_requirements_workflow
@@ -26,10 +26,12 @@ from core.v1.services.agents.nodes import (
     context_chat_agent,
     context_package_agent,
 )
+from core.v1.services.agents.runtime.controller import Routes
 from core.v1.services.agents.runtime.state import (
     AgentOperation,
     AgentRuntimeContext,
     ContextAgentState,
+    require_agent_context,
 )
 from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.context_approval_service import ContextApprovalService
@@ -38,16 +40,6 @@ from model.api.v1.context import (
     ContextPackageDecisionRequest,
 )
 from utils.v1.enum import ContextDecision
-
-
-def _require_runtime(
-    runtime: Runtime[AgentRuntimeContext],
-) -> AgentRuntimeContext:
-    """Require runtime before allowing the operation to continue."""
-    context = runtime.context
-    if context is None:
-        raise RuntimeError("Agent runtime context is required.")
-    return context
 
 
 async def _answer_gate(
@@ -61,7 +53,7 @@ async def _answer_gate(
             "question_batch_id": state["question_batch_id"],
         }
     )
-    return await _save_answers(state, _require_runtime(runtime), payload)
+    return await _save_answers(state, require_agent_context(runtime.context), payload)
 
 
 async def _save_answers(
@@ -82,7 +74,12 @@ async def _save_answers(
     context.results.set("answers", response)
     return {
         "phase": "clarification_started"
-        if context.agent_run_id is not None and request.replaces_package_id is None
+        if context.agent_run_id is not None
+        and request.replaces_package_id is None
+        and ClarificationService.needs_follow_up(
+            request,
+            single_optional_question=state.get("single_optional_question", False),
+        )
         else "context_draft_started",
         "replaces_context_package_id": (
             str(request.replaces_package_id) if request.replaces_package_id else None
@@ -95,7 +92,7 @@ async def _decision_gate(
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Pause for a Context decision or a correction to the underlying answers."""
-    context = _require_runtime(runtime)
+    context = require_agent_context(runtime.context)
     by_policy = await optional_review(
         context, state, state["context_package_artifact_id"]
     )
@@ -163,6 +160,12 @@ def build_graph(
         ContextAgentState,
         context_schema=AgentRuntimeContext,
     )
+    register_routes(builder)
+    return builder.compile(checkpointer=checkpointer, name="aiae-context")
+
+
+def register_routes(builder: StateGraph | Routes) -> None:
+    """Keep the stage order, gate policies and repair paths in one place."""
     builder.add_node("clarification_agent", clarification_agent)
     builder.add_node("answer_gate", _answer_gate)
     builder.add_node("context_package_agent", context_package_agent)
@@ -237,4 +240,3 @@ def build_graph(
     attach_prototype_workflow(builder)
     attach_delivery_stages(builder)
     attach_build_workflow(builder)
-    return builder.compile(checkpointer=checkpointer, name="aiae-context")

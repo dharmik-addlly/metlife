@@ -10,16 +10,23 @@ A valid test exposing an application defect is correct QA, not a reason to weake
 First check independence: every file must be test-only support or acceptance code.
 Reject any application implementation, UI, application manifest, application README,
 or developer test delivered inside this suite, even if another case requires their
-existence or execution. Those belong to the future AIAE_PROJECT_DIR candidate. Tests
-must invoke that candidate, never a subject implementation supplied by verification.
-In particular, a runnable-source case executes the candidate's developer-test command;
-it does not author that source or those developer tests for the application builder.
+existence or execution. Test the actual candidate through the selected runtime.
+For required startup or developer-test proof, check the permitted command and
+result in process. In isolated HTTP, require public behavior and the exact
+runner-issued developer result for private proof. Flag unavailable proof.
+
+Trace exact boundary values through executable setup and assertions. Recompute
+the actual value reached by the operations. Reject nearby values, assertions
+in comments, and reliance on a verifier process changing server environment
+variables. An interruption test must prove the interruption before recovery.
 
 platform_cases are pending controller-executed operational cases, permitted only for
 the runtime's explicitly provisioned controller capabilities, including Git or
 handover where offered. Review their precise
 expected results against the capability; reject deferral of application behavior.
 They require real subsequent delivery evidence, not native test bodies or fake Git calls.
+Reject a Git capability used to defer a local release check. Require separate
+proof of refusing both failing and missing checks when both are specified.
 
 Audit every mapped test body and every expected-result clause. Identify the exact
 assertion and a plausible broken implementation it rejects. Reject tautologies,
@@ -39,15 +46,17 @@ feedback, verify the test signs in as the specified actor, opens that actual rou
 in the same browser session and asserts the visible error. A protected API
 response alone leaves the approved browser result unverified.
 For a named row or card with a required visual badge, prove that exact record
-displays the required badge or state in the requested view. Aggregate counts
-belong to the cases that explicitly check aggregate metrics.
+displays the required badge or state in the requested view. Require the expected
+value within the intended row. A label, a populated cell or a match elsewhere
+cannot prove it. Check aggregate counts only for cases that require them.
 For an approved responsive case, inspect assertions about actual rendered geometry,
 accessibility or operability at the specified widths. Setting a viewport or saving a
 screenshot alone leaves the responsive outcome unverified.
 
 For a transition case, locate the setup that establishes its starting state,
 the operation that triggers the change and the observation on the same record.
-Compare the setup with the approved fixture. Verify that each required action
+Resolve each fixture reference by entity_id and one-based row in tables, using
+column order. Compare the setup with the approved fixture. Verify that each required action
 succeeded on that record, with the required elapsed time and distinct effects.
 A loop count or a fixture identifier alone cannot establish a business history.
 For a role-denial case, require a successful login as the intended role before
@@ -77,6 +86,9 @@ business time is explicitly independent of authentication time, reject any test
 that advances a business-clock endpoint and expects a real active login session
 to become unauthorized. An auth-expiry test needs a successful real-session
 positive control, then actual elapsed TTL or a separate documented auth-time seam.
+Trace every session through a shared clock advance. Reject privileged setup
+or readback that reuses a now-expired session. Preserve the expired subject
+for denial checks and require a fresh authorized session for other operations.
 Reject forged expired JWT tests when identity, required claims or matching active
 session state are unverified: a 401 for missing session is not expiry proof.
 
@@ -88,6 +100,10 @@ that public errors and captured logs do not expose submitted secrets. Apply thes
 where the approved contract includes credentials or revocable sessions.
 For a permission denial, check that the same enrolled actor can first perform an
 allowed operation. An unknown account or expired login exercises authentication.
+For ownership controls, verify each protected operation named in the case has
+its own denial assertion. Check the owner's original values after the attempts,
+including status for a denied transition. A shared endpoint does not prove every
+operation is guarded.
 Build malformed semantic inputs using valid transport bytes and prove the request or
 invocation executed. A fixture exception before application execution proves nothing.
 Assert rejected writes preserve state and valid input still succeeds.
@@ -105,9 +121,7 @@ cleanup using a documented test seam. JSON null or a generic HTML fallback must 
 For crash recovery, normal lifespan shutdown/restart is not abrupt process death.
 Require an in-flight durable claim, abrupt termination, restart with the same state,
 and exactly-once eventual outcome. Manual dispatch cannot prove automatic processing.
-For each assigned native case, require a separate coverage entry with actual test
-assertions in candidate_quote, not metadata. For controller-deferred cases, review
-the mapping without requiring native test code.
+For controller-deferred cases, review the mapping without requiring native test code.
 
 Follow the actual test framework's fixture, process/thread and instrumentation rules.
 Do not invent caching or isolation behavior without source evidence. Required missing

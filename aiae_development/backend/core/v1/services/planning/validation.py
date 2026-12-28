@@ -5,9 +5,11 @@ requirements/tests, mismatched coverage and cyclic task dependencies before revi
 """
 
 import re
+from collections import defaultdict
 from difflib import get_close_matches
 from graphlib import CycleError, TopologicalSorter
 
+from core.v1.services.planning.feedback import TASK_LINK_FEEDBACK
 from core.v1.services.planning.schemas import (
     ImplementationTask,
     TaskCriterion,
@@ -30,58 +32,66 @@ def validate_task_plan(
     sections = requirement_sections(requirement_text or "")
     if len(tasks) != len(plan.tasks):
         invalid("Implementation task IDs must be unique.")
-    covered = [item.requirement_id for item in plan.coverage]
-    if len(covered) != len(set(covered)) or set(covered) != requirement_ids:
-        invalid(f"Account for every requirement once: {sorted(requirement_ids)}")
-    evidence_issues = []
+    issues: list[str] = []
+    covered = {item.requirement_id for item in plan.coverage}
+    if len(covered) != len(plan.coverage) or covered != requirement_ids:
+        issues.append(f"Account for every requirement once: {sorted(requirement_ids)}")
+    tasks_by_requirement: dict[str, set[str]] = defaultdict(set)
     for task in plan.tasks:
         if requirement_text is not None:
             try:
                 validate_task_evidence(task, requirement_text, sections)
             except ProviderUnavailableError as error:
-                evidence_issues.append(error.detail)
-        if any(
-            len(values) != len(set(values))
-            for values in (task.requirement_ids, task.test_ids, task.depends_on)
+                issues.append(error.detail)
+        requirements = set(task.requirement_ids)
+        tests = set(task.test_ids)
+        dependencies = set(task.depends_on)
+        if (
+            len(requirements) != len(task.requirement_ids)
+            or len(tests) != len(task.test_ids)
+            or len(dependencies) != len(task.depends_on)
         ):
-            invalid(f"{task.task_id} has duplicate relation IDs.")
-        if not set(task.requirement_ids) <= requirement_ids:
-            invalid(f"{task.task_id} references an unknown requirement.")
-        if not set(task.test_ids) <= test_ids:
-            invalid(f"{task.task_id} references an unsupplied test ID.")
-        if not set(task.depends_on) <= tasks.keys():
-            invalid(f"{task.task_id} depends on an unknown task.")
-    if evidence_issues:
-        invalid("\n".join(evidence_issues))
+            issues.append(f"{task.task_id} has duplicate relation IDs.")
+        if not requirements <= requirement_ids:
+            issues.append(f"{task.task_id} references an unknown requirement.")
+        if not tests <= test_ids:
+            issues.append(f"{task.task_id} references an unsupplied test ID.")
+        if not dependencies <= tasks.keys():
+            issues.append(f"{task.task_id} depends on an unknown task.")
+        for requirement in requirements:
+            tasks_by_requirement[requirement].add(task.task_id)
     for item in plan.coverage:
-        mapped = {
-            task.task_id
-            for task in plan.tasks
-            if item.requirement_id in task.requirement_ids
-        }
+        mapped = tasks_by_requirement[item.requirement_id]
         if (
             not mapped
             or set(item.task_ids) != mapped
             or len(item.task_ids) != len(mapped)
         ):
-            invalid(f"{item.requirement_id} coverage must match its task links.")
+            issues.append(
+                f"{item.requirement_id} coverage must match its task links. "
+                f"Owners: {sorted(mapped)}."
+            )
     try:
         order = tuple(
             TopologicalSorter(
                 {k: v.depends_on for k, v in tasks.items()}
             ).static_order()
         )
-    except CycleError:
-        invalid("Implementation task dependencies must not contain cycles.")
+    except CycleError as error:
+        order = ()
+        issues.append(
+            f"Implementation task dependencies must not contain cycles. {error.args[1]}"
+        )
     if requirement_text is not None:
         blocked = set()
         for key in order:
+            if key not in tasks:  # Unknown prerequisites are reported above.
+                continue
             task = tasks[key]
-            if any(parent in blocked for parent in task.depends_on):
-                if task.readiness == "ready":
-                    invalid(f"{key}: a blocked prerequisite prevents ready status.")
-                blocked.add(key)
-            if task.readiness == "blocked":
+            has_blocked_parent = any(parent in blocked for parent in task.depends_on)
+            if has_blocked_parent and task.readiness == "ready":
+                issues.append(f"{key}: a blocked prerequisite prevents ready status.")
+            if has_blocked_parent or task.readiness == "blocked":
                 blocked.add(key)
     if obligations is not None:
         represented = {
@@ -97,11 +107,14 @@ def validate_task_plan(
                     source.source_quote,
                     outcome,
                 ) not in represented:
-                    invalid(
+                    issues.append(
                         f"Missing source-first outcome for {source.requirement_id}: "
-                        f"{outcome!r}. Preserve its exact quote and criterion "
+                        f"{outcome!r}. Preserve its exact quote "
+                        f"{source.source_quote!r} and criterion "
                         "in an implementing task's source_criteria."
                     )
+    if issues:
+        invalid(TASK_LINK_FEEDBACK + "\n" + "\n".join(dict.fromkeys(issues)))
 
 
 def requirement_sections(text: str) -> dict[str, str]:

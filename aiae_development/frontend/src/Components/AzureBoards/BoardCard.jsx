@@ -54,7 +54,7 @@ export function TypeChip({ type }) {
 
 /** Who brought this work item onto the board: AIAE generated it as a
     lifecycle stage moved forward, or a person added it by hand. */
-export function CreatedBadge({ task, members }) {
+function CreatedBadge({ task, members }) {
   if (task.source === "ai") {
     return (
       <span className="tag inline-flex shrink-0 items-center gap-1" data-tone="ai" title="Created by AIAE">

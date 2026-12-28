@@ -37,7 +37,7 @@ export async function fetchAllPages(baseQuery, api, extraOptions, url, params = 
   return { data: { items, total: items.length, limit: PAGE_SIZE, offset: 0 } };
 }
 
-export const systemsApi = baseApi.injectEndpoints({
+const systemsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     // ---------------------------------------------------------------- projects
     getAllSystems: builder.query({
@@ -72,7 +72,7 @@ export const systemsApi = baseApi.injectEndpoints({
 
     getSystem: builder.query({
       query: (systemId) => ({ url: `/systems/${systemId}`, method: "GET" }),
-      providesTags: (result, error, systemId) => [
+      providesTags: (_result, _error, systemId) => [
         { type: "System", id: systemId },
       ],
     }),
@@ -103,17 +103,16 @@ export const systemsApi = baseApi.injectEndpoints({
         const { data } = await queryFulfilled.catch(() => ({}));
         if (data) dispatch(systemsApi.util.updateQueryData("getSystem", systemId, () => data));
       },
-      invalidatesTags: (result, error, { systemId, review_gate_approvers }) => [
+      invalidatesTags: (_result, error, { systemId, review_gate_approvers }) => [
         { type: "System", id: systemId },
         { type: "System", id: "LIST" },
-        { type: "SystemMember", id: `LIST:${systemId}` },
         ...(!error && review_gate_approvers ? [{ type: "Lifecycle", id: systemId }, "ApprovalInbox"] : []),
       ],
     }),
 
     deleteSystem: builder.mutation({
       query: (systemId) => ({ url: `/systems/${systemId}`, method: "DELETE" }),
-      invalidatesTags: (result, error, systemId) => error ? [] : [
+      invalidatesTags: (_result, error, systemId) => error ? [] : [
         { type: "System", id: systemId }, { type: "System", id: "LIST" }, { type: "Workspace" },
       ],
     }),
@@ -150,7 +149,7 @@ export const systemsApi = baseApi.injectEndpoints({
         method: "PATCH",
         data: body,
       }),
-      invalidatesTags: (result, error, { assignmentId }) => [
+      invalidatesTags: (_result, _error, { assignmentId }) => [
         { type: "WorkspaceMember", id: assignmentId },
         { type: "WorkspaceMember", id: "LIST" },
         { type: "Workspace" },
@@ -163,68 +162,11 @@ export const systemsApi = baseApi.injectEndpoints({
         url: `/workspace/members/${assignmentId}/revoke`,
         method: "POST",
       }),
-      invalidatesTags: (result, error, { assignmentId }) => [
+      invalidatesTags: (_result, _error, { assignmentId }) => [
         { type: "WorkspaceMember", id: assignmentId },
         { type: "WorkspaceMember", id: "LIST" },
         { type: "Workspace" },
         { type: "System", id: "LIST" },
-      ],
-    }),
-
-    // ----------------------------------------------------------- project people
-    getSystemMembers: builder.query({
-      query: (systemId) => ({
-        url: `/systems/${systemId}/members`,
-        method: "GET",
-      }),
-      providesTags: (result, error, systemId) => [
-        { type: "SystemMember", id: `LIST:${systemId}` },
-      ],
-    }),
-
-    addSystemMember: builder.mutation({
-      query: ({ systemId, ...body }) => ({
-        url: `/systems/${systemId}/members`,
-        method: "POST",
-        data: body,
-      }),
-      invalidatesTags: (result, error, { systemId }) => [
-        { type: "SystemMember", id: `LIST:${systemId}` },
-        { type: "System", id: systemId },
-      ],
-    }),
-
-    // ----------------------------------------------------------------- versions
-    getSystemVersions: builder.query({
-      query: (systemId) => ({
-        url: `/systems/${systemId}/versions`,
-        method: "GET",
-      }),
-      providesTags: (result, error, systemId) => [
-        { type: "Version", id: `LIST:${systemId}` },
-      ],
-    }),
-
-    createSystemVersion: builder.mutation({
-      query: ({ systemId, basedOnId }) => ({
-        url: `/systems/${systemId}/versions`,
-        method: "POST",
-        data: { based_on_id: basedOnId ?? null },
-      }),
-      invalidatesTags: (result, error, { systemId }) => [
-        { type: "Version", id: `LIST:${systemId}` },
-        { type: "System", id: systemId },
-      ],
-    }),
-
-    activateSystemVersion: builder.mutation({
-      query: ({ systemId, versionId }) => ({
-        url: `/systems/${systemId}/versions/${versionId}/activate`,
-        method: "POST",
-      }),
-      invalidatesTags: (result, error, { systemId }) => [
-        { type: "Version", id: `LIST:${systemId}` },
-        { type: "System", id: systemId },
       ],
     }),
 
@@ -243,22 +185,12 @@ export const systemsApi = baseApi.injectEndpoints({
           `/systems/${systemId}/artifacts`,
           arg,
         ),
-      providesTags: (result, error, { systemId }) => [
+      providesTags: (result, _error, { systemId }) => [
         { type: "Artifact", id: `LIST:${systemId}` },
         ...(result?.items ?? []).map((artifact) => ({
           type: "Artifact",
           id: artifact.id,
         })),
-      ],
-    }),
-
-    getArtifact: builder.query({
-      query: ({ systemId, artifactId }) => ({
-        url: `/systems/${systemId}/artifacts/${artifactId}`,
-        method: "GET",
-      }),
-      providesTags: (result, error, { artifactId }) => [
-        { type: "Artifact", id: artifactId },
       ],
     }),
 
@@ -288,7 +220,7 @@ export const systemsApi = baseApi.injectEndpoints({
           data: form,
         };
       },
-      invalidatesTags: (result, error, { systemId }) => [
+      invalidatesTags: (_result, _error, { systemId }) => [
         { type: "Artifact", id: `LIST:${systemId}` },
         { type: "System", id: systemId },
         { type: "Lifecycle", id: systemId },
@@ -330,13 +262,7 @@ export const {
   useAddWorkspaceMemberMutation,
   useUpdateWorkspaceMemberMutation,
   useRevokeWorkspaceMemberMutation,
-  useGetSystemMembersQuery,
-  useAddSystemMemberMutation,
-  useGetSystemVersionsQuery,
-  useCreateSystemVersionMutation,
-  useActivateSystemVersionMutation,
   useGetSourceCategoriesQuery,
   useGetArtifactsQuery,
-  useGetArtifactQuery,
   useUploadArtifactMutation,
 } = systemsApi;

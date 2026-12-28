@@ -35,12 +35,9 @@ export default defineConfig([
           allowConstantExport: true,
           allowExportNames: [
             "usePagination",
-            "PAGE_SIZES",
             "EMPTY_FILES",
             "defaultApprovers",
             "useToast",
-            "NOTIFICATION_SCENARIOS",
-            "TOAST_SCENARIO_KEYS",
           ],
         },
       ],

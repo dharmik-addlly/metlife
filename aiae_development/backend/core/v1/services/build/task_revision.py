@@ -10,6 +10,7 @@ import json
 import logging
 from contextlib import suppress
 from dataclasses import replace
+from functools import partial
 from itertools import batched
 from pathlib import Path
 from typing import Literal
@@ -23,11 +24,17 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
-from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider
+from core.v1.services.agents.runtime.concurrency import run_independent
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    request_digest,
+)
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.build.checkpoint import extends_reviewed_qa, save_snapshot
 from core.v1.services.build.correction_review import (
     CorrectionCriteria,
+    CorrectionCriterion,
     current_task_review,
     revision_catalog,
 )
@@ -52,7 +59,7 @@ class AffectedTask(BuildModel):
 class TaskRevisionSelection(BuildModel):
     """Select affected approved tasks with an explicit, evidence-bound repair kind."""
 
-    targets: list[AffectedTask] = Field(min_length=1)
+    targets: list[AffectedTask]
     rationale: str = Field(min_length=1)
 
     @property
@@ -238,32 +245,52 @@ async def revision_selection(
     previous: BuildBundle,
     plan: PlanningBundle,
     root: Path,
-) -> tuple[AllocatedTaskRevision, CorrectionCriteria]:
+) -> tuple[AllocatedTaskRevision, CorrectionCriteria] | None:
     """Cache only the exact source, feedback, model and instruction combination."""
     from core.v1.services.build.verification_generation import prototype_context
 
     instruction = load_agent_prompt(AgentPromptName.BUILD_TASK_REVISION)
     request = prototype_context(initial_request(evidence))
-    catalog = await revision_catalog(
-        provider,
+    selector = replace(
         request,
-        evidence.review_messages,
-        {c.test_id for c in previous.verification.cases},
-        root / "correction-criteria",
+        system_instruction=instruction,
+        response_schema=TaskRevisionSelection,
+        prompt_version="build-task-revision-v3",
+        thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
+        sources=tuple(
+            source
+            for source in request.sources
+            if source.category
+            in {
+                "requirement_baseline",
+                "implementation_plan",
+                "test_case_baseline",
+            }
+        ),
+        messages=(
+            *evidence.generation_messages,
+            AIMessage(
+                role="user",
+                text=render_prompt(
+                    "build/task_revision_messages",
+                    "select_existing_feature_tasks_requiring_correction_current",
+                    previous_project=prompt_project(previous.project),
+                ),
+            ),
+        ),
     )
-    digest = hashlib.sha256(
-        (
-            evidence.fingerprint
-            + files_hash(previous.project.files)
-            + instruction
-            + request.model
-            + gemini_config.GEMINI_ROUTING_THINKING_LEVEL
-        ).encode()
-    ).hexdigest()
+    digest = request_digest(
+        selector,
+        provider,
+        evidence=evidence.fingerprint,
+        source=files_hash(previous.project.files),
+    )
     path = root / "task-revisions" / (digest + ".json")
 
     def validate(value: TaskRevisionSelection) -> None:
         """Reject invented task identities and duplicate revision selections."""
+        if not value.rationale.strip():
+            raise ValueError("Explain the selection or why no task requires revision.")
         if len(value.task_ids) != len(set(value.task_ids)) or not set(
             value.task_ids
         ) <= {task.task_id for task in plan.plan.tasks}:
@@ -288,44 +315,35 @@ async def revision_selection(
     if selected is None:
         selected = await generate_checked(
             provider,
-            replace(
-                request,
-                system_instruction=instruction,
-                response_schema=TaskRevisionSelection,
-                prompt_version="build-task-revision-v2",
-                thinking_level=gemini_config.GEMINI_ROUTING_THINKING_LEVEL,
-                sources=tuple(
-                    source
-                    for source in request.sources
-                    if source.category
-                    in {
-                        "requirement_baseline",
-                        "implementation_plan",
-                        "test_case_baseline",
-                    }
-                ),
-                messages=(
-                    *evidence.generation_messages,
-                    AIMessage(
-                        role="user",
-                        text=render_prompt(
-                            "build/task_revision_messages",
-                            "select_existing_feature_tasks_requiring_correction_current",
-                            previous_project=prompt_project(previous.project),
-                        ),
-                    ),
-                ),
-            ),
+            selector,
             validate,
             repair_checkpoint=path.with_suffix(".pending.json"),
         )
         save_snapshot(path, selected)
 
+    # An empty shortlist is a routing result, never an approval or a reason
+    # to manufacture a task from a heading in the reviewer's message.
+    if not selected.targets:
+        return None
+
+    catalog = await revision_catalog(
+        provider,
+        request,
+        evidence.review_messages,
+        {c.test_id for c in previous.verification.cases},
+        root / "correction-criteria",
+    )
     named_review = current_task_review(evidence.review_messages)
     assigned_by_reviewer = {}
     if named_review and named_review[0] in {task.task_id for task in plan.plan.tasks}:
         task_id, heading, prose = named_review
-        if task_id not in selected.task_ids:
+        normalized_prose = " ".join(prose.split())
+        assigned_by_reviewer = {
+            row.criterion_id: task_id
+            for row in catalog.criteria
+            if " ".join(row.feedback_quote.split()) in normalized_prose
+        }
+        if assigned_by_reviewer and task_id not in selected.task_ids:
             selected = selected.model_copy(
                 update={
                     "targets": [
@@ -338,12 +356,6 @@ async def revision_selection(
                     ]
                 }
             )
-        normalized_prose = " ".join(prose.split())
-        assigned_by_reviewer = {
-            row.criterion_id: task_id
-            for row in catalog.criteria
-            if " ".join(row.feedback_quote.split()) in normalized_prose
-        }
 
     # The fixed shortlist owns current work. Historic obligations may belong to
     # final integration without reopening the task that originally delivered them.
@@ -371,7 +383,9 @@ async def revision_selection(
     unassigned = (
         row for row in catalog.criteria if row.criterion_id not in assigned_by_reviewer
     )
-    for batch in batched(unassigned, 16, strict=False):
+
+    async def allocate(batch: tuple[CorrectionCriterion, ...]) -> dict[str, str]:
+        """Resolve independent owners against the same authorized task list."""
         rows = {
             row.criterion_id: row.model_dump(exclude={"criterion_id"}) for row in batch
         }
@@ -403,7 +417,7 @@ async def revision_selection(
                         sources=(),
                         messages=(AIMessage(role="user", text=message),),
                     ),
-                    lambda result: None,
+                    lambda _: None,
                     repair_checkpoint=group_path.with_suffix(".pending.json"),
                 )
             except StructuredResponseError as exc:
@@ -414,7 +428,13 @@ async def revision_selection(
                 )
                 raise
             save_snapshot(group_path, assigned)
-        for key, owner in assigned.model_dump().items():
+        return assigned.model_dump()
+
+    allocations = await run_independent(
+        partial(allocate, batch) for batch in batched(unassigned, 16, strict=False)
+    )
+    for allocation in allocations:
+        for key, owner in allocation.items():
             groups[owner].append(key)
     return AllocatedTaskRevision(
         targets=[

@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.agents.runtime.quality_review_models import ReviewFinding
+from core.v1.services.data_design.complexity import simple_design
 from core.v1.services.data_design.generation import DataDesignGenerationService
 from core.v1.services.data_design.mapping_repair import MappingRepair
 from core.v1.services.data_design.rendering import DataDesignRenderer
@@ -37,6 +38,28 @@ _LEAD_ID_MAPPING = {"MAP-001": ("ENT-001", "lead_id")}
 
 class DataDesignRenderingTests(unittest.TestCase):
     """Reject structurally valid provider results that break approved references."""
+
+    def test_small_model_review_requires_verified_fields_and_closed_inputs(self):
+        mapping, graph, model = (
+            f().output for f in (mapping_result, flow_result, model_result)
+        )
+        mapping.mappings[0].status = "confirmed"
+        mapping.feature_feasibility[0].status = "fully_feasible"
+        mapping.feature_feasibility[0].limitations = []
+        mapping.feature_feasibility[0].additional_data_needed = []
+        for item in (mapping, graph, model):
+            item.unresolved_questions = []
+        sources = tuple(
+            AISource(uuid4(), kind, kind, "application/json", item.model_dump_json())
+            for kind, item in (
+                ("data_flow_design", graph),
+                ("data_mapping_feasibility", mapping),
+            )
+        )
+        self.assertTrue(simple_design(sources, {"REQ-001"}, candidate=model))
+        self.assertFalse(simple_design(sources[:1], {"REQ-001"}, candidate=model))
+        model.entities[0].fields[0].evidence_status = "proposed"
+        self.assertFalse(simple_design(sources, {"REQ-001"}, candidate=model))
 
     def test_model_prompts_use_endpoint_minimums_but_legacy_links_still_load(self):
         for model in (EntityRelationshipDesign, DataModelRevision):

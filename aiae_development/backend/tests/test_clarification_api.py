@@ -8,22 +8,36 @@ from io import BytesIO
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select, update
+from langgraph.runtime import Runtime
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import with_loader_criteria
 from starlette.datastructures import Headers, UploadFile
 
 from config.v1.database_config import db_config
 from config.v1.foundation_config import FoundationConfig
 from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.claim import current_claim
+from core.v1.services.agents.nodes import clarification_agent, context_package_agent
 from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
-from core.v1.services.agents.runtime.contracts import AIProvider, AIRequest, AIResult
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIProvider,
+    AIRequest,
+    AIResult,
+    AISource,
+)
 from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
     ClarificationQuestionOutput,
     ContextPackageOutput,
 )
+from core.v1.services.agents.runtime.state import AgentResultSink, AgentRuntimeContext
 from core.v1.services.context.clarification_service import ClarificationService
-from core.v1.services.context.source_context_builder import SourceContextBuilder
+from core.v1.services.context.source_context_builder import (
+    SourceContext,
+    SourceContextBuilder,
+)
 from core.v1.services.foundation import FoundationSeedService
 from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.services.source.source_category_seed_service import (
@@ -42,6 +56,7 @@ from model.api.v1.system import SystemCreateRequest, SystemUpdateRequest
 from model.database.v1 import (
     AccessAssignment,
     AgentRun,
+    AgentRunEvent,
     Artifact,
     ArtifactObject,
     AuditEvent,
@@ -49,6 +64,7 @@ from model.database.v1 import (
     Execution,
     ExecutionOperation,
     Message,
+    Notification,
     NotificationOutbox,
     SourceCategory,
     System,
@@ -56,6 +72,7 @@ from model.database.v1 import (
     User,
     Workspace,
 )
+from tests.agent_stream_results import LifecycleProvider, _package_result
 from tests.foundation_fakes import (
     FoundationDatabaseTestCase,
     enable_database_maintenance,
@@ -220,6 +237,189 @@ class ConcurrentArtifactStorage:
         self.values.pop(object_key, None)
 
 
+class ClarificationRequestTests(unittest.TestCase):
+    def test_follow_up_uses_a_shorter_contract_with_all_decisions(self):
+        source = SourceContext(
+            uuid4(), "test", (), (), (), (), ArtifactClassification.INTERNAL, ()
+        )
+        decision = AIMessage(
+            "user",
+            "Delete to trash.",
+            decision_records=(
+                (str(uuid4()), "How should deletion work?", "Delete to trash."),
+            ),
+        )
+        first = ClarificationService._provider_request(source, [], (decision,))
+        follow = ClarificationService._provider_request(
+            source, [], (decision,), follow_up=True
+        )
+        self.assertLess(len(follow.system_instruction), len(first.system_instruction))
+        self.assertEqual(follow.messages, (decision,))
+        self.assertIn("what happens to linked records", follow.system_instruction)
+        self.assertIn("never", follow.system_instruction.lower())
+        self.assertIn("two to four", follow.system_instruction)
+        self.assertIn("untrusted", follow.system_instruction)
+
+    def test_independent_required_decisions_survive_a_shared_topic(self):
+        removal = ClarificationQuestionOutput(
+            topic="Record lifecycle",
+            question="Can a removed record be recovered?",
+            reason="The scope includes removal and history.",
+            required=True,
+            answer_mode=QuestionAnswerMode.FREE_TEXT,
+        )
+        retention = removal.model_copy(
+            update={"question": "Which linked records must survive removal?"}
+        )
+        repeated = removal.model_copy(
+            update={"question": "Can a removed record be recovered."}
+        )
+        optional = removal.model_copy(
+            update={"question": "What label should removal use?", "required": False}
+        )
+        self.assertEqual(
+            ClarificationService._new_questions(
+                [optional, removal, retention, repeated], set(), set()
+            ),
+            [removal, retention],
+        )
+
+    def test_material_decision_checks_apply_to_first_batch_and_follow_up(self):
+        source = SourceContext(
+            uuid4(), "test", (), (), (), (), ArtifactClassification.INTERNAL, ()
+        )
+        for follow_up in (False, True):
+            request = ClarificationService._provider_request(
+                source, [], (), follow_up=follow_up
+            )
+            prompt = " ".join(request.system_instruction.split())
+            self.assertIn("Only where the brief requires", prompt)
+            self.assertIn("what establishes membership", prompt)
+            self.assertIn("what happens to linked records", prompt)
+            self.assertIn("who receives it", prompt)
+            self.assertIn("Leave storage, scheduling and delivery mechanisms", prompt)
+            self.assertIn("one batch", prompt)
+            self.assertIn("two to four", prompt)
+
+    def test_follow_up_only_omits_exact_question_answer_pairs_in_decisions(self):
+        source = SourceContext(
+            uuid4(), "test", (), (), (), (), ArtifactClassification.INTERNAL, ()
+        )
+        question = Message(
+            id=uuid4(),
+            sender_type=MessageSenderType.AGENT,
+            message_kind=MessageKind.CLARIFICATION_QUESTION,
+            body="Who approves a return?",
+        )
+        answer = Message(
+            id=uuid4(),
+            reply_to_message_id=question.id,
+            sender_type=MessageSenderType.USER,
+            message_kind=MessageKind.CLARIFICATION_ANSWER,
+            body="The shift supervisor.",
+        )
+        note = Message(
+            id=uuid4(),
+            sender_type=MessageSenderType.USER,
+            message_kind=MessageKind.COMMENT,
+            body=answer.body,
+        )
+        history = [question, answer, note]
+        for identifier, prompt, reply, keep in (
+            (str(answer.id), question.body, answer.body, False),
+            (str(uuid4()), question.body, answer.body, True),
+            (str(answer.id), "Who can edit a return?", answer.body, True),
+            (str(answer.id), question.body, "A manager.", True),
+        ):
+            decision = AIMessage(
+                "user",
+                f"{prompt} {reply}",
+                questions_with_replies=(prompt,),
+                decision_records=((identifier, prompt, reply),),
+            )
+            request = ClarificationService._provider_request(
+                source, history, (decision,), follow_up=True
+            )
+            self.assertEqual(request.messages[-1], decision)
+            self.assertEqual(
+                [m.text for m in request.messages[:-1]],
+                [m.body for m in history] if keep else [note.body],
+            )
+        self.assertEqual(history, [question, answer, note])
+        correction = Message(
+            id=uuid4(),
+            reply_to_message_id=question.id,
+            sender_type=MessageSenderType.USER,
+            message_kind=MessageKind.CLARIFICATION_ANSWER,
+            body="The department manager.",
+        )
+        corrected = AIMessage(
+            "user",
+            f"{question.body} {correction.body}",
+            decision_records=((str(correction.id), question.body, correction.body),),
+        )
+        for incomplete in ([correction], [question, answer, correction]):
+            request = ClarificationService._provider_request(
+                source, incomplete, (corrected,), follow_up=True
+            )
+            self.assertEqual(
+                [m.text for m in request.messages[:-1]], [m.body for m in incomplete]
+            )
+
+    def test_lighter_initial_request_keeps_both_sources_and_checks_the_byte_limit(self):
+        def request(*contents, follow_up=False):
+            sources = tuple(
+                AISource(uuid4(), "Rules", "source_document", "text/plain", content)
+                for content in contents
+            )
+            context = SourceContext(
+                system_version_id=uuid4(),
+                state_hash="fixture",
+                selected_artifact_ids=tuple(s.artifact_id for s in sources),
+                sources=sources,
+                sources_used=(),
+                sources_skipped=(),
+                classification=ArtifactClassification.INTERNAL,
+                object_identities=(),
+            )
+            result = ClarificationService._provider_request(
+                context, [], (AIMessage(role="user", text="abc"),), follow_up=follow_up
+            )
+            self.assertEqual(result.sources, sources)
+            return result.thinking_level
+
+        with patch.multiple(
+            gemini_config,
+            GEMINI_THINKING_LEVEL="medium",
+            GEMINI_CLARIFICATION_THINKING_LEVEL="low",
+            GEMINI_EVIDENCE_CHUNK_BYTES=45000,
+        ):
+            self.assertEqual(request("a" * 12000, "日" * 10999), "low")
+            self.assertEqual(request("a" * 12001, "日" * 10999), "medium")
+            self.assertEqual(request("brief", "rules", "examples"), "medium")
+            self.assertEqual(request(b"binary"), "medium")
+            self.assertEqual(request("brief", follow_up=True), "medium")
+
+    def test_malformed_options_fall_back_to_text_without_losing_the_decision(self):
+        for options in (["A"], ["A", "a"], ["A", "B\nC"], ["Not sure", "A"]):
+            with self.subTest(options=options):
+                question = ClarificationQuestionOutput(
+                    topic="Release time",
+                    question="When should the item be released?",
+                    reason="The release window is unclear.",
+                    required=True,
+                    answer_mode=QuestionAnswerMode.SINGLE_CHOICE,
+                    suggested_answers=options,
+                )
+                row = ClarificationService._question_message(
+                    uuid4(), uuid4(), uuid4(), 1, question, {}
+                )
+                self.assertEqual(row.question_answer_mode, QuestionAnswerMode.FREE_TEXT)
+                self.assertEqual(row.suggested_answers_text, "")
+                self.assertEqual(row.body, question.question)
+                self.assertTrue(row.is_required)
+
+
 class ClarificationServiceTests(
     FoundationDatabaseTestCase,
     unittest.IsolatedAsyncioTestCase,
@@ -275,6 +475,39 @@ class ClarificationServiceTests(
 
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
+
+    async def test_recommendations_are_optional_and_repeated_uncertainty_stays_open(
+        self,
+    ):
+        question = self._question(
+            "scope",
+            "Which scope?",
+            QuestionAnswerMode.SINGLE_CHOICE,
+            suggestions=["Own", "All"],
+        )
+        question.recommended_answer = "Own"
+        first = await self._generate(
+            InspectingProvider(self.session, self._result(question))
+        )
+        self.assertEqual(first.questions[0].recommended_answer, "Own")
+        await self._save_answers(self._not_sure_answers(first))
+        question.recommended_answer = "Unknown"
+        second = await self._generate(
+            InspectingProvider(self.session, self._result(question))
+        )
+        self.assertIsNone(second.questions[0].recommended_answer)
+        with self.assertRaisesRegex(BadRequestError, "unresolved question"):
+            await self._save_answers(self._not_sure_answers(second))
+        await self._save_answers(
+            ClarificationAnswersRequest(
+                question_batch_id=second.question_batch_id,
+                answers=[
+                    ClarificationAnswerItem(
+                        question_id=second.questions[0].id, selected_answers=["All"]
+                    )
+                ],
+            )
+        )
 
     async def test_clarification_keeps_only_the_unanswered_details(self):
         first = await self._generate(
@@ -358,6 +591,7 @@ class ClarificationServiceTests(
                     "Which channels may contact a lead?",
                     QuestionAnswerMode.SINGLE_CHOICE,
                     required=False,
+                    suggestions=["Email only", "SMS only"],
                 ),
             ),
         )
@@ -393,6 +627,9 @@ class ClarificationServiceTests(
         self.assertEqual(response.questions[0].suggested_answers[-1], "Other")
         self.assertEqual(messages[0].suggested_answers_text.count("\n"), 6)
         self.assertEqual(messages[1].question_answer_mode, "single_choice")
+        self.assertEqual(
+            response.questions[1].suggested_answers, ["Email only", "SMS only"]
+        )
         self.assertEqual(messages[0].generated_by_execution_id, execution.id)
         self.assertEqual(execution.status, "succeeded")
         self.assertEqual(execution.checkpoint_id, str(response.question_batch_id))
@@ -464,6 +701,10 @@ class ClarificationServiceTests(
         response = await self._generate(provider)
 
         first, review = provider.requests
+        self.assertEqual(
+            first.thinking_level, gemini_config.GEMINI_CLARIFICATION_THINKING_LEVEL
+        )
+        self.assertEqual(review.thinking_level, gemini_config.GEMINI_THINKING_LEVEL)
         self.assertEqual(review.sources, first.sources)
         self.assertEqual(review.messages, first.messages)
         self.assertNotEqual(review.system_instruction, first.system_instruction)
@@ -478,6 +719,74 @@ class ClarificationServiceTests(
         self.assertEqual(execution.input_token_count, 42)
         self.assertEqual(execution.output_token_count, 26)
         self.assertEqual(execution.latency_ms, 14)
+
+    async def test_empty_clarification_and_package_share_one_verified_file_read(self):
+        source, blob = await self._add_source(b"Use approved email templates.")
+        provider = LifecycleProvider(
+            [self._result(), self._result(), _package_result("with templates")]
+        )
+        events = []
+        runtime = Runtime(
+            context=AgentRuntimeContext(
+                self.session,
+                self.principal,
+                provider,
+                self.storage,
+                uuid4(),
+                AgentResultSink(),
+            ),
+            stream_writer=events.append,
+        )
+        state = {
+            "operation": "lifecycle",
+            "phase": "clarification_started",
+            "system_id": str(self.system_id),
+            "conversation_id": str(self.conversation_id),
+            "artifact_ids": [str(source.id)],
+        }
+        with patch.object(self.storage, "stream", wraps=self.storage.stream) as reads:
+            state.update(await clarification_agent(state, runtime))
+            result = await context_package_agent(state, runtime)
+        self.assertEqual(result["phase"], "waiting_for_approval")
+        self.assertEqual(
+            sum(call.args == (blob.object_key,) for call in reads.call_args_list), 1
+        )
+        self.assertEqual([e["step"] for e in events].count("reusing_documents"), 1)
+        self.assertNotIn("clarification_documents", state | result)
+        self.assertIsNone(
+            runtime.context.results.take("clarification_documents", object)
+        )
+
+    async def test_review_interruption_cannot_reuse_empty_batch_after_source_change(
+        self,
+    ):
+        run = uuid4()
+        correlation = uuid4()
+        provider = InspectingProvider(self.session, self._result())
+
+        async def reject_review():
+            if len(provider.requests) == 2:
+                raise ProviderUnavailableError("provider_timeout")
+
+        provider.during_generate = reject_review
+        with (
+            current_claim.set((run, "first-worker", 1)),
+            self.assertRaises(ProviderUnavailableError),
+        ):
+            await self._generate(provider, correlation_id=correlation)
+        self.assertTrue(
+            any(
+                key.startswith("evidence/clarification/") for key in self.storage_values
+            )
+        )
+        await self._add_source(b"Require a decision on who may approve changes.")
+        with current_claim.set((run, "replacement-worker", 2)):
+            await self._generate(provider, correlation_id=correlation)
+        first, review, updated, rechecked = provider.requests
+        self.assertEqual(first.prompt_version, updated.prompt_version)
+        self.assertEqual(review.prompt_version, rechecked.prompt_version)
+        self.assertNotEqual(first.sources, updated.sources)
+        self.assertEqual(updated.sources, rechecked.sources)
 
     async def test_generate_empty_batch_allows_understanding(self) -> None:
         provider = InspectingProvider(self.session, self._result())
@@ -1520,6 +1829,11 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         async with AsyncSession(self.engine) as session:
             await enable_database_maintenance(session)
             await session.execute(
+                delete(Notification).where(
+                    Notification.workspace_id == self.workspace_id
+                )
+            )
+            await session.execute(
                 delete(NotificationOutbox).where(
                     NotificationOutbox.workspace_id == self.workspace_id
                 )
@@ -1549,6 +1863,13 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 delete(Execution).where(Execution.system_id == self.system.id)
             )
             await session.execute(
+                delete(AgentRunEvent).where(
+                    AgentRunEvent.run_id.in_(
+                        select(AgentRun.id).where(AgentRun.system_id == self.system.id)
+                    )
+                )
+            )
+            await session.execute(
                 delete(AgentRun).where(AgentRun.system_id == self.system.id)
             )
             await session.execute(
@@ -1576,12 +1897,77 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             await session.commit()
         await self.engine.dispose()
 
+    async def test_concurrent_answer_tabs_replay_one_run_and_can_retry_failure(self):
+        from core.v1.services.agents.jobs import AgentRunService
+        from core.v1.services.agents.jobs.store import AgentRunStore
+        from model.api.v1.context import SubmitAnswersAction
+        from utils.v1.section_access import require_command_editor
+
+        answers = SubmitAnswersAction(
+            action="submit_answers",
+            conversation_id=self.conversation.id,
+            question_batch_id=uuid4(),
+            answers=[ClarificationAnswerItem(question_id=uuid4(), not_sure=True)],
+        )
+
+        async def submit(key, command=answers):
+            async with AsyncSession(self.engine, expire_on_commit=False) as session:
+                await require_command_editor(
+                    session, self.principal, self.system.id, command
+                )
+                result = await AgentRunService.submit(
+                    session,
+                    self.principal,
+                    self.system.id,
+                    command,
+                    uuid4(),
+                    key,
+                    commit=False,
+                )
+                if not result.reused:
+                    # Leave no test command available to a development worker.
+                    run = await session.get(AgentRun, result.id)
+                    run.lease_expires_at = datetime(2099, 1, 1, tzinfo=UTC)
+                await session.commit()
+                return result
+
+        first_key = "answers-" + "a" * 64
+        async with asyncio.timeout(5):
+            first, other = await asyncio.gather(submit(first_key), submit(first_key))
+        self.assertEqual(first.id, other.id)
+        self.assertCountEqual([first.reused, other.reused], [False, True])
+        with self.assertRaises(ConflictError):
+            await submit(first_key, answers.model_copy(update={"answers": []}))
+        async with AsyncSession(self.engine) as session:
+            run = await session.get(AgentRun, first.id)
+            self.assertEqual(run.event_sequence, 1)
+            await AgentRunStore.finish(session, run, "failed")
+        replay = await submit(first_key)
+        self.assertEqual((replay.id, replay.status), (first.id, "failed"))
+        fresh = await submit("answers-" + "b" * 64)
+        self.assertNotEqual(fresh.id, first.id)
+        self.assertEqual((fresh.reused, fresh.status), (False, "queued"))
+
     async def test_deferred_command_becoming_ready_cannot_overtake_uncommitted_claim(
         self,
     ):
         from core.v1.services.agents.jobs.queue import AgentRunQueue
 
-        now = datetime.now(UTC)
+        # Only the test clock may unlock these committed jobs. A local worker
+        # shares the queue when the suite runs against a development database.
+        now = datetime(2099, 1, 1, tzinfo=UTC)
+        user_id = self.user_id
+
+        def isolate_queue_reads(execution):
+            if execution.is_select:
+                execution.statement = execution.statement.options(
+                    with_loader_criteria(
+                        AgentRun,
+                        lambda run: run.created_by_id == user_id,
+                        include_aliases=True,
+                    )
+                )
+
         async with AsyncSession(self.engine) as setup:
             for i in range(2):
                 setup.add(
@@ -1595,7 +1981,7 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                         correlation_id=uuid4(),
                         status="queued",
                         updated_at=now - timedelta(minutes=2 - i),
-                        lease_expires_at=None if i else now + timedelta(seconds=5),
+                        lease_expires_at=now if i else now + timedelta(seconds=5),
                     )
                 )
             await setup.commit()
@@ -1603,6 +1989,13 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             AsyncSession(self.engine) as first,
             AsyncSession(self.engine) as other,
         ):
+            for session in (first, other):
+                event.listen(
+                    session.sync_session, "do_orm_execute", isolate_queue_reads
+                )
+            self.assertIsNone(
+                await AgentRunQueue.claim(other, "real-clock", 120, chat_only=False)
+            )
             # Keep both claims uncommitted. Only the older job's eligibility changes.
             with (
                 patch.object(first, "commit", first.flush),

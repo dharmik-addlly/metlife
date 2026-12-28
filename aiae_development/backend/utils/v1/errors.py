@@ -67,6 +67,7 @@ class DomainError(Exception):
     """Expected application error safe to expose through the API."""
 
     status_code = 500
+    build_gaps: dict[str, object] | None = None
 
     def __init__(self, message: str) -> None:
         """Initialize the domain error with its required dependencies."""
@@ -110,6 +111,8 @@ class ArtifactInputsChanged(ConflictError):
 
 class MappingRevisionRequired(ConflictError):
     """An independently reviewed ER design needs a change to its approved mapping."""
+
+    draft_reference: str | None = None
 
 
 class ConversationBusyError(ConflictError):
@@ -172,6 +175,8 @@ class ProviderUnavailableError(DomainError):
 
     status_code = 503
     recovery_checkpoint_id: str | None = None
+    # Original command, node and task ID when resuming another command's failure.
+    recovery_origin: tuple[str, str, str] | None = None
     recoverable_response = False
     rejected_build_checkpoint: tuple[str, str] | None = None
 

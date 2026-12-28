@@ -39,7 +39,7 @@ const paint = () => {
   root.style.colorScheme = resolved;
 };
 
-export function setThemeMode(next) {
+function setThemeMode(next) {
   current = next === "dark" || next === "light" ? next : "system";
   try {
     if (current === "system") localStorage.removeItem(STORAGE_KEY);

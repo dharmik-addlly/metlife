@@ -19,14 +19,18 @@ implementation stories. Every requirement must cite that approved package.
   detailed scenarios; implementation planning decomposes them into tasks. Do not
   create separate requirements for each button, API endpoint or validation rule.
   Separate distinct business capabilities and independently governed outcomes.
-- Use a title naming one capability and the description format
+- Name one capability in a short title of at most 240 characters. Put detailed
+  conditions and exceptions in the story details or acceptance scenarios. Use the
+  description format
   `As a <actor>, I want <single capability>, so that <value>`.
 - Keep enforceable controls, quality constraints and scope boundaries in the relevant
   capability's detailed acceptance criteria. Create a separate control story only
   when it is an independently governed outcome. Preserve capability groupings
   explicitly named in the brief; do not split their related operations again.
 - Classify each story as business, functional, non-functional, or control. Include
-  explicit exclusions and evidenced dependencies. Use another baseline REQ ID for an
+  explicit exclusions and evidenced dependencies. Give each shared exclusion
+  one home under the story that owns it. Keep separate exclusions when their
+  scope or effect differs. Use another baseline REQ ID for an
   internal dependency and a precise name for an external dependency.
 - A dependency means another capability must already exist to deliver this story.
   Keep the list direct, unique and acyclic. Record later consumers and return paths
@@ -59,8 +63,11 @@ implementation stories. Every requirement must cite that approved package.
   policy. Verify the evidenced outcomes independently. For example, verify that
   higher priority tasks appear ahead of lower priority tasks when only the primary
   order is specified, without asserting an order within a priority group.
-- Use priority `must`, `should`, or `could` only when evidence establishes relative
-  priority; otherwise use `decision_required`.
+- Preserve supplied delivery priorities. For unranked work recommend must
+  for release blockers or essential prerequisites, should for high-impact
+  work with a workaround, or could for enhancements. Give a short business
+  reason in priority_recommendation only for suggested ranks. Keep all
+  acceptance obligations regardless of rank.
 - Prototype behavior is an observation, not an approved rule. A scenario depending on
   an open policy must remain blocked or conditional on a future approved fixture whose
   actual value is not guessed.
@@ -74,6 +81,9 @@ implementation stories. Every requirement must cite that approved package.
 Identify the starting business state and who can observe the outcome. When a gate
 or permission blocks an action, preserve the evidenced record or effect that
 stays unchanged.
+Where an ownership rule covers multiple actions, name each in the denial
+scenario, including status transitions if supported. Keep separate checks for
+the denied operations even when they share a record or endpoint.
 
 - Derive scenario types and counts from each requirement's actual obligations and
   risks. Include positive, negative, boundary, edge, failure, consent, permission or
@@ -91,6 +101,12 @@ stays unchanged.
   an unusual state such as empty, duplicate, expired, revoked, interrupted, or
   concurrent behavior. Use a supported scope transition when no number exists and
   never invent a threshold, timeout, volume, or date.
+- For reversible changes, prove each evidenced direction with its own starting
+  state, action and result. Include restoring the prior state when allowed.
+- Distinguish omitted inputs from invalid values when both have specified
+  outcomes. Exercise cross-device expectations on affected journeys.
+- For deletion, assert only the evidenced effect. Do not infer irreversible
+  erasure, retention rules or an extra confirmation step.
 - If sign-in is required, make establishing a session and denying access without a
   valid session independently observable, apart from downstream role comparisons.
   Keep either outcome executable even when account provisioning policy remains open.
@@ -108,9 +124,14 @@ journey, guardrail, exclusion, delivery obligation, and quality constraint maps 
 story, assumption, or open question; every story has evidence; every story is a coherent capability;
 and scenarios cover every independently verifiable outcome without category quotas. Put only explicitly stated
 assumptions in `assumptions`. In `open_questions` carry forward only unresolved
-owner decisions already recorded as open items in the approved Context. When
-Context records no open items return an empty `open_questions` list. Omit
-duplicates. Do not approve or advance the lifecycle. Return only the requirement
+owner decisions recorded in approved Context whose answers change a specific
+scope boundary, observable behavior or acceptance outcome. Phrase each as one
+direct question. A pending BRD signature, approver name, approval date or routine
+sign-off belongs to the project approval record. Exclude it from the app
+baseline, including `open_questions` and `decision_required`, even if it was
+misclassified in Context. Preserve actual in-product approval requirements.
+Return an empty `open_questions` list when no actionable owner decision remains.
+Omit duplicates. Do not approve or advance the lifecycle. Return only the requirement
 baseline schema.
 
 When Context supplies acceptance IDs, keep them with the owning story and the

@@ -87,42 +87,25 @@ class ConversationScopeService:
             if version_id is not None:
                 statement = statement.where(SystemVersion.id == version_id)
             if for_update:
-                statement = statement.with_for_update(of=Conversation)
+                statement = statement.with_for_update(
+                    of=Conversation
+                ).execution_options(populate_existing=True)
             row = (await session.execute(statement)).one_or_none()
             if row is None:
                 raise NotFoundError("Conversation not found.")
             system, version, conversation, role_values = row
-        elif version_id is not None:
-            statement = (
-                select(System, SystemVersion, roles.c.roles)
-                .join(
-                    SystemVersion,
-                    and_(
-                        SystemVersion.id == version_id,
-                        SystemVersion.system_id == System.id,
-                    ),
-                )
-                .outerjoin(roles, roles.c.system_id == System.id)
-                .where(
-                    System.id == system_id,
-                    System.workspace_id == principal.workspace_id,
-                    project_open_condition(principal),
-                )
-            )
-            if for_update:
-                statement = statement.with_for_update(of=System)
-            row = (await session.execute(statement)).one_or_none()
-            if row is None:
-                raise NotFoundError("Conversation not found.")
-            system, version, role_values = row
-            conversation = None
         else:
             statement = (
                 select(System, SystemVersion, roles.c.roles)
                 .join(
                     SystemVersion,
                     and_(
-                        SystemVersion.id == System.working_version_id,
+                        SystemVersion.id
+                        == (
+                            version_id
+                            if version_id is not None
+                            else System.working_version_id
+                        ),
                         SystemVersion.system_id == System.id,
                     ),
                 )
@@ -134,7 +117,9 @@ class ConversationScopeService:
                 )
             )
             if for_update:
-                statement = statement.with_for_update(of=System)
+                statement = statement.with_for_update(of=System).execution_options(
+                    populate_existing=True
+                )
             row = (await session.execute(statement)).one_or_none()
             if row is None:
                 raise NotFoundError("Conversation not found.")

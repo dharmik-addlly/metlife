@@ -234,7 +234,7 @@ class ContextChatServiceTests(
             request.system_instruction,
             load_agent_prompt(AgentPromptName.CONTEXT_CHAT),
         )
-        self.assertEqual(request.prompt_version, "context-chat-v16")
+        self.assertEqual(request.prompt_version, "context-chat-v18")
         self.assertEqual(
             [item.display_name for item in request.sources],
             ["india-channels.txt"],
@@ -259,7 +259,7 @@ class ContextChatServiceTests(
         self.assertEqual(execution.run_type, "context_chat")
         self.assertEqual(execution.agent_key, "clarification_agent")
         self.assertEqual(execution.step_key, "context.chat")
-        self.assertEqual(execution.prompt_version, "context-chat-v16")
+        self.assertEqual(execution.prompt_version, "context-chat-v18")
         self.assertEqual(execution.thread_id, str(self.conversation_id))
         self.assertEqual(execution.correlation_id, correlation_id)
         self.assertEqual(execution.provider_key, "fake-provider")
@@ -652,9 +652,10 @@ class ContextChatServiceTests(
         reply = await self._respond(provider)
         self.assertEqual(reply.reply_to_message_id, accepted.id)
         self.assertIn("Requirements", reply.body)
-        self.assertIn(
-            "Current stage: requirements", provider.requests[0].system_instruction
-        )
+        request = provider.requests[0]
+        self.assertNotIn("Current stage: requirements", request.system_instruction)
+        self.assertIn("Current stage: requirements", request.messages[0].text)
+        self.assertEqual(request.messages[0].role, "user")
         self.assertEqual(self.system.current_stage, LifecycleStage.REQUIREMENTS)
 
     async def test_project_chat_suggests_from_unanswered_questions_in_formal_thread(
@@ -711,7 +712,7 @@ class ContextChatServiceTests(
             uuid4(),
         )
         request = provider.requests[0]
-        self.assertIn("0 of 1", request.system_instruction)
+        self.assertIn("0 of 1", request.messages[0].text)
         self.assertIn(
             f"Question: {question}\nStatus: unanswered\n"
             "Suggested options: Administrators only",
@@ -1105,6 +1106,27 @@ class ContextChatServiceTests(
 
         self.assertEqual(len(provider.requests), 1)
         self.assertEqual(await self._agent_response_count(), 1)
+
+    async def test_older_decision_is_recalled_once_without_promoting_questions(self):
+        decision = "Decision to keep the original audit log."
+        for sequence_no in range(2, 47):
+            await self._add_message(
+                sequence_no=sequence_no,
+                body=decision if sequence_no == 2 else f"Turn {sequence_no}",
+                sender_type=MessageSenderType.USER,
+                kind=MessageKind.COMMENT,
+                commit=False,
+            )
+        await self.session.commit()
+        provider = InspectingProvider(self.session, self._result("Unavailable."))
+
+        await self._respond(provider)
+
+        texts = [m.text for m in provider.requests[0].messages]
+        self.assertEqual(sum(text.count(decision) for text in texts), 1)
+        self.assertIn("Advisory history", texts[0])
+        self.assertNotIn("What channels are approved?", texts[0])
+        self.assertEqual(texts[-1], "Turn 46")
 
     async def test_side_chat_uses_latest_forty_messages_in_chronological_order(
         self,

@@ -57,7 +57,7 @@ class GUID(TypeDecorator[uuid.UUID]):
     def process_result_value(
         self,
         value: uuid.UUID | str | None,
-        dialect: Dialect,
+        _dialect: Dialect,
     ) -> uuid.UUID | None:
         """Convert result value between Python and database values."""
         if value is None:

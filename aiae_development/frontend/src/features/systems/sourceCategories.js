@@ -6,7 +6,7 @@
  * never posts a file the backend will reject on category grounds.
  */
 
-export const CATEGORY_EXTENSIONS = {
+const CATEGORY_EXTENSIONS = {
   business_requirements: [".pdf", ".docx", ".txt", ".md", ".html", ".htm"],
   business_rules: [".pdf", ".docx", ".txt", ".md", ".xlsx", ".xls", ".csv", ".json"],
   questionnaire: [".xlsx", ".xls", ".csv", ".docx", ".pdf"],
@@ -28,7 +28,7 @@ export const CATEGORY_EXTENSIONS = {
   ],
 };
 
-export function extensionOf(filename = "") {
+function extensionOf(filename = "") {
   const parts = String(filename).split(".");
   return parts.length > 1 ? `.${parts.pop().toLowerCase()}` : "";
 }

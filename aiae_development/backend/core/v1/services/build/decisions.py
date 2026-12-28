@@ -3,7 +3,7 @@
 keeping reviewer responses available to the execution workflow.
 """
 
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from sqlalchemy import func, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,11 +19,13 @@ from core.v1.services.conversation.conversation_service import ConversationServi
 from core.v1.services.conversation.message_service import MessageService
 from core.v1.services.conversation.review_reply import (
     RESPONSE_SEPARATOR,
+    REVIEW_BATCH,
     REVIEW_HEADER,
     has_answer,
+    review_items,
 )
 from core.v1.services.conversation.scope_service import ConversationScopeService
-from core.v1.services.lifecycle.evidence_queries import approved_input
+from core.v1.services.lifecycle.evidence_queries import approved_input, approved_inputs
 from core.v1.services.lifecycle.evidence_service import (
     ApprovedEvidence,
     ArtifactEvidenceService,
@@ -139,7 +141,10 @@ async def prior_owner_replies(
             Message.sender_type == MessageSenderType.USER,
             Message.message_kind == MessageKind.COMMENT,
             Message.sender_id.in_(owners),
-            saved_body.contains(RESPONSE_SEPARATOR),
+            or_(
+                saved_body.contains(RESPONSE_SEPARATOR),
+                Message.review_answer_body.startswith(REVIEW_BATCH),
+            ),
         ),
         select(
             ArtifactChangeRequest.id,
@@ -158,10 +163,14 @@ async def prior_owner_replies(
     for row in await session.execute(
         select(responses).order_by(responses.c.created_at, responses.c.id)
     ):
-        context, _, answer = row.body.partition(RESPONSE_SEPARATOR)
-        header = REVIEW_HEADER.match(context)
-        if header and context[header.end() :].strip() and has_answer(row.body):
-            replies.append(PriorOwnerReply(row.id, context, answer.strip()))
+        items = review_items(row.body)
+        for index, body in enumerate(items):
+            context, _, answer = body.partition(RESPONSE_SEPARATOR)
+            header = REVIEW_HEADER.match(context)
+            if header and context[header.end() :].strip() and has_answer(body):
+                # Readiness indexes owner replies by ID. Keep each decision distinct.
+                key = row.id if len(items) == 1 else uuid5(row.id, str(index))
+                replies.append(PriorOwnerReply(key, context, answer.strip()))
     return tuple(replies)
 
 
@@ -198,12 +207,14 @@ async def project_build_decisions(
             "A project owner can answer open decisions during Build."
         )
     objects = [
-        (await approved_input(session, system_id, version_id, kind))[1]
-        for kind in _INPUT_KINDS
+        obj
+        for _, obj in await approved_inputs(
+            session, system_id, version_id, _INPUT_KINDS
+        )
     ]
-    plan_bytes, prototype_bytes = [
-        await ArtifactEvidenceService.read_verified(storage, item) for item in objects
-    ]
+    plan_bytes, prototype_bytes = await ArtifactEvidenceService.read_texts(
+        storage, objects
+    )
     plan = PlanningBundle.model_validate_json(plan_bytes)
     test_baseline = ""
     if any(case.status == "unmapped" for case in plan.test_dependencies):
@@ -219,7 +230,11 @@ async def project_build_decisions(
     questions = {build_decision_id(note): note for note in sorted(notes)}
     view_key = decision_scope_key(*(item.id for item in objects))
     run_query = latest_build_run(system_id, version_id)
-    run = await session.scalar(run_query.with_for_update() if writing else run_query)
+    if writing:
+        run_query = run_query.with_for_update().execution_options(
+            populate_existing=True
+        )
+    run = await session.scalar(run_query)
     messages = await build_answer_messages(session, system_id, version_id, view_key)
     answers = {item.question_topic: item for item in messages}
     blocker = None

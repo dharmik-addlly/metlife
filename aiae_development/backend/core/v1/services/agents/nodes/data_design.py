@@ -5,13 +5,19 @@ Design domain service and returns checkpoint safe identifiers only.
 """
 
 import hashlib
+import re
 from uuid import UUID
 
 from langgraph.runtime import Runtime
 
 from core.v1.services.agents.runtime.progress import report_progress
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    ContextAgentState,
+    require_agent_context,
+)
 from core.v1.services.data_design import DataDesignGenerationService
+from core.v1.services.data_design.model_integrity import FlowRevisionRequired
 from model.api.v1.data_design import DataDesignStep
 from utils.v1.errors import MappingRevisionRequired
 
@@ -22,9 +28,7 @@ async def _generate(
     step: DataDesignStep,
 ) -> dict[str, object]:
     """Generate one step and return only durable result identifiers."""
-    context = runtime.context
-    if context is None:
-        raise RuntimeError("Agent runtime context is required.")
+    context = require_agent_context(runtime.context)
     selected = (
         state.get("data_design_source_ids") if step is DataDesignStep.SOURCES else None
     )
@@ -38,7 +42,20 @@ async def _generate(
         context.correlation_id,
         step,
         progress=runtime.stream_writer,
-        mapping_blocker=state.get("data_mapping_blocker"),
+        review_origin=(
+            context.data_review_origin[1]
+            if context.data_review_origin
+            and context.data_review_origin[0] == f"data_{step.value}_agent"
+            else None
+        ),
+        mapping_blocker=(
+            state.get("flow_write_blocker")
+            if step is DataDesignStep.FLOW
+            else state.get("data_mapping_blocker")
+        ),
+        blocked_model_reference=state.get("blocked_model_reference")
+        if step is DataDesignStep.MODEL and state.get("mapping_repair_steps")
+        else None,
         source_artifact_ids=[UUID(item) for item in selected]
         if selected is not None
         else None,
@@ -68,6 +85,20 @@ async def data_mapping_agent(
     state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
 ) -> dict[str, object]:
     """Generate field mappings and feature feasibility."""
+    blocker = state.get("data_mapping_blocker")
+    if (
+        state.get("phase") == "data_mapping_repair"
+        and blocker
+        and state.get("data_mapping_repair_sha256")
+        == hashlib.sha256(blocker.encode()).hexdigest()
+    ):
+        # Old checkpoints predate application-generated ER fields. Re-evaluate
+        # the approved flow before requesting a change to its approved mapping.
+        return {
+            "phase": "data_model_started",
+            "data_mapping_blocker": None,
+            "data_mapping_repair_sha256": "",
+        }
     return await _generate(state, runtime, DataDesignStep.MAPPING)
 
 
@@ -83,13 +114,41 @@ async def data_model_agent(
 ) -> dict[str, object]:
     """Generate the logical entity relationship model."""
     try:
-        return await _generate(state, runtime, DataDesignStep.MODEL)
+        result = await _generate(state, runtime, DataDesignStep.MODEL)
+        return {
+            **result,
+            "data_mapping_repair_sha256": "",
+            "mapping_repair_steps": [],
+            "blocked_model_reference": None,
+            "flow_write_blocker": None,
+            "flow_write_repair_sha256": "",
+        }
+    except FlowRevisionRequired as error:
+        diagnosis = hashlib.sha256(error.message.encode()).hexdigest()
+        if state.get("flow_write_repair_sha256") == diagnosis:
+            raise
+        report_progress(
+            runtime.stream_writer,
+            stage="data_flow",
+            step="repairing_flow",
+            message="Updating creation steps for required ER fields",
+        )
+        return {
+            "phase": "data_flow_repair",
+            "flow_write_blocker": error.message,
+            "flow_write_repair_sha256": diagnosis,
+        }
     except MappingRevisionRequired as error:
         context = runtime.context
         if context is None or context.agent_run_id is None:
             raise
-        diagnosis = hashlib.sha256(error.message.encode()).hexdigest()
-        if state.get("data_mapping_repair_sha256") == diagnosis:
+        steps = sorted(set(re.findall(r"\bSTEP-\d{3}\b", error.message)))
+        key = ",".join(steps) or error.message
+        diagnosis = hashlib.sha256(f"er-v2:{key}".encode()).hexdigest()
+        attempted = set(state.get("mapping_repair_steps", ()))
+        if state.get("data_mapping_repair_sha256") == diagnosis or (
+            steps and attempted.issuperset(steps)
+        ):
             raise
         report_progress(
             runtime.stream_writer,
@@ -101,6 +160,8 @@ async def data_model_agent(
             "phase": "data_mapping_repair",
             "data_mapping_blocker": error.message,
             "data_mapping_repair_sha256": diagnosis,
+            "mapping_repair_steps": sorted(attempted.union(steps)),
+            "blocked_model_reference": error.draft_reference,
         }
 
 

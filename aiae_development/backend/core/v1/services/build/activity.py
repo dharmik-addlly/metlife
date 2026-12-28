@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from contextlib import suppress
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.jobs.build_runs import build_runs
@@ -23,6 +23,48 @@ from model.database.v1 import AgentRun, AgentRunEvent, Execution, GitHubDelivery
 from utils.v1.errors import NotFoundError, public_build_pause
 
 _ACTIVE = {"queued", "running"}
+_TASK_REQUESTS = {
+    "VerificationContract": (
+        "Preparing the acceptance test plan",
+        "Revising the acceptance test plan",
+        "Acceptance test plan prepared",
+    ),
+    "VerificationSuite": (
+        "Writing acceptance tests",
+        "Revising acceptance tests",
+        "Acceptance test draft prepared",
+    ),
+    "ArtifactQualityReview": (
+        "Reviewing the task draft",
+        "Reviewing the revised task draft",
+        "Task draft review finished",
+    ),
+    "CodingTurn": (
+        "Preparing the next code change",
+        "Retrying the code change",
+        "Code change proposed",
+    ),
+}
+
+
+def _request_message(payload: dict, *, verifying: bool) -> str | None:
+    """Translate known task requests into public activity."""
+    step = payload.get("step")
+    if not isinstance(step, str) or step not in _TASK_REQUESTS:
+        return None
+    start, retry, finished = _TASK_REQUESTS[step]
+    if step == "ArtifactQualityReview" and verifying:
+        start = "Reviewing acceptance tests"
+        retry = "Reviewing revised acceptance tests"
+        finished = "Acceptance test review finished"
+    status = payload.get("status")
+    if status == "running":
+        return retry if payload["observation"].get("recovery") is True else start
+    if status == "failed":
+        return f"{start} was interrupted"
+    if status == "completed":
+        return finished
+    return None
 
 
 async def read_build_task_activity(
@@ -80,14 +122,19 @@ async def _version_task_activity(
         select(AgentRunEvent)
         .where(
             AgentRunEvent.run_id.in_([run.id for run in runs]),
-            AgentRunEvent.event_type.in_(
-                (
-                    "workflow_progress",
-                    "workflow_failed",
-                    "agent_run_cancelled",
-                    "build_retry_scheduled",
-                    "build_decision_required",
-                )
+            or_(
+                AgentRunEvent.event_type.in_(
+                    (
+                        "workflow_progress",
+                        "workflow_failed",
+                        "agent_run_cancelled",
+                        "build_retry_scheduled",
+                        "build_decision_required",
+                        "agent_run_recovered",
+                    )
+                ),
+                (AgentRunEvent.event_type == "workflow_observation")
+                & AgentRunEvent.payload["step"].as_string().in_(_TASK_REQUESTS),
             ),
         )
         .order_by(AgentRunEvent.run_id, AgentRunEvent.sequence)
@@ -149,7 +196,7 @@ def project_task_events(
             (
                 event.sequence
                 for event in events
-                if event.event_type == "build_retry_scheduled"
+                if event.event_type in {"build_retry_scheduled", "agent_run_recovered"}
             ),
             default=0,
         )
@@ -164,12 +211,36 @@ def project_task_events(
         }
         latest_scope = max((seq for seq, ids in scopes.items() if ids), default=0)
         open_tasks: set[str] = set()
+        verification_tasks: set[str] = set()
         for event in events:
             payload = event.payload
+            kind, step = event.event_type, payload.get("step")
             message = payload.get("message")
+            if (
+                step == "completed"
+                and message == "Build checks passed; ready for human review"
+            ):
+                # Older workers also wrote this message before automatic delivery.
+                message = "Build checks passed"
+            task_id = payload.get("task_id")
+            if kind == "workflow_observation":
+                observation = payload.get("observation")
+                if not isinstance(observation, dict):
+                    continue
+                task_id = observation.get("build_task")
+                if not isinstance(task_id, str) or task_id not in task_rows:
+                    continue
+                if step in ("VerificationContract", "VerificationSuite"):
+                    verification_tasks.add(task_id)
+                elif step == "CodingTurn":
+                    verification_tasks.discard(task_id)
+                message = _request_message(
+                    payload, verifying=task_id in verification_tasks
+                )
+            elif kind == "agent_run_recovered":
+                message = "Build resumed after a worker interruption"
             if not isinstance(message, str) or not message:
                 continue
-            kind, step = event.event_type, payload.get("step")
             earlier = (
                 run is not latest_run
                 or event.sequence < max(last_retry, latest_scope)
@@ -178,6 +249,7 @@ def project_task_events(
             if event.sequence == latest_scope and run is latest_run:
                 # A reclaimed command can select a different subset on the same run.
                 open_tasks.clear()
+                verification_tasks.clear()
                 for key, row in task_rows.items():
                     row["revision_selected"] = key in scopes[latest_scope]
                     row["status"] = (
@@ -188,7 +260,6 @@ def project_task_events(
                         or row["status"] == "completed"
                         else "not_started"
                     )
-            task_id = payload.get("task_id")
             task_start = step in {"task_implementation", "task_delivery"}
             task_step = task_start or step in {"task_completed", "task_needs_repair"}
             if (
@@ -201,9 +272,12 @@ def project_task_events(
                 open_tasks.add(task_id)
             if step == "task_revision_scope":
                 task_id = None
-            elif kind == "build_retry_scheduled":
+            elif kind in {"build_retry_scheduled", "agent_run_recovered"}:
                 # The next claim identifies which tasks it will resume.
+                if kind == "agent_run_recovered" and len(open_tasks) == 1:
+                    task_id = next(iter(open_tasks))
                 open_tasks.clear()
+                verification_tasks.clear()
             elif task_id is None and len(open_tasks) == 1:
                 task_id = next(iter(open_tasks))
             task = task_rows.get(task_id)
@@ -257,6 +331,19 @@ def project_task_events(
                     }
                 ):
                     project_logs.append(log)
+                continue
+            if kind in {"workflow_observation", "agent_run_recovered"}:
+                # Parallel test requests can emit the same update in a burst.
+                previous = task["logs"][-1] if task["logs"] else None
+                if (
+                    previous
+                    and previous["run_id"] == run.id
+                    and previous["earlier_attempt"] == earlier
+                    and previous["message"] == message
+                ):
+                    task["logs"][-1] = log
+                else:
+                    task["logs"].append(log)
                 continue
             if outside_scope:
                 task["logs"].append(log)

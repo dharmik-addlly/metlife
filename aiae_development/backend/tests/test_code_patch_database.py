@@ -5,15 +5,18 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.code_change.edit_authority import require_edit_authority
 from core.v1.services.code_change.patch_commit import commit_patch
 from core.v1.services.code_change.patch_journal import journal_path
 from core.v1.services.code_change.service import CodeChangeService
+from core.v1.services.code_change.service_edit import reserve_editor
 from model.api.v1.code_edit import CodeEditProposal
 from model.database.v1 import (
     CodeFileChange,
+    CodeRun,
 )
 from tests.code_patch_database_fixture import CodePatchDatabaseFixture
 from utils.v1.enum import ApprovalStatus
@@ -48,6 +51,32 @@ class CodePatchDatabaseTests(CodePatchDatabaseFixture):
             {"model": "controlled-test"},
             uuid4(),
         )
+
+    async def test_only_one_editor_per_run_and_release_on_rollback(self):
+        async with (
+            AsyncSession(self.engine) as first,
+            AsyncSession(self.engine) as second,
+        ):
+            await reserve_editor(first, self.code_run.id)
+            with self.assertRaisesRegex(ConflictError, "Another worker"):
+                await reserve_editor(second, self.code_run.id)
+            await reserve_editor(second, uuid4())
+            await first.rollback()
+            await reserve_editor(second, self.code_run.id)
+
+    async def test_lock_refreshes_stale_identity_after_pause(self):
+        run = self.code_run
+        await self.session.execute(
+            update(CodeRun)
+            .where(CodeRun.id == run.id)
+            .values(state="paused", state_version=CodeRun.state_version + 1)
+            .execution_options(synchronize_session=False)
+        )
+        self.assertEqual(run.state, "workspace_ready")
+        loaded = await CodeChangeService._load(
+            self.session, self.principal, run.system_id, run.id, lock=True
+        )
+        self.assertEqual(loaded.state, "paused")
 
     async def test_committed_patch_is_retained_with_real_json_event_lookup(self):
         await self.apply()

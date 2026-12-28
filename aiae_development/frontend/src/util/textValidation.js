@@ -1,4 +1,4 @@
-export const MAX_FREE_TEXT_LENGTH = 2000;
+const MAX_FREE_TEXT_LENGTH = 2000;
 export const MAX_TITLE_LENGTH = 240;
 
 export function textError(value, label, { required = true, max = MAX_FREE_TEXT_LENGTH } = {}) {

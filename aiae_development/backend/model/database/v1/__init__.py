@@ -5,6 +5,7 @@ callers.
 """
 
 from model.database.v1.access_assignment import AccessAssignment
+from model.database.v1.agent_head import AgentHead
 from model.database.v1.agent_run import AgentRun, AgentRunEvent
 from model.database.v1.approval import Approval
 from model.database.v1.approval_input import ApprovalInput
@@ -27,6 +28,7 @@ from model.database.v1.github import (
 )
 from model.database.v1.github_delivery import GitHubDelivery
 from model.database.v1.governance import DataRetentionPolicy, ManagedResource
+from model.database.v1.lifecycle_budget import LifecycleBudget
 from model.database.v1.message import Message
 from model.database.v1.notification import Notification, NotificationOutbox
 from model.database.v1.refresh_session import RefreshSession
@@ -47,6 +49,8 @@ CODE_CHANGE_TABLE_NAMES = (
 )
 
 AGENT_RUN_TABLE_NAMES = (
+    "agent_heads",
+    "lifecycle_budgets",
     "agent_runs",
     "agent_run_events",
 )
@@ -122,6 +126,8 @@ __all__ = [
     "EXTERNAL_STORAGE_BOUNDARIES",
     "LANGGRAPH_TABLE_NAMES",
     "AccessAssignment",
+    "AgentHead",
+    "LifecycleBudget",
     "AgentRun",
     "AgentRunEvent",
     "Approval",

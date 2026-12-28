@@ -1,0 +1,594 @@
+"""Budget and correctness checks for scoped test-case generation and review."""
+
+import asyncio
+import json
+import unittest
+from dataclasses import replace
+from unittest.mock import patch
+from uuid import uuid4
+
+from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompts import render_prompt
+from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.quality_review import (
+    ArtifactQualityReview,
+    QualityReviewError,
+    _require_review_pass,
+)
+from core.v1.services.agents.runtime.quality_review_models import ReviewFinding
+from core.v1.services.data_design.evidence import compact_flow_sources
+from core.v1.services.data_design.schemas import ScenarioPath
+from core.v1.services.prototype.screen_review import screen_evidence
+from core.v1.services.requirements.baseline_contract import enforce_case_policy
+from core.v1.services.requirements.case_baseline import deferred_tests
+from core.v1.services.requirements.case_design import case_design_sources
+from core.v1.services.requirements.rendering import RequirementsRenderer
+from core.v1.services.requirements.story_generation import (
+    _case_batches,
+    _case_sources,
+    case_review_focus,
+    case_review_scope,
+    case_review_sources,
+    group_case_review,
+    independent_case_owners,
+    patch_review_level,
+    review_case_groups,
+)
+from tests.agent_stream_results import _agent_result, test_cases_result
+from tests.test_data_design_lifecycle import flow_result, mapping_result, model_result
+from utils.v1.errors import ProviderUnavailableError
+
+
+def designs():
+    graph = flow_result().output
+    graph.scenario_paths = [
+        ScenarioPath(
+            scenario_id=f"REQ-{n:03}-SC-01",
+            trigger_step_id="STEP-001",
+            result_step_ids=["STEP-002"],
+        )
+        for n in (1, 2)
+    ]
+    mapping = mapping_result().output
+    mapping.target_entities.append(
+        mapping.target_entities[0].model_copy(update={"entity_id": "ENT-002"})
+    )
+    mapping.mappings.append(
+        mapping.mappings[0].model_copy(
+            update={
+                "mapping_id": "MAP-002",
+                "source_id": "SRC-002",
+                "target_entity_id": "ENT-002",
+                "status": "confirmed",
+                "requirement_ids": ["REQ-002"],
+            }
+        )
+    )
+    mapping.feature_feasibility.append(
+        mapping.feature_feasibility[0].model_copy(
+            update={"requirement_id": "REQ-002", "mapping_ids": ["MAP-002"]}
+        )
+    )
+    model = model_result().output
+    other = model.entities[0].model_copy(deep=True)
+    other.entity_id = "ENT-002"
+    other.fields[0].name = "unrelated_label"
+    other.fields[0].mapping_ids = ["MAP-002"]
+    other.fields.append(
+        other.fields[0].model_copy(update={"name": "retained_key", "primary_key": True})
+    )
+    model.entities.append(other)
+    return graph, mapping, model
+
+
+def sources(graph, mapping, model):
+    return tuple(
+        AISource(uuid4(), kind, kind, "application/json", data.model_dump_json())
+        for kind, data in (
+            ("data_flow_design", graph),
+            ("data_mapping_feasibility", mapping),
+            ("entity_relationship_design", model),
+        )
+    )
+
+
+class CaseScopeTests(unittest.TestCase):
+    def test_case_evidence_keeps_exact_scenario_fields_and_sensitive_controls(self):
+        fields = ("specified", "Check owner access", "User A", "Open a task", "Denied")
+        labels = ("Coverage status", "Coverage rationale", "Given", "When", "Then")
+        rows = "".join(
+            f"- **{key}:** {value}\n" for key, value in zip(labels, fields, strict=True)
+        )
+        text = "# Requirement Story Baseline\n" + "".join(
+            f"## REQ-{i:03} · Owner\n- **Type:** functional\n"
+            f"### Acceptance scenarios\n### REQ-{i:03}-SC-01 · Permission · Access\n\n"
+            + rows
+            for i in range(1, 4)
+        )
+        source = AISource(uuid4(), "BRD", "requirement_baseline", "text/markdown", text)
+        (packed,) = _case_sources((source,), {"REQ-001"})
+        self.assertLess(len(packed.content), len(text))
+        self.assertEqual(
+            [
+                json.loads(line)
+                for line in packed.content.splitlines()
+                if line.startswith("[")
+            ],
+            [list(fields)] * 3,
+        )
+        self.assertEqual(packed.content.count("· Permission · Access"), 3)
+        self.assertEqual(case_review_sources((source,), None, None), (packed,))
+        self.assertEqual(source.content, text)
+
+    def test_pairing_small_stories_keeps_the_largest_draft_independent(self):
+        scenarios = {
+            f"REQ-{i:03}": set(map(str, range(count)))
+            for i, count in enumerate((2, 3, 6, 11), 1)
+        }
+        groups = _case_batches(set(scenarios), scenarios, simple=False, width=3)
+        self.assertEqual(groups, [("REQ-004",), ("REQ-003",), ("REQ-001", "REQ-002")])
+
+    def test_large_business_documents_and_large_draft_need_room_for_parallel_review(
+        self,
+    ):
+        draft = test_cases_result().output
+        template = draft.cases[0]
+        draft.cases = [
+            template.model_copy(
+                update={
+                    "case_id": f"TC-{i:03d}",
+                    "requirement_ids": [f"REQ-{i:03d}"],
+                    "scenario_ids": [f"REQ-{i:03d}-SC-01"],
+                }
+            )
+            for i in range(1, 4)
+        ]
+        scenarios = {case.scenario_ids[0] for case in draft.cases}
+        docs = tuple(
+            AISource(uuid4(), name, "business_requirements", "text/plain", name * 4000)
+            for name in ("A", "B")
+        )
+
+        def grouped():
+            return group_case_review(docs, draft, scenarios)
+
+        with (
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 4),
+            patch.object(gemini_config, "GEMINI_EVIDENCE_CHUNK_BYTES", 7500),
+        ):
+            self.assertFalse(grouped())
+            for case in draft.cases:
+                case.steps = ["Check boundary and permission."] * 120
+            self.assertTrue(grouped())
+            with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3):
+                self.assertFalse(grouped())
+            docs = docs[:1]
+            self.assertFalse(grouped())
+
+    def test_mandatory_proof_requires_explicit_exception(self):
+        draft = test_cases_result().output
+        case = draft.cases[0]
+        draft.cases = [case]
+        case.mandatory = False
+        key = case.scenario_ids[0]
+        case.scenario_ids = [key]
+        approved = (
+            f"### {key} · Negative · Blank input\n- **Coverage status:** specified"
+        )
+        self.assertTrue(enforce_case_policy(draft, approved, {key}).cases[0].mandatory)
+        self.assertFalse(case.mandatory)
+        explicit = approved + "\n- **Mandatory:** No"
+        self.assertFalse(enforce_case_policy(draft, explicit, {key}).cases[0].mandatory)
+        case.preconditions = ["Blocked until: Who can restore an archived record?"]
+        self.assertFalse(enforce_case_policy(draft, approved, {key}).cases[0].mandatory)
+
+    def test_operational_measurement_preserves_mandatory_local_proof(self):
+        draft = test_cases_result().output
+        local, measurement = draft.cases[:2]
+        local.mandatory = False
+        measurement = measurement.model_copy(
+            update={
+                "scenario_ids": local.scenario_ids,
+                "title": "Measure monthly availability",
+                "mandatory": False,
+                "audience": "technical",
+                "business_workflow": None,
+                "business_uat": None,
+                "preconditions": [
+                    "Post-deployment: Collect one month of service logs."
+                ],
+                "steps": ["Measure uptime for the full month."],
+                "expected_result": "Availability is at least 99.9%.",
+            }
+        )
+        draft.cases = [local, measurement]
+        scenarios = set(local.scenario_ids)
+        result = enforce_case_policy(draft, "", scenarios)
+        self.assertTrue(result.cases[0].mandatory)
+        self.assertFalse(result.cases[1].mandatory)
+        rendered = RequirementsRenderer.test_cases(result, {"REQ-001"}, scenarios)
+        self.assertEqual(
+            deferred_tests(rendered.markdown),
+            {measurement.case_id: measurement.preconditions[0]},
+        )
+        draft.cases = [measurement]
+        focus = case_review_focus(draft, scenarios)
+        self.assertIn(local.scenario_ids[0], focus)
+        for prompt in (
+            focus,
+            render_prompt("test_cases/story_case_messages", "story_case_review"),
+        ):
+            self.assertIn("nonmandatory technical", prompt)
+            self.assertIn("Post-deployment:", prompt)
+
+    def test_owner_only_status_requires_independent_denial_and_preserves_other_cases(
+        self,
+    ):
+        draft = test_cases_result().output
+        case = draft.cases[0]
+        owner = case.requirement_ids[0]
+        draft.cases = [
+            case.model_copy(
+                update={
+                    "category": "permission",
+                    "title": "Prevent editing another user's record",
+                    "steps": ["Update User B's record title as User A."],
+                    "preconditions": ["Both accounts exist."],
+                }
+            )
+        ]
+        case = draft.cases[0]
+        scenarios = set(case.scenario_ids)
+        story = (
+            f"## {owner} · Record management\n"
+            "Users can manage only records belonging to their own account.\n"
+            "An owner can change its status or update its title.\n"
+        )
+        with self.assertRaises(ProviderUnavailableError) as error:
+            enforce_case_policy(draft, story, scenarios)
+        self.assertEqual(set(error.exception.item_reviews), {case.case_id})
+        self.assertIn("status changes", error.exception.detail)
+        enforce_case_policy(
+            draft, story.replace("change its status", "read it"), scenarios
+        )
+        enforce_case_policy(draft, story.replace("manage only", "manage"), scenarios)
+        case.steps.append("Check the response status code.")
+        with self.assertRaises(ProviderUnavailableError):
+            enforce_case_policy(draft, story, scenarios)
+        case.steps.append("Change the status of User B's record as User A.")
+        enforce_case_policy(draft, story, scenarios)
+
+    def test_in_window_reminder_checks_each_recipient_and_accepts_boundary(self):
+        draft = test_cases_result().output
+        case = draft.cases[0]
+        draft.cases = [case]
+        case.preconditions = [
+            "Test control: Fixed application clock set to 2026-05-10T12:00:00Z.",
+            "Two tasks exist within their reminder window: "
+            "(assigned to alice, due_date 2026-05-10T12:30:00Z) "
+            "and (assigned to bob, due_date 2026-05-10T12:40:00Z).",
+        ]
+        case.steps = ["Set preferences for alice (60 minutes) and bob (15 minutes)."]
+        with self.assertRaises(ProviderUnavailableError) as error:
+            enforce_case_policy(draft, "", set(case.scenario_ids))
+        self.assertIn("bob", error.exception.detail)
+        self.assertEqual(set(error.exception.item_reviews), {case.case_id})
+        case.preconditions[1] = case.preconditions[1].replace("12:40", "12:15")
+        enforce_case_policy(draft, "", set(case.scenario_ids))
+        case.preconditions[1] = case.preconditions[1].replace("within", "outside")
+        case.preconditions[1] = case.preconditions[1].replace("12:15", "12:40")
+        enforce_case_policy(draft, "", set(case.scenario_ids))
+
+    def test_bound_parallel_requests_and_keep_recovery_independent(self):
+        counts = (6, 8, 6, 7, 8, 6, 11, 7, 5, 7, 6, 6)
+        scenarios = {
+            f"REQ-{n:03}": {str(i) for i in range(count)}
+            for n, count in enumerate(counts, 1)
+        }
+        groups = _case_batches(set(scenarios), scenarios, simple=False, width=8)
+        self.assertEqual(len(groups), 8)
+        self.assertCountEqual(
+            [key for group in groups for key in group], list(scenarios)
+        )
+        for group in groups:
+            self.assertLessEqual(len(group), 2)
+            self.assertLessEqual(sum(len(scenarios[key]) for key in group), 13)
+        self.assertEqual(
+            len(_case_batches(set(scenarios), scenarios, simple=False)), 12
+        )
+        large = {key: set(map(str, range(10))) for key in scenarios}
+        self.assertEqual(
+            len(_case_batches(set(large), large, simple=False, width=8)), 12
+        )
+
+    def test_scoped_design_keeps_rules_keys_and_referenced_entities(self):
+        graph, mapping, model = designs()
+        original = sources(graph, mapping, model)
+        flow, fields, er = case_design_sources(original, {"REQ-001"})
+        self.assertIn("REQ-001-SC-01", flow.content)
+        self.assertNotIn("REQ-002-SC-01", flow.content)
+        self.assertIn(graph.steps[0].failure_handling[0], flow.content)
+        self.assertNotIn("MAP-002", fields.content)
+        self.assertIn("MAP-001", fields.content)
+        self.assertIn("retained_key", er.content)
+        self.assertNotIn("unrelated_label", er.content)
+        self.assertIn("unrelated_label", original[2].content)
+        self.assertFalse(any(s.cacheable for s in (flow, fields, er)))
+        graph.steps[0].input_ids.append("ENT-002")
+        _, fields, er = case_design_sources(sources(graph, mapping, model), {"REQ-001"})
+        self.assertIn("MAP-002", fields.content)
+        self.assertIn("unrelated_label", er.content)
+
+    def test_screen_review_scopes_before_packing_and_keeps_shared_inputs(self):
+        original = sources(*designs())
+        packed = compact_flow_sources(original, include_flow=True, include_er=True)
+        request = AIRequest(
+            "Check", (), packed, ArtifactQualityReview, "offline", "v1", "medium"
+        )
+        self.assertNotEqual(packed, original)
+        local = screen_evidence(request, {"REQ-001"}, original)
+        self.assertIn("REQ-001-SC-01", local.sources[0].content)
+        self.assertNotIn("REQ-002-SC-01", local.sources[0].content)
+        self.assertIn("REQ-002-SC-01", request.sources[0].content)
+        self.assertIn("retained_key", local.sources[2].content)
+        self.assertEqual(
+            screen_evidence(request, {"REQ-999"}, original).sources, packed
+        )
+        unrelated = tuple(replace(s, artifact_id=uuid4()) for s in original)
+        self.assertEqual(
+            screen_evidence(request, {"REQ-001"}, unrelated).sources, packed
+        )
+
+    def test_incomplete_or_inconsistent_design_keeps_original_input(self):
+        graph, mapping, model = designs()
+        original = sources(graph, mapping, model)
+        partial = original[:2]
+        self.assertIs(case_design_sources(partial, {"REQ-001"}), partial)
+        self.assertIs(case_design_sources(original, {"REQ-003"}), original)
+        mapping.feature_feasibility[0].mapping_ids.append("MAP-404")
+        inconsistent = sources(graph, mapping, model)
+        self.assertIs(case_design_sources(inconsistent, {"REQ-001"}), inconsistent)
+
+    def test_legacy_design_with_omitted_defaults_is_left_intact(self):
+        graph, mapping, model = sources(*designs())
+        data = json.loads(graph.content)
+        del data["non_flow_scenarios"]
+        legacy = (replace(graph, content=json.dumps(data)), mapping, model)
+        self.assertIs(case_design_sources(legacy, {"REQ-001"}), legacy)
+
+    def test_review_calls_out_missing_branch_and_optional_only_proof(self):
+        draft = test_cases_result().output
+        draft.cases = draft.cases[:2]
+        first, second = draft.cases
+        first.title = "Select S6/S7"
+        first.steps = ["Choose S6."]
+        first.expected_result = "The S6 and S7 choices are shown."
+        first.mandatory = False
+        checklist = set(first.scenario_ids)
+        focus = case_review_focus(draft, checklist)
+        self.assertIn('"TC-001": ["S7"]', focus)
+        self.assertIn(first.scenario_ids[0], focus)
+        self.assertNotIn(second.scenario_ids[0], focus)
+        first.steps.append("Choose S7.")
+        second.scenario_ids = first.scenario_ids
+        focus = case_review_focus(draft, checklist)
+        self.assertNotIn(first.case_id, focus)
+        self.assertNotIn(first.scenario_ids[0], focus)
+        second.preconditions = ["Post-deployment: wait for operational data"]
+        self.assertIn(first.scenario_ids[0], case_review_focus(draft, checklist))
+
+    def test_only_small_routine_patches_use_normal_reasoning(self):
+        draft = test_cases_result().output
+        draft.cases = draft.cases[:1]
+        case = draft.cases[0]
+        checklist = set(case.scenario_ids)
+        with (
+            patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "medium"),
+            patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "high"),
+        ):
+            self.assertEqual(patch_review_level(draft, checklist), "medium")
+            self.assertEqual(
+                patch_review_level(draft, checklist | {str(i) for i in range(17)}),
+                "high",
+            )
+            case.preconditions.append("Blocked until: a decision is taken")
+            self.assertEqual(patch_review_level(draft, checklist), "high")
+            case.preconditions.clear()
+            case.category = "permission"
+            self.assertEqual(patch_review_level(draft, checklist), "high")
+
+    def test_failed_coverage_stays_with_blocker_and_other_cases_still_block(self):
+        draft = test_cases_result().output
+        draft.cases = draft.cases[:2]
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence=case.scenario_ids[0],
+                    candidate_location=case.case_id,
+                    status="missing",
+                    explanation="No observed result",
+                )
+                for case in draft.cases
+            ],
+            decision_checks=[],
+            findings=[
+                dict(
+                    item_key="TC-001",
+                    location="/cases/0/steps",
+                    issue="Branch missing",
+                    evidence="A route is required",
+                    correction="Execute this route",
+                    severity="material",
+                    confidence="high",
+                )
+            ],
+        )
+        with self.assertRaises(QualityReviewError) as caught:
+            _require_review_pass(
+                review,
+                draft,
+                draft.model_dump_json(),
+                {},
+                {c.scenario_ids[0] for c in draft.cases},
+                bind_coverage_subjects=False,
+            )
+        failure = caught.exception
+        self.assertEqual(len(failure.review.findings), 2)
+        for case in draft.cases:
+            repair = failure.item_reviews[case.case_id]
+            self.assertEqual(len(repair.findings), 1)
+            self.assertEqual(
+                [check.evidence for check in repair.coverage], case.scenario_ids
+            )
+
+
+class ParallelCaseReviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_scoped_reviews_overlap_without_rechecking_unaffected_owners(self):
+        draft = test_cases_result().output
+        template = draft.cases[0]
+        draft.cases = [
+            template.model_copy(
+                update={
+                    "case_id": f"TC-{i:03d}",
+                    "requirement_ids": [f"REQ-{i:03d}"],
+                    "scenario_ids": [f"REQ-{i:03d}-SC-01"],
+                }
+            )
+            for i in range(1, 4)
+        ]
+        scenarios = {draft.cases[i].scenario_ids[0] for i in (0, 2)}
+        request = AIRequest(
+            "test", (), sources(*designs()), type(draft), "fixture", "v1", "medium"
+        )
+        ready = asyncio.Event()
+        seen = []
+
+        async def review(provider, req, candidate, **kwargs):
+            (index,) = kwargs["review_rows"]["cases"]
+            (key,) = kwargs["required_coverage_ids"]
+            seen.append(index)
+            if len(seen) == 2:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), 2)
+            return _agent_result(
+                ArtifactQualityReview(
+                    coverage=[
+                        dict(
+                            evidence=key,
+                            status="covered",
+                            explanation="Checked",
+                            candidate_location=f"/cases/{index}/expected_result",
+                        )
+                    ],
+                    findings=[],
+                    decision_checks=[],
+                ),
+                "pass",
+            )
+
+        with patch(
+            "core.v1.services.requirements.story_generation.review_artifact",
+            side_effect=review,
+        ):
+            self.assertTrue(independent_case_owners(draft, scenarios))
+            result = await review_case_groups(
+                None, request, draft, scenarios, None, scoped_patch=True
+            )
+        self.assertCountEqual(seen, [0, 2])
+        self.assertEqual({row.evidence for row in result.output.coverage}, scenarios)
+        draft.cases[1].steps = ["Compare TC-001 with TC-003."]
+        self.assertFalse(independent_case_owners(draft, scenarios))
+
+    async def test_cross_story_and_local_findings_merge_and_recheck_only_owners(self):
+        draft = test_cases_result().output
+        template = draft.cases[0]
+        draft.cases = [
+            template.model_copy(
+                update={
+                    "case_id": f"TC-{i:03d}",
+                    "requirement_ids": [f"REQ-{i:03d}"],
+                    "scenario_ids": [f"REQ-{i:03d}-SC-01"],
+                }
+            )
+            for i in range(1, 4)
+        ]
+        scenarios = {c.scenario_ids[0] for c in draft.cases}
+        docs = tuple(
+            AISource(uuid4(), "BRD", "business_requirements", "text/plain", body)
+            for body in ("Permission rules", "Restoration rules")
+        )
+        request = AIRequest(
+            "test",
+            (),
+            (*sources(*designs()), *docs),
+            type(draft),
+            "fixture",
+            "v1",
+            "medium",
+        )
+        seen = set()
+        ready = asyncio.Event()
+
+        async def review(provider, req, candidate, **kwargs):
+            self.assertEqual(kwargs["thinking_level"], "high")
+            received = tuple(
+                s for s in req.sources if s.category == "business_requirements"
+            )
+            if "review_rows" in kwargs:
+                self.assertEqual(received, ())
+                (index,) = kwargs["review_rows"]["cases"]
+                (key,) = kwargs["required_coverage_ids"]
+            else:
+                self.assertEqual(received, docs)
+                index = 1
+                key = "REQ-002"
+                self.assertEqual(len(candidate.cases), 3)
+            seen.add(key)
+            if len(seen) == 4:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), 2)
+            verdict = ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence=key,
+                        status="covered",
+                        explanation="Checked",
+                        candidate_location=f"/cases/{index}/expected_result",
+                    )
+                ],
+                decision_checks=[],
+                findings=[],
+            )
+            if key in {"REQ-001-SC-01", "REQ-002"}:
+                verdict.findings.append(
+                    ReviewFinding(
+                        item_key=draft.cases[index].case_id,
+                        location=f"/cases/{index}/steps/0",
+                        issue="Missing scope decision",
+                        evidence=key,
+                        correction="Confirm scope.",
+                        severity="material",
+                        confidence="high",
+                        repair_source_ids=[],
+                    )
+                )
+                raise QualityReviewError(verdict)
+            return _agent_result(verdict, "pass")
+
+        with (
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 4),
+            patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "high"),
+            patch(
+                "core.v1.services.requirements.story_generation.review_artifact",
+                side_effect=review,
+            ),
+            self.assertRaises(QualityReviewError) as caught,
+        ):
+            await review_case_groups(None, request, draft, scenarios, None)
+        error = caught.exception
+        self.assertEqual(set(error.item_reviews), {"TC-001", "TC-002"})
+        self.assertEqual(len(error.review.coverage), 3)
+        after = draft.model_copy(deep=True)
+        after.cases[0].steps = ["Check the approved scope."]
+        affected, _ = case_review_scope(draft, after, error, scenarios)
+        self.assertEqual(affected, {"REQ-001-SC-01", "REQ-002-SC-01"})

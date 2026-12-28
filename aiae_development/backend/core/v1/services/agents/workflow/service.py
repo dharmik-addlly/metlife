@@ -10,14 +10,18 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.agent_run_config import agent_run_config
 from core.v1.services.agents.graph import AgentGraphManager
+from core.v1.services.agents.runtime.budget import ProjectBudget
 from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.runtime.model_work import pending_preparations
 from core.v1.services.agents.runtime.state import BuildRetryOrigin
 from core.v1.services.agents.workflow.code_commands import CodeCommandPreparer
 from core.v1.services.agents.workflow.code_stream import CodeStreamPreparer
 from core.v1.services.agents.workflow.context import ContextInvocation
 from core.v1.services.agents.workflow.conversation_lock import ConversationExecutionLock
 from core.v1.services.agents.workflow.events import AgentEventFormatter
+from core.v1.services.agents.workflow.progress_events import progress_event
 from core.v1.services.agents.workflow.types import AgentStreamEvent as AgentStreamEvent
 from core.v1.services.agents.workflow.types import PreparedAgentStream
 from core.v1.services.context.refresh import prepare_refresh
@@ -80,7 +84,11 @@ class AgentWorkflowService(
         approved_plan_id: UUID | None = None,
         agent_run_id: UUID | None = None,
         recovery_checkpoint_id: str | None = None,
+        recovery_origin: tuple[str, str, str] | None = None,
+        recovery_observations: tuple[dict, ...] = (),
         resume_interrupted_build: bool = False,
+        reclaim_handoff: bool = False,
+        reclaim_generation: bool = False,
         revision_approval_id: UUID | None = None,
         build_retry_origin: BuildRetryOrigin | None = None,
     ) -> PreparedAgentStream:
@@ -118,7 +126,7 @@ class AgentWorkflowService(
             payload, (StartFinalTestsAction, DecideFinalTestsAction)
         ):
             raise ProviderUnavailableError("provider_not_configured")
-        observations = WorkflowObservations()
+        observations = WorkflowObservations(recovery_observations)
         provider = (
             ObservedProvider(provider, observations) if provider is not None else None
         )
@@ -211,6 +219,19 @@ class AgentWorkflowService(
                 request_message_id=accepted_message_id,
             )
             runtime = invocation.runtime
+            if agent_run_id is not None and provider is not None:
+                await observations.load_timings(
+                    session, system_id, UUID(invocation.state["system_version_id"])
+                )
+            if agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS and operation != "chat":
+                version = UUID(invocation.state["system_version_id"])
+                if version in agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS:
+                    observations.budget = ProjectBudget(
+                        system_id,
+                        version,
+                        version in agent_run_config.AIAE_BUDGET_EXTENSION_VERSION_IDS,
+                    )
+                    runtime = replace(runtime, budget=observations.budget)
             if agent_run_id is not None:
                 runtime = replace(runtime, agent_run_id=agent_run_id)
             if isinstance(payload, ChatAction):
@@ -234,13 +255,27 @@ class AgentWorkflowService(
                     if payload.source_artifact_id is not None
                     else None
                 )
-            if isinstance(payload, SubmitAnswersAction):
+            restored = (
+                await graph.prepare_generation_reclaim(
+                    invocation.state,
+                    runtime,
+                    payload if isinstance(payload, SubmitAnswersAction) else None,
+                )
+                if reclaim_generation and agent_run_id is not None
+                else None
+            )
+            if restored is not None:
+                updates = restored
+            elif isinstance(payload, SubmitAnswersAction):
                 updates = await graph.prepare_answers_stream(
                     invocation.state, payload, runtime
                 )
             elif isinstance(payload, DecideContextPackageAction):
                 updates = await graph.prepare_decision_stream(
-                    invocation.state, payload, runtime
+                    invocation.state,
+                    payload,
+                    runtime,
+                    **({"reclaim_approval": True} if reclaim_handoff else {}),
                 )
             elif isinstance(
                 payload,
@@ -256,7 +291,10 @@ class AgentWorkflowService(
                 ),
             ):
                 updates = await graph.prepare_requirements_decision_stream(
-                    invocation.state, payload, runtime
+                    invocation.state,
+                    payload,
+                    runtime,
+                    **({"reclaim_approval": True} if reclaim_handoff else {}),
                 )
             elif isinstance(payload, DecideDataDesignAction):
                 updates = await graph.prepare_data_design_decision_stream(
@@ -264,13 +302,21 @@ class AgentWorkflowService(
                 )
             elif isinstance(payload, StartDataDesignAction):
                 updates = await graph.prepare_data_sources_stream(
-                    invocation.state, payload, runtime
+                    invocation.state,
+                    payload,
+                    runtime,
+                    **({"reclaim": True} if reclaim_handoff else {}),
                 )
             elif isinstance(payload, RetryCurrentStepAction):
                 updates = await graph.prepare_retry_stream(
                     invocation.state,
                     runtime,
                     recovery_checkpoint_id=recovery_checkpoint_id,
+                    **(
+                        {"recovery_origin": recovery_origin}
+                        if recovery_origin is not None
+                        else {}
+                    ),
                     **(
                         {"build_retry_origin": build_retry_origin}
                         if build_retry_origin
@@ -289,13 +335,22 @@ class AgentWorkflowService(
                 )
             else:
                 updates = await graph.prepare_stream(invocation.state, runtime)
-            if refresh or conversation_created or accepted_message_id is not None:
+            # End the worker's preparation transaction before any long model
+            # calls. The conversation lock still protects the workflow.
+            if (
+                agent_run_id is not None
+                or refresh
+                or conversation_created
+                or accepted_message_id is not None
+            ):
                 await session.commit()
         except BaseException:
-            if execution_lock is not None:
-                await execution_lock.release()
-            if owns_mutation:
-                await session.rollback()
+            try:
+                if owns_mutation or agent_run_id is not None:
+                    await session.rollback()
+            finally:
+                if execution_lock is not None:
+                    await execution_lock.release()
             raise
         events = cls._events(
             payload.action,
@@ -304,6 +359,7 @@ class AgentWorkflowService(
             conversation_id,
             conversation_created=conversation_created,
             accepted_message_id=accepted_message_id,
+            resumed=restored is not None,
             checking_answers=(
                 agent_run_id is not None
                 and isinstance(payload, SubmitAnswersAction)
@@ -315,6 +371,7 @@ class AgentWorkflowService(
             """Persist request observations even when generation raises or is
             cancelled.
             """
+            pending = pending_preparations.get() if agent_run_id is not None else None
             try:
                 async with AsyncExitStack() as cleanup:
                     close_updates = getattr(updates, "aclose", None)
@@ -322,10 +379,28 @@ class AgentWorkflowService(
                         cleanup.push_async_callback(close_updates)
                     cleanup.push_async_callback(events.aclose)
                     async for event in events:
+                        if agent_run_id is None and "draft_checkpoint" in event.data:
+                            event = AgentStreamEvent(
+                                name=event.name,
+                                data={
+                                    key: value
+                                    for key, value in event.data.items()
+                                    if key != "draft_checkpoint"
+                                },
+                            )
                         if event.name in {"workflow_progress", "workflow_observation"}:
                             observations.progress(event.data)
                         yield event
+                if pending:
+                    await pending.drain(completed=True)
+                    for data in pending.events:
+                        if late := progress_event(
+                            {"__progress__": data}, system_id, conversation_id
+                        ):
+                            yield late
             except BaseException:
+                if pending:
+                    await pending.drain(completed=False)
                 # The graph can still be running a node when an event is yielded.
                 # Close it before touching the transaction it shares with this stream.
                 await session.rollback()

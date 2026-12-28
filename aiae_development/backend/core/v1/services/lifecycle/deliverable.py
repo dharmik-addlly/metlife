@@ -6,6 +6,13 @@ items associated with the reviewed deliverable.
 
 from dataclasses import dataclass
 
+PENDING_TEST_DECISIONS = (
+    "Resolve blocked scenarios or approve an explicit exception before test approval."
+)
+PENDING_ARCHITECTURE_DECISIONS = (
+    "Resolve the open architecture questions before approval."
+)
+
 
 @dataclass(frozen=True, slots=True)
 class WorkItemDraft:
@@ -28,3 +35,4 @@ class RenderedDeliverable:
     markdown: str
     message_body: str
     work_items: tuple[WorkItemDraft, ...]
+    approval_blocker: str | None = None

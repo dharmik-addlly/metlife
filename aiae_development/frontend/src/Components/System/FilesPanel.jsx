@@ -5,7 +5,7 @@ import PreviewButton from "../../util/PreviewButton";
 import ProjectFileUpload from "./ProjectFileUpload";
 import { groupInputFiles, inputGroups } from "./Intake/inputGroups";
 
-export default function FilesPanel({ system, files, loading, error, onClose, onPreview, readOnly = true }) {
+export default function FilesPanel({ system, files, loading, error, onRetry, onClose, onPreview, readOnly = true }) {
   const pickerRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const reportUploads = useCallback((_, busy) => setUploading(busy), []);
@@ -23,7 +23,9 @@ export default function FilesPanel({ system, files, loading, error, onClose, onP
       <ProjectFileUpload readOnly={readOnly} systemId={system.id} pickerRef={pickerRef} onQueueChange={reportUploads} />
 
       {loading && <p className="hint mt-3" role="status">Loading documents…</p>}
-      {error && <p role="alert" className="hint mt-3">Could not load the project documents.</p>}
+      {error && <p role="alert" className="hint mt-3">Could not load the project documents.
+        {onRetry && <> <button type="button" className="link" onClick={onRetry}>Retry</button></>}
+      </p>}
       {!loading && !error && !uploading && !files.length && <p className="hint mt-3">No documents uploaded yet.</p>}
 
       <div className="mt-3 divide-y divide-line">

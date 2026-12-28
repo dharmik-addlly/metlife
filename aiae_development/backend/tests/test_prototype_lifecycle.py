@@ -40,6 +40,20 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
         self.assertNotIn('<iframe id="preview"', preview.text)
         self.assertNotIn("allow-same-origin", preview.text)
         self.assertIn("prototype-screen-changed", preview.text)
+        view = await self.client.get(f"{path}/{artifact_id}/review")
+        self.assertEqual(view.status_code, 200, view.text)
+        self.assertEqual(view.json()["preview"], preview.text)
+        self.assertEqual(view.json()["plan"], bundle.json()["plan"])
+        self.assertNotIn("application", view.json())
+        download = await self.client.get(f"{path}/{artifact_id}/download")
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(
+            download.headers["content-disposition"], 'attachment; filename="index.html"'
+        )
+        self.assertIn('sandbox="allow-scripts allow-forms"', download.text)
+        self.assertNotIn("allow-same-origin", download.text)
+        self.assertIn("prototypePreview", download.text)
+        self.assertNotIn(bundle.json()["application"]["html"], download.text)
         for response in (
             preview,
             await self.client.get(f"{path}/{artifact_id}/preview?tour=true"),
@@ -131,9 +145,9 @@ class PrototypeLifecycleTests(PrototypeLifecycleCase):
         )
         self.assertTrue(
             any(
-                source.category == "prior_html_prototype"
+                "Current plan:" in message.text and "Contact review" in message.text
                 for request in self.provider.requests
-                for source in request.sources
+                for message in request.messages
             )
         )
         stale = await self._stream(

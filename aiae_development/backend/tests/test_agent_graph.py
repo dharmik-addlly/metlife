@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
@@ -11,7 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.graph import AgentGraphManager
 from core.v1.services.agents.graph.streaming import AgentGraphStreaming
+from core.v1.services.agents.graph.validation import graph_config
 from core.v1.services.agents.runtime.contracts import AIProvider
+from core.v1.services.agents.runtime.controller import MemoryStore
 from core.v1.services.agents.runtime.state import (
     AgentOperation,
     AgentResultSink,
@@ -19,6 +22,7 @@ from core.v1.services.agents.runtime.state import (
     ContextAgentState,
     create_context_state,
 )
+from core.v1.services.agents.runtime.transitions import Transition
 from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.context_approval_service import ContextApprovalService
 from core.v1.services.context.context_chat_service import ContextChatService
@@ -422,6 +426,63 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                 self._runtime(),
             )
 
+    async def test_data_revision_resumes_only_its_failed_automatic_edit(self):
+        graph = self.manager._require_graph()
+        owner, checkpoint = str(uuid4()), str(uuid4())
+        for step in ("mapping", "flow", "model"):
+            state = self._state(f"data_{step}_revision")
+            node = f"data_{step}_agent"
+            head = SimpleNamespace(
+                values={
+                    **state,
+                    "operation": "requirements",
+                    "phase": "data_design_revising",
+                    "data_design_step": step,
+                },
+                tasks=(
+                    SimpleNamespace(
+                        name=node, error="QualityReviewError", id=checkpoint
+                    ),
+                ),
+                metadata={"aiae_workflow_correlation_id": owner},
+                config={"configurable": {"checkpoint_id": checkpoint}},
+                interrupts=(),
+            )
+            with (
+                patch.object(graph, "aget_state", AsyncMock(return_value=head)),
+                patch.object(self.manager, "_updates") as updates,
+            ):
+                await self.manager.prepare_stream(state, self._runtime())
+                self.assertIsNone(updates.call_args.args[1])
+                self.assertEqual(
+                    updates.call_args.args[3].data_review_origin, (node, UUID(owner))
+                )
+                self.assertEqual(
+                    updates.call_args.kwargs["retry_target"],
+                    (checkpoint, (owner, node, checkpoint)),
+                )
+                updates.reset_mock()
+                for invalid in (
+                    {"interrupts": ({"gate": 1},)},
+                    {"tasks": ()},
+                    {
+                        "tasks": (
+                            SimpleNamespace(
+                                name="architecture_agent",
+                                error="Failure",
+                                id=checkpoint,
+                            ),
+                        )
+                    },
+                    {"values": {**head.values, "data_design_step": "sources"}},
+                ):
+                    with (
+                        patch.multiple(head, **invalid),
+                        self.assertRaises(ConflictError),
+                    ):
+                        await self.manager.prepare_stream(state, self._runtime())
+                updates.assert_not_called()
+
     async def test_retry_resumes_only_a_failed_pending_agent_task(self) -> None:
         failed_state = self._state("lifecycle")
         with patch.object(
@@ -460,6 +521,144 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
             replayed = [update async for update in updates]
         self.assertEqual(replayed[-1]["__interrupt__"], retried[-1]["__interrupt__"])
         stream.assert_not_called()
+
+    async def test_reclaim_resumes_unfinished_generation_then_replays_saved_gate(self):
+        store = MemoryStore()
+        manager = AgentGraphManager(native_store=store)
+        await manager.connect()
+        self.addAsyncCleanup(manager.disconnect)
+        state = self._state("lifecycle")
+        runtime = replace(self._runtime(), agent_run_id=uuid4())
+        question = self._clarification().model_copy(update={"questions": []})
+        with (
+            patch.object(
+                ClarificationService, "generate", return_value=question
+            ) as ask,
+            patch.object(
+                ContextPackageService, "generate", return_value=self._package()
+            ) as draft,
+        ):
+            started = await manager.prepare_stream(state, runtime)
+            self.assertIn("clarification_agent", await anext(started))
+            await started.aclose()
+            resumed = await manager.prepare_generation_reclaim(state, runtime)
+            self.assertIn("context_package_agent", await anext(resumed))
+            await resumed.aclose()
+            next_gate = await manager.prepare_generation_reclaim(state, runtime)
+            waiting = [event async for event in next_gate]
+            self.assertEqual(
+                waiting[0]["__interrupt__"][0]["kind"], "data_owner_decision"
+            )
+            replay = await manager.prepare_generation_reclaim(state, runtime)
+            self.assertEqual([event async for event in replay], waiting)
+            ask.assert_awaited_once()
+            draft.assert_awaited_once()
+
+    async def test_reclaim_after_answers_does_not_resubmit_the_same_batch(self):
+        manager = AgentGraphManager(native_store=MemoryStore())
+        await manager.connect()
+        self.addAsyncCleanup(manager.disconnect)
+        state = self._state("lifecycle")
+        question = self._clarification()
+        with patch.object(ClarificationService, "generate", return_value=question):
+            await manager.invoke(state, self._runtime())
+        runtime = replace(self._runtime(), agent_run_id=uuid4(), correlation_id=uuid4())
+        request = ClarificationAnswersRequest(
+            question_batch_id=question.question_batch_id, answers=[]
+        )
+        with (
+            patch.object(ClarificationService, "save_answers") as save,
+            patch.object(ClarificationService, "needs_follow_up", return_value=False),
+            patch.object(
+                ContextPackageService, "generate", return_value=self._package()
+            ) as draft,
+        ):
+            self.assertIsNone(
+                await manager.prepare_generation_reclaim(state, runtime, request)
+            )
+            started = await manager.prepare_answers_stream(state, request, runtime)
+            self.assertIn("answer_gate", await anext(started))
+            await started.aclose()
+            with self.assertRaises(ConflictError):
+                await manager.prepare_generation_reclaim(
+                    state,
+                    runtime,
+                    request.model_copy(update={"question_batch_id": uuid4()}),
+                )
+            resumed = await manager.prepare_generation_reclaim(state, runtime, request)
+            self.assertIn(
+                "context_package_agent", [event async for event in resumed][0]
+            )
+            save.assert_awaited_once()
+            draft.assert_awaited_once()
+
+    async def test_generation_reclaim_fences_scope_and_concurrent_updates(self):
+        store = MemoryStore()
+        manager = AgentGraphManager(native_store=store)
+        await manager.connect()
+        self.addAsyncCleanup(manager.disconnect)
+        state = self._state("planning_revision")
+        runtime = replace(self._runtime(), agent_run_id=uuid4())
+        head = Transition(
+            thread=graph_config(state)["configurable"]["thread_id"],
+            command=str(runtime.correlation_id),
+            kind="cancelled",
+            node="planning_agent",
+            error="CancelledError",
+            values=state,
+        )
+        await store.save(head, None)
+        for field, value in (
+            ("actor_id", str(uuid4())),
+            ("system_version_id", str(uuid4())),
+            ("artifact_ids", [str(uuid4())]),
+            ("operation", "lifecycle"),
+        ):
+            with self.subTest(field=field), self.assertRaises(ConflictError):
+                await manager.prepare_generation_reclaim(
+                    {**state, field: value}, runtime
+                )
+        resumed = await manager.prepare_generation_reclaim(state, runtime)
+        await store.save(
+            head.model_copy(update={"id": str(uuid4()), "command": str(uuid4())}),
+            head.id,
+        )
+        with self.assertRaisesRegex(ConflictError, "advanced"):
+            await anext(resumed)
+        with self.assertRaisesRegex(ConflictError, "superseded"):
+            await manager.prepare_generation_reclaim(self._state("planning"), runtime)
+
+    async def test_reclaim_never_runs_external_delivery_or_skips_a_failed_verdict(self):
+        store = MemoryStore()
+        manager = AgentGraphManager(native_store=store)
+        await manager.connect()
+        self.addAsyncCleanup(manager.disconnect)
+        state = self._state("prototype")
+        runtime = replace(self._runtime(), agent_run_id=uuid4())
+        head = Transition(
+            thread=graph_config(state)["configurable"]["thread_id"],
+            command=str(runtime.correlation_id),
+            values=state,
+            kind="failed",
+            node="prototype_agent",
+            error="QualityReviewError",
+        )
+        await store.save(head, None)
+        with self.assertRaisesRegex(ConflictError, "cannot resume"):
+            await manager.prepare_generation_reclaim(state, runtime)
+        await store.save(
+            head.model_copy(
+                update={
+                    "id": str(uuid4()),
+                    "kind": "advanced",
+                    "node": "build_delivery",
+                    "error": None,
+                }
+            ),
+            head.id,
+        )
+        with self.assertRaisesRegex(ConflictError, "cannot resume"):
+            await manager.prepare_generation_reclaim(state, runtime)
 
     async def test_manual_recovery_requires_the_same_failed_task_and_checkpoint(self):
         state = self._state("lifecycle")

@@ -8,10 +8,11 @@ graph continues.
 from collections.abc import Mapping
 from uuid import UUID
 
-from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 from sqlalchemy import select
 
+from core.v1.services.agents.graph.boundary import Snapshot
+from core.v1.services.agents.graph.checkpoints import WorkflowGraph
 from core.v1.services.agents.graph.validation import (
     graph_config,
     require_checkpoint_scope,
@@ -50,7 +51,7 @@ from utils.v1.errors import ConflictError
 
 
 async def prepare_answers_resume(
-    graph: CompiledStateGraph,
+    graph: WorkflowGraph,
     expected_state: ContextAgentState,
     request: ClarificationAnswersRequest,
     runtime_context: AgentRuntimeContext,
@@ -76,7 +77,7 @@ async def prepare_answers_resume(
 
 
 async def prepare_decision_resume(
-    graph: CompiledStateGraph,
+    graph: WorkflowGraph,
     expected_state: ContextAgentState,
     request: ContextPackageDecisionRequest,
     runtime_context: AgentRuntimeContext,
@@ -127,7 +128,7 @@ async def prepare_decision_resume(
 
 
 async def prepare_requirements_decision_resume(
-    graph: CompiledStateGraph,
+    graph: WorkflowGraph,
     expected_state: ContextAgentState,
     request: DecideRequirementsAction
     | DecideTestCasesAction
@@ -241,7 +242,7 @@ async def prepare_requirements_decision_resume(
 
 
 async def prepare_data_design_decision_resume(
-    graph: CompiledStateGraph,
+    graph: WorkflowGraph,
     expected_state: ContextAgentState,
     request: DecideDataDesignAction,
     runtime_context: AgentRuntimeContext,
@@ -259,7 +260,7 @@ async def prepare_data_design_decision_resume(
 
 
 async def prepare_data_sources_resume(
-    graph: CompiledStateGraph,
+    graph: WorkflowGraph,
     expected_state: ContextAgentState,
     request: StartDataDesignAction,
     runtime_context: AgentRuntimeContext,
@@ -273,7 +274,7 @@ async def prepare_data_sources_resume(
 
 
 async def _load_checkpoint(
-    graph: CompiledStateGraph,
+    graph: WorkflowGraph,
     expected_state: ContextAgentState,
     runtime_context: AgentRuntimeContext,
     *,
@@ -289,6 +290,9 @@ async def _load_checkpoint(
         runtime_context,
         allow_actor_change=allow_actor_change,
     )
+    # Pin validated native answers to this head even for direct manager callers.
+    if isinstance(snapshot, Snapshot):
+        config = snapshot.config
     return config, snapshot.values
 
 

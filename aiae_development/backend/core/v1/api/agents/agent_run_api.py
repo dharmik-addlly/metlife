@@ -4,9 +4,6 @@ Submission returns immediately with a run identifier. Read and SSE endpoints rep
 ordered event log independently of the worker process or the original HTTP connection.
 """
 
-import asyncio
-import json
-from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
@@ -14,6 +11,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.api.agents.event_stream import Page, replay
 from core.v1.services.agents.jobs import AgentRunService
 from core.v1.services.auth import get_current_principal
 from model.api.v1.agent_run import (
@@ -24,6 +22,7 @@ from model.api.v1.agent_run import (
 )
 from model.api.v1.auth import CurrentPrincipal
 from utils.v1.connections import get_db
+from utils.v1.connections.signals import run_key
 from utils.v1.request_context import get_request_correlation_id
 from utils.v1.section_access import require_command_editor
 
@@ -115,41 +114,31 @@ async def stream_agent_run_events(
     if header and header.isdecimal():
         after = max(after, int(header))
 
-    async def body() -> AsyncIterator[bytes]:
-        """Yield replayable events while releasing the database between polls."""
-        cursor = after
-        idle_polls = 0
-        # A long-running worker must not keep an old API process draining forever
-        # during reload. EventSource reconnects with Last-Event-ID; work continues.
-        deadline = asyncio.get_running_loop().time() + _STREAM_SECONDS
-        while (
-            asyncio.get_running_loop().time() < deadline
-            and not await request.is_disconnected()
-        ):
-            events, run_status, event_sequence = await AgentRunService.event_page(
-                session, principal, system_id, run_id, cursor
-            )
-            await session.rollback()
-            for event in events:
-                cursor = event.sequence
-                payload = json.dumps(
-                    event.model_dump(mode="json"), separators=(",", ":")
-                )
-                yield (
-                    f"id: {cursor}\nevent: {event.event_type}\ndata: {payload}\n\n"
-                ).encode()
-            if run_status in _TERMINAL and cursor >= event_sequence:
-                break
-            if events and cursor < event_sequence:
-                continue
-            idle_polls = idle_polls + 1 if not events else 0
-            if idle_polls * poll_interval >= 15:
-                yield b": keepalive\n\n"
-                idle_polls = 0
-            await asyncio.sleep(poll_interval)
+    async def page(cursor: int) -> Page:
+        """Use the authorized snapshot to decide whether another page is ready."""
+        events, status, sequence = await AgentRunService.event_page(
+            session, principal, system_id, run_id, cursor
+        )
+        return (
+            events,
+            status in _TERMINAL,
+            (events[-1].sequence if events else cursor) < sequence,
+        )
 
     return StreamingResponse(
-        body(),
+        replay(
+            request,
+            session,
+            run_key(run_id),
+            after,
+            page,
+            seconds=_STREAM_SECONDS,
+            poll_interval=poll_interval,
+        ),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+            "X-AIAE-Event-Sequence": str(run.event_sequence),
+        },
     )

@@ -1,6 +1,7 @@
 """Exercise executed final evidence, explicit QA review and artifact preview."""
 
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
@@ -141,8 +142,9 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
         await self.session.refresh(stored)
         self.assertEqual(stored.status, "failed")
         self.assertEqual(stored.attempt_count, 2)
+        # The worker rollback expires the shared fixture session's System.
         response = await self.client.get(
-            f"/systems/{self.system.id}/builds/{build_id}/handover-preview"
+            f"/systems/{stored.system_id}/builds/{build_id}/handover-preview"
         )
         self.assertEqual(response.status_code, 409)
 
@@ -288,6 +290,31 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
         ]
         return build_id, final_id
 
+    async def test_recovery_refuses_invalidated_review_without_reexecuting(self):
+        _, final_id = await self.completed_build()
+        execution = await self.session.scalar(
+            select(Execution).where(Execution.output_artifact_id == UUID(final_id))
+        )
+        approvals = await self.session.scalars(
+            select(Approval).where(Approval.subject_id == UUID(final_id))
+        )
+        for approval in approvals:
+            approval.invalidated_at = datetime.now(UTC)
+        await self.session.flush()
+        with patch(
+            "core.v1.services.build.final_testing.DockerBuildRunner.check"
+        ) as run:
+            with self.assertRaisesRegex(ConflictError, "no longer current"):
+                await FinalTestingService.generate(
+                    self.session,
+                    self.principal,
+                    self.system.id,
+                    UUID(execution.thread_id),
+                    self.storage,
+                    execution.correlation_id,
+                )
+            run.assert_not_awaited()
+
     async def test_recovery_does_not_rerun_but_a_new_command_does(self):
         _, final_id = await self.completed_build()
         execution = await self.session.scalar(
@@ -324,6 +351,11 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
             rerun = await run(uuid4())
             self.assertNotEqual(rerun.artifact_id, recovered.artifact_id)
             runner.assert_awaited_once()
+            runner.return_value = runner.return_value.model_copy(
+                update={"image_id": "sha256:another-image"}
+            )
+            with self.assertRaisesRegex(ConflictError, "approved build runtime"):
+                await run(uuid4())
 
     async def test_legacy_uat_is_explicit_and_previews_reuse_one_qualified_package(
         self,
@@ -412,6 +444,17 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
         )
         self.assertEqual(preview.status_code, 200, preview.text)
         paths = {i["path"] for i in preview.json()["files"]}
+        self.assertEqual(
+            {path for path in paths if path.startswith("prototype/")},
+            {"prototype/index.html"},
+        )
+        self.assertNotIn("documents/html_prototype.json", paths)
+        readme = await self.client.get(
+            f"/systems/{self.system.id}/builds/{build_id}/handover-preview",
+            params={"path": "README.md"},
+        )
+        self.assertIn("prototype/index.html", readme.json()["content"])
+        self.assertNotIn("prototype/tour.html", readme.json()["content"])
         self.assertTrue(
             {
                 "prototype/index.html",

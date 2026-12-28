@@ -9,15 +9,19 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock
 
+from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.build.coding_contracts import SourceLineEdit
 from core.v1.services.build.editing import (
     DiagnosedSourceEdits,
+    FeaturePatch,
     FileEdit,
+    MissingFeatureFiles,
     ProjectRepair,
     apply_repair,
     repair_diagnosed_source,
     repair_project,
 )
+from core.v1.services.build.runtime_seeds import prompt_project
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import ProjectFile
 from tests.agent_stream_results import _agent_result
@@ -27,6 +31,226 @@ from utils.v1.errors import ProviderUnavailableError, SavedBuildRepairError
 
 
 class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
+    async def test_feature_writers_join_before_validation_or_fall_back(self):
+        app = project()
+        app.files.extend(
+            ProjectFile(path=f"{side}/entry.py", content="value = 1\n")
+            for side in ("frontend", "backend")
+        )
+        owner = app.tasks[0].model_copy(update={"task_id": "TASK-099"})
+        allowed = {t.task_id: set(t.requirement_ids) for t in [*app.tasks, owner]}
+        for conflict in (False, True):
+            provider = AsyncMock()
+            started = set()
+            both = asyncio.Event()
+
+            async def generate(
+                request, *, started=started, both=both, conflict=conflict
+            ):
+                side = request.prompt_version.split("-")[-1]
+                if side not in {"frontend", "backend"}:
+                    sides = ["frontend", "backend"]
+                else:
+                    started.add(side)
+                    if len(started) == 2:
+                        both.set()
+                    await asyncio.wait_for(both.wait(), 2)
+                    sides = ["backend" if conflict else side]
+                paths = [f"{item}/entry.py" for item in sides]
+                patch = FeaturePatch(
+                    edits=[
+                        FileEdit(path=path, old_text="value = 1", new_text="value = 2")
+                        for path in paths
+                    ],
+                    tasks=[owner.model_copy(update={"paths": paths})],
+                )
+                return _agent_result(patch, "feature")
+
+            provider.generate.side_effect = generate
+            validate = AsyncMock()
+            result = await repair_project(
+                provider,
+                initial_request(build_evidence()),
+                app,
+                validate,
+                selected_cases={"TC-001"},
+                allowed_tasks=allowed,
+                parallel_feature=True,
+            )
+            self.assertEqual(provider.generate.await_count, 3 if conflict else 2)
+            validate.assert_awaited_once_with(result)
+            self.assertEqual(len(result.tasks[-1].paths), 2)
+            self.assertEqual([f.content for f in app.files[-2:]], ["value = 1\n"] * 2)
+            self.assertEqual(
+                [f.content for f in result.files[-2:]], ["value = 2\n"] * 2
+            )
+
+    async def test_feature_retry_scopes_project_after_anchor_or_missing_test(self):
+        app = project()
+        app.files[0].content = "first = 1\nsecond = 1\n"
+        app.files.append(ProjectFile(path="unrelated.py", content="OTHER" * 1000))
+        test_file = ProjectFile(path="tests/new.py", content="assert True\n")
+        good = FeaturePatch(
+            edits=[
+                FileEdit(path="app.py", old_text="second = 1", new_text="second = 2")
+            ],
+            new_files=[test_file],
+            tasks=[
+                dict(
+                    task_id="TASK-099",
+                    requirement_ids=["REQ-099"],
+                    paths=["app.py", test_file.path],
+                    explanation="Update second",
+                )
+            ],
+        )
+        request = initial_request(
+            build_evidence(
+                requirements={"REQ-099": "Update second."},
+                cases={"TC-099": "REQ-099: Update second."},
+            )
+        )
+        request = replace(
+            request,
+            messages=(
+                *request.messages,
+                AIMessage(role="assistant", text=prompt_project(app)),
+            ),
+        )
+        for problem in (
+            "ambiguous",
+            "missing",
+            "additional_failure",
+            "wrong_path",
+            "duplicate",
+            "protected",
+        ):
+            bad = good.model_copy(deep=True)
+            if problem == "ambiguous":
+                bad.edits[0].old_text = "= 1"
+            else:
+                bad.new_files = []
+                if problem == "additional_failure":
+                    bad.edits[0].old_text = "stale"
+            provider = AsyncMock()
+            replies = [_agent_result(bad, "bad")]
+            if problem != "ambiguous":
+                files = [test_file]
+                if problem == "wrong_path":
+                    files = [test_file.model_copy(update={"path": "tests/other.py"})]
+                elif problem == "duplicate":
+                    files.append(test_file)
+                replies.append(
+                    _agent_result(MissingFeatureFiles(new_files=files), "files")
+                )
+            if problem == "protected":
+                good_retry = good.model_copy(deep=True)
+                good_retry.new_files = []
+                good_retry.tasks[0].paths = ["app.py"]
+            else:
+                good_retry = good
+            provider.generate.side_effect = [
+                *replies,
+                _agent_result(good_retry, "good"),
+            ]
+            validate = AsyncMock()
+            result = await repair_project(
+                provider,
+                request,
+                app,
+                validate,
+                selected_cases={"TC-099"},
+                allowed_tasks={"TASK-099": {"REQ-099"}},
+                protected_paths=frozenset({test_file.path})
+                if problem == "protected"
+                else frozenset(),
+            )
+            first, retry, *fallback = [
+                call.args[0] for call in provider.generate.await_args_list
+            ]
+            if problem not in ("ambiguous", "missing"):
+                self.assertEqual(len(fallback), 1)
+                self.assertIs(fallback[0].response_schema, FeaturePatch)
+                self.assertIn("OTHER", str(fallback[0].messages))
+            else:
+                self.assertFalse(fallback)
+            self.assertIs(
+                retry.response_schema,
+                FeaturePatch if problem == "ambiguous" else MissingFeatureFiles,
+            )
+            self.assertEqual(retry.sources, first.sources)
+            self.assertIn("OTHER", str(first.messages))
+            self.assertNotIn("OTHER", str(retry.messages))
+            self.assertIn("unrelated.py", str(retry.messages))
+            self.assertIn("first = 1", str(retry.messages))
+            self.assertIn("tests/new.py", str(retry.messages))
+            self.assertIn("TASK-099", str(retry.messages))
+            self.assertIn(
+                "Anchor occurs" if problem == "ambiguous" else "links absent",
+                str(retry.messages),
+            )
+            validate.assert_awaited_once_with(result)
+            self.assertEqual(result.files[0].content, "first = 1\nsecond = 2\n")
+            self.assertEqual(test_file in result.files, problem != "protected")
+            self.assertEqual(result.tasks[-1], good_retry.tasks[0])
+            self.assertEqual(app.files[0].content, "first = 1\nsecond = 1\n")
+
+    async def test_new_feature_requires_mapping_in_first_response_only(self):
+        app = project()
+        source = ProjectFile(path="backend/service.py", content="value = 1\n")
+        owned = app.tasks[0].model_copy(
+            update={
+                "task_id": "TASK-099",
+                "requirement_ids": ["REQ-099"],
+                "paths": [source.path],
+            }
+        )
+        allowed = {t.task_id: set(t.requirement_ids) for t in [*app.tasks, owned]}
+        request = initial_request(
+            build_evidence(
+                requirements={"REQ-099": "Write a value."},
+                cases={"TC-099": "REQ-099: Write a value."},
+            )
+        )
+        provider = AsyncMock()
+        proposal = ProjectRepair(new_files=[source], tasks=[owned])
+        provider.generate.return_value = _agent_result(
+            proposal.model_dump(), "new feature"
+        )
+        result = await repair_project(
+            provider,
+            request,
+            app,
+            AsyncMock(),
+            selected_cases={"TC-099"},
+            allowed_tasks=allowed,
+        )
+        provider.generate.assert_awaited_once()
+        sent = provider.generate.await_args.args[0]
+        self.assertIn("TASK-099", sent.messages[-1].text)
+        self.assertIn("REQ-099", sent.messages[-1].text)
+        self.assertIn("tasks", sent.response_schema.model_json_schema()["required"])
+        for missing in (None, []):
+            with self.assertRaises(ValueError):
+                sent.response_schema.model_validate({"tasks": missing})
+        self.assertIn(owned, result.tasks)
+
+        change = source.model_copy(update={"content": "value = 2\n"})
+        provider.generate.return_value = _agent_result(
+            ProjectRepair(replace_files=[change]), "edit"
+        )
+        await repair_project(
+            provider,
+            request,
+            result,
+            AsyncMock(),
+            selected_cases={"TC-099"},
+            allowed_tasks=allowed,
+        )
+        self.assertIs(
+            provider.generate.await_args.args[0].response_schema, ProjectRepair
+        )
+
     async def test_malformed_replies_keep_the_exact_source_proposal_across_cycles(
         self,
     ):
@@ -85,7 +309,14 @@ class RepairBudgetTests(unittest.IsolatedAsyncioTestCase):
                     validate.assert_awaited_once_with(result)
                     self.assertFalse(path.exists())
                 resumed = provider.generate.call_args_list[3].args[0]
-                self.assertIn("absent/file.py", resumed.system_instruction)
+                self.assertNotIn("absent/file.py", resumed.system_instruction)
+                self.assertTrue(
+                    any(
+                        "absent/file.py" in m.text
+                        for m in resumed.messages
+                        if m.role == "user"
+                    )
+                )
                 self.assertIn("Malformed JSON reply", str(resumed.messages))
                 self.assertEqual(
                     json.loads(

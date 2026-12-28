@@ -156,6 +156,11 @@ export function DatasetReview({ value, entities = [] }) {
   );
 }
 
+function taskDescriptionParts(task, build) {
+  const description = task?.description ?? task?.explanation ?? "";
+  return build ? [description] : description.split(/\n\s*\n/);
+}
+
 export function TaskReview({ tasks, summary, testDependencies = [], testCasesHref, build = false, linkedTaskId, onRequestChanges, initialTaskId, onEdit, editDisabled }) {
   const [selectedId, setSelectedId] = useState(initialTaskId);
   const [draft, setDraft] = useState(null);
@@ -163,6 +168,7 @@ export function TaskReview({ tasks, summary, testDependencies = [], testCasesHre
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const selected = tasks.find((task) => task.task_id === selectedId);
+  const [overview, ...details] = taskDescriptionParts(selected, build);
   const editing = draft?.taskId === selectedId && draft;
   const validDraft = editing && draft.title.trim() && draft.title.length <= 240 && draft.description.trim() && draft.description.length <= 2000 &&
     (draft.title.trim() !== selected?.title || draft.description.trim() !== selected?.description);
@@ -293,7 +299,11 @@ export function TaskReview({ tasks, summary, testDependencies = [], testCasesHre
           {error && <p role="alert" className="text-sm text-danger-700">{error}</p>}
         </form> : <>
           <h3 className="type-section-title">{selected.title}</h3>
-          <p className="type-paragraph mt-3 whitespace-pre-wrap">{selected.description ?? selected.explanation}</p>
+          <p className="type-paragraph mt-3 whitespace-pre-wrap">{overview}</p>
+          {details.length > 0 && <details key={selected.task_id} className="mt-3">
+            <summary className="cursor-pointer text-sm font-semibold text-primary">Implementation details</summary>
+            <p className="type-paragraph mt-2 whitespace-pre-wrap">{details.join("\n\n")}</p>
+          </details>}
           {notice && <p className="mt-3 text-sm text-success-700" role="status">{notice}</p>}
         </>}
         {[...(selected.blockers ?? []), ...(selected.open_decisions ?? [])].length > 0 && <>

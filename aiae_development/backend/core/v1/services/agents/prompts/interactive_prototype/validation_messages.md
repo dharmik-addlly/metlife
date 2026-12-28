@@ -77,29 +77,10 @@ End the HTML field at </html>. Remove trailing commentary, code fences or JSON i
 Browser alert/confirm/prompt calls are unavailable in the sandbox. Use inline feedback for notices. If the original action requires a decision, use an accessible HTML dialog that preserves Cancel, Confirm and focus behavior.
 <!-- /prompt -->
 
-## Initial html must contain literal data preview
-
-<!-- Purpose: Adds the required preview state controls to the initial HTML. -->
-<!-- prompt: initial_html_must_contain_literal_data_preview -->
-For standalone screen HTML, include all host-supported data-preview-state values
-as literal markup: {supported_states}. Add the missing values: {states}.
-Unexpected values: {unexpected_states}. Remove those values. Do not create these
-controls only in JavaScript.
-<!-- /prompt -->
-
-## Implement every planned cross screen navigation control
-
-<!-- Purpose: Implements all planned controls for movement between screens. -->
-<!-- prompt: implement_every_planned_cross_screen_navigation_control -->
-Put each missing transition on an actual control in the standalone screen's
-initial HTML. Preserve its inputs, validation and existing links. Required controls:
-{join_missing_controls}
-<!-- /prompt -->
-
 ## Add the missing literal data screen target
 
 <!-- Purpose: Adds literal screen targets to missing navigation controls while preserving inputs and validation. -->
 <!-- prompt: add_the_missing_literal_data_screen_target -->
-Put the real button or link for each listed action inside its originating screen in the initial HTML, with the listed literal data-screen-target. Put the attribute on the existing action control when it already exists. Keep its inputs and validation connected.
+Put the real button or link for each listed action in the required location. For shared_navigation=true use one nav[data-primary-nav] outside the screen containers. For local actions use the originating screen. Match each browser selector, including its enclosing screen. Use the listed literal data-screen-target on the real control. Keep its inputs and validation connected.
 {join_missing_controls}
 <!-- /prompt -->

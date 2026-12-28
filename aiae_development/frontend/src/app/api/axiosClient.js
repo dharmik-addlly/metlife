@@ -1,4 +1,5 @@
 import axios from "axios";
+import { canReplayAgentRun } from "./agentRunReplay";
 import { installWorkflowFeedback } from "../../features/notifications/workflowFeedback";
 import { isSignedOut, rememberSignedOut } from "../../features/auth/sessionHint";
 
@@ -32,7 +33,7 @@ let refreshJob;
 axiosClient.interceptors.request.use((config) => {
   const action = config.url?.split(/[?#]/)[0].match(sessionRoute)?.[1];
   if (action === "login" || action === "logout") authEpoch += 1;
-  if (config.aiaeRetried && config.aiaeAuthEpoch !== authEpoch) {
+  if ((config.aiaeRetried || config.aiaeRunReplayed) && config.aiaeAuthEpoch !== authEpoch) {
     throw new axios.CanceledError("The sign-in session changed.");
   }
   config.aiaeAuthEpoch = authEpoch;
@@ -49,6 +50,10 @@ axiosClient.interceptors.response.use((response) => {
   return response;
 }, async (error) => {
   const config = error.config;
+  if (canReplayAgentRun(error, authEpoch) && !isSignedOut()) {
+    // Keep the exact serialized body and key if the server committed before disconnect.
+    return axiosClient.request({ ...config, aiaeRunReplayed: true });
+  }
   const action = config?.url?.split(/[?#]/)[0].match(sessionRoute)?.[1];
   if (error.response?.status === 401 && action === "refresh" && config.aiaeAuthEpoch === authEpoch) {
     rememberSignedOut(true);

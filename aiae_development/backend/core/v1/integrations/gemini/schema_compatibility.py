@@ -8,8 +8,16 @@ validates every returned value and retains all application limits.
 from pydantic import BaseModel
 
 
-def compact_schema(schema: type[BaseModel]) -> dict | None:
-    """Return a smaller transport schema only when upper bounds were removed."""
+def compact_schema(
+    schema: type[BaseModel],
+    *,
+    coverage_location: str | None = None,
+    coverage_subject_ids: tuple[str, ...] = (),
+    fixture_review: bool = False,
+    revision_binding: tuple[str, str] | None = None,
+    flow_source_ids: tuple[str, ...] = (),
+) -> dict | None:
+    """Adapt the transport grammar without changing the local validation model."""
     changed = False
 
     def visit(value: object) -> object:
@@ -37,4 +45,42 @@ def compact_schema(schema: type[BaseModel]) -> dict | None:
         return value
 
     result = visit(schema.model_json_schema())
+    if flow_source_ids and isinstance(result, dict):
+        # A one-character transcription error otherwise invalidates the
+        # merged graph. Only constrain new citations. Keep locator checks
+        # and the final identity check against the original evidence.
+        citation = result.get("$defs", {}).get("DataFlowCitation")
+        if citation is not None:
+            field = citation["properties"]["artifact_id"]
+            field["enum"] = list(dict.fromkeys(flow_source_ids))
+            changed = True
+    if revision_binding is not None and isinstance(result, dict):
+        # Constrain only the base identity. The patch still has to pass local
+        # validation against the actual candidate, including stale edit checks.
+        field, digest = revision_binding
+        node = result.get("properties", {}).get(field)
+        if node and node.get("type") == "string":
+            node["enum"] = [digest]
+            changed = True
+    if coverage_subject_ids and isinstance(result, dict):
+        # Only constrain the named verdict. Findings and citations still
+        # need to describe cross-item defects, including unassigned gaps.
+        verdict = result.get("$defs", {}).get("SubjectVerdict")
+        if verdict is not None:
+            verdict["properties"]["evidence"]["enum"] = list(coverage_subject_ids)
+            changed = True
+    if (coverage_location is not None or fixture_review) and isinstance(result, dict):
+        # Constrain only coverage rows. Findings and decision checks still
+        # need locations precise enough for the next edit.
+        for name in ("CoverageCheck", "CoverageCorrection"):
+            row = result.get("$defs", {}).get(name)
+            if row is not None:
+                location = row["properties"]["candidate_location"]
+                if coverage_location is not None:
+                    location["enum"] = [coverage_location]
+                else:
+                    # Require a field key or pointer in the mandatory slot. The
+                    # host still verifies the draft, case ownership and quote.
+                    location["pattern"] = r"^(R[0-9a-f]{10}-[1-9][0-9]*|/.+)$"
+                changed = True
     return result if changed else None

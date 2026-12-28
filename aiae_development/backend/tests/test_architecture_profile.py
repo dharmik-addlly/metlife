@@ -9,12 +9,14 @@ from uuid import uuid4
 
 from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.api.agents.delivery_stage_api import architecture as read_architecture
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.build.runtime_selection import initial_request, select_runtime
 from core.v1.services.delivery_stages.architecture_profile import (
     acceptance_environment,
     architecture_profile_id,
     planned_profile,
     record_architecture_profile,
+    workspace_architecture_policy,
 )
 from core.v1.services.delivery_stages.project_dependencies import project_dependencies
 from core.v1.services.delivery_stages.schemas import ArchitectureStackItem
@@ -34,6 +36,46 @@ class ArchitectureProfileTests(unittest.IsolatedAsyncioTestCase):
             _env_file=None,
             AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "python-browser.json",
         ).AIAE_BUILD_PROFILES[0]
+
+    def test_deployment_defaults_apply_only_after_approved_overrides(self):
+        policy = " ".join(workspace_architecture_policy().split())
+        self.assertIn("Apply the override within its scope", policy)
+        self.assertIn("Azure-specific checks only to applicable Azure services", policy)
+        self.assertIn("Azure Kubernetes Service (AKS)", policy)
+        self.assertIn("Azure Container Registry (ACR)", policy)
+        author = load_agent_prompt(AgentPromptName.ARCHITECTURE).split(
+            "## Workspace deployment and AI preferences"
+        )[0]
+        reviewer = load_agent_prompt(AgentPromptName.ARCHITECTURE_REVIEWER)
+        for instructions in (author, reviewer):
+            self.assertNotIn("workloads to AKS", instructions)
+            self.assertNotIn("Azure Monitor", instructions)
+
+    def test_simulated_runtime_keeps_controls_without_adding_live_services(self):
+        policy = " ".join(workspace_architecture_policy().split())
+        self.assertIn("local simulation only", policy)
+        self.assertIn("Preserve the adapter, human checks and business audit", policy)
+        self.assertIn("remove live endpoints and trace export from that scope", policy)
+        self.assertIn("Keep a separately required production path distinct", policy)
+        self.assertIn("application or agent → METIQ adapter → model endpoint", policy)
+
+    def test_browser_inventory_is_scoped_to_provisioned_profile(self):
+        from core.v1.services.delivery_stages.architecture_profile import (
+            profile_instructions,
+        )
+
+        self.assertIn("Chromium", profile_instructions(self.react))
+        for profile in (self.react, self.python):
+            guidance = profile_instructions(profile)
+            self.assertIn("proposed unless project evidence", guidance)
+            self.assertIn("recorded result", guidance)
+        self.assertIn("Chromium", acceptance_environment([self.react]))
+        custom = self.react.model_copy(update={"image": "custom:latest"})
+        self.assertNotIn("Chromium", profile_instructions(custom))
+        self.assertNotIn(
+            "Chromium",
+            profile_instructions(self.react.model_copy(update={"environment": {}})),
+        )
 
     def test_acceptance_environment_uses_the_pinned_profiles_capabilities(self):
         profiles = [self.python, self.react]

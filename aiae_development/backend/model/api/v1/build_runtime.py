@@ -98,6 +98,23 @@ class BuildRuntimeProfile(ProjectEnvironmentPlan):
     image: str = Field(min_length=1, max_length=300)
     controller: str = "python3"
     verification_batch_size: int = Field(default=0, ge=0, le=12)
+    build_cpus: int = Field(
+        default=1,
+        ge=1,
+        le=2,
+        exclude_if=lambda value: value == 1,
+        description="CPU ceiling for the project container during setup and checks.",
+    )
+    parallel_installs: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Overlap independent installs across working directories.",
+    )
+    parallel_static_checks: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Run static checks concurrently across directories.",
+    )
     verification_file_globs: list[str] = Field(default_factory=list, max_length=40)
     backend_feature_versions: dict[str, str] = Field(
         default_factory=dict,

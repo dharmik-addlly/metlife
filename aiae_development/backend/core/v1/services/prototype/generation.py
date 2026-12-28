@@ -4,20 +4,38 @@ This domain reuses the existing execution, artifact, exact-input persistence and
 review machinery. It adds no prototype tables or separate provider integration.
 """
 
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from uuid import UUID
+from hashlib import sha256
+from time import perf_counter
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.runtime.contracts import AIProvider
-from core.v1.services.agents.runtime.progress import ProgressReporter
+from core.v1.services.agents.runtime.contracts import AIProvider, AIResult, AISource
+from core.v1.services.agents.runtime.decision_evidence import (
+    question_key,
+    substantive_answer,
+)
+from core.v1.services.agents.runtime.model_work import (
+    defer_preparation,
+    preparation_scope,
+)
+from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.lifecycle.approved_source_documents import (
     approved_source_documents,
 )
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable
 from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
-from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.evidence_service import (
+    ApprovedEvidence,
+    ArtifactEvidenceService,
+    PriorEvidence,
+)
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.lifecycle.generated_artifact_service import (
     GeneratedArtifactService,
@@ -29,12 +47,240 @@ from core.v1.services.lifecycle.generation_failures import (
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
 from core.v1.services.lifecycle.recovery import saved_deliverable
 from core.v1.services.prototype.drafting import draft_prototype
+from core.v1.services.prototype.schemas import PrototypeBundle, PrototypePlan
+from core.v1.services.requirements.case_baseline import (
+    case_sections,
+    optional_case_holds,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
 from utils.v1.enum import ArtifactClassification, RoleKey
 
 PROTOTYPE_INPUTS = deliverable_inputs("html_prototype")
+logger = logging.getLogger(__name__)
+
+
+def _settled_case_count(evidence: ApprovedEvidence) -> int:
+    """Only start independent work from a first pass with settled inputs."""
+    if (
+        evidence.prior is not None
+        or evidence.review_messages
+        or agent_run_config.AIAE_AGENT_TOKEN_LIMIT is not None
+        or evidence.system_version_id in agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS
+        or gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY < 2
+    ):
+        return 0
+    # Approved Markdown is immutable. Answers recorded later live separately.
+    _, heading, tail = str(evidence.source.content).partition("## Open questions\n")
+    if heading:
+        questions = tail.partition("\n## ")[0].strip()
+        answered = {
+            question_key(question)
+            for message in evidence.decision_messages
+            for _, question, answer in message.decision_records
+            if substantive_answer(answer)
+        }
+        if questions != "- None recorded" and any(
+            question_key(line.removeprefix("- ")) not in answered
+            for line in questions.splitlines()
+            if line.strip()
+        ):
+            return 0
+    baseline = next(
+        (
+            str(item.source.content)
+            for item in evidence.additional
+            if item.source.category == "test_case_baseline"
+        ),
+        "",
+    )
+    try:
+        return 0 if optional_case_holds(baseline) else len(case_sections(baseline))
+    except ValueError:
+        # The owning stage reports baseline errors. Never block the prototype.
+        return 0
+
+
+async def _draft_in_parallel(
+    provider: AIProvider,
+    evidence: ApprovedEvidence,
+    progress: ProgressReporter | None,
+    storage: ArtifactStorage,
+    documents: tuple[AISource, ...],
+) -> AIResult:
+    """Use only the prototype's available time and already approved evidence."""
+    usage: list[AIResult] = []
+    tasks: list[asyncio.Task[object | None]] = []
+    planning_calls: list[AIResult] = []
+    inventory: PrototypePlan | None = None
+    deferred = False
+
+    async def prepare(
+        step: str, label: str, draft: Callable[..., Awaitable[object]]
+    ) -> object | None:
+        """Track progress and usage for a downstream draft during prototyping."""
+        # Each draft owns its result list, including its last repair response.
+        calls = planning_calls if step == "prepare_planning_tasks" else []
+        started = perf_counter()
+        report_progress(
+            progress,
+            stage="prototype",
+            step=step,
+            message=f"Preparing {label} alongside the prototype",
+        )
+        message = f"Preparation of {label} paused"
+        try:
+            with preparation_scope.set(step):
+                result = await draft(evidence, provider, storage, documents, calls)
+        except Exception as error:
+            logger.warning("%s deferred: %s", step, type(error).__name__)
+            message = f"Preparation of {label} deferred"
+        else:
+            message = f"Finished preparing {label}"
+            return result
+        finally:
+            if not deferred:
+                usage.extend(calls)
+                report_progress(
+                    progress,
+                    stage="prototype",
+                    step=step,
+                    status="completed",
+                    message=f"{message} ({perf_counter() - started:.1f}s)",
+                )
+        return None
+
+    def on_inventory(plan: PrototypePlan) -> None:
+        """Use the reviewed inventory while HTML and browser checks run."""
+        from core.v1.services.planning.drafting import prepare_planning_tasks
+
+        nonlocal inventory
+        inventory = plan
+
+        async def prepare_tasks(evidence, provider, storage, documents, calls):
+            fixtures, outcomes = await asyncio.gather(*inputs)
+            if fixtures is None or outcomes is None:
+                return
+            preview = PrototypeBundle(
+                prompt_version=gemini_config.GEMINI_PROTOTYPE_PROMPT_VERSION,
+                inputs=[],
+                plan=plan,
+            )
+            additional = list(evidence.additional)
+            for kind, name, value in (
+                ("html_prototype", "html-prototype.json", preview),
+                ("synthetic_dataset", "synthetic_dataset.json", fixtures),
+            ):
+                content = value.model_dump_json()
+                digest = sha256(content.encode()).hexdigest()
+                identity = uuid5(NAMESPACE_URL, digest)
+                additional.append(
+                    PriorEvidence(
+                        identity,
+                        identity,
+                        digest,
+                        evidence.classification,
+                        AISource(identity, name, kind, "application/json", content),
+                    )
+                )
+            return await prepare_planning_tasks(
+                provider,
+                replace(evidence, additional=tuple(additional)),
+                storage,
+                documents,
+                calls,
+                outcomes,
+            )
+
+        tasks.append(
+            asyncio.create_task(
+                prepare(
+                    "prepare_planning_tasks", "implementation tasks", prepare_tasks
+                ),
+                name="prepare_planning_tasks",
+            )
+        )
+
+    count = _settled_case_count(evidence)
+    try:
+        # Both packages import the prototype module. Resolve them at runtime.
+        if count and agent_run_config.AIAE_PREPARE_SYNTHETIC_DATA:
+            from core.v1.services.delivery_stages.service import draft_dataset
+
+            tasks.append(
+                asyncio.create_task(
+                    prepare("prepare_synthetic_data", "test data", draft_dataset)
+                )
+            )
+        if (
+            count
+            and agent_run_config.AIAE_PREPARE_PLANNING_OUTCOMES
+            and 1 + len(tasks) < gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+        ):
+            from core.v1.services.planning.drafting import (
+                can_prepare_outcomes,
+                draft_planning_outcomes,
+            )
+
+            if can_prepare_outcomes(str(evidence.source.content), count):
+                tasks.append(
+                    asyncio.create_task(
+                        prepare(
+                            "prepare_planning_outcomes",
+                            "planning outcomes",
+                            draft_planning_outcomes,
+                        )
+                    )
+                )
+        inputs = tuple(tasks)
+        result = await draft_prototype(
+            provider,
+            evidence,
+            progress,
+            storage=storage,
+            source_documents=documents,
+            on_inventory=on_inventory if len(inputs) == 2 and count < 64 else None,
+        )
+        # A late browser repair can change the contract. Only the matching task
+        # audit may outlive this stage, and only with a worker to own its lifetime.
+        if (
+            inventory is not None
+            and isinstance(result.output, PrototypeBundle)
+            and result.output.plan == inventory
+            and all(task.done() for task in inputs)
+            and not tasks[-1].done()
+            and defer_preparation(tasks[-1])
+        ):
+            deferred = True
+            tasks.pop()
+            # The execution summary includes work completed up to handoff.
+            # The worker records later observations separately.
+            usage.extend(planning_calls)
+            report_progress(
+                progress,
+                stage="prototype",
+                step="prepare_planning_tasks",
+                status="completed",
+                message="Continuing unpublished task preparation in the background",
+            )
+    finally:
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+    if not usage:
+        return result
+    # Account for work on the execution that paid for it. Overlapping calls
+    # do not add to elapsed time, and the dataset cache hit is charged zero.
+    return replace(
+        result,
+        input_token_count=sum(r.input_token_count or 0 for r in (result, *usage)),
+        output_token_count=sum(r.output_token_count or 0 for r in (result, *usage)),
+        cached_input_token_count=sum(
+            r.cached_input_token_count or 0 for r in (result, *usage)
+        ),
+    )
 
 
 class PrototypeGenerationService:
@@ -104,12 +350,12 @@ class PrototypeGenerationService:
                         evidence.classification, original.classification
                     ),
                 )
-            result = await draft_prototype(
+            result = await _draft_in_parallel(
                 provider,
                 evidence,
                 progress,
-                storage=storage,
-                source_documents=original.sources if original is not None else (),
+                storage,
+                original.sources if original is not None else (),
             )
         except BaseException as exc:
             await fail_provider(session, handle, exc)

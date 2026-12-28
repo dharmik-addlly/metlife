@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config.v1.build_config import BuildConfig
 from config.v1.github_config import GitHubConfig
 from core.v1.integrations.github.client import GitHubClient, GitHubUnavailableError
 from core.v1.services.github.access import access, audit, connection, response
@@ -54,10 +55,14 @@ async def status(
         value,
         enabled if value else settings.GITHUB_ENABLED or settings.GITHUB_PAT_ENABLED,
     )
+    build = BuildConfig()
     return data.model_copy(
         update={
             "pat_enabled": settings.GITHUB_PAT_ENABLED,
             "app_enabled": settings.GITHUB_ENABLED,
+            "build_repository_required": (
+                build.AIAE_BUILD_ENABLED and build.requires_delivery(system_id)
+            ),
         }
     )
 

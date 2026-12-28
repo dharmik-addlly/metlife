@@ -194,6 +194,7 @@ class VersionService:
                 System.workspace_id == principal.workspace_id,
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
         if not principal.is_workspace_admin:
             statement = statement.where(

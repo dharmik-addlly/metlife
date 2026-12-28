@@ -5,7 +5,6 @@ and review without depending on any generation or review workflow.
 """
 
 import json
-import re
 from dataclasses import replace
 from html.parser import HTMLParser
 
@@ -14,7 +13,15 @@ from core.v1.services.agents.prompts import (
     load_agent_prompt,
     render_prompt,
 )
+from core.v1.services.agents.runtime.build_profile import public_profile
 from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.agents.runtime.evidence_scope import compact_context_citations
+from core.v1.services.build.verification_integrity import baseline_case_links
+from core.v1.services.data_design.evidence import compact_flow_sources
+from core.v1.services.requirements.baseline_contract import (
+    executable_cases,
+    scope_scenarios,
+)
 from core.v1.services.requirements.case_baseline import case_sections
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
@@ -50,20 +57,12 @@ def runtime_instruction(profile: BuildRuntimeProfile | None) -> str:
     """Provide the actual stack contract to the coder, verifier and reviewer."""
     if profile is None:
         return load_agent_prompt(AgentPromptName.BUILD_PYTHON_STDLIB)
-    public_profile = profile.model_copy(
-        update={
-            "environment": {
-                key: "Supplied by the runner at execution"
-                if re.search(r"(?:^|_)(?:SECRET|PASSWORD|TOKEN|KEY)$", key, re.I)
-                else value
-                for key, value in profile.environment.items()
-            }
-        }
-    )
     runtime = render_prompt(
         "build/prompt_context_messages",
         "runtime_instruction",
-        model_dump_json_indent=public_profile.model_dump_json(indent=2),
+        model_dump_json_indent=json.dumps(
+            public_profile(profile), separators=(",", ":"), ensure_ascii=False
+        ),
         profile_id=profile.id,
     )
     return f"{runtime}\n\n{native_acceptance_instruction(profile)}"
@@ -81,7 +80,7 @@ class _PrototypeStyles(HTMLParser):
         self.styles: list[str] = []
         self.in_style = False
 
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+    def handle_starttag(self, tag: str, _attrs: list[tuple[str, str | None]]) -> None:
         """Start collecting text only inside a style element."""
         if tag == "style":
             self.in_style = True
@@ -122,7 +121,7 @@ def prototype_context(
                     styles = "\n".join(parser.styles).strip()
                 if styles:
                     context["visual_reference_css"] = styles[:_VISUAL_REFERENCE_LIMIT]
-            content = json.dumps(context)
+            content = json.dumps(context, ensure_ascii=False, separators=(",", ":"))
         sources.append(replace(source, content=content))
     return replace(request, sources=tuple(sources))
 
@@ -136,7 +135,7 @@ def _selected_case_text(content: str, selected: set[str]) -> str:
 
 
 def _selected_fixtures(content: str, selected: set[str]) -> str:
-    """Show the stored cells behind each selected case's one-based row references."""
+    """Validate selected references and retain a single copy of each shared table."""
     try:
         dataset = json.loads(content)
     except ValueError, TypeError:
@@ -147,6 +146,7 @@ def _selected_fixtures(content: str, selected: set[str]) -> str:
         return content
     tables = {table["entity_id"]: table for table in dataset.get("tables", [])}
     coverage = []
+    referenced: dict[str, set[int]] = {}
     for case in dataset["scenario_coverage"]:
         if isinstance(case, str):
             coverage.append(case)  # Legacy narrative coverage has no stable case key.
@@ -158,11 +158,77 @@ def _selected_fixtures(content: str, selected: set[str]) -> str:
             number = reference["row"]
             if not 1 <= number <= len(table["rows"]):
                 raise ValueError("Approved fixture row reference is outside its table.")
-            reference["stored_values"] = dict(
-                zip(table["columns"], table["rows"][number - 1], strict=True)
-            )
+            if len(table["columns"]) != len(table["rows"][number - 1]):
+                raise ValueError("Approved fixture row does not match its columns.")
+            referenced.setdefault(reference["entity_id"], set()).add(number)
         coverage.append(case)
-    return json.dumps({**dataset, "scenario_coverage": coverage}, ensure_ascii=False)
+    # Isolated tests load exactly their approved rows (including parents).
+    # Preserve one-based offsets so a second, narrower projection is safe.
+    if (
+        selected
+        and all(
+            isinstance(c, dict) and c.get("seed_mode") == "isolated" for c in coverage
+        )
+        and {c["test_id"] for c in coverage} == selected
+    ):
+        dataset["row_scope"] = (
+            "Only referenced rows are included. Null slots are omitted records."
+        )
+        for entity, table in tables.items():
+            keep = referenced.get(entity, set())
+            table["rows"] = [
+                row if index in keep else None
+                for index, row in enumerate(table["rows"], 1)
+            ]
+    return json.dumps(
+        {**dataset, "scenario_coverage": coverage},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
+def _case_scope(request: AIRequest, selected: set[str]) -> AIRequest:
+    """Keep full requirements if approved case ownership is ambiguous."""
+    try:
+        links = baseline_case_links(request.sources)
+    except ValueError:
+        return request
+    if not selected <= links.keys():
+        return request
+    owners = set().union(*(links[key] for key in selected))
+    return replace(request, sources=scope_scenarios(request.sources, owners))
+
+
+def source_gate_context(request: AIRequest) -> AIRequest:
+    """Static compiler and lint fixes need the stack and rules, not test datasets."""
+    unrelated = {
+        "implementation_plan",
+        "context_package",
+        "data_mapping_feasibility",
+        "data_flow_design",
+        "html_prototype",
+        "synthetic_dataset",
+        "entity_relationship_design",
+        "test_case_baseline",
+        "repository_baseline",
+    }
+    return replace(
+        request,
+        sources=tuple(
+            source for source in request.sources if source.category not in unrelated
+        ),
+    )
+
+
+def pack_build_sources(
+    request: AIRequest, *, executable_only: bool = False
+) -> AIRequest:
+    """Share design column names and citation keys only on outbound copies."""
+    packed = compact_flow_sources(request.sources, include_er=True)
+    sources = tuple(map(compact_context_citations, packed))
+    if executable_only:
+        sources = tuple(map(executable_cases, sources))
+    return replace(request, sources=sources)
 
 
 def verification_context(
@@ -172,45 +238,96 @@ def verification_context(
     include_visual_reference: bool = False,
 ) -> AIRequest:
     """Remove implementation duplication while retaining complete QA obligations."""
-    sources = []
-    for source in prototype_context(
+    request = prototype_context(
         request, include_visual_reference=include_visual_reference
-    ).sources:
-        if source.category in {
-            "implementation_plan",
-            "data_mapping_feasibility",
-            "data_flow_design",
-        }:
-            continue
+    )
+    excluded = {"implementation_plan", "data_mapping_feasibility", "data_flow_design"}
+    request = replace(
+        request,
+        sources=tuple(s for s in request.sources if s.category not in excluded),
+    )
+    return _selected_context(request, selected) if selected else request
+
+
+def _selected_context(request: AIRequest, selected: set[str]) -> AIRequest:
+    """Slice only case-dependent evidence, leaving shared designs untouched."""
+    request = _case_scope(request, selected)
+    sources = []
+    for source in request.sources:
+        if source.category == "test_case_baseline":
+            source = replace(
+                source, content=_selected_case_text(source.content, selected)
+            )
+        elif source.category == "synthetic_dataset":
+            source = replace(
+                source, content=_selected_fixtures(source.content, selected)
+            )
+        sources.append(source)
+    return replace(request, sources=tuple(sources))
+
+
+def stable_build_prefix(request: AIRequest) -> AIRequest:
+    """Keep approved shared evidence ahead of changing cases and feedback."""
+    changing = {
+        "requirement_baseline",
+        "test_case_baseline",
+        "synthetic_dataset",
+        "build_task_scope",
+        "original_verification_and_diagnosis",
+    }
+    shared, local = [], []
+    for source in request.sources:
+        if not source.cacheable or source.category in changing:
+            local.append(replace(source, cacheable=False))
+        else:
+            shared.append(source)
+    return replace(request, sources=(*shared, *local))
+
+
+def verification_partition(request: AIRequest, selected: set[str]) -> AIRequest:
+    """Keep the reusable evidence prefix independent of the selected TC IDs."""
+    return stable_build_prefix(_selected_context(request, selected))
+
+
+def coding_context(
+    request: AIRequest, *, repair_cases: set[str] | None = None
+) -> AIRequest:
+    """Show cumulative active cases while retaining approved design and shared rules."""
+    request = prototype_context(request, include_visual_reference=True)
+    scope = next((s for s in request.sources if s.category == "build_task_scope"), None)
+    if scope is None:
+        return _selected_context(request, repair_cases) if repair_cases else request
+    selected = set(json.loads(str(scope.content))["active_test_ids"])
+    if not selected:
+        raise ValueError("Feature coding context requires active acceptance cases")
+    if repair_cases and repair_cases <= selected:
+        selected = repair_cases
+    request = _case_scope(request, selected)
+    sources = []
+    for source in request.sources:
         content = source.content
-        if source.category == "test_case_baseline" and selected:
-            content = _selected_case_text(content, selected)
-        elif source.category == "synthetic_dataset" and selected:
+        if source.category == "test_case_baseline":
+            content = _selected_case_text(executable_cases(source).content, selected)
+        elif source.category == "synthetic_dataset":
             content = _selected_fixtures(content, selected)
         sources.append(replace(source, content=content))
     return replace(request, sources=tuple(sources))
 
 
-def coding_context(request: AIRequest) -> AIRequest:
-    """Show cumulative active cases while retaining approved design and shared rules."""
-    request = prototype_context(request, include_visual_reference=True)
-    scope = next((s for s in request.sources if s.category == "build_task_scope"), None)
-    if scope is None:
-        return request
-    selected = set(json.loads(str(scope.content))["active_test_ids"])
-    if not selected:
-        raise ValueError("Feature coding context requires active acceptance cases")
-    scoped = {
-        s.artifact_id: _selected_case_text(s.content, selected)
-        for s in request.sources
-        if s.category == "test_case_baseline"
-    }
-    return replace(
-        request,
-        sources=tuple(
-            replace(source, content=scoped[source.artifact_id])
-            if source.category == "test_case_baseline"
-            else source
-            for source in request.sources
-        ),
+def repair_context(
+    request: AIRequest, *, repair_cases: set[str] | None = None
+) -> AIRequest:
+    """Keep active decisions, fixtures and criteria alongside the checked source."""
+    current = coding_context(request, repair_cases=repair_cases)
+    sources = []
+    for source in current.sources:
+        if source.category in {
+            "repository_baseline",
+            "data_flow_design",
+            "data_mapping_feasibility",
+        }:
+            continue
+        sources.append(source)
+    return pack_build_sources(
+        replace(current, sources=tuple(sources)), executable_only=True
     )

@@ -1,3 +1,4 @@
+import { setStreamHealth } from "./streamHealth.js";
 import { useEffect, useState } from "react";
 import { useDispatch } from "react-redux";
 import axiosClient from "../../app/api/axiosClient";
@@ -6,7 +7,7 @@ import { runProgressEvents, runTerminalStatus, updateRunProgress } from "./runPr
 
 const EMPTY_PROGRESS = { steps: [], terminal: null };
 
-/** Replay backend progress without changing the lifecycle polling schedule. */
+/** Replay backend progress and restore polling when the connection drops. */
 export default function useRunProgress(systemId, runId) {
   const dispatch = useDispatch();
   const [snapshot, setSnapshot] = useState(null);
@@ -17,6 +18,9 @@ export default function useRunProgress(systemId, runId) {
     let steps = [];
     let disposed = false;
     let sequence = 0;
+    const disconnected = () => setStreamHealth(systemId, runId, stream, false);
+    stream.onopen = () => { if (!disposed) setStreamHealth(systemId, runId, stream, true); };
+    stream.onerror = disconnected;
     const onProgress = (event) => {
       if (disposed) return;
       let entry;
@@ -31,6 +35,7 @@ export default function useRunProgress(systemId, runId) {
           ["task_completed", "task_needs_repair", "task_delivery"].includes(payload?.step)) {
         dispatch(contextApi.util.invalidateTags([
           { type: "Build", id: systemId },
+          ...(status ? [{ type: "AgentRun", id: runId }, { type: "Artifact", id: `review-answers-project:${systemId}` }] : []),
           { type: "Lifecycle", id: systemId },
         ]));
       }
@@ -38,7 +43,7 @@ export default function useRunProgress(systemId, runId) {
       setSnapshot({ systemId, runId, steps, terminal: status ? { status, message } : null });
       if (status) finish();
     };
-    const finish = () => { disposed = true; stream.close(); };
+    const finish = () => { disposed = true; disconnected(); stream.close(); };
     for (const name of runProgressEvents) stream.addEventListener(name, onProgress);
     return finish;
   }, [systemId, runId, dispatch]);

@@ -8,11 +8,15 @@ from uuid import UUID
 
 from langgraph.graph import END, StateGraph
 from langgraph.runtime import Runtime
-from langgraph.types import interrupt
 
+from core.v1.services.agents.graph.gates import interrupt
 from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.nodes.planning import planning_agent
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    ContextAgentState,
+    require_agent_context,
+)
 from core.v1.services.lifecycle import ArtifactDecisionService
 from model.api.v1.requirements import RequirementsDecisionRequest
 from utils.v1.enum import ApprovalStatus
@@ -22,9 +26,7 @@ async def planning_decision_gate(
     state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
 ) -> dict[str, object]:
     """Record one authorized role decision for the current planning artifact."""
-    context = runtime.context
-    if context is None:
-        raise RuntimeError("Agent runtime context is required.")
+    context = require_agent_context(runtime.context)
     by_policy = await optional_review(
         context, state, state["implementation_plan_artifact_id"]
     )
@@ -49,6 +51,7 @@ async def planning_decision_gate(
         artifact_kind="implementation_plan",
         gate_key="implementation_planning",
         by_policy=by_policy,
+        storage=context.storage,
     )
     context.results.set("planning_decision", response)
     phase = (

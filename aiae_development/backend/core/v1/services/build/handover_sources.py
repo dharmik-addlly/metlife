@@ -4,12 +4,14 @@ The export revalidates source permissions and hashes rather than collecting ever
 project upload. Raw binary documents retain their exact bytes and safe archive names.
 """
 
+from functools import partial
 from pathlib import PurePosixPath
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.runtime.concurrency import run_independent
 from core.v1.services.build.schemas import BuildBundle
 from core.v1.services.context.context_approval_service import ContextApprovalService
 from core.v1.services.context.source_context_builder import SourceContextBuilder
@@ -22,20 +24,18 @@ from utils.v1.enum import ArtifactStorageStatus
 from utils.v1.errors import ConflictError
 
 
-async def source_documents(
-    session: AsyncSession,
-    principal: CurrentPrincipal,
-    system_id: UUID,
-    bundle: BuildBundle,
-    storage: ArtifactStorage,
+async def read_source_documents(
+    storage: ArtifactStorage, refs: list[tuple[str, ArtifactObject]]
 ) -> list[tuple[str, bytes, bool]]:
-    """Export exact approved source documents and any legacy Understanding."""
-    return [
-        (path, await ArtifactEvidenceService.read_verified(storage, obj), False)
-        for path, obj in await source_document_refs(
-            session, principal, system_id, bundle, storage
-        )
-    ]
+    """Fetch four authorized binaries at a time and retain the archive order."""
+    payloads = await run_independent(
+        (
+            partial(ArtifactEvidenceService.read_verified, storage, obj)
+            for _, obj in refs
+        ),
+        limit=4,
+    )
+    return [(path, data, False) for (path, _), data in zip(refs, payloads, strict=True)]
 
 
 async def source_document_refs(

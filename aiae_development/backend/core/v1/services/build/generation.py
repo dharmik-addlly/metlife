@@ -18,7 +18,9 @@ from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.build.checkpoint import retire_workspace
 from core.v1.services.build.decisions import build_decision_answers, prior_owner_replies
 from core.v1.services.build.drafting import draft_build
+from core.v1.services.build.preflight import include_preflight_usage, prepare_build
 from core.v1.services.build.schemas import BuildBundle
+from core.v1.services.build.structured_generation import BuildProvider
 from core.v1.services.build.task_generation import (
     draft_task_series,
     saved_build_failure,
@@ -60,8 +62,8 @@ class BuildGenerationService:
         progress: ProgressReporter | None = None,
         approved_plan_id: UUID | None = None,
         agent_run_id: UUID | None = None,
-    ) -> RequirementsArtifactResponse:
-        """Save source, immutable acceptance tests and real check/repair evidence."""
+    ) -> RequirementsArtifactResponse | None:
+        """Save checked work or leave an unassigned revision open."""
         settings = BuildConfig()
         if not settings.AIAE_BUILD_ENABLED:
             raise ConflictError("Application Build is disabled on this server.")
@@ -117,6 +119,8 @@ class BuildGenerationService:
             correlation_id=correlation_id,
         )
         try:
+            preflight = BuildProvider(provider, [])
+            prepared = await prepare_build(evidence, preflight, storage, [], progress)
             result = (
                 await draft_task_series(
                     session,
@@ -126,15 +130,25 @@ class BuildGenerationService:
                     provider,
                     storage,
                     correlation_id,
-                    evidence,
+                    prepared,
                     settings,
                     progress,
                     after_plan_approval=approved_plan_id is not None,
                     agent_run_id=agent_run_id,
                 )
                 if settings.AIAE_BUILD_TASK_EXECUTION_ENABLED
-                else await draft_build(provider, evidence, settings, progress)
+                else await draft_build(provider, prepared, settings, progress)
             )
+            if result is None:
+                await ExecutionService.fail(
+                    session,
+                    handle,
+                    error_code="execution_blocked",
+                    result_summary="No applicable task. Build review remains open.",
+                    blocked=True,
+                )
+                return None
+            result = include_preflight_usage(result, preflight)
         except BaseException as error:
             await fail_provider(session, handle, error)
         bundle = result.output
@@ -161,7 +175,7 @@ class BuildGenerationService:
                 work_items=(),
                 message_body=f"{bundle.project.title}: "
                 + (
-                    "checks passed; review required."
+                    "checks passed."
                     if passed
                     else "checks still need attention. The latest work is saved."
                 ),

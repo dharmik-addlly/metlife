@@ -8,11 +8,15 @@ from uuid import UUID
 
 from langgraph.graph import END, StateGraph
 from langgraph.runtime import Runtime
-from langgraph.types import interrupt
 
+from core.v1.services.agents.graph.gates import interrupt
 from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.nodes import requirements_agent, test_cases_agent
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    ContextAgentState,
+    require_agent_context,
+)
 from core.v1.services.lifecycle import ArtifactDecisionService
 from model.api.v1.requirements import (
     RequirementsDecisionRequest,
@@ -21,19 +25,12 @@ from model.api.v1.requirements import (
 from utils.v1.enum import ApprovalStatus
 
 
-def _runtime(runtime: Runtime[AgentRuntimeContext]) -> AgentRuntimeContext:
-    """Return the required runtime context for module."""
-    if runtime.context is None:
-        raise RuntimeError("Agent runtime context is required.")
-    return runtime.context
-
-
 async def requirements_decision_gate(
     state: ContextAgentState,
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Build the governed requirements for decision gate."""
-    context = _runtime(runtime)
+    context = require_agent_context(runtime.context)
     by_policy = await optional_review(
         context, state, state["requirement_baseline_artifact_id"]
     )
@@ -88,7 +85,7 @@ async def test_case_decision_gate(
     runtime: Runtime[AgentRuntimeContext],
 ) -> dict[str, object]:
     """Build the governed test cases for case decision gate."""
-    context = _runtime(runtime)
+    context = require_agent_context(runtime.context)
     by_policy = await optional_review(
         context, state, state["test_case_baseline_artifact_id"]
     )
@@ -171,7 +168,14 @@ def attach_requirements_workflow(builder: StateGraph) -> None:
     builder.add_node("requirements_decision_gate", requirements_decision_gate)
     builder.add_node("test_cases_agent", test_cases_agent)
     builder.add_node("test_case_decision_gate", test_case_decision_gate)
-    builder.add_edge("requirements_agent", "requirements_decision_gate")
+    builder.add_conditional_edges(
+        "requirements_agent",
+        lambda state: state["phase"],
+        {
+            "waiting_for_requirements_approval": "requirements_decision_gate",
+            "completed": END,
+        },
+    )
     builder.add_conditional_edges(
         "requirements_decision_gate",
         _after_requirements_decision,

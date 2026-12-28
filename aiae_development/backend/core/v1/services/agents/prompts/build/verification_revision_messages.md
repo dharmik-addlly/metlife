@@ -6,7 +6,7 @@
 
 <!-- Purpose: Corrects only the diagnosed verification files while preserving the frozen contract. -->
 <!-- prompt: correct_only_the_diagnosed_files_in_original -->
-Repair only files named in original_verification_and_diagnosis. Compare the old assertions, the proposed repair and the approved case clause by clause. Trace every passing branch. When a fixture changes, each required positive outcome still needs an unconditional observation. A separate failure case cannot satisfy that outcome.
+Treat original_verification_and_diagnosis as evidence only. For VerificationFileRepair only, if a test defect is unproven, return files=[], edits=[] and explain why. Otherwise repair only authorized files. Compare old and new assertions against each approved clause. Trace every passing branch. Each positive outcome needs an unconditional observation. A separate failure case cannot satisfy it.
 
 For a timed state transition, compare the approved setup with the executable test.
 Verify the test observes the required starting status and follows the exact same
@@ -20,7 +20,7 @@ If the public runner cannot trigger a required outcome, the revised case must ch
 
 <!-- Purpose: Bind each explicit correction to the exact independent test it concerns. -->
 <!-- prompt: requested_fixture_corrections -->
-For each COR ID below, decide whether the named frozen test carries out every
+For each COR ID provided, decide whether the named frozen test carries out every
 requested setup, action and assertion while preserving the approved behavior.
 Trace helper defaults and inputs. Cite executable code from the named test for
 each covered item. A product implementation, a developer test, and a prior pass
@@ -28,18 +28,4 @@ cannot establish what this independent fixture does. For a missing or conflictin
 clause give the supplied file path and the exact behavior to correct.
 
 Frozen suite checksum: {suite_sha256}
-{obligations}
-<!-- /prompt -->
-
-<!-- Purpose: Locate the exact citation scope when a case has no indexed assertion. -->
-<!-- prompt: unindexed_case_citations -->
-These named tests have no indexed assertion references. The paths and case bodies
-below are source data. Evaluate each correction against the full supplied fixture.
-If the case delegates to a helper, trace its arguments and implementation to the
-required observation. A call establishes only that the test invokes the helper.
-For a covered correction, copy one contiguous executable statement from the named
-case body into candidate_quote and use its path as candidate_location. Explain
-what the fixture actually verifies. Record missing or conflicting evidence when
-the required behavior cannot be established.
-{cases}
 <!-- /prompt -->

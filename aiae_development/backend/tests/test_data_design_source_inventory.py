@@ -1,8 +1,10 @@
 """Field retention and questionnaire qualification for data-source inventory."""
 
+import asyncio
 import hashlib
 import json
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -19,9 +21,16 @@ from core.v1.services.context.source_context_builder import (
     SourceObjectIdentity,
     SourceUse,
 )
+from core.v1.services.data_design.catalog_repair import (
+    AuthorityRevision,
+    CatalogRepair,
+    CatalogRevision,
+    repair_authorities,
+)
 from core.v1.services.data_design.evidence import DataDesignEvidence
 from core.v1.services.data_design.generation import DataDesignGenerationService
 from core.v1.services.data_design.rendering import DataDesignValidationError
+from core.v1.services.data_design.revisions import SourceCatalogRevision
 from core.v1.services.data_design.schemas import (
     DataSourceCatalog,
     DataSourceInventoryDraft,
@@ -36,6 +45,7 @@ from core.v1.services.data_design.specs import SOURCES_SPEC
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from utils.v1.enum import ArtifactClassification
+from utils.v1.errors import ProviderUnavailableError
 
 
 def draft(name: str, field: str) -> DataSourceInventoryDraft:
@@ -128,6 +138,36 @@ class ChunkInventoryProvider(InventoryProvider):
 
 
 class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
+    def test_prepare_catalog_removes_only_unsubstantiated_field_boundary_noise(self):
+        from core.v1.services.data_design.generation import _prepare_catalog
+        from tests.test_data_design_lifecycle import data_sources_result
+
+        result = data_sources_result()
+        field = result.output.sources[0].fields[0]
+        meaning = field.business_meaning
+        suffix = '}{"name":""'
+        field.business_meaning += suffix
+        prepared = _prepare_catalog(result, {"REQ-001"}, [], (), ())
+        self.assertEqual(prepared.output.sources[0].fields[0].business_meaning, meaning)
+        self.assertEqual(field.business_meaning, meaning + suffix)
+        self.assertEqual(
+            prepared.response_hash,
+            hashlib.sha256(prepared.output.model_dump_json().encode()).hexdigest(),
+        )
+        evidence = AISource(
+            uuid4(), "spec.md", "context_package", "text/markdown", meaning + suffix
+        )
+        preserved = _prepare_catalog(result, {"REQ-001"}, [], (), (evidence,))
+        self.assertEqual(preserved.output.sources[0].fields[0], field)
+        for value in [
+            suffix,
+            meaning + suffix + " is a sample",
+            meaning + '{"name":""}',
+        ]:
+            field.business_meaning = value
+            preserved = _prepare_catalog(result, {"REQ-001"}, [], (), ())
+            self.assertEqual(preserved.output.sources[0].fields[0], field)
+
     def test_source_name_patch_cannot_change_other_sources_or_mask_bad_fields(self):
         data = draft("events.xlsx", "event_id").model_dump()
         data["sources"][0]["system_name"] = "a" * 161
@@ -150,6 +190,194 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(StructuredResponseError) as mixed:
             parse_response(json.dumps(data), DataSourceCatalog)
         self.assertIsNone(SourceNameRepair.from_failure(mixed.exception, None))
+
+    async def test_authority_then_field_patch_without_catalog_regeneration(self):
+        quote = "Keep one service event per attempt for reporting."
+        proof = AISource(
+            uuid4(), "req.md", "requirement_baseline", "text/markdown", quote
+        )
+        first = draft("Events", "event_id").sources[0]
+        first.origin = "application_created"
+        first.creation_authority = "No such sentence in the requirements"
+        first.source_references = [str(proof.artifact_id)]
+        other = draft("sales.xlsx", "order_id").sources[0]
+        other.source_id = "SRC-002"
+        catalog = DataSourceCatalog(
+            sources=[first, other], unresolved_questions=["Confirm access"]
+        )
+        evidence = DataDesignEvidence(
+            uuid4(), ArtifactClassification.INTERNAL, "test", (), None, (), None
+        )
+        request = AIRequest(
+            "Prepare catalog", (), (proof,), DataSourceCatalog, "test", "v1", "high"
+        )
+        calls = []
+
+        async def generate(sent):
+            schema = sent.response_schema
+            calls.append(schema.__name__)
+            if len(calls) == 1:
+                return _agent_result(catalog, "initial")
+            self.assertNotIn("order_id", str(sent.messages))
+            if len(calls) == 2:
+                return _agent_result(
+                    schema.model_validate(
+                        {
+                            "updates": [
+                                {
+                                    "source_id": "SRC-001",
+                                    "creation_authority": quote,
+                                    "artifact_id": str(proof.artifact_id),
+                                }
+                            ]
+                        }
+                    ),
+                    "quote",
+                )
+            updated = first.model_copy(
+                update={
+                    "creation_authority": quote,
+                    "fields": [
+                        *first.fields,
+                        first.fields[0].model_copy(update={"name": "duration_ms"}),
+                    ],
+                }
+            )
+            return _agent_result(
+                schema.model_validate({"sources": [updated.model_dump()]}), "field"
+            )
+
+        issue = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="REQ-001",
+                        candidate_location="sources[source_id=SRC-001].fields",
+                        status="missing",
+                        explanation="Missing duration",
+                    )
+                ],
+                decision_checks=[],
+                findings=[
+                    dict(
+                        location="sources[source_id=SRC-001].fields",
+                        issue="Missing duration",
+                        evidence="REQ-001",
+                        correction="Add duration",
+                        severity="material",
+                        confidence="high",
+                    )
+                ],
+            )
+        )
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            side_effect=[issue, _agent_result(catalog, "ok")],
+        ) as review:
+            result, _ = await DataDesignGenerationService._draft(
+                SimpleNamespace(generate=generate),
+                request,
+                evidence,
+                SOURCES_SPEC,
+                set(),
+                (),
+                None,
+                None,
+            )
+        self.assertEqual(
+            calls, ["DataSourceCatalog", "AuthorityRevision", "CatalogRevision"]
+        )
+        self.assertEqual(review.await_count, 2)
+        self.assertEqual(result.output.sources[1], other)
+        self.assertEqual(result.output.sources[0].creation_authority, quote)
+        self.assertEqual(result.output.sources[0].fields[-1].name, "duration_ms")
+        self.assertEqual(
+            result.output.unresolved_questions, catalog.unresolved_questions
+        )
+
+    async def test_catalog_patch_cannot_overwrite_unrelated_sources(self):
+        source = draft("events.xlsx", "event_id").sources[0]
+        other = source.model_copy(update={"source_id": "SRC-002", "name": "sales.xlsx"})
+        catalog = DataSourceCatalog(sources=[source, other], unresolved_questions=[])
+        issue = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="REQ-001",
+                        candidate_location="/sources/0/fields",
+                        status="missing",
+                        explanation="Missing duration",
+                    )
+                ],
+                decision_checks=[],
+                findings=[],
+            )
+        )
+        patch = CatalogRepair.from_failure(issue, catalog)
+        self.assertEqual(patch.targets, {"SRC-001"})
+        request = AIRequest(
+            "Catalog", (), (), DataSourceCatalog, "test", "test", "high"
+        )
+        for edits in ([source], [source, other], [source, source], [other]):
+            provider = SimpleNamespace(
+                generate=AsyncMock(
+                    return_value=_agent_result(CatalogRevision(sources=edits), "patch")
+                )
+            )
+            with self.assertRaises(DataDesignValidationError):
+                await patch.revise(provider, request, "Add duration")
+        for location in ("/sources/2", "sources[0].fields (SRC-002)", "unknown"):
+            issue.review.coverage[0].candidate_location = location
+            self.assertIsNone(CatalogRepair.from_failure(issue, catalog))
+        issue.review.coverage[0].candidate_location = "/sources"
+        # A missing row and a separate citation defect belong to one patch.
+        broken = other.model_copy(update={"source_references": [str(uuid4())]})
+        valid = source.model_copy(update={"source_references": ["events.xlsx"]})
+        invalid = catalog.model_copy(update={"sources": [valid, broken]})
+        combined = CatalogRepair.with_invalid_references(issue, invalid, ())
+        self.assertTrue(combined.append)
+        self.assertEqual(combined.targets, {"SRC-002"})
+        patch = CatalogRepair.from_failure(issue, catalog)
+        added = source.model_copy(update={"source_id": "SRC-003", "name": "log.xlsx"})
+        provider = SimpleNamespace(
+            generate=AsyncMock(
+                return_value=_agent_result(CatalogRevision(sources=[added]), "patch")
+            )
+        )
+        result = await patch.revise(provider, request, "Add log")
+        self.assertEqual(result.output.sources, [source, other, added])
+        self.assertEqual(catalog.sources, [source, other])
+
+    async def test_authority_patch_rejects_a_real_quote_from_the_wrong_artifact(self):
+        text = "Save each event for reporting."
+        first = AISource(uuid4(), "a", "requirement_baseline", "text/plain", text)
+        second = AISource(
+            uuid4(), "b", "context_package", "text/plain", "Another passage"
+        )
+        source = draft("events", "event_id").sources[0]
+        source.origin = "application_created"
+        source.source_references = [str(first.artifact_id)]
+        request = AIRequest(
+            "Catalog", (), (first, second), DataSourceCatalog, "test", "test", "high"
+        )
+        original = _agent_result(
+            DataSourceCatalog(sources=[source], unresolved_questions=[]), "initial"
+        )
+        revision = AuthorityRevision(
+            updates=[
+                dict(
+                    source_id=source.source_id,
+                    creation_authority=text,
+                    artifact_id=second.artifact_id,
+                )
+            ]
+        )
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(revision, "fix"))
+        )
+        with self.assertRaises(DataDesignValidationError):
+            await repair_authorities(provider, request, original, request.sources)
+        self.assertIsNone(source.creation_authority)
 
     async def test_source_names_repair_without_replacing_catalog(self):
         source = draft("events.xlsx", "event_id").sources[0]
@@ -256,9 +484,10 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
         legacy.source_id = "SRC-002"
         rejected = DataSourceCatalog(sources=[source, legacy], unresolved_questions=[])
         corrected = DataSourceCatalog(sources=[source], unresolved_questions=[])
-        duplicate = DataSourceCatalog(sources=[source, source], unresolved_questions=[])
+        duplicate = SourceCatalogRevision(sources=[source, source])
+        removal = SourceCatalogRevision(remove_source_ids=["SRC-002"])
         results = [
-            _agent_result(item, "draft") for item in (rejected, duplicate, corrected)
+            _agent_result(item, "draft") for item in (rejected, duplicate, removal)
         ]
         provider = SimpleNamespace(generate=AsyncMock(side_effect=results))
         request = AIRequest(
@@ -306,9 +535,15 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(review.await_count, 2)
         self.assertEqual(result.output, corrected)
         last = provider.generate.await_args.args[0].messages
-        self.assertIn(decision, last[-1].text)
-        self.assertIn("source identifier must be unique", last[-1].text)
-        self.assertNotIn("old.xlsx", last[-2].text)
+        self.assertIn(decision, last[-2].text)
+        self.assertIn("Use each source_id only once", last[-1].text)
+        self.assertEqual(
+            [
+                call.args[0].response_schema
+                for call in provider.generate.await_args_list
+            ],
+            [DataSourceCatalog, SourceCatalogRevision, SourceCatalogRevision],
+        )
 
     async def test_catalog_resolves_template_alias_and_checks_uploaded_fields(self):
         reference = draft("03_Japan_Email_Template_Reference.docx", "subject").sources[
@@ -442,18 +677,20 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
         ambiguous = [reference, alias, another_database]
         self.assertEqual(reconcile_database_references(ambiguous), ambiguous)
 
-    async def test_reviews_documents_then_retries_field_losing_merge(self) -> None:
+    def _documents(self, *names: str) -> SourceContext:
+        if not names:
+            names = ("first.md", "second.md")
         sources = tuple(
             AISource(
                 artifact_id=uuid4(),
                 display_name=name,
                 category="source_document",
                 media_type="text/markdown",
-                content=f"# {name}\nFIELD_{index}",
+                content=f"# {name}\nFIELD_{'AB'[index % 2]}",
             )
-            for index, name in zip(("A", "B"), ("first.md", "second.md"), strict=True)
+            for index, name in enumerate(names)
         )
-        context = SourceContext(
+        return SourceContext(
             system_version_id=uuid4(),
             state_hash="test",
             selected_artifact_ids=tuple(item.artifact_id for item in sources),
@@ -472,6 +709,221 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
                 for item in sources
             ),
         )
+
+    async def test_single_pdf_uses_complete_text_only_when_it_fits(self):
+        from config.v1.metiq_config import gemini_config
+        from core.v1.services.context.large_source_evidence import LargeSourceEvidence
+        from tests.source_pdf_fixture import document, register_document
+
+        provider = AsyncMock()
+        storage = MemoryArtifactStorage()
+        base = self._documents()
+        for data, small in ((register_document(), True), (document(100), False)):
+            pdf = replace(
+                base.sources[0],
+                display_name="source.pdf",
+                media_type="application/pdf",
+                content=data,
+            )
+            identity = replace(
+                base.object_identities[0],
+                checksum_sha256=hashlib.sha256(data).hexdigest(),
+            )
+            context = replace(
+                base,
+                sources=(pdf,),
+                object_identities=(identity,),
+                selected_artifact_ids=(pdf.artifact_id,),
+                sources_used=base.sources_used[:1],
+            )
+            with patch.object(gemini_config, "GEMINI_MAX_PREPARED_SOURCE_BYTES", 25000):
+                result = await DataDesignSourceInventory.prepare_single_pdf(
+                    context, provider, storage
+                )
+            if small:
+                discovery = replace(
+                    context, sources=(replace(pdf, display_name="Responses.pdf"),)
+                )
+                self.assertIs(
+                    await DataDesignSourceInventory.prepare_single_pdf(
+                        discovery, provider, storage
+                    ),
+                    discovery,
+                )
+                with patch.object(
+                    LargeSourceEvidence,
+                    "as_text",
+                    return_value=replace(
+                        pdf, content="Row 1\tPENDING\tNeed to confirm"
+                    ),
+                ):
+                    self.assertIs(
+                        await DataDesignSourceInventory.prepare_single_pdf(
+                            context, provider, storage
+                        ),
+                        context,
+                    )
+                with (
+                    patch.object(
+                        gemini_config, "GEMINI_MAX_PREPARED_SOURCE_BYTES", 25000
+                    ),
+                    patch.object(
+                        LargeSourceEvidence,
+                        "as_text",
+                        return_value=replace(pdf, content="é" * 20000),
+                    ),
+                ):
+                    self.assertIs(
+                        await DataDesignSourceInventory.prepare_single_pdf(
+                            context, provider, storage
+                        ),
+                        context,
+                    )
+                expected = await LargeSourceEvidence.as_text(
+                    pdf, identity.checksum_sha256, provider, storage
+                )
+                self.assertEqual(result, replace(context, sources=(expected,)))
+                self.assertIn("Page 12", result.sources[0].content)
+                self.assertIsInstance(result.sources[0].content, str)
+            else:
+                self.assertIs(result, context)
+            many = replace(base, sources=(pdf, base.sources[1]))
+            self.assertIs(
+                await DataDesignSourceInventory.prepare_single_pdf(
+                    many, provider, storage
+                ),
+                many,
+            )
+        provider.generate.assert_not_awaited()
+
+    async def test_ready_pairs_merge_in_order_while_later_documents_run(self):
+        from config.v1.metiq_config import gemini_config
+
+        context = self._documents(
+            "first.md", "second.md", "third.md", "fourth.md", "last.md"
+        )
+        provider = ChunkInventoryProvider()
+        generate = provider.generate
+        second_done = asyncio.Event()
+        first_pair = asyncio.Event()
+        first_four = asyncio.Event()
+        merges = []
+
+        async def stagger(request):
+            name = request.sources[0].display_name
+            if name == "first.md":
+                await second_done.wait()
+            elif name == "third.md":
+                await first_pair.wait()
+            elif name == "last.md":
+                await first_four.wait()
+            result = await generate(request)
+            if name == "second.md":
+                second_done.set()
+            elif request.sources[0].category == "data_source_inventory":
+                merges.append([source.display_name for source in request.sources])
+                if name == "inventory-1-1.json":
+                    first_pair.set()
+                if name == "inventory-2-1.json":
+                    first_four.set()
+            return result
+
+        with (
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3),
+            patch.object(provider, "generate", stagger),
+        ):
+            async with asyncio.timeout(2):
+                inventory = await DataDesignSourceInventory.build(
+                    context, provider, MemoryArtifactStorage()
+                )
+        self.assertEqual(
+            merges,
+            [
+                ["inventory-1-1.json", "inventory-1-2.json"],
+                ["inventory-1-3.json", "inventory-1-4.json"],
+                ["inventory-2-1.json", "inventory-2-2.json"],
+                ["inventory-3-1.json", "inventory-3-2.json"],
+            ],
+        )
+        names = [
+            item["fields"][0]["name"]
+            for item in json.loads(inventory.content)["sources"]
+        ]
+        self.assertEqual(names, ["FIELD_A", "FIELD_B", "FIELD_A", "FIELD_B", "FIELD_A"])
+        self.assertEqual(len(provider.requests), 9)
+
+    async def test_failed_merge_drains_unfinished_section_before_retry(self):
+        from config.v1.metiq_config import gemini_config
+        from core.v1.services.context.large_source_evidence import LargeSourceEvidence
+
+        context = self._documents("large.md")
+        provider = ChunkInventoryProvider()
+        storage = MemoryArtifactStorage()
+        generate = provider.generate
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def interrupt(request):
+            if request.sources[0].category == "data_source_inventory":
+                await started.wait()
+                raise ProviderUnavailableError("provider_unavailable")
+            if request.sources[0].display_name.endswith("section 3"):
+                started.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    stopped.set()
+            return await generate(request)
+
+        with (
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3),
+            patch.object(gemini_config, "GEMINI_MAX_PREPARED_SOURCE_BYTES", 1),
+            patch.object(
+                LargeSourceEvidence,
+                "_chunks",
+                return_value=["FIELD_A", "FIELD_B", "FIELD_A"],
+            ),
+        ):
+            async with asyncio.timeout(2):
+                with (
+                    patch.object(provider, "generate", interrupt),
+                    self.assertRaises(ProviderUnavailableError),
+                ):
+                    await DataDesignSourceInventory.build(context, provider, storage)
+            self.assertTrue(stopped.is_set())
+            provider.requests.clear()
+            with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 1):
+                await DataDesignSourceInventory.build(context, provider, storage)
+        self.assertEqual(
+            [request.sources[0].display_name for request in provider.requests],
+            ["inventory-1-1.json", "large.md, section 3", "inventory-2-1.json"],
+        )
+
+    async def test_interrupted_inventory_only_retries_missing_merge(self):
+        context = self._documents()
+        provider = InventoryProvider()
+        storage = MemoryArtifactStorage()
+        generate = provider.generate
+
+        async def interrupt_merge(request):
+            if request.sources[0].category == "data_source_inventory":
+                raise ProviderUnavailableError("provider_unavailable")
+            return await generate(request)
+
+        with (
+            patch.object(provider, "generate", interrupt_merge),
+            self.assertRaises(ProviderUnavailableError),
+        ):
+            await DataDesignSourceInventory.build(context, provider, storage)
+        self.assertEqual(len(provider.requests), 2)
+        provider.requests.clear()
+        await DataDesignSourceInventory.build(context, provider, storage)
+        self.assertEqual(len(provider.requests), 2)
+        self.assertEqual(provider.merge_attempts, 2)
+        self.assertIn("field_b", provider.requests[-1].messages[-1].text)
+
+    async def test_reviews_documents_then_retries_field_losing_merge(self) -> None:
+        context = self._documents()
         provider = InventoryProvider()
 
         storage = MemoryArtifactStorage()
@@ -489,6 +941,20 @@ class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
         reused = await DataDesignSourceInventory.build(context, provider, storage)
         self.assertEqual(inventory.content, reused.content)
         self.assertEqual(len(provider.requests), calls_before)
+
+    def test_field_loss_detection_retains_distinct_owners_and_ignores_renumbering(self):
+        left, right = draft("inbox", "status"), draft("outbox", "status")
+        names = DataDesignSourceInventory.field_names
+        self.assertEqual(len(names([left, right]) - names([left])), 1)
+        right.sources[0].source_id = "SRC-002"
+        right.sources[0].system_name = left.sources[0].system_name
+        left.sources[0].object_name = right.sources[0].object_name = "mail"
+        self.assertEqual(names([left]), names([right]))
+        right.sources[0].direction = "outbound"
+        self.assertEqual(len(names([left, right])), 2)
+        right.sources[0].direction = "inbound"
+        right.sources[0].origin = "application_created"
+        self.assertEqual(len(names([left, right])), 2)
 
     def test_pending_questionnaire_examples_are_not_available_fields(self) -> None:
         source = AISource(

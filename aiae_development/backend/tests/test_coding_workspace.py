@@ -7,8 +7,9 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from core.v1.services.build.coding_agent import _lint_context
 from core.v1.services.build.coding_tools import tool_context
-from core.v1.services.build.coding_workspace import CodingWorkspace
+from core.v1.services.build.coding_workspace import CodingWorkspace, lint_locations
 from core.v1.services.build.schemas import BuildProject
 from model.api.v1.build_runtime import BuildRuntimeProfile, RuntimeCommand
 
@@ -75,11 +76,72 @@ def coding_project() -> BuildProject:
     )
 
 
+class LintFeedbackTests(unittest.TestCase):
+    def test_only_current_issues_reference_actual_project_lines(self):
+        sites = lint_locations(
+            [
+                "  --> backend/main.py:1:4",
+                "/work/project/frontend/src/App.tsx",
+                "  36:18  error  Unexpected type",
+            ]
+        )
+        self.assertEqual(sites, {"backend/main.py": [1], "frontend/src/App.tsx": [36]})
+        source = coding_project()
+        source.files[0].path = "backend/main.py"
+        checks = [{"commands": [{"index": 4, "lint_locations": sites, "exit_code": 1}]}]
+        found = _lint_context(source, checks)
+        self.assertEqual(set(found), {"backend/main.py"})
+        self.assertEqual(found["backend/main.py"]["lines"][1], "def value(): return 7")
+        checks.append({"commands": [{"index": 4, "exit_code": 0}]})
+        self.assertFalse(_lint_context(source, checks))
+
+
 @unittest.skipUnless(
     os.environ.get("AIAE_RUN_CONTAINER_TESTS") == "1",
     "Enable Docker tool integration checks",
 )
 class CodingWorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_parallel_checks_keep_diagnostics_in_command_order(self):
+        profile = coding_profile()
+        profile.parallel_static_checks = True
+        profile.commands[1].argv[-1] = (
+            "from pathlib import Path; import time; "
+            "deadline = time.monotonic() + 3\n"
+            "while not Path('/work/ready').exists():\n"
+            "    assert time.monotonic() < deadline\n"
+            "    time.sleep(0.01)\n"
+            "print('backend diagnostic'); raise SystemExit(2)"
+        )
+        profile.commands.insert(
+            2,
+            RuntimeCommand(
+                stage="lint",
+                cwd="frontend",
+                argv=[
+                    "python3",
+                    "-c",
+                    "from pathlib import Path; Path('/work/ready').touch(); "
+                    "print('frontend diagnostic'); raise SystemExit(3)",
+                ],
+            ),
+        )
+        source = coding_project()
+        source.files.append(
+            source.files[0].model_copy(update={"path": "frontend/app.py"})
+        )
+        with TemporaryDirectory() as directory:
+            workspace = CodingWorkspace(profile, profile.image, Path(directory))
+            try:
+                result = await workspace.execute(source, [1, 2, 3], 30)
+            finally:
+                await workspace.close()
+        self.assertEqual(result["exit_code"], 2, result)
+        self.assertEqual([row["index"] for row in result["commands"]], [0, 1, 2])
+        self.assertEqual(
+            [row["output_excerpt"] for row in result["commands"][1:]],
+            ["backend diagnostic\n", "frontend diagnostic\n"],
+        )
+
     async def test_repeated_developer_suite_starts_with_setup_data(self):
         profile = coding_profile()
         profile.commands[0].argv[-1] += (
@@ -145,6 +207,11 @@ class CodingWorkspaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(repeated["reused"])
                 self.assertEqual(workspace.counter, 1)
                 self.assertEqual(repeated["output_sha256"], result["output_sha256"])
+                subset = await workspace.execute(source, [2], 30)
+                self.assertTrue(subset["reused"])
+                self.assertEqual(subset["exit_code"], 3)
+                self.assertEqual(subset["commands"], [result["commands"][2]])
+                self.assertEqual(workspace.counter, 1)
                 source.files[0].content += "\n# new source snapshot\n"
                 changed = await workspace.execute(source, indices, 30)
                 self.assertEqual(workspace.counter, 2)

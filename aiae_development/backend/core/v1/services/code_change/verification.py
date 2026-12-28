@@ -75,7 +75,15 @@ async def approved_profiles(
         .limit(1)
     )
     frozen = event.payload.get("verification_profiles", {}) if event else {}
-    current = CodeChangeConfig().AIAE_CODE_CHECK_PROFILES
+    settings = CodeChangeConfig()
+    current = settings.AIAE_CODE_CHECK_PROFILES
+    if run.plan.get("docker_contexts", []) != getattr(
+        settings, "AIAE_CODE_DOCKER_CONTEXTS", []
+    ) or (
+        "check_image" in run.plan
+        and run.plan["check_image"] != settings.AIAE_CODE_CHECK_IMAGE
+    ):
+        raise ConflictError("Sandbox configuration changed. Approve a new plan.")
     if not frozen or any(
         key not in current or current[key].model_dump(mode="json") != value
         for key, value in frozen.items()

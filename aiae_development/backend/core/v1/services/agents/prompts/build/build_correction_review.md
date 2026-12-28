@@ -23,9 +23,12 @@ catalog as ordinary findings. Do not invent extra features or policies.
 
 Earlier feedback describes an earlier candidate. Re-evaluate its reproduction through
 the complete current control flow, including guards and exception handlers. Mark a
-correction resolved when the current source blocks the reported failure and you cannot
-identify an actual bypass. For every open finding, give a concrete input or action and
-explain how it reaches the failure despite the current guards. Quoting a defensive
+correction resolved only when current evidence establishes every required clause.
+For each open correction, classify the reason in rationale. For demonstrated
+failure, trace the concrete input through the guards to the incorrect result.
+For missing proof, name the absent artifact or observation and explain what
+the available source cannot establish. Cite the relevant existing caller or
+boundary. Never fabricate a reproduction or a file. Quoting a defensive
 check, requesting that the same check be added again, or expressing general uncertainty
 does not establish a defect. Keep the catalog obligation's scope; do not silently
 replace a repaired reproduction with an unrelated broader allegation.
@@ -51,7 +54,8 @@ An asserted configuration file must actually exist and be compatible with the
 provided toolchain. Verify complete task links using project.tasks, rather than a
 document's statement that traceability exists.
 
-For requested interface corrections, follow event handlers and failure states.
+For interface corrections, follow handlers and failure states. Accept equivalent
+designs where the approved brief leaves visual or implementation choices open.
 Required operation order must hold on real success and failure paths. Distinguish
 source inferences about layout from actual rendering evidence; a maximum-width
 declaration alone does not establish the width of its flex/grid ancestors.

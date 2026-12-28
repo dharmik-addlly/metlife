@@ -70,6 +70,7 @@ class GitHubConnectionResponse(BaseModel):
     auth_type: Literal["app", "pat"] | None = None
     pat_enabled: bool = False
     app_enabled: bool = False
+    build_repository_required: bool = False
 
 
 class GitHubPATRequest(BaseModel):

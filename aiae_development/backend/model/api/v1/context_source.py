@@ -30,13 +30,9 @@ class SourceSelectionRequest(StrictRequest):
 class ContextResponseGenerateRequest(SourceSelectionRequest):
     """Validate the API input for context response generate."""
 
-    pass
-
 
 class ClarificationGenerateRequest(SourceSelectionRequest):
     """Validate the API input for clarification generate."""
-
-    pass
 
 
 class ClarificationQuestionResponse(StrictResponse):
@@ -52,4 +48,5 @@ class ClarificationQuestionResponse(StrictResponse):
         default_factory=list,
         max_length=MAX_QUESTION_SUGGESTED_ANSWERS,
     )
+    recommended_answer: str | None = None
     is_required: bool

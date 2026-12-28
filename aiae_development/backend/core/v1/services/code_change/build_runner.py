@@ -85,7 +85,10 @@ class _BuildRunner:
                     session, principal, system_id, run_id, provider, correlation_id
                 )
                 await report("review_assessed", reviewed.state)
-                return reviewed
+                if reviewed.state != "repair_ready":
+                    return reviewed
+                current = reviewed
+                continue
             patches = (
                 await session.scalars(
                     select(CodeRunEvent).where(

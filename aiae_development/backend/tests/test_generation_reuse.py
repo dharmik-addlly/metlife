@@ -110,6 +110,63 @@ class GenerationReuseTests(unittest.IsolatedAsyncioTestCase):
         )
         provider.generate.assert_awaited_once()
 
+    async def test_changed_cached_candidate_cannot_inherit_a_verdict(self):
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(dataset(), "draft")
+        storage = MemoryArtifactStorage()
+        request = AIRequest(
+            "Generate", (), (), SyntheticDataset, "fixture", "v1", "low"
+        )
+
+        def normalize(value):
+            value.title = "Revised test records"
+
+        with patch("core.v1.services.prototype.draft_cache.review_artifact") as review:
+            for check in (lambda _: None, normalize, normalize):
+                await reviewed_draft(
+                    provider, request, check, "Review", [], None, storage
+                )
+            self.assertEqual(review.await_count, 2)
+            provider.generate.assert_awaited_once()
+
+    async def test_reviewer_change_reuses_draft_but_never_the_old_verdict(self):
+        candidate = dataset()
+        provider, check = AsyncMock(), AsyncMock()
+        provider.generate.return_value = _agent_result(candidate, "draft")
+        storage = MemoryArtifactStorage()
+        request = AIRequest(
+            "Generate", (), (), SyntheticDataset, "fixture", "v1", "low"
+        )
+        with patch("core.v1.services.prototype.draft_cache.review_artifact") as review:
+            for model in ("first", "second", "second"):
+                with patch.object(gemini_config, "GEMINI_REVIEW_MODEL", model):
+                    result = await reviewed_draft(
+                        provider,
+                        request,
+                        check,
+                        "Review",
+                        [],
+                        None,
+                        storage,
+                        stage="synthetic_data",
+                    )
+                    self.assertEqual(result, candidate)
+            self.assertEqual(review.await_count, 2)
+            self.assertEqual(check.await_count, 3)
+            provider.generate.assert_awaited_once()
+            amended = replace(request, messages=(AIMessage("user", "Change scope"),))
+            await reviewed_draft(
+                provider,
+                amended,
+                check,
+                "Review",
+                [],
+                None,
+                storage,
+                stage="synthetic_data",
+            )
+            self.assertEqual(provider.generate.await_count, 2)
+
     async def test_parallel_corrections_resume_only_unfinished_rows(self):
         statements = [f"Exact evidence for rule {i}." for i in range(16)]
         candidate = ContextPackageOutput(
@@ -466,7 +523,13 @@ class GenerationReuseTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(InvalidReviewResponseError) as caught:
                 await review_artifact(provider, request, candidate, **options)
             self.assertEqual(caught.exception.retryable_generation, retryable)
-        self.assertEqual(provider.generate.await_count, 6)
+        # The resumed repair stops before sending the same failed correction twice.
+        self.assertEqual(provider.generate.await_count, 5)
+        calls = [call.args[0] for call in provider.generate.await_args_list]
+        self.assertNotEqual(calls[-1], calls[-2])
+        self.assertTrue(
+            all(r.response_schema is ReviewCoveragePatch for r in calls[1:])
+        )
 
     async def test_json_pointer_finding_keeps_scoped_repair_and_deduplicates(self):
         candidate = requirements_result(uuid4()).output
@@ -614,6 +677,14 @@ class GenerationReuseTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", level):
             await review_artifact(provider, request, candidate, storage=storage)
         self.assertEqual(provider.generate.await_count, 4)
+        for replies in ((), ("Previously answered",), ("Previously answered",)):
+            await review_artifact(
+                provider,
+                replace(request, messages=(AIMessage("user", "Decision", replies),)),
+                candidate,
+                storage=storage,
+            )
+        self.assertEqual(provider.generate.await_count, 6)
 
     async def test_interruption_during_review_resumes_without_regenerating(self):
         candidate = dataset()

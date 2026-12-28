@@ -7,9 +7,11 @@ artifacts remain authoritative; the cache is only a prompt preparation aid.
 
 import asyncio
 import hashlib
+import json
 import re
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, replace
+from itertools import chain
 from typing import Literal
 from uuid import UUID
 
@@ -19,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.metiq_config import GeminiConfig, gemini_config
 from core.v1.services.agents.prompts import render_prompt
+from core.v1.services.agents.runtime.concurrency import gather_ordered
 from core.v1.services.agents.runtime.contracts import (
     AIMessage,
     AIProvider,
@@ -26,7 +29,9 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
+from core.v1.services.agents.runtime.quality_review import source_need_inventory
 from core.v1.services.agents.runtime.schemas import StructuredOutput
+from core.v1.services.context.package_revision import acceptance_cases
 from core.v1.services.context.pdf_evidence import extract_pdf_text
 from core.v1.services.context.source_context_builder import (
     SourceContext,
@@ -82,6 +87,31 @@ _WORKFLOW_DEFINITION = re.compile(
     r"(?: *[·:–—-]| +[^\t|]+[\t|])|^(?:agent|gate|scenario|journey) *[:·]",
     re.I,
 )
+
+
+def _source_obligations(source: AISource) -> str:
+    """Keep identified source rows visible to the independent completeness check."""
+    needs = source_need_inventory((source,), include_context_tables=True)
+    cases = acceptance_cases((source,))
+    if not needs and not cases:
+        return ""
+    # Keep the original headers, separators and competing versions of a row.
+    rows = []
+    table = []
+    wanted = set(needs) | set(cases)
+    identified = set(needs.values()) | set(cases.values())
+    for line in chain(str(source.content).splitlines(), ("",)):
+        if "\t" in line or "|" in line or (table and line.strip() in cases):
+            table.append(line)
+            continue
+        if any(
+            row.strip() in identified
+            or re.split(r"[\t|]", row.strip(" |"), maxsplit=1)[0].strip(" *`") in wanted
+            for row in table
+        ):
+            rows.extend((*table, ""))
+        table = []
+    return label_untrusted_text("\n".join(rows)) + "\n" if rows else ""
 
 
 def _workflow_excerpt(text: str) -> str:
@@ -149,6 +179,41 @@ class EvidenceFacts(StructuredOutput):
     complete: bool
 
 
+async def _section_results[T](
+    count: int, width: int, process: Callable[[int], Awaitable[T]]
+) -> list[T]:
+    """Refill free slots, drain running calls on failure and keep source order."""
+    pending = iter(range(count))
+    results: dict[int, T] = {}
+    failure: Exception | None = None
+
+    async def worker() -> None:
+        """Process queued evidence work until completion or failure."""
+        nonlocal failure
+        while failure is None and (index := next(pending, None)) is not None:
+            try:
+                results[index] = await process(index)
+            except Exception as error:
+                failure = failure or error
+
+    async with asyncio.TaskGroup() as group:
+        tasks = [group.create_task(worker()) for _ in range(min(count, width))]
+    for task in tasks:
+        task.result()
+    if failure is not None:
+        raise failure
+    return [results[i] for i in range(count)]
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PreparedDocuments:
+    """Complete text only, held between two nodes of one authorized request."""
+
+    selection: SourceContext
+    prepared: SourceContext
+    byte_limit: int
+
+
 class LargeSourceEvidence:
     """Prepare large sources without sending the full corpus in one request."""
 
@@ -182,15 +247,67 @@ class LargeSourceEvidence:
         progress: ProgressReporter | None = None,
         progress_stage: str = "context",
         session: AsyncSession | None = None,
+        on_complete_text: Callable[[PreparedDocuments], None] | None = None,
+        documents: PreparedDocuments | None = None,
     ) -> SourceContext:
         """Return small sources or a task-specific, evidence-backed context."""
         documents_total = len(context.sources)
         if not context.sources:
             return context
 
+        # The caller has reloaded access, selection, scan state and object identities.
+        # Only complete text is shared. A summary depends on the stage's purpose.
+        if (
+            purpose == "context_package"
+            and documents is not None
+            and documents.selection == context
+            and documents.byte_limit == config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+        ):
+            report_progress(
+                progress,
+                stage=progress_stage,
+                step="reusing_documents",
+                message="Reusing verified documents from clarification",
+            )
+            return documents.prepared
+
         identities = {item.artifact_id: item for item in context.object_identities}
         materialized_ids: list[UUID] = []
         source_candidates = list(context.sources)
+
+        def tracking(source: AISource, index: int) -> _EvidenceProgress:
+            """Keep document numbers stable across extraction and summarization."""
+            return _EvidenceProgress(
+                progress, progress_stage, source.display_name, index, documents_total
+            )
+
+        async def materialize(source: AISource, index: int) -> AISource:
+            """Read the file and measure PDF text before deciding to summarize."""
+            identity = identities.get(source.artifact_id)
+            if source.content == "" and identity is not None:
+                try:
+                    source = await SourceContextBuilder.materialize_deferred_source(
+                        source, identity, storage, config
+                    )
+                except SourceExtractionError, NotFoundError, KeyError, OSError:
+                    raise ProviderUnavailableError(
+                        "source_evidence_incomplete"
+                    ) from None
+                materialized_ids.append(source.artifact_id)
+            if isinstance(source.content, bytes):
+                if identity is None:
+                    raise ProviderUnavailableError("source_evidence_incomplete")
+                extracted = await extract_pdf_text(
+                    source,
+                    identity.checksum_sha256,
+                    provider,
+                    storage,
+                    config,
+                    tracking(source, index),
+                )
+                source = replace(source, content=label_untrusted_text(extracted))
+            return source
+
         deferred = any(
             source.content == ""
             and identities.get(source.artifact_id) is not None
@@ -202,23 +319,10 @@ class LargeSourceEvidence:
             # Measure extracted bytes, retaining at most one over-budget source.
             actual_size = 0
             for index, source in enumerate(source_candidates):
-                identity = identities.get(source.artifact_id)
-                if source.content == "" and identity is not None:
-                    try:
-                        source = await SourceContextBuilder.materialize_deferred_source(
-                            source, identity, storage, config
-                        )
-                    except SourceExtractionError, NotFoundError, KeyError, OSError:
-                        raise ProviderUnavailableError(
-                            "source_evidence_incomplete"
-                        ) from None
-                    materialized_ids.append(source.artifact_id)
-                    source_candidates[index] = source
+                source = await materialize(source, index + 1)
+                source_candidates[index] = source
                 actual_size += LargeSourceEvidence._bytes(source.content)
-                if (
-                    not isinstance(source.content, str)
-                    or actual_size > config.GEMINI_MAX_PREPARED_SOURCE_BYTES
-                ):
+                if actual_size > config.GEMINI_MAX_PREPARED_SOURCE_BYTES:
                     break
             else:
                 prepared_context = replace(context, sources=tuple(source_candidates))
@@ -227,17 +331,25 @@ class LargeSourceEvidence:
                 )
                 if session is not None:
                     await LargeSourceEvidence._mark_extracted(session, materialized_ids)
+                if purpose == "clarification" and on_complete_text is not None:
+                    on_complete_text(
+                        PreparedDocuments(
+                            context,
+                            prepared_context,
+                            config.GEMINI_MAX_PREPARED_SOURCE_BYTES,
+                        )
+                    )
                 return prepared_context
-        source_size = sum(
-            LargeSourceEvidence._bytes(source.content) for source in source_candidates
-        )
-        if not deferred and source_size <= config.GEMINI_MAX_PREPARED_SOURCE_BYTES:
+        elif (
+            sum(
+                LargeSourceEvidence._bytes(source.content)
+                for source in source_candidates
+            )
+            <= config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+        ):
             LargeSourceEvidence._report_ready_sources(context, progress, progress_stage)
             return context
 
-        checksums = {
-            item.artifact_id: item.checksum_sha256 for item in context.object_identities
-        }
         per_source = min(
             config.GEMINI_EVIDENCE_SOURCE_BYTES,
             max(
@@ -248,34 +360,9 @@ class LargeSourceEvidence:
         prepared: list[AISource] = []
         prepared_bytes = 0
         for index, source in enumerate(source_candidates, start=1):
-            source_progress = _EvidenceProgress(
-                progress,
-                progress_stage,
-                source.display_name,
-                index,
-                documents_total,
-            )
-            identity = identities.get(source.artifact_id)
-            if source.content == "" and identity is not None:
-                try:
-                    source = await SourceContextBuilder.materialize_deferred_source(
-                        source, identity, storage, config
-                    )
-                    materialized_ids.append(source.artifact_id)
-                except SourceExtractionError, NotFoundError, KeyError, OSError:
-                    raise ProviderUnavailableError(
-                        "source_evidence_incomplete"
-                    ) from None
-            if isinstance(source.content, bytes):
-                extracted = await extract_pdf_text(
-                    source,
-                    checksums[source.artifact_id],
-                    provider,
-                    storage,
-                    config,
-                    source_progress,
-                )
-                source = replace(source, content=label_untrusted_text(extracted))
+            source_progress = tracking(source, index)
+            if source.content == "" or isinstance(source.content, bytes):
+                source = await materialize(source, index)
             assert isinstance(source.content, str)
             source_bytes = LargeSourceEvidence._bytes(source.content)
             if (
@@ -292,8 +379,10 @@ class LargeSourceEvidence:
                     document_complete=True,
                 )
                 continue
-            checksum = checksums[source.artifact_id]
+            checksum = identities[source.artifact_id].checksum_sha256
             excerpt = _workflow_excerpt(source.content) if preserve_workflow else ""
+            if purpose in {"clarification", "context_package"}:
+                excerpt += _source_obligations(source)
             available = (
                 config.GEMINI_MAX_PREPARED_SOURCE_BYTES
                 - prepared_bytes
@@ -385,7 +474,10 @@ class LargeSourceEvidence:
             f"evidence/{source.artifact_id}/"
             f"{checksum}-{_EVIDENCE_VERSION}-{cache_suffix}"
         )
-        digest_settings = f"{purpose}:{LargeSourceEvidence._safe_focus(focus)}"
+        query = LargeSourceEvidence._safe_focus(focus)
+        digest_settings = f"{purpose}:{query}"
+        if query:
+            digest_settings = "user-focus-v2:" + digest_settings
         digest_suffix = hashlib.sha256(digest_settings.encode()).hexdigest()[:12]
         key = f"{stem}-{target}-{digest_suffix}.json"
         cached = await read_json(storage, key, target * 4)
@@ -453,33 +545,35 @@ class LargeSourceEvidence:
                 completed,
                 "extracting",
             )
-            facts_by_chunk: list[list[EvidenceFact] | None] = [None] * len(chunks)
             width = config.GEMINI_EVIDENCE_MAX_CONCURRENCY
-            for start in range(0, len(chunks), width):
-                indices = list(range(start, min(start + width, len(chunks))))
-                completed.difference_update(index + 1 for index in indices)
-                outcomes = await asyncio.gather(
-                    *(
-                        LargeSourceEvidence._load_or_extract_chunk(
-                            source,
-                            chunks[index],
-                            chunk_hashes[index],
-                            f"{stem}.part-{index + 1:05}.json",
-                            provider,
-                            storage,
-                            config,
-                        )
-                        for index in indices
-                    ),
-                    return_exceptions=True,
+            slots = asyncio.Semaphore(width)
+            processed = 0
+
+            async def extract(index: int) -> list[EvidenceFact]:
+                """Extract evidence for a chunk and advance shared progress."""
+                nonlocal processed
+                completed.discard(index + 1)
+                result = await LargeSourceEvidence._load_or_extract_chunk(
+                    source,
+                    chunks[index],
+                    chunk_hashes[index],
+                    f"{stem}.part-{index + 1:05}.json",
+                    provider,
+                    storage,
+                    config,
+                    slots,
                 )
-                first_error: BaseException | None = None
-                for index, outcome in zip(indices, outcomes, strict=True):
-                    if isinstance(outcome, BaseException):
-                        first_error = first_error or outcome
-                    else:
-                        facts_by_chunk[index] = outcome
-                        completed.add(index + 1)
+                completed.add(index + 1)
+                processed += 1
+                if processed % width == 0 or processed == len(chunks):
+                    LargeSourceEvidence._report_chunks(
+                        progress, source, len(completed), len(chunks)
+                    )
+                return result
+
+            try:
+                facts_by_chunk = await _section_results(len(chunks), width, extract)
+            except Exception:
                 await LargeSourceEvidence._save_manifest(
                     storage,
                     manifest_key,
@@ -488,21 +582,8 @@ class LargeSourceEvidence:
                     completed,
                     "extracting",
                 )
-                LargeSourceEvidence._report_chunks(
-                    progress,
-                    source,
-                    len(completed),
-                    len(chunks),
-                )
-                if first_error is not None:
-                    raise first_error
-
-            facts = [
-                fact
-                for chunk_facts in facts_by_chunk
-                if chunk_facts is not None
-                for fact in chunk_facts
-            ]
+                raise
+            facts = [fact for chunk in facts_by_chunk for fact in chunk]
             await save_json(
                 storage,
                 ledger_key,
@@ -632,6 +713,7 @@ class LargeSourceEvidence:
         provider: AIProvider,
         storage: ArtifactStorage,
         config: GeminiConfig,
+        slots: asyncio.Semaphore,
     ) -> list[EvidenceFact]:
         """Reuse one verified chunk result or extract and persist it."""
         cached = await read_json(storage, chunk_key, 500_000)
@@ -645,7 +727,7 @@ class LargeSourceEvidence:
             except KeyError, TypeError, ValidationError:
                 pass
 
-        facts = await LargeSourceEvidence._map(source, chunk, provider, config)
+        facts = await LargeSourceEvidence._map(source, chunk, provider, config, slots)
         await save_json(
             storage,
             chunk_key,
@@ -731,14 +813,18 @@ class LargeSourceEvidence:
         chunk: str,
         provider: AIProvider,
         config: GeminiConfig,
+        slots: asyncio.Semaphore,
         invalid_response_attempt: int = 0,
         empty_fact_attempt: int = 0,
     ) -> list[EvidenceFact]:
         """Extract facts from one chunk and reject unsupported quotes."""
         try:
-            output = await LargeSourceEvidence._ask(
-                source, chunk, _MAP_PROMPT, provider, config
-            )
+            # Only the model call holds a slot. A split must release its parent
+            # before either child can enter the same bounded pool.
+            async with slots:
+                output = await LargeSourceEvidence._ask(
+                    source, chunk, _MAP_PROMPT, provider, config
+                )
         except ProviderUnavailableError as exc:
             if exc.error_code != "provider_invalid_response":
                 raise
@@ -748,12 +834,15 @@ class LargeSourceEvidence:
                     chunk,
                     provider,
                     config,
+                    slots,
                     invalid_response_attempt + 1,
                     empty_fact_attempt,
                 )
             if LargeSourceEvidence._bytes(chunk) <= 750:
                 raise
-            return await LargeSourceEvidence._map_split(source, chunk, provider, config)
+            return await LargeSourceEvidence._map_split(
+                source, chunk, provider, config, slots
+            )
         if (
             output.complete
             and not output.facts
@@ -764,6 +853,7 @@ class LargeSourceEvidence:
                 chunk,
                 provider,
                 config,
+                slots,
                 invalid_response_attempt,
                 empty_fact_attempt + 1,
             )
@@ -783,7 +873,9 @@ class LargeSourceEvidence:
             )
             if LargeSourceEvidence._bytes(chunk) <= 750:
                 raise ProviderUnavailableError(error_code)
-            return await LargeSourceEvidence._map_split(source, chunk, provider, config)
+            return await LargeSourceEvidence._map_split(
+                source, chunk, provider, config, slots
+            )
         return anchored
 
     @staticmethod
@@ -792,11 +884,14 @@ class LargeSourceEvidence:
         chunk: str,
         provider: AIProvider,
         config: GeminiConfig,
+        slots: asyncio.Semaphore,
     ) -> list[EvidenceFact]:
         """Retry evidence extraction against two smaller source excerpts."""
         middle = LargeSourceEvidence._split_middle(chunk)
-        left = await LargeSourceEvidence._map(source, chunk[:middle], provider, config)
-        right = await LargeSourceEvidence._map(source, chunk[middle:], provider, config)
+        left, right = await gather_ordered(
+            LargeSourceEvidence._map(source, part, provider, config, slots)
+            for part in (chunk[:middle], chunk[middle:])
+        )
         return [*left, *right]
 
     @staticmethod
@@ -871,48 +966,37 @@ class LargeSourceEvidence:
                 "current_task_focus",
                 reduce_prompt=f"{_REDUCE_PROMPT}",
                 purpose_focus_purpose=f"{_PURPOSE_FOCUS[purpose]}",
-                focus_instruction=f"{LargeSourceEvidence._focus_instruction(focus)}",
                 target=f"{target}",
             )
-            for start in range(0, len(batches), width):
-                outcomes = await asyncio.gather(
-                    *(
-                        LargeSourceEvidence._ask(
-                            source,
-                            LargeSourceEvidence._render(batch),
-                            instruction,
-                            provider,
-                            config,
-                        )
-                        for batch in batches[start : start + width]
-                    ),
-                    return_exceptions=True,
+
+            async def reduce_batch(
+                index: int,
+                parts: list[list[EvidenceFact]] = batches,
+                prompt: str = instruction,
+            ) -> list[EvidenceFact]:
+                """Reduce one batch of facts against the current size target."""
+                output = await LargeSourceEvidence._ask(
+                    source,
+                    LargeSourceEvidence._render(parts[index]),
+                    prompt,
+                    provider,
+                    config,
+                    focus=focus,
                 )
-                first_error = next(
-                    (
-                        outcome
-                        for outcome in outcomes
-                        if isinstance(outcome, BaseException)
-                    ),
-                    None,
-                )
-                if first_error is not None:
-                    raise first_error
-                for output in outcomes:
-                    assert isinstance(output, EvidenceFacts)
-                    if not output.complete or not output.facts:
-                        raise ProviderUnavailableError("source_evidence_incomplete")
-                    anchored: list[EvidenceFact] = []
-                    for fact in output.facts:
-                        quote = LargeSourceEvidence._anchor_known_quote(
-                            fact.quote, known_quotes
-                        )
-                        if quote is None:
-                            raise ProviderUnavailableError(
-                                "source_evidence_invalid_quote"
-                            )
-                        anchored.append(fact.model_copy(update={"quote": quote}))
-                    next_facts.extend(anchored)
+                if not output.complete or not output.facts:
+                    raise ProviderUnavailableError("source_evidence_incomplete")
+                anchored: list[EvidenceFact] = []
+                for fact in output.facts:
+                    quote = LargeSourceEvidence._anchor_known_quote(
+                        fact.quote, known_quotes
+                    )
+                    if quote is None:
+                        raise ProviderUnavailableError("source_evidence_invalid_quote")
+                    anchored.append(fact.model_copy(update={"quote": quote}))
+                return anchored
+
+            for rows in await _section_results(len(batches), width, reduce_batch):
+                next_facts.extend(rows)
             if LargeSourceEvidence._bytes(
                 LargeSourceEvidence._render(next_facts)
             ) >= LargeSourceEvidence._bytes(rendered):
@@ -945,10 +1029,11 @@ class LargeSourceEvidence:
         """Render an optional user query as task focus rather than source evidence."""
         normalized = LargeSourceEvidence._safe_focus(focus)
         return (
-            render_prompt(
+            "\n"
+            + render_prompt(
                 "context/large_source_evidence_messages",
                 "focus_instruction_when",
-                normalized=f"{normalized}",
+                normalized=json.dumps(normalized, ensure_ascii=False),
             )
             if normalized
             else ""
@@ -996,6 +1081,8 @@ class LargeSourceEvidence:
         instruction: str,
         provider: AIProvider,
         config: GeminiConfig,
+        *,
+        focus: str | None = None,
     ) -> EvidenceFacts:
         """Request strictly structured extraction from the configured provider."""
         result = await provider.generate(
@@ -1007,7 +1094,8 @@ class LargeSourceEvidence:
                         text=render_prompt(
                             "context/large_source_evidence_messages",
                             "extract_verified_source_evidence",
-                        ),
+                        )
+                        + LargeSourceEvidence._focus_instruction(focus),
                     ),
                 ),
                 sources=(replace(source, content=text),),

@@ -6,8 +6,12 @@ Independently compare every baseline clause to the source-first outcome ledger.
 Use pinned source documents to check ambiguous wording and detect loss of meaning
 in the ledger. Keep verification of an entirely missing baseline requirement for
 the task-plan review, where it can be recorded as an upstream scope gap.
-Return one verdict per supplied REQ ID, prefixed by that ID in evidence. Name each missing or unsupported clause separately in findings. For unsupported ledger text, identify the candidate outcome and say what the cited clause actually supports. A requirement ID appearing
+Return one verdict per supplied REQ ID with the exact ID alone in evidence. Name each missing or unsupported clause separately in findings. For unsupported ledger text, identify the candidate outcome and say what the cited clause actually supports. A requirement ID appearing
 in the ledger is not sufficient for a covered verdict.
+Compare the role set for each action to the cited grant and any explicit
+inheritance or applicable decision. Flag extra actors, missing restrictions
+and unsupported denials. Check that a decision about one action was not
+applied to a different action in the same workflow.
 Check optional attributes, successful and rejected actions, unchanged state, explicit
 prohibitions and unresolved decisions. The quote alone is not coverage: its required
 behavior must be in acceptance_criteria. Reject missing or invented outcomes before

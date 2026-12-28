@@ -5,6 +5,7 @@ Final regression, archive assembly, and archive qualification share these projec
 
 import csv
 import re
+from collections import defaultdict
 from io import StringIO
 
 from defusedxml.ElementTree import fromstring
@@ -18,13 +19,14 @@ from utils.v1.errors import ConflictError
 def acceptance_results(bundle: BuildBundle, delivery: dict | None = None) -> list[dict]:
     """Map native executed cases to original TC IDs; absent or skipped is not pass."""
     check = bundle.checks[-1]
-    reports = []
+    reports = defaultdict(list)
     for path, content in check.test_reports.items():
         if "acceptance" in path:
-            reports.extend(fromstring(content).iter("testcase"))
+            for node in fromstring(content).iter("testcase"):
+                reports[node.get("name")].append(node)
     rows = []
     for case in bundle.verification.cases:
-        matches = [node for node in reports if node.get("name") == case.test_name]
+        matches = reports.get(case.test_name, ())
         status = "not_run"
         if matches:
             status = (
@@ -54,14 +56,18 @@ def acceptance_results(bundle: BuildBundle, delivery: dict | None = None) -> lis
                 ],
             }
         )
+    delivery = delivery or {}
+    source_sha256 = None
     for case in bundle.verification.platform_cases:
-        evidence = (delivery or {}).get("case_results", {}).get(case.test_id, {})
-        passed = (
-            (delivery or {}).get("status") == "merged"
+        evidence = delivery.get("case_results", {}).get(case.test_id, {})
+        valid_receipt = (
+            delivery.get("status") == "merged"
             and evidence.get("status") == "passed"
             and evidence.get("capability") == case.capability
-            and evidence.get("source_sha256") == files_hash(bundle.project.files)
         )
+        if valid_receipt and source_sha256 is None:
+            source_sha256 = files_hash(bundle.project.files)
+        passed = valid_receipt and evidence.get("source_sha256") == source_sha256
         rows.append(
             {
                 "test_id": case.test_id,
@@ -83,6 +89,43 @@ def acceptance_results(bundle: BuildBundle, delivery: dict | None = None) -> lis
         for case in bundle.deferred_cases
     )
     return rows
+
+
+def automated_coverage(bundle: BuildBundle, cases: list[dict]) -> dict:
+    """Report gaps separately from native regression and human acceptance."""
+    expected = {key for task in bundle.project.tasks for key in task.requirement_ids}
+    owners = {
+        case.test_id: set(case.requirement_ids)
+        for case in (
+            *bundle.verification.cases,
+            *bundle.verification.platform_cases,
+            *bundle.deferred_cases,
+        )
+    }
+    seen: set[str] = set()
+    failed: set[str] = set()
+    for row in cases:
+        key = row["test_id"]
+        if key in owners and (
+            row["automated_result"] != "passed"
+            or key in seen
+            or set(row["requirement_ids"]) != owners[key]
+        ):
+            failed.add(key)
+        seen.add(key)
+    failed.update(owners.keys() - seen)
+    linked = {req for ids in owners.values() for req in ids}
+    gaps = (expected - linked) | {req for key in failed for req in owners[key]}
+    unexpected = seen - owners.keys()
+    return {
+        "complete": bool(
+            expected and owners and bundle.checks and bundle.checks[-1].passed
+        )
+        and not (gaps or failed or unexpected),
+        "unverified_requirement_ids": sorted(gaps),
+        "unverified_test_ids": sorted(failed),
+        "unexpected_test_ids": sorted(unexpected),
+    }
 
 
 def case_csv(

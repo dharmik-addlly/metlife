@@ -29,8 +29,8 @@ export function registerFullscreenDiagram(host) {
   };
 }
 
-export function registerDockConversation(node, close, request) {
-  const entry = { node, close };
+export function registerDockConversation(node, request) {
+  const entry = { node };
   conversation = entry;
   publish({ hasChat: true, front: "chat", chatLabel: request ? "Request chat" : "Conversation" });
   return () => {
@@ -40,10 +40,4 @@ export function registerDockConversation(node, close, request) {
     publish({ hasChat: false, front: "details" });
     if (restoreFocus) document.querySelector('.workspace-drawer[data-active="true"] button[aria-label="Close"]')?.focus();
   };
-}
-
-export function closeDockConversation() {
-  if (!conversation) return false;
-  conversation.close();
-  return true;
 }

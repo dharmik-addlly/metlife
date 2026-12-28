@@ -6,7 +6,10 @@ cannot commit, roll back, or otherwise interfere with long-running business work
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from random import uniform
 from uuid import UUID
@@ -14,14 +17,22 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.claim import current_claim
 from core.v1.services.agents.jobs.build_runs import (
     is_build_execution,
     recorded_build_revision,
 )
 from core.v1.services.agents.jobs.queue import AgentRunQueue
 from core.v1.services.agents.jobs.store import AgentRunStore
-from model.database.v1 import AgentRun, AgentRunEvent, Approval
+from core.v1.services.agents.runtime.budget import BudgetExhausted, Ledger
+from core.v1.services.agents.runtime.quality_review import QualityReviewError
+from core.v1.services.agents.runtime.structured_response import (
+    rejection_key,
+    validation_summary,
+)
+from model.database.v1 import AgentRun, AgentRunEvent, Approval, LifecycleBudget
 from utils.v1.connections import DatabaseManager
+from utils.v1.connections.signals import PostgresSignals, run_key
 from utils.v1.enum import ApprovalStatus, ContextDecision, LifecycleStage, ReviewGate
 from utils.v1.errors import (
     AuthorizationError,
@@ -32,6 +43,46 @@ from utils.v1.errors import (
     ProviderUnavailableError,
     error_path,
 )
+
+EventRow = tuple[str, Mapping[str, object]]
+
+
+async def _blocked_report(
+    session: AsyncSession, run: AgentRun, error: BaseException
+) -> dict[str, object]:
+    """Describe what survived without treating a task receipt as app acceptance."""
+    gaps = error.build_gaps if isinstance(error, DomainError) else None
+    if not isinstance(error, BudgetExhausted):
+        return gaps or {}
+    row = await session.get(LifecycleBudget, run.system_version_id)
+    verified = Ledger.model_validate(row.body).verified if row else {}
+    return {
+        "outcome": "blocked",
+        "system_version_id": str(run.system_version_id),
+        "blocked_stage": run.current_stage,
+        "checked_task_receipts": verified,
+        "fully_verified": False,
+        **(gaps or {}),
+    }
+
+
+@dataclass
+class _ProgressBatch:
+    """Bound the number of uncommitted status messages per running claim."""
+
+    run_id: UUID | None = None
+    pending: list[EventRow] = field(default_factory=list)
+    writer: asyncio.Task[None] | None = None
+
+    async def flush(self) -> None:
+        """Propagate any write failure before the next durable boundary."""
+        if self.writer is not None:
+            task, self.writer = self.writer, None
+            await task
+
+
+_progress: ContextVar[_ProgressBatch | None] = ContextVar("run_progress", default=None)
+
 
 logger = logging.getLogger(__name__)
 _AUTOMATIC_RETRY_LIMIT = 3
@@ -65,6 +116,18 @@ async def _scheduled_retries(
     return int(await session.scalar(count) or 0)
 
 
+def _retry_after(error_code: str, attempts: int) -> datetime | None:
+    """Release the worker during sustained throttling, retaining the checkpoint."""
+    if error_code not in {
+        "provider_quota",
+        "provider_rate_limit",
+        "provider_unavailable",
+    }:
+        return None
+    seconds = min(120, 5 * 2 ** min(5, attempts) * uniform(0.8, 1.2))
+    return datetime.now(UTC) + timedelta(seconds=seconds)
+
+
 class AgentRunCancellationRequested(Exception):
     """Signal that the run owner requested cooperative worker cancellation."""
 
@@ -77,6 +140,7 @@ class AgentRunWorkerState:
     """Own durable worker state operations outside workflow transactions."""
 
     _database: DatabaseManager
+    _signals: PostgresSignals
     _worker_id: str
     _lease_seconds: int
 
@@ -84,6 +148,10 @@ class AgentRunWorkerState:
         """Check the same ownership boundary before work and progress writes."""
         return (
             run is not None
+            and (
+                current_claim.get() is None
+                or current_claim.get() == (run.id, self._worker_id, run.attempt_count)
+            )
             and run.status == "running"
             and run.lease_owner == self._worker_id
             and run.lease_expires_at is not None
@@ -98,18 +166,63 @@ class AgentRunWorkerState:
         if run.cancel_requested_at is not None:
             raise AgentRunCancellationRequested
 
+    @asynccontextmanager
+    async def _progress_scope(self) -> AsyncIterator[None]:
+        """Join the writer before returning control to completion or recovery."""
+        batch = _ProgressBatch()
+        with _progress.set(batch):
+            try:
+                yield
+            finally:
+                await batch.flush()
+
+    async def _drain_progress(self, run_id: UUID, batch: _ProgressBatch) -> None:
+        """Commit available rows immediately, then collect arrivals during I/O."""
+        while batch.pending:
+            rows, batch.pending = batch.pending, []
+            await self._persist_events(run_id, rows)
+
     async def _record_event(
         self,
         run_id: UUID,
         event_type: str,
         payload: Mapping[str, object],
     ) -> None:
-        """Persist one live event in an isolated short transaction."""
+        """Batch only transient progress. Keep observations and gates synchronous."""
+        batch = _progress.get()
+        if batch is not None:
+            transient = (
+                event_type == "workflow_progress"
+                and payload.get("status", "running") == "running"
+            )
+            if (
+                not transient
+                or batch.run_id != run_id
+                or (batch.writer and batch.writer.done())
+            ):
+                await batch.flush()
+            if transient:
+                batch.run_id = run_id
+                batch.pending.append((event_type, dict(payload)))
+                if batch.writer is None:
+                    batch.writer = asyncio.create_task(
+                        self._drain_progress(run_id, batch)
+                    )
+                if len(batch.pending) >= 32:
+                    await batch.flush()
+                return
+        await self._persist_events(run_id, [(event_type, payload)])
+
+    async def _persist_events(self, run_id: UUID, rows: list[EventRow]) -> None:
+        """Assign contiguous sequence numbers under a single fenced row lock."""
         async with self._database.session() as session:
             run = await AgentRunStore.lock(session, run_id)
             self._require_live_lease(run)
             assert run is not None
-            await AgentRunStore.append(session, run, event_type, payload)
+            for event_type, payload in rows:
+                if event_type == "workflow_progress" and payload.get("task_id"):
+                    payload = {**payload, "attempt": run.attempt_count}
+                await AgentRunStore.append(session, run, event_type, payload)
             await session.commit()
 
     async def _complete(self, run_id: UUID, *, waiting: bool) -> None:
@@ -127,7 +240,10 @@ class AgentRunWorkerState:
                     if awaiting_review
                     else "Your input is needed"
                 )
-            elif run.current_step == "source_already_covered":
+            elif run.current_step in {
+                "source_already_covered",
+                "no_applicable_revision",
+            }:
                 message = run.current_message
             await AgentRunStore.append(
                 session,
@@ -145,21 +261,25 @@ class AgentRunWorkerState:
     async def _heartbeat(self, run_id: UUID) -> None:
         """Renew the lease until execution finishes or ownership is lost."""
         interval = min(5.0, max(1.0, self._lease_seconds / 3))
-        while True:
-            await asyncio.sleep(interval)
-            async with self._database.session() as session:
-                renewed = await AgentRunQueue.renew(
-                    session, run_id, self._worker_id, self._lease_seconds
-                )
-            if not renewed:
+        with self._signals.subscribe(run_key(run_id)) as changed:
+            while True:
+                # Treat a cancellation hint as a reason to recheck ownership.
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(changed.wait(), interval)
+                changed.clear()
                 async with self._database.session() as session:
-                    if await AgentRunQueue.cancellation_requested(
-                        session, run_id, self._worker_id
-                    ):
-                        raise AgentRunCancellationRequested
-                raise AgentRunLeaseLost(
-                    "Agent run ownership was lost during execution."
-                )
+                    renewed = await AgentRunQueue.renew(
+                        session, run_id, self._worker_id, self._lease_seconds
+                    )
+                if not renewed:
+                    async with self._database.session() as session:
+                        if await AgentRunQueue.cancellation_requested(
+                            session, run_id, self._worker_id
+                        ):
+                            raise AgentRunCancellationRequested
+                    raise AgentRunLeaseLost(
+                        "Agent run ownership was lost during execution."
+                    )
 
     async def _cancel(self, run_id: UUID) -> None:
         """Confirm cancellation only after active workflow work has stopped."""
@@ -167,6 +287,11 @@ class AgentRunWorkerState:
             run = await AgentRunStore.lock(session, run_id)
             if (
                 run is None
+                or (
+                    current_claim.get() is not None
+                    and current_claim.get()
+                    != (run.id, self._worker_id, run.attempt_count)
+                )
                 or run.status != "running"
                 or run.lease_owner != self._worker_id
                 or run.cancel_requested_at is None
@@ -295,14 +420,15 @@ class AgentRunWorkerState:
                 and error.rejected_build_checkpoint is not None
             ):
                 repair_key, candidate_key = error.rejected_build_checkpoint
+            # Preserve actionable Build findings. An exhausted review with no
+            # usable verdict must not restart the same generation cycle.
             provider_retry = isinstance(error, ProviderUnavailableError) and (
-                error.recoverable
-                or error.error_code
-                in {"provider_invalid_response", "provider_output_truncated"}
+                error.retryable_generation or isinstance(error, QualityReviewError)
             )
             if (
                 is_build
                 and run.conversation_id
+                and not isinstance(error, BudgetExhausted)
                 and ((repair_key and candidate_key) or provider_retry)
             ):
                 repeated_failure = False
@@ -359,11 +485,14 @@ class AgentRunWorkerState:
                         if repair_key
                         else "AIAE is retrying the build.",
                         error_code=error_code,
+                        eligible_at=_retry_after(error_code, run.attempt_count - 1),
                         repair_key=repair_key,
                         candidate_key=candidate_key,
                     )
                     await session.commit()
                     return
+            failure_key = rejection_key(error)
+            validation = validation_summary(error)
             if (
                 not is_build
                 and run.conversation_id
@@ -373,19 +502,44 @@ class AgentRunWorkerState:
                 and await _scheduled_retries(session, run.id, "stage_retry_scheduled")
                 < _AUTOMATIC_RETRY_LIMIT
             ):
-                run.request_payload = {
-                    **run.request_payload,
-                    "_recovery_checkpoint_id": checkpoint,
-                }
-                await AgentRunStore.requeue(
-                    session,
-                    run,
-                    "stage_retry_scheduled",
-                    "AIAE is preparing to resume this step automatically.",
-                    error_code=error_code,
+                repeated = failure_key and await session.scalar(
+                    select(AgentRunEvent.id)
+                    .where(
+                        AgentRunEvent.run_id == run.id,
+                        AgentRunEvent.event_type == "stage_retry_scheduled",
+                        AgentRunEvent.payload["rejection_key"].as_string()
+                        == failure_key,
+                    )
+                    .limit(1)
                 )
-                await session.commit()
-                return
+                if repeated:
+                    validation = (
+                        f"{validation} The same output failed again. "
+                        "Automatic retries stopped."
+                    )
+                else:
+                    run.request_payload = {
+                        **run.request_payload,
+                        "_recovery_checkpoint_id": checkpoint,
+                        "_recovery_origin": error.recovery_origin,
+                    }
+                    await AgentRunStore.requeue(
+                        session,
+                        run,
+                        "stage_retry_scheduled",
+                        (
+                            "Resuming synthetic data from the saved draft after "
+                            f"{error.fixture_diagnostic['phase']}."
+                            if getattr(error, "fixture_diagnostic", None)
+                            else validation
+                            or "AIAE is preparing to resume this step automatically."
+                        ),
+                        eligible_at=_retry_after(error_code, run.attempt_count - 1),
+                        error_code=error_code,
+                        rejection_key=failure_key,
+                    )
+                    await session.commit()
+                    return
             await AgentRunStore.append(
                 session,
                 run,
@@ -394,6 +548,7 @@ class AgentRunWorkerState:
                     "system_id": str(run.system_id),
                     "run_id": str(run.id),
                     "error_code": error_code,
+                    **await _blocked_report(session, run, error),
                     **(
                         {"task_id": error.task_id, "artifact_id": error.artifact_id}
                         if isinstance(error, BuildChecksFailedError)
@@ -402,7 +557,7 @@ class AgentRunWorkerState:
                         else {}
                     ),
                     "message": (
-                        error.message
+                        validation or error.message
                         if isinstance(error, DomainError)
                         else "The workflow could not complete this action."
                     ),

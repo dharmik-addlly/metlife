@@ -1,3 +1,5 @@
+import { runInterval } from "../../features/context/streamHealth.js";
+import useConnectedRun from "../../features/context/useConnectedRun";
 import { canEditSection } from "../../features/context/reviewAuthority";
 import { useSelector } from "react-redux";
 import { requestKey, requestLabel } from "../../util/reviewWorkspace";
@@ -27,6 +29,7 @@ import {
   useGetAgentRunQuery,
   useGetAgentRunEventsQuery,
   useGetConversationQuery,
+  useGetConversationsQuery,
   useGetReviewVersionsQuery,
   useRequestArtifactChangesMutation,
   useGetRevisionImpactQuery,
@@ -34,7 +37,7 @@ import {
   useAnswerBuildDecisionMutation,
   contextApi,
 } from "../../features/context/contextApi";
-import { isProjectConversation, projectConversationViewKey } from "../../features/context/projectConversation";
+import { isProjectConversation, isProjectWideConversation, projectConversation, separateConversation } from "../../features/context/projectConversation";
 import { useExit } from "../../util/useExit";
 import PaneSwitcher from "../../util/PaneSwitcher";
 import { getDockSnapshot, registerDockConversation, setDockChatLabel, showDockPane } from "../../util/dockedPanels";
@@ -48,7 +51,8 @@ import ProjectFileUpload from "./ProjectFileUpload";
 import ConversationReviewNotes, { ReviewNoteAttachments } from "./ConversationReviewNotes";
 import { reviewNoteTitles, supportsReviewNotes } from "./Lifecycle/reviewNotes";
 import { useReviewQuestions } from "../../features/context/useReviewQuestions";
-import { composeReviewReply, reviewChatTurn, reviewCounts } from "./Lifecycle/reviewNoteAnswers";
+import { useReviewRuns } from "../../features/context/useReviewRuns";
+import { composeReviewReply, reviewChatItems, reviewChatTurn, reviewCounts } from "./Lifecycle/reviewNoteAnswers";
 import { reviewNoteContext } from "./Lifecycle/requirementNotes";
 
 const ICON = { strokeWidth: 1.75 };
@@ -68,6 +72,11 @@ function writePointer(key, pointer) {
   } catch {
     // The server still retains the conversation and its messages.
   }
+}
+
+function waitingForChat(chatRunId, loadingThread, threadError, busy, threadId, mode) {
+  // A new separate thread needs its server ID before another turn can join it.
+  return Boolean(chatRunId || (loadingThread && !threadError) || (busy && !threadId && mode === "separate"));
 }
 
 export default function ConversationPanel({
@@ -100,12 +109,13 @@ export default function ConversationPanel({
   };
   const [dismissedContext, setDismissedContext] = useState(null);
   const contextKey = linkedContext?.href ?? linkedContext?.title;
-  const pointerKey = `aiae-project-conversation:${systemId}:${system.workingVersionId}:${stageKey}:${linkedContext?.kind ?? "general"}`;
+  const pointerKey = `aiae-project-conversation:${systemId}:${system.workingVersionId}`;
+  const [mode, setMode] = useState(initialConversationId ? "history" : startNew ? "separate" : "project");
   const [initial] = useState(() => initialConversationId || startNew
     ? { conversationId: initialConversationId }
     : readPointer(pointerKey));
   const [conversationId, setConversationId] = useState(initial.conversationId);
-  const [runId, setRunId] = useState(initial.runId);
+  const [chatRunId, setRunId] = useState(initial.runId);
   const [streamingRunId, setStreamingRunId] = useState(null);
   const [draft, setDraft] = useState(ask || request?.draft || "");
   useEffect(() => {
@@ -113,7 +123,8 @@ export default function ConversationPanel({
     const timer = setTimeout(() => setDraft(request.draft), 0);
     return () => clearTimeout(timer);
   }, [request?.draft]);
-  const [queuedText, setQueuedText] = useState("");
+  const [chatText, setQueuedText] = useState("");
+  const replyCursor = useRef(null);
   const [reply, setReply] = useState("");
   const [messageId, setMessageId] = useState(null);
   const [replyId, setReplyId] = useState(null);
@@ -133,10 +144,12 @@ export default function ConversationPanel({
     ? { ...workflowState.artifacts.requirement_baseline, kind: "requirement_baseline", title: "Business requirements" } : null);
   const review = useReviewQuestions(systemId, notesArtifact);
   const [surface, setSurface] = useState(reviewNotesTarget ? "questions" : "chat");
-  const [reviewResult, setReviewResult] = useState(null);
+  const { active, scoped, submit: submitReview, finish: finishReview, clear: clearReviews } = useReviewRuns(notesArtifact);
+  const reviewResult = chatRunId ? null : active;
+  const runId = chatRunId ?? reviewResult?.runId;
+  const queuedText = reviewResult?.bodySent ?? chatText;
   const usingQuestions = Boolean(notesArtifact && surface === "questions");
-  const currentReviewResult = notesArtifact && reviewResult && reviewResult.artifactId === notesArtifact.artifact_id
-    && reviewResult.draft === Boolean(notesArtifact.draft) ? reviewResult : null;
+  const change = scoped.findLast((job) => job.changeRunId);
   const openQuestionCount = review.error || review.loading ? 0 : reviewCounts(review.groups).open;
   useEffect(() => {
     if (!reviewNotesTarget) return;
@@ -155,23 +168,8 @@ export default function ConversationPanel({
   const [error, setError] = useState("");
   const [decisionId, setDecisionId] = useState(null);
   const [answerSaved, setAnswerSaved] = useState(false);
-  const inBuild = stageKey === "build" && workflowState?.current_stage === "build" && !request;
-  const latestBuildRun = workflowState?.runs?.find(isBuildExecution);
-  const waitingBuildRun = latestBuildRun?.error_code === "build_decision_required" ? latestBuildRun : null;
-  const buildDecisions = useGetBuildDecisionsQuery({
-    systemId, waitingRun: waitingBuildRun?.id,
-  }, {
-    refetchOnMountOrArgChange: true,
-    skip: !inBuild || !isApproved(workflowState?.artifacts.implementation_plan),
-  });
-  const [answerDecision, savingAnswer] = useAnswerBuildDecisionMutation();
-  const blockingIds = buildDecisions.currentData?.blocking_decision_ids ?? [];
-  const canReviewDraftDecisions = !waitingBuildRun && !workflowState?.artifacts?.build_candidate &&
-    (!latestBuildRun || ["failed", "cancelled"].includes(latestBuildRun.status));
-  const decisions = (buildDecisions.currentData?.decisions ?? [])
-    .map((item, index) => ({ ...item, number: index + 1 }))
-    .filter((item) => blockingIds.length ? blockingIds.includes(item.id) : canReviewDraftDecisions || Boolean(item.answer));
-  const decision = decisions.find((item) => item.id === decisionId);
+  const { inBuild, buildDecisions, answerDecision, savingAnswer, blockingIds, decisions, decision } =
+    useBuildDecisions(systemId, stageKey, workflowState, request, decisionId);
   const [submit, mutation] = useCreateAgentRunMutation();
   const [cancel, stopping] = useCancelAgentRunMutation();
   const [closing, onClose] = useExit(close, 0);
@@ -181,7 +179,7 @@ export default function ConversationPanel({
   useLayoutEffect(() => setDockChatLabel(false), []);
   const paneClose = useRef(onClose);
   useLayoutEffect(() => { paneClose.current = onClose; });
-  useLayoutEffect(() => registerDockConversation(paneRef.current, () => paneClose.current(), paneIsRequest.current), []);
+  useLayoutEffect(() => registerDockConversation(paneRef.current, paneIsRequest.current), []);
   useEffect(() => {
     const onKey = (event) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -209,7 +207,12 @@ export default function ConversationPanel({
     { systemId, runId },
     { skip: !runId, pollingInterval: runId === streamingRunId ? 10000 : 1800 },
   );
-  const threadId = run?.conversation_id || conversationId;
+  const projectThreads = useGetConversationsQuery({
+    systemId, versionId: system.workingVersionId, viewKey: projectConversation, status: "open",
+  }, { skip: mode !== "project" || !system.workingVersionId });
+  const defaultThread = projectThreads.currentData?.items?.findLast((item) =>
+    item.view_key === projectConversation && item.system_version_id === system.workingVersionId && item.status === "open");
+  const threadId = run?.conversation_id || conversationId || (mode === "project" ? defaultThread?.id : undefined);
   const { currentData: thread, isError: threadError, refetch } = useGetConversationQuery(
     { systemId, conversationId: threadId },
     { skip: !threadId },
@@ -224,14 +227,18 @@ export default function ConversationPanel({
   );
   const promptSaved = messageId ? messages?.some((message) => message.id === messageId)
     : lastMessage?.sender_type === "user" && lastMessage.body === queuedText;
-  const busy = mutation.isLoading || Boolean(runId);
+  const busy = mutation.isLoading || Boolean(chatRunId || active);
   const loadingThread = Boolean(threadId && !thread);
   const authPerson = useSelector(selectAuthUser);
   const stageKinds = { context: "context_package", requirements: "requirement_baseline", data_design: "data_mapping_feasibility", solution_design: "architecture_design", test_cases: "test_case_baseline", interactive_prototype: "html_prototype", synthetic_data: "synthetic_dataset", planning: "implementation_plan", build: "build_candidate", test: "final_test_report" };
-  const sectionKind = linkedContext?.kind ?? stageKinds[stageKey];
+  const threadSection = isProjectConversation(thread?.view_key) && !isProjectWideConversation(thread.view_key)
+    ? thread.view_key.slice("project-conversation:".length) : undefined;
+  const sectionKind = linkedContext?.kind ?? threadSection ?? stageKinds[stageKey];
+  const requestReadOnly = request && !canEditSection(system, authPerson, request.kind);
   const sectionReadOnly = !canEditSection(system, authPerson, sectionKind);
+  const notesReadOnly = !canEditSection(system, authPerson, notesArtifact?.kind);
   const canUpload = canEditSection(system, authPerson, "context_package");
-  const readOnly = Boolean(thread) && (
+  const readOnly = threadError || Boolean(thread) && (
     thread.status !== "open" ||
     thread.system_version_id !== system.workingVersionId ||
     !isProjectConversation(thread.view_key)
@@ -247,30 +254,38 @@ export default function ConversationPanel({
     const stream = new EventSource(`${base}/systems/${systemId}/agent-runs/${runId}/events/stream`, {
       withCredentials: true,
     });
-    stream.onopen = () => setStreamingRunId(runId);
-    stream.onerror = () => setStreamingRunId(null);
+    let disposed = false;
+    stream.onopen = () => { if (!disposed) setStreamingRunId(runId); };
+    stream.onerror = () => { if (!disposed) setStreamingRunId(null); };
     stream.addEventListener("message_accepted", (event) => {
       const { message_id, conversation_id } = JSON.parse(event.data).payload;
       setMessageId(message_id);
       setConversationId(conversation_id);
-      writePointer(pointerKey, { conversationId: conversation_id, runId });
+      if (mode === "project") writePointer(pointerKey, { conversationId: conversation_id, runId });
     });
     stream.addEventListener("chat_delta", (event) => {
-      const { text } = JSON.parse(event.data).payload;
-      if (typeof text === "string") setReply((current) => current + text);
+      if (disposed) return;
+      const { payload: { text }, sequence } = JSON.parse(event.data);
+      if (typeof text !== "string") return;
+      if (Number.isSafeInteger(sequence)) {
+        if (replyCursor.current?.runId === runId && replyCursor.current.sequence >= sequence) return;
+        replyCursor.current = { runId, sequence };
+      }
+      setReply((current) => current + text);
     });
     stream.addEventListener("chat_completed", (event) => {
       setReplyId(JSON.parse(event.data).payload.chat_message_id);
     });
     for (const outcome of ["agent_run_completed", "agent_run_waiting", "workflow_failed", "agent_run_cancelled"]) {
       stream.addEventListener(outcome, () => {
+        disposed = true;
         stream.close();
         setStreamingRunId(null);
         void refetchRun();
       });
     }
-    return () => stream.close();
-  }, [pointerKey, refetchRun, runId, systemId]);
+    return () => { disposed = true; stream.close(); };
+  }, [mode, pointerKey, refetchRun, runId, systemId]);
 
   useEffect(() => {
     if (!run || !TERMINAL.has(run.status)) return;
@@ -278,33 +293,25 @@ export default function ConversationPanel({
     const finish = async () => {
       const refreshed = threadId ? await refetch() : null;
       if (!active) return;
-      if (run.status === "completed") {
+      if (run.status === "completed" && reviewResult?.intent !== "suggest") {
         dispatch(contextApi.util.invalidateTags([
           { type: "Artifact", id: `review-answers-project:${systemId}` },
+          ...(reviewResult?.intent === "answer" ? [
+            { type: "Lifecycle", id: systemId },
+            { type: "AgentRun", id: "LIST:" + systemId },
+            { type: "Conversation", id: "LIST:" + systemId },
+          ] : []),
         ]));
       }
-      if (reviewResult?.pending) {
-        const turns = refreshed?.data?.messages?.items ?? [];
-        const sentId = messageId ?? turns.findLast((turn) =>
-          turn.sender_type === "user" && turn.body === reviewResult.bodySent)?.id;
-        const response = turns.find((turn) => (replyId && turn.id === replyId)
-          || (sentId && turn.reply_to_message_id === sentId && turn.sender_type === "agent"));
-        const body = response?.body;
-        const completed = run.status === "completed";
-        const saved = completed && reviewResult.intent === "answer" && Boolean(body?.startsWith("Answer saved."));
-        setReviewResult({
-          ...reviewResult, runId: run.id, pending: false, saved, body,
-          changeRunId: response?.change_run_id, requirement: response?.requirement_change,
-          error: !completed ? (run.status === "cancelled" ? "Request stopped." : run.current_message || "The request could not finish. Try again.")
-            : !body ? "Could not verify the result. Check Chat before submitting again."
-            : reviewResult.intent === "answer" && !saved ? body : "",
-        });
+      if (reviewResult) {
+        finishReview(reviewResult, run, refreshed?.data?.messages?.items ?? [], messageId, replyId);
       }
       const savedId = run.conversation_id ?? conversationId;
-      writePointer(pointerKey, { conversationId: savedId });
+      if (mode === "project") writePointer(pointerKey, { conversationId: savedId });
       setConversationId(savedId);
       setRunId(null);
       setQueuedText("");
+      replyCursor.current = null;
       setReply("");
       setReplyId(null);
       setMessageId(null);
@@ -315,7 +322,7 @@ export default function ConversationPanel({
     };
     void finish();
     return () => { active = false; };
-  }, [run, conversationId, dispatch, pointerKey, refetch, systemId, threadId, reviewResult, messageId, replyId]);
+  }, [run, conversationId, dispatch, mode, pointerKey, refetch, systemId, threadId, reviewResult, finishReview, messageId, replyId]);
 
   useLayoutEffect(() => {
     const node = threadRef.current;
@@ -361,11 +368,14 @@ export default function ConversationPanel({
     setSurface("chat");
   };
 
-  const reset = () => {
-    setConversationId(null);
-    setRunId(null);
+  const switchThread = (nextMode) => {
+    const saved = nextMode === "project" ? readPointer(pointerKey) : {};
+    setMode(nextMode);
+    setConversationId(saved.conversationId ?? null);
+    setRunId(saved.runId ?? null);
     setDraft("");
     setQueuedText("");
+    replyCursor.current = null;
     setReply("");
     setReplyId(null);
     setMessageId(null);
@@ -377,9 +387,8 @@ export default function ConversationPanel({
     setError("");
     setDecisionId(null);
     setAnswerSaved(false);
-    setReviewResult(null);
+    clearReviews();
     setSurface("chat");
-    writePointer(pointerKey, {});
     inputRef.current?.focus();
   };
 
@@ -391,48 +400,42 @@ export default function ConversationPanel({
     inputRef.current?.focus();
   };
 
-  const startChat = (body, reviewIntent, reviewArtifactId) => submit({
-    systemId,
-    idempotencyKey: createUuid(),
-    command: {
-      action: "chat",
-      section_kind: sectionKind,
-      message: body,
-      ...(threadId && !readOnly ? { conversation_id: threadId } : { view_key: projectConversationViewKey(sectionKind), stage_key: stageKey }),
-      ...(reviewIntent ? { review_intent: reviewIntent } : attached.length > 0 ? { artifact_ids: attached.map((file) => file.id) } : {}),
-      ...(reviewArtifactId ? { review_artifact_id: reviewArtifactId } : {}),
-    },
-  }).unwrap();
-
-  const sendReviewAnswer = async (note, intent, text) => {
-    if (sectionReadOnly || request || busy || (loadingThread && !threadError)) return;
-    const message = text.trim();
-    if (intent === "answer" && !message) return;
-    const body = composeReviewReply(reviewNoteContext([note]), intent === "suggest" ? "Suggest one answer to this question." : message);
-    const details = { noteId: note.id, artifactId: note.artifactId, draft: note.draft, intent, bodySent: body };
-    if (body.length > 10000) {
-      setReviewResult({ ...details, error: "Use a shorter answer." });
-      return;
+  const startChat = async (body, reviewIntent, reviewArtifactId, targetKind = sectionKind) => {
+    const existing = threadId && !readOnly && (!threadSection || threadSection === targetKind);
+    const nextMode = existing || mode === "separate" ? mode : "project";
+    const stage = Object.values(lifecycleViews).find((view) => view.kind === targetKind)?.stage ?? stageKey;
+    const result = await submit({
+      systemId,
+      idempotencyKey: createUuid(),
+      command: {
+        action: "chat",
+        section_kind: targetKind,
+        stage_key: stage,
+        message: body,
+        ...(existing ? { conversation_id: threadId } : {
+          view_key: nextMode === "separate" ? separateConversation : projectConversation,
+        }),
+        ...(reviewIntent ? { review_intent: reviewIntent } : attached.length > 0 ? { artifact_ids: attached.map((file) => file.id) } : {}),
+        ...(reviewArtifactId ? { review_artifact_id: reviewArtifactId } : {}),
+      },
+    }).unwrap();
+    setMode(nextMode);
+    if (!existing) setConversationId(result.conversation_id ?? null);
+    if (!reviewIntent) setRunId(result.id);
+    if (nextMode === "project") {
+      writePointer(pointerKey, { conversationId: result.conversation_id ?? (existing ? threadId : undefined), runId: result.id });
     }
-    if (intent === "answer" && /^(?:not sure|unknown|tbd|unresolved|still open|needs confirmation)[.!]?$/i.test(message)) {
-      setReviewResult({ ...details, error: "Enter a decision to close this question, or ask AIAE for a suggestion." });
-      return;
-    }
-    setReviewResult({ ...details, pending: true });
-    setQueuedText(body);
-    setError("");
-    setStopped(false);
-    try {
-      const result = await startChat(body, intent);
-      setRunId(result.id);
-      writePointer(pointerKey, { conversationId: result.conversation_id ?? threadId, runId: result.id });
-    } catch (err) {
-      setQueuedText("");
-      setReviewResult({ ...details, error: getErrorMessage(err, "Could not send this request. Try again.") });
-    }
+    return result;
   };
 
-  const send = async (text) => {
+  const sendReviewAnswer = (entries, intent) => {
+    if (notesReadOnly || request || !entries.length) return;
+    setError("");
+    setStopped(false);
+    return submitReview(entries, intent, startChat);
+  };
+
+  const send = async (text, targetKind) => {
     const message = text.trim();
     if (savingAnswer.isLoading) return;
     if (decisionId) {
@@ -453,13 +456,14 @@ export default function ConversationPanel({
       }
       return;
     }
-    if (sectionReadOnly || !message || request || busy || readOnly || loadingThread || attachmentQueue.pending) return;
+    if ((targetKind ? !canEditSection(system, authPerson, targetKind) : sectionReadOnly)
+      || !message || busy || (readOnly && !targetKind) || loadingThread || attachmentQueue.pending) return false;
     followTail.current = true;
     setError("");
     setAnswerSaved(false);
     setStopped(false);
-    const body = composeReviewReply(noteContext, message);
-    const reviewArtifactId = !noteContext && notesArtifact && !notesArtifact.draft
+    const body = targetKind ? message : composeReviewReply(noteContext, message);
+    const reviewArtifactId = !targetKind && !noteContext && notesArtifact && !notesArtifact.draft
       && (openQuestionCount > 0 || review.loading)
       && notesArtifact.kind === sectionKind
       && notesArtifact.artifact_id === workflowState?.artifacts[sectionKind]?.artifact_id
@@ -483,13 +487,12 @@ export default function ConversationPanel({
         }
       }
       setQueuedText(body);
-      const result = await startChat(body, undefined, reviewArtifactId);
-      setRunId(result.id);
+      await startChat(body, undefined, reviewArtifactId, targetKind);
       setAttachedNotes([]);
-      writePointer(pointerKey, { conversationId: threadId, runId: result.id });
       setDraft("");
       setAttached([]);
       setNoteError("");
+      return true;
     } catch (requestError) {
       setQueuedText("");
       setError(getErrorMessage(requestError, "Could not send your message."));
@@ -523,7 +526,10 @@ export default function ConversationPanel({
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <button type="button" className="icon-btn" disabled={(busy && !runError) || attachmentQueue.pending > 0}
-            onClick={request ? () => { clearRequest(); setDraft(""); setAttachedNotes([]); } : reset} aria-label="Start a new conversation" title="New conversation">
+            onClick={() => {
+              if (request) clearRequest();
+              switchThread("separate");
+            }} aria-label="Start a new conversation" title="New conversation">
             <PlusIcon className="h-5 w-5" aria-hidden="true" {...ICON} />
           </button>
           <button type="button" className="icon-btn" onClick={() => onOpenHistory(threadId)}
@@ -553,13 +559,13 @@ export default function ConversationPanel({
       {notesArtifact && <div className={usingQuestions ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
         <ConversationReviewNotes key={`${notesArtifact.artifact_id}:${notesArtifact.revision}:${notesArtifact.draft}`}
           systemId={systemId} artifact={notesArtifact} review={review} openTarget={reviewNotesTarget} visible={usingQuestions}
-          busy={busy || Boolean(reviewResult?.pending) || (loadingThread && !threadError)}
-          disabled={sectionReadOnly || Boolean(request)} lockedByRequest={Boolean(request)} selectedNotes={selectedNotes}
-          onToggleNote={requestNotesLocked || request?.readOnly || sectionReadOnly ? null : toggleNote}
+          busy={waitingForChat(chatRunId, loadingThread, threadError, busy, threadId, mode)}
+          disabled={notesReadOnly || Boolean(request)} lockedByRequest={Boolean(request)} selectedNotes={selectedNotes}
+          onToggleNote={requestNotesLocked || request?.readOnly || notesReadOnly ? null : toggleNote}
           onViewAnswer={(answer) => { setSurface("chat"); onViewAnswer?.(answer); }}
-          onSubmit={sendReviewAnswer} result={currentReviewResult}
-          changeStatus={usingQuestions && currentReviewResult?.changeRunId &&
-            <ChatChangeStatus system={system} runId={currentReviewResult.changeRunId} state={workflowState} requirement={currentReviewResult.requirement} />} />
+          onSubmit={sendReviewAnswer} jobs={scoped} active={reviewResult}
+          changeStatus={usingQuestions && change &&
+            <ChatChangeStatus system={system} runId={change.changeRunId} state={workflowState} requirement={change.requirement} />} />
       </div>}
       <div className={usingQuestions ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
       <ContextSyncStatus system={system} state={workflowState} trackedMessages={messages} />
@@ -570,6 +576,9 @@ export default function ConversationPanel({
         followTail.current = scrollHeight - scrollTop - clientHeight < 48;
       }} className="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-5">
         <div className="conversation-reading-column">
+        {(mode === "project" || thread?.view_key === projectConversation &&
+          thread.system_version_id === system.workingVersionId) &&
+          <ProjectActivity system={system} state={workflowState} onView={onClose} />}
         {!request && !messages?.length && !queuedText && !reply && !loadingThread && !threadError && !busy && !decisions.length && (
           <div className="mx-auto max-w-64 py-12 text-center">
             <p className="text-sm font-medium text-ink">No messages yet</p>
@@ -578,24 +587,9 @@ export default function ConversationPanel({
             </p>
           </div>
         )}
-        {inBuild && decisions.length > 0 && <details open={decisionId || blockingIds.length ? true : undefined}
-          className="mt-4 rounded-ctl border border-line px-3 py-2.5 text-[13px]">
-          <summary className="cursor-pointer font-semibold">{blockingIds.length ? `Waiting for an answer · ${blockingIds.length}` : "Build decisions"}</summary>
-          {buildDecisions.currentData.can_answer && <p className="mt-2 text-ink-2">Reply here with one or more answers. Use the decision names or the numbers below.</p>}
-          <ul className="mt-1 divide-y divide-line">
-            {decisions.map((item) => <li key={item.id} className="space-y-1 py-2">
-              <p className="leading-5"><span className="mr-1 font-semibold">{item.number}.</span> {item.question}</p>
-              {item.answer && <p className="whitespace-pre-wrap break-words text-ink-2"><strong>Saved answer</strong> · {item.answer}</p>}
-              {buildDecisions.currentData.can_answer && <button type="button" className="link"
-                disabled={savingAnswer.isLoading || busy} onClick={() => selectDecision(item.id)}>
-                {item.answer ? "Update answer" : "Answer question"}
-              </button>}
-            </li>)}
-          </ul>
-        </details>}
-        {inBuild && buildDecisions.isError && <p role="alert" className="hint mt-4">
-          Could not load Build decisions. <button type="button" className="link" onClick={buildDecisions.refetch}>Retry</button>
-        </p>}
+        {inBuild && <BuildDecisionList decisions={decisions} decisionId={decisionId}
+          blockingIds={blockingIds} buildDecisions={buildDecisions} disabled={savingAnswer.isLoading || busy}
+          selectDecision={selectDecision} />}
 
         <div>
           {threadId && !thread && !threadError && <p className="hint mt-4">Loading messages…</p>}
@@ -639,9 +633,18 @@ export default function ConversationPanel({
         </div>
       </div>
 
-      {request && <LinkedChangeRequest key={attachmentKey} system={system} systemId={systemId} request={sectionReadOnly ? { ...request, readOnly: true } : request} workflowState={workflowState}
+      {request && <LinkedChangeRequest key={attachmentKey} system={system} systemId={systemId} request={requestReadOnly ? { ...request, readOnly: true } : request} workflowState={workflowState}
         draft={draft} setDraft={setDraft} notes={selectedNotes} onRemoveNote={removeNote} onLockNotes={setRequestNotesLocked}
-        onView={() => showDockPane("details")} onClear={clearRequest} />}
+        onView={() => showDockPane("details")} onClear={clearRequest}
+        onAssess={["context_package", "architecture_design", "data_flow_design", "synthetic_dataset", "entity_relationship_design", "html_prototype"].includes(request.kind)
+          ? async (comment) => {
+              const sent = await send("Request changes to " + request.title + ": " + comment, request.kind);
+              if (sent) {
+                onClearRequest();
+                setSurface("chat");
+              }
+            }
+          : undefined} />}
 
       {!request && <div className="relative shrink-0 border-t border-line bg-n-25 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="conversation-reading-column">
@@ -669,7 +672,7 @@ export default function ConversationPanel({
           </ConversationLinkCard>
         </div>}
         {sectionReadOnly ? <p className="text-ui text-ink-2">Read-only. Only the assigned section reviewer can send messages or make changes.</p> : readOnly && !decisionId ? (
-          <button type="button" className="btn btn--secondary w-full" onClick={reset}>Start a new conversation</button>
+          <button type="button" className="btn btn--secondary w-full" onClick={() => switchThread("project")}>Continue project conversation</button>
         ) : (
           <>
             <ReviewNoteAttachments notes={selectedNotes} onRemove={removeNote} disabled={busy} />
@@ -725,7 +728,57 @@ export default function ConversationPanel({
   );
 }
 
+function useBuildDecisions(systemId, stageKey, workflowState, request, decisionId) {
+  const inBuild = stageKey === "build" && workflowState?.current_stage === "build" && !request;
+  const latestBuildRun = workflowState?.runs?.find(isBuildExecution);
+  const waitingBuildRun = latestBuildRun?.error_code === "build_decision_required" ? latestBuildRun : null;
+  const buildDecisions = useGetBuildDecisionsQuery({
+    systemId, waitingRun: waitingBuildRun?.id,
+  }, {
+    refetchOnMountOrArgChange: true,
+    skip: !inBuild || !isApproved(workflowState?.artifacts.implementation_plan),
+  });
+  const [answerDecision, savingAnswer] = useAnswerBuildDecisionMutation();
+  const blockingIds = buildDecisions.currentData?.blocking_decision_ids ?? [];
+  const canReviewDraftDecisions = !waitingBuildRun && !workflowState?.artifacts?.build_candidate &&
+    (!latestBuildRun || ["failed", "cancelled"].includes(latestBuildRun.status));
+  const decisions = (buildDecisions.currentData?.decisions ?? [])
+    .map((item, index) => ({ ...item, number: index + 1 }))
+    .filter((item) => blockingIds.length ? blockingIds.includes(item.id) : canReviewDraftDecisions || Boolean(item.answer));
+  const decision = decisions.find((item) => item.id === decisionId);
+  return { inBuild, buildDecisions, answerDecision, savingAnswer, blockingIds, decisions, decision };
+}
+
+function BuildDecisionList({ decisions, decisionId, blockingIds, buildDecisions, disabled, selectDecision }) {
+  return <>
+    {decisions.length > 0 && <details open={decisionId || blockingIds.length ? true : undefined}
+      className="mt-4 rounded-ctl border border-line px-3 py-2.5 text-[13px]">
+      <summary className="cursor-pointer font-semibold">{blockingIds.length ? `Waiting for an answer · ${blockingIds.length}` : "Build decisions"}</summary>
+      {buildDecisions.currentData.can_answer && <p className="mt-2 text-ink-2">Reply here with one or more answers. Use the decision names or the numbers below.</p>}
+      <ul className="mt-1 divide-y divide-line">
+        {decisions.map((item) => <li key={item.id} className="space-y-1 py-2">
+          <p className="leading-5"><span className="mr-1 font-semibold">{item.number}.</span> {item.question}</p>
+          {item.answer && <p className="whitespace-pre-wrap break-words text-ink-2"><strong>Saved answer</strong> · {item.answer}</p>}
+          {buildDecisions.currentData.can_answer && <button type="button" className="link"
+            disabled={disabled} onClick={() => selectDecision(item.id)}>
+            {item.answer ? "Update answer" : "Answer question"}
+          </button>}
+        </li>)}
+      </ul>
+    </details>}
+    {buildDecisions.isError && <p role="alert" className="hint mt-4">
+      Could not load Build decisions. <button type="button" className="link" onClick={buildDecisions.refetch}>Retry</button>
+    </p>}
+  </>;
+}
+
 function HumanReply({ body }) {
+  return reviewChatItems(body).map((item, index) => <div key={index} className="not-first:mt-3">
+    <HumanReviewReply body={item} />
+  </div>);
+}
+
+function HumanReviewReply({ body }) {
   const review = reviewChatTurn(body);
   return <>
     {review && <details className="mb-1.5 text-xs leading-5 text-primary-ink">
@@ -870,11 +923,12 @@ const revisionEvents = {
 function ChatChangeStatus({ system, runId, state, requirement }) {
   const user = useSelector(selectAuthUser);
   const dispatch = useDispatch();
+  const connectedId = useConnectedRun(system.id);
   const pendingRun = state?.runs.find((item) => item.id === runId);
   const [settled, setSettled] = useState(null);
   const query = useGetAgentRunQuery({ systemId: system.id, runId }, {
     skip: Boolean(settled || TERMINAL.has(pendingRun?.status)),
-    pollingInterval: 1800,
+    pollingInterval: runInterval(connectedId, { id: runId }, 1800),
   });
   useEffect(() => {
     if (!TERMINAL.has(query.currentData?.status)) return;
@@ -998,16 +1052,17 @@ function RequirementSyncStatus({ system, state, kinds }) {
   </p>;
 }
 
-function LinkedChangeRequest({ system, systemId, request, workflowState, onView, onClear, draft, setDraft, notes = [], onRemoveNote, onLockNotes }) {
+function LinkedChangeRequest({ system, systemId, request, workflowState, onView, onClear, onAssess, draft, setDraft, notes = [], onRemoveNote, onLockNotes }) {
   const { artifactId, command, reviseAfterRequest } = request;
   useEffect(() => () => onLockNotes(false), [onLockNotes]);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
+  const [assessing, setAssessing] = useState(false);
   const key = useRef(null);
   const [submit, submitting] = useCreateAgentRunMutation();
   const [save, saving] = useRequestArtifactChangesMutation();
 
-  const disabled = submitting.isLoading || saving.isLoading || Boolean(result);
+  const disabled = submitting.isLoading || saving.isLoading || assessing || Boolean(result);
   const itemId = request.item?.id ?? request.task?.task_id;
   const prefix = request.attachmentPrefix ?? (itemId ? `${itemId} · ` : request.section ? `${request.section} · ` : "");
   const noteContext = reviewNoteContext(notes);
@@ -1017,6 +1072,15 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
     if (draft.length > 2000) { setError("Use 2,000 characters or fewer."); return; }
     if (!message || disabled) return;
     const comment = prefix + noteContext + message;
+    if (onAssess) {
+      setAssessing(true);
+      try {
+        await onAssess(comment);
+      } finally {
+        setAssessing(false);
+      }
+      return;
+    }
     if (key.current?.comment !== comment) key.current = { comment, id: createUuid() };
     onLockNotes(true);
     setError("");
@@ -1081,6 +1145,35 @@ function LinkedChangeRequest({ system, systemId, request, workflowState, onView,
       </div>
     </form>}
   </section>;
+}
+
+function ProjectActivity({ system, state, onView }) {
+  const artifacts = Object.entries(lifecycleViews).flatMap(([path, view]) => {
+    const artifact = state?.artifacts?.[view.kind];
+    return artifact && (view.action || view.kind === "data_source_catalog")
+      ? [{ path, title: view.title, artifact }] : [];
+  });
+  const active = state?.runs?.find(isActiveRun);
+  const clarification = state?.clarification;
+  if (!artifacts.length && !active?.message && !clarification) return null;
+  return (
+    <details className="mb-4 rounded-lg border border-line px-3 py-2">
+      <summary className="cursor-pointer text-sm font-semibold">Project activity</summary>
+      {active?.message && <p role="status" className="mt-2 text-sm text-ink-2">{active.message}</p>}
+      <div className="mt-2 space-y-2">
+        {clarification && <ConversationLinkCard title="Clarification questions"
+          label={`${clarification.answered} of ${clarification.required} required answers saved`}
+          href={`/systems/${system.id}/context/clarification`} onView={onView} />}
+        {artifacts.map(({ path, title, artifact }) => (
+          <ConversationLinkCard key={artifact.artifact_id} title={title}
+            label={isApproved(artifact) ? "Approved" : "Saved"}
+            revision={artifact.revision}
+            href={`/systems/${system.id}/${path}?version=${artifact.revision}`}
+            onView={onView} />
+        ))}
+      </div>
+    </details>
+  );
 }
 
 function ConversationLinkCard({ title, label, revision, href, onView, children }) {

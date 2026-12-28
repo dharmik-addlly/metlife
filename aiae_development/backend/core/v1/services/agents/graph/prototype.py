@@ -8,11 +8,15 @@ from uuid import UUID
 
 from langgraph.graph import END, StateGraph
 from langgraph.runtime import Runtime
-from langgraph.types import interrupt
 
+from core.v1.services.agents.graph.gates import interrupt
 from core.v1.services.agents.graph.review_policy import optional_review
 from core.v1.services.agents.nodes.prototype import prototype_agent
-from core.v1.services.agents.runtime.state import AgentRuntimeContext, ContextAgentState
+from core.v1.services.agents.runtime.state import (
+    AgentRuntimeContext,
+    ContextAgentState,
+    require_agent_context,
+)
 from core.v1.services.lifecycle import ArtifactDecisionService
 from model.api.v1.requirements import RequirementsDecisionRequest
 from utils.v1.enum import ApprovalStatus
@@ -22,9 +26,7 @@ async def prototype_decision_gate(
     state: ContextAgentState, runtime: Runtime[AgentRuntimeContext]
 ) -> dict[str, object]:
     """Record one authorized role decision for the current prototype artifact."""
-    context = runtime.context
-    if context is None:
-        raise RuntimeError("Agent runtime context is required.")
+    context = require_agent_context(runtime.context)
     by_policy = await optional_review(context, state, state["prototype_artifact_id"])
     payload = (
         {"artifact_id": state["prototype_artifact_id"], "decision": "approve"}

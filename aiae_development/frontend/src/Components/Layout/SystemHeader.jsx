@@ -42,9 +42,12 @@ export default function SystemHeader({
       if (selected.left < bounds.left) container.scrollLeft += selected.left - bounds.left;
       else if (selected.right > bounds.right) container.scrollLeft += selected.right - bounds.right;
     };
+    const container = activeTab.current?.parentElement;
+    if (!container) return;
     revealActive();
-    window.addEventListener("resize", revealActive);
-    return () => window.removeEventListener("resize", revealActive);
+    const observer = new ResizeObserver(revealActive);
+    observer.observe(container);
+    return () => observer.disconnect();
   }, [selectedId]);
 
   return (
@@ -96,7 +99,7 @@ export default function SystemHeader({
           </nav>
         )}
         <div ref={onControlsTarget} className="order-3 min-w-0 w-full py-2 empty:hidden @min-[900px]/system-header:order-none @min-[900px]/system-header:w-auto @min-[900px]/system-header:py-0" />
-        <div className="ml-auto flex shrink-0 items-center gap-2 py-2">
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 py-2">
           <button
             type="button"
             onClick={onFiles}
@@ -108,7 +111,7 @@ export default function SystemHeader({
               aria-hidden="true"
               {...ICON}
             />
-            <span className="hidden sm:inline">Files</span>
+            <span className="hidden @min-[550px]/system-header:inline">Files</span>
             {filesCount > 0 && (
               <span className="ml-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-n-100 px-1.5 text-xs leading-none font-semibold text-n-700 tabular-nums">
                 {filesCount}
@@ -125,7 +128,7 @@ export default function SystemHeader({
               }`}
           >
             <ChatLogo />
-            <span className="hidden sm:inline">Conversation</span>
+            <span className="hidden @min-[550px]/system-header:inline">Conversation</span>
           </button>
 
           {moreItems?.length ? (

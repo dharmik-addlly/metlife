@@ -19,7 +19,6 @@ from core.v1.services.build.schemas import (
 from core.v1.services.build.validation import deferred_acceptance_cases, files_hash
 from core.v1.services.github.access import access
 from core.v1.services.lifecycle.evidence_queries import (
-    approved_input,
     deliverable_inputs,
 )
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
@@ -268,7 +267,7 @@ async def qualified_task_build(
     )
     if execution is None:
         raise ConflictError("Task execution identity is missing.")
-    fingerprint = await ArtifactEvidenceService.current_fingerprint(
+    fingerprint, inputs = await ArtifactEvidenceService.current_inputs(
         session,
         system_id,
         version_id,
@@ -280,17 +279,10 @@ async def qualified_task_build(
         raise ConflictError("Task revision feedback differs from its execution.")
     if fingerprint != execution.input_hash:
         raise ConflictError("Task inputs changed; regenerate and retest.")
-    _, plan_obj = await approved_input(
-        session, system_id, version_id, "implementation_plan"
+    raw, baseline = await ArtifactEvidenceService.read_texts(
+        storage, [inputs["implementation_plan"], inputs["test_case_baseline"]]
     )
-    raw = await ArtifactEvidenceService.read_verified(storage, plan_obj)
     plan = PlanningBundle.model_validate_json(raw)
-    _, baseline_obj = await approved_input(
-        session, system_id, version_id, "test_case_baseline"
-    )
-    baseline = (
-        await ArtifactEvidenceService.read_verified(storage, baseline_obj)
-    ).decode("utf-8")
     post_deployment = set(post_deployment_cases(baseline))
     if post_deployment:
         recorded = [

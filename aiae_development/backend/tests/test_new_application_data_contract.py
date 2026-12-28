@@ -39,6 +39,7 @@ class NewApplicationContractTests(unittest.TestCase):
 
     def render(self):
         evidence = SimpleNamespace(
+            catalog_answers=getattr(self, "answers", ()),
             inputs=(
                 SimpleNamespace(
                     source=SimpleNamespace(
@@ -46,7 +47,7 @@ class NewApplicationContractTests(unittest.TestCase):
                         content=self.catalog.model_dump_json(),
                     )
                 ),
-            )
+            ),
         )
         return DataDesignGenerationService._render(
             MAPPING_SPEC, self.mapping, evidence, {"REQ-001"}
@@ -85,6 +86,47 @@ class NewApplicationContractTests(unittest.TestCase):
         self.catalog.sources[0].source_references = [f"requirements.md | {uuid4()}"]
         with self.assertRaises(ProviderUnavailableError):
             DataDesignRenderer.reference_ids(self.catalog, (wrapped,))
+
+    def test_unrelated_unknown_field_does_not_block_a_known_binding(self):
+        source = self.catalog.sources[0]
+        source.fields.append(
+            source.fields[0].model_copy(
+                update={"name": "other", "availability": "unknown"}
+            )
+        )
+        self.mapping.mappings.append(
+            self.mapping.mappings[0].model_copy(
+                update={
+                    "source_field": "other",
+                    "mapping_id": "MAP-002",
+                    "status": "suggested",
+                    "requirement_ids": [],
+                    "transformation": "Needs confirmation.",
+                }
+            )
+        )
+        self.assertIn("Fully Feasible", self.render().markdown)
+
+    def test_confirmed_new_field_needs_specific_answer_and_saved_evidence(self):
+        question = "What should be recorded for consent?"
+        answer = "Keep the consent decision with the subscriber."
+        self.catalog.unresolved_questions = [question]
+        self.catalog.sources[0].fields[0].availability = "unknown"
+        self.answers = ((question, answer),)
+        binding = self.mapping.mappings[0]
+        with self.assertRaises(ProviderUnavailableError):
+            self.render()
+        binding.source_references.append("Recorded answer: " + answer)
+        self.assertIn("Fully Feasible", self.render().markdown)
+        self.assertEqual(self.catalog.sources[0].fields[0].availability, "unknown")
+        for replies in ((), (("Unrelated?", answer),), ((question, "Other answer"),)):
+            self.answers = replies
+            with self.assertRaises(ProviderUnavailableError):
+                self.render()
+        self.answers = ((question, answer),)
+        self.catalog.sources[0].origin = "existing"
+        with self.assertRaises(ProviderUnavailableError):
+            self.render()
 
     def test_existing_missing_source_and_unknown_new_fields_still_block_feasibility(
         self,

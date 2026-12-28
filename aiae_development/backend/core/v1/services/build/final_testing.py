@@ -21,7 +21,10 @@ from config.v1.github_config import GitHubConfig
 from core.v1.integrations.github.client import GitHubClient
 from core.v1.services.agents.runtime.contracts import AIResult
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
-from core.v1.services.build.acceptance_reporting import acceptance_results
+from core.v1.services.build.acceptance_reporting import (
+    acceptance_results,
+    automated_coverage,
+)
 from core.v1.services.build.runner import DockerBuildRunner
 from core.v1.services.build.schemas import BuildBundle, BuildCheck, BuildModel
 from core.v1.services.build.validation import files_hash
@@ -71,6 +74,17 @@ class FinalTestReport(BuildModel):
     business_accuracy_basis: str = "not_measured; business UAT required"
 
 
+def require_matching_runtime(check: BuildCheck, pinned: BuildCheck) -> None:
+    """Keep final regression bound to the runtime used for the approved build."""
+    if (
+        check.image_id != pinned.image_id
+        or check.runtime_id != pinned.runtime_id
+        or check.runtime_sha256 != pinned.runtime_sha256
+        or check.acceptance_boundary != pinned.acceptance_boundary
+    ):
+        raise ConflictError("Final regression differs from the approved build runtime.")
+
+
 async def _recover_run(
     session: AsyncSession,
     system_id: UUID,
@@ -80,6 +94,7 @@ async def _recover_run(
     build_id: UUID,
     sha: str,
     tests_sha: str,
+    pinned: BuildCheck,
     source_kind: str,
     merge_sha: str | None,
 ) -> RequirementsArtifactResponse | None:
@@ -118,6 +133,7 @@ async def _recover_run(
         merge_sha,
     ):
         return None
+    require_matching_runtime(report.check, pinned)
     message = await session.get(Message, UUID(execution.checkpoint_id))
     if message is None or message.conversation_id != conversation_id:
         return None
@@ -125,7 +141,10 @@ async def _recover_run(
         await session.scalars(
             select(Approval.id).where(
                 Approval.system_id == system_id,
+                Approval.system_version_id == evidence.system_version_id,
                 Approval.subject_id == prior.artifact_id,
+                Approval.invalidated_at.is_(None),
+                Approval.status.in_(("pending", "approved")),
                 Approval.gate_key == "final_tests",
                 Approval.input_fingerprint == evidence.fingerprint,
                 Approval.subject_hash == prior.checksum_sha256,
@@ -134,7 +153,7 @@ async def _recover_run(
         )
     )
     if report.passed and not approvals:
-        return None
+        raise ConflictError("This final regression review is no longer current.")
     return RequirementsArtifactResponse(
         message=MessageResponse.model_validate(message).model_copy(
             update={"artifact_ids": []}
@@ -202,10 +221,7 @@ class FinalTestingService:
         )
         source_kind, merge_sha = "saved-candidate", None
         repository = None
-        if (
-            settings.AIAE_BUILD_TASK_DELIVERY_REQUIRED
-            or delivery.get("status") == "merged"
-        ):
+        if settings.requires_delivery(system_id) or delivery.get("status") == "merged":
             if (
                 bound is None
                 or not bound.base_sha
@@ -225,6 +241,7 @@ class FinalTestingService:
             row.artifact_id,
             sha,
             tests_sha,
+            bundle.checks[-1],
             source_kind,
             merge_sha,
         )
@@ -282,6 +299,7 @@ class FinalTestingService:
                 raise ConflictError(
                     "Final execution evidence differs from the pinned source or tests."
                 )
+            require_matching_runtime(check, bundle.checks[-1])
             # A moving repository invalidates this regression result.
             if merge_sha and bound is not None:
                 await session.refresh(bound)
@@ -364,6 +382,7 @@ class FinalTestingService:
                         "skipped_cases": report.skipped_cases,
                         "automated_pass_rate": report.automated_pass_rate,
                         "business_accuracy": None,
+                        "automated_coverage": automated_coverage(bundle, cases),
                     }
                 ),
             )

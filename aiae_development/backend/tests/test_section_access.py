@@ -17,13 +17,14 @@ from model.database.v1 import (
     AgentRun,
     Approval,
     Artifact,
+    Conversation,
     System,
     User,
 )
 from tests.application_integration_fixture import FoundationApplicationCase
 from utils.v1.connections import get_db
 from utils.v1.enum import ContextDecision, RoleKey
-from utils.v1.errors import AuthorizationError
+from utils.v1.errors import AuthorizationError, ConflictError
 from utils.v1.section_access import can_edit_section, require_command_editor
 
 
@@ -139,7 +140,9 @@ class SectionAccessTests(FoundationApplicationCase):
 
     async def test_retry_uses_failed_stage_when_a_new_retry_is_already_queued(self):
         scope = SimpleNamespace(
+            version=SimpleNamespace(id=self.project.working_version_id),
             system=SimpleNamespace(
+                working_version_id=self.project.working_version_id,
                 status="active",
                 review_gate_approvers={"context": str(self.reader.user_id)},
             ),
@@ -171,6 +174,61 @@ class SectionAccessTests(FoundationApplicationCase):
                         action="retry_current_step", conversation_id=uuid4()
                     ),
                 )
+            scope.system.working_version_id = uuid4()
+            with self.assertRaisesRegex(ConflictError, "working version"):
+                await require_command_editor(
+                    session,
+                    self.reader,
+                    self.project.id,
+                    RetryCurrentStepAction(
+                        action="retry_current_step", conversation_id=uuid4()
+                    ),
+                )
+
+    async def test_retry_cannot_borrow_another_conversations_reviewer(self):
+        def thread(stage):
+            return Conversation(
+                system_id=self.project.id,
+                system_version_id=self.project.working_version_id,
+                created_by_id=self.owner.user_id,
+                stage_key=stage,
+                status="open",
+            )
+
+        requirements, context = thread("requirements"), thread("context")
+        self.session.add_all([requirements, context])
+        await self.session.flush()
+        for conversation in (requirements, context):
+            self.session.add(
+                AgentRun(
+                    system_id=self.project.id,
+                    system_version_id=self.project.working_version_id,
+                    conversation_id=conversation.id,
+                    created_by_id=self.owner.user_id,
+                    action=f"start_{conversation.stage_key}",
+                    current_stage=conversation.stage_key,
+                    request_payload={},
+                    request_hash="0" * 64,
+                    correlation_id=uuid4(),
+                    status="failed",
+                )
+            )
+            await self.session.flush()
+
+        async def authorize(principal, conversation):
+            await require_command_editor(
+                self.session,
+                principal,
+                self.project.id,
+                RetryCurrentStepAction(
+                    action="retry_current_step", conversation_id=conversation.id
+                ),
+            )
+
+        await authorize(self.reader, context)
+        with self.assertRaises(AuthorizationError):
+            await authorize(self.reader, requirements)
+        await authorize(self.owner, requirements)
 
     async def test_upload_cannot_use_workspace_admin_override(self):
         response = await self.client.post(

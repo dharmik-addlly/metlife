@@ -25,8 +25,12 @@ from core.v1.services.agents.prompts import (
 )
 from core.v1.services.agents.runtime.contracts import AIMessage, AIProvider, AIRequest
 from core.v1.services.build.checkpoint import save_snapshot
-from core.v1.services.build.editing import ProjectRepair
-from core.v1.services.build.model_generation import check_feedback
+from core.v1.services.build.editing import FileEdit, ProjectRepair
+from core.v1.services.build.model_generation import diagnostic_log
+from core.v1.services.build.prompt_context import (
+    pack_build_sources,
+    source_gate_context,
+)
 from core.v1.services.build.schemas import (
     BuildCheck,
     BuildDiagnosis,
@@ -34,13 +38,20 @@ from core.v1.services.build.schemas import (
     VerificationRevision,
     VerificationSuite,
 )
-from core.v1.services.build.source_evidence import SourceEvidence
+from core.v1.services.build.source_evidence import (
+    INLINE_SOURCE_BUDGET,
+    SourceEvidence,
+    _compiler_locations,
+    page_design_sources,
+)
 from core.v1.services.build.structured_generation import (
     generate_checked,
     request_digest,
 )
 from core.v1.services.build.validation import files_hash
 from core.v1.services.build.verification_generation import verification_context
+from core.v1.services.build.verification_integrity import verification_case_citations
+from core.v1.services.requirements.baseline_contract import compact_scenario_rows
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -48,6 +59,11 @@ class DiagnosedRepair(BuildDiagnosis):
     """Offer an optional source patch without authorizing test or runtime edits."""
 
     repair: ProjectRepair | None = None
+
+
+def _scenario_rows(request: AIRequest) -> AIRequest:
+    """Share scenario headings only after case ownership and scope are resolved."""
+    return replace(request, sources=tuple(map(compact_scenario_rows, request.sources)))
 
 
 def _acceptance_assertions(
@@ -74,7 +90,11 @@ def _acceptance_assertions(
                     name = case.get("name", "")
                     if not (message and name):
                         return None
-                    failures.add((path, case.get("classname", ""), name, message))
+                    # A balanced rerun can move this case to the other verifier.
+                    # The report filename is not part of the assertion identity.
+                    failures.add(
+                        ("acceptance", case.get("classname", ""), name, message)
+                    )
     except ParseError, DefusedXmlException:
         return None
     return failures or None
@@ -138,6 +158,72 @@ def source_gate_failure(result: BuildCheck) -> bool:
         }:
             return True
     return False
+
+
+def _unused_imports(project: BuildProject, result: BuildCheck) -> ProjectRepair | None:
+    """Apply only Ruff's exact, safe removals inside multi-name imports."""
+    if (
+        not source_gate_failure(result)
+        or result.project_sha256 != files_hash(project.files)
+        or result.timed_out
+        or result.exit_code != 1
+        or result.purpose != "baseline"
+    ):
+        return None
+    matches = list(
+        re.finditer(
+            r"(?m)^F401 \[\*\] `([\w.]+)` imported but unused\n"
+            r"  --> ([\w./-]+\.py):(\d{1,8}):\d{1,8}$",
+            result.log,
+        )
+    )
+    if not matches or len(matches) > 20:
+        return None
+    if not re.search(rf"(?m)^Found {len(matches)} errors?\.$", result.log):
+        return None
+    files = {f.path: f.content for f in project.files}
+    edits = []
+    for match in matches:
+        symbol, path, number = match.groups()
+        text = files.get(path)
+        if not text or path.endswith("__init__.py"):
+            return None
+        line = int(number)
+        lines = text.splitlines(keepends=True)
+        if not 1 <= line <= len(lines):
+            return None
+        old = lines[line - 1]
+        module, _, name = symbol.rpartition(".")
+        if old.strip() != name + "," or text.count(old) != 1:
+            return None
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            return None
+        if not any(
+            isinstance(node, ast.ImportFrom)
+            and node.module == module
+            and not node.level
+            and len(node.names) > 1
+            and any(
+                alias.name == name and not alias.asname and alias.lineno == line
+                for alias in node.names
+            )
+            for node in tree.body
+        ):
+            return None
+        edits.append(FileEdit(path=path, old_text=old, new_text=""))
+    # Multiple removals must leave a valid import and distinct anchors.
+    for path in {edit.path for edit in edits}:
+        updated = files[path]
+        for edit in edits:
+            if edit.path == path:
+                updated = updated.replace(edit.old_text, "")
+        try:
+            ast.parse(updated)
+        except SyntaxError:
+            return None
+    return ProjectRepair(edits=edits)
 
 
 def reject_repeated_source_failure(
@@ -423,6 +509,161 @@ def _startup_readiness_timeout(result: BuildCheck) -> BuildDiagnosis | None:
     )
 
 
+def _frontend_assertion(project: BuildProject, item: dict) -> BuildDiagnosis | None:
+    """Locate a Testing Library assertion in the exact checked Vitest source."""
+    trace = item["failure"].strip()
+    if item["report"] != "developer/frontend.xml" or not trace.startswith(
+        "TestingLibraryElementError:"
+    ):
+        return None
+    match = re.search(r"\n\s*❯ (src/[\w./-]+\.test\.[jt]sx?):(\d{1,8}):\d+\Z", trace)
+    if not match or item["class"] != match[1] or ".." in match[1].split("/"):
+        return None
+    path, number = "frontend/" + match[1], int(match[2])
+    lines = next((f.content.splitlines() for f in project.files if f.path == path), [])
+    if not 1 <= number <= len(lines):
+        return None
+    assertion = lines[number - 1].strip()
+    if not assertion.startswith("expect(screen.getBy"):
+        return None
+    return BuildDiagnosis(
+        category="application",
+        affected_paths=[path],
+        evidence=trace.splitlines()[0][:1500] + "\n" + trace.splitlines()[-1],
+        explanation=(
+            f"Developer check failed at {path}:{number}. Inspect the rendered UI "
+            "and test setup against the approved behaviour. Preserve the assertion "
+            "and all frozen tests."
+        ),
+    )
+
+
+def _developer_assertion(
+    project: BuildProject, result: BuildCheck, failures: list[dict]
+) -> BuildDiagnosis | None:
+    """Route only a fully located group of developer assertions to the coder."""
+    if (
+        result.purpose != "baseline"
+        or result.timed_out
+        or result.exit_code != 1
+        or not failures
+        or result.failures != len(failures)
+        or result.failed_test_names
+        or any(not path.startswith("developer/") for path in result.test_reports)
+        or any(item["kind"] != "failure" or not item["test"] for item in failures)
+        or result.project_sha256 != files_hash(project.files)
+    ):
+        return None
+    if len(failures) == 1 and failures[0]["report"] == "developer/frontend.xml":
+        return _frontend_assertion(project, failures[0])
+    if len(failures) > 1:
+        return _pytest_assertions(project, result, failures)
+    item = failures[0]
+    location = _pytest_location(project, item)
+    if not location:
+        return None
+    path, number, _ = location
+    return BuildDiagnosis(
+        category="application",
+        affected_paths=[path],
+        evidence=item["failure"].strip()[-3000:],
+        explanation=(
+            f"Developer check {item['test'][:200]} failed at {path}:{number}. "
+            "Inspect the implementation and test setup against the approved contract. "
+            "The cited line identifies the failed check, not necessarily the defect. "
+            "Preserve its assertion and all frozen tests."
+        ),
+    )
+
+
+def _pytest_assertions(
+    project: BuildProject, result: BuildCheck, failures: list[dict]
+) -> BuildDiagnosis | None:
+    """Keep every failed assertion and its actual pytest mismatch in one module."""
+    # The native runner counts the missing acceptance report as one error
+    # when a developer test stops the run before isolated acceptance starts.
+    missing = (
+        "Native evidence rejected: Missing native acceptance report: acceptance.xml; "
+        "Native reports did not execute every frozen acceptance case."
+    )
+    rejected = [
+        s for s in result.log.splitlines() if s.startswith("Native evidence rejected:")
+    ]
+    module = failures[0]["class"]
+    if (
+        result.executed_test_ids
+        or result.skipped
+        or result.tests_run < result.failures
+        or result.errors > 1
+        or rejected != [missing] * result.errors
+        or not module
+        or len({item["test"] for item in failures}) != len(failures)
+        or any(
+            item["report"] != "developer/backend.xml" or item["class"] != module
+            for item in failures
+        )
+    ):
+        return None
+    path = module.replace(".", "/") + ".py"
+    source = next((f.content for f in project.files if f.path == path), "")
+    try:
+        functions = ast.parse(source).body
+    except SyntaxError, ValueError, RecursionError:
+        return None
+    owners = {
+        node.lineno: function.name
+        for function in functions
+        if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
+        for node in function.body
+        if isinstance(node, ast.Assert)
+    }
+    evidence = []
+    for item in failures:
+        location = _pytest_location(project, item)
+        if not location:
+            return None
+        filename, number, assertion = location
+        if filename != path or owners.get(number) != item["test"]:
+            return None
+        trace = item["failure"].strip()
+        start = re.search(r"(?m)^>[ \t]+" + re.escape(assertion) + r"\nE[ \t]", trace)
+        if not start:
+            return None
+        evidence.append(f"{item['test']}\n{trace[start.start() :]}")
+    text = "\n\n".join(evidence)
+    if len(text) > 3000:
+        return None
+    return BuildDiagnosis(
+        category="application",
+        affected_paths=[path],
+        evidence=text,
+        explanation=(
+            "Investigate all failed developer assertions together. Inspect the "
+            "implementation and test setup against the approved contract. The "
+            "locations identify failed checks. Preserve all assertions and tests."
+        ),
+    )
+
+
+def _pytest_location(project: BuildProject, item: dict) -> tuple[str, int, str] | None:
+    """Bind the terminal traceback location to an assertion in the checked file."""
+    trace = item["failure"].strip()
+    location = re.search(
+        r"(?:^|\n)(backend/tests/[\w/]+\.py):(\d{1,8}): AssertionError\Z", trace
+    )
+    if not location:
+        return None
+    path, number = location[1], int(location[2])
+    source = next((file.content for file in project.files if file.path == path), "")
+    lines = source.splitlines()
+    if not 1 <= number <= len(lines):
+        return None
+    assertion = lines[number - 1].strip()
+    if not assertion.startswith("assert ") or assertion not in trace:
+        return None
+    return path, number, assertion
+
+
 async def diagnose_failure(
     provider: AIProvider,
     request: AIRequest,
@@ -450,6 +691,10 @@ async def diagnose_failure(
     paths = {file.path for file in project.files} | {
         "verification/" + file.path for file in verification.files
     }
+    reports = {
+        path: list(fromstring(raw).iter("testcase"))
+        for path, raw in result.test_reports.items()
+    }
     failures = [
         {
             "report": path,
@@ -464,12 +709,18 @@ async def diagnose_failure(
                 else trace
             ),
         }
-        for path, raw in result.test_reports.items()
-        for node in fromstring(raw).iter("testcase")
+        for path, cases in reports.items()
+        for node in cases
         for error in node
         if error.tag in {"failure", "error"}
         for trace in (error.text or "",)
     ]
+    if (
+        not focused
+        and check_repair is None
+        and (local := _developer_assertion(project, result, failures))
+    ):
+        return local
 
     def validate(value: BuildDiagnosis) -> None:
         """Reject invented paths and unsupported source ownership claims."""
@@ -510,6 +761,18 @@ async def diagnose_failure(
                 await checked
 
     combined = check_repair is not None
+    if combined and not focused and (patch := _unused_imports(project, result)):
+        diagnostic = DiagnosedRepair(
+            category="application",
+            affected_paths=sorted({edit.path for edit in patch.edits}),
+            explanation="Remove unused imports identified by the executed lint gate.",
+            evidence="\n".join(
+                line for line in result.log.splitlines() if line.startswith("F401 ")
+            )[:3000],
+            repair=patch,
+        )
+        await validate_response(diagnostic)
+        return BuildDiagnosis.model_validate(diagnostic.model_dump(exclude={"repair"}))
     revision_messages = ()
     if (
         verification_revision
@@ -528,13 +791,16 @@ async def diagnose_failure(
                 ),
             ),
         )
-    check_data = json.loads(
-        check_feedback(result.model_copy(update={"test_reports": {}}))
+    check_data = result.model_dump(
+        exclude={"attempt", "latency_ms", "test_reports", "log"}
     )
-    check_data.pop("attempt")
-    check_data.pop("latency_ms")
+    # A missing named developer test can itself be the failing assertion.
+    # Retain executed names while sending failure bodies only in the failure list.
+    check_data["reported_tests"] = {
+        path: [node.get("name") for node in cases] for path, cases in reports.items()
+    }
     diagnostic_lines = []
-    for line in check_data["log"].splitlines():
+    for line in diagnostic_log(result).splitlines():
         if line.startswith("AIAE_STEP_RESULT="):
             with suppress(ValueError, TypeError):
                 step = json.loads(line.partition("=")[2])
@@ -543,29 +809,131 @@ async def diagnose_failure(
                     line = "AIAE_STEP_RESULT=" + json.dumps(step, sort_keys=True)
         diagnostic_lines.append(line)
     check_data["log"] = "\n".join(diagnostic_lines)
-    check_context = json.dumps(check_data, sort_keys=True)
-    failure_context = json.dumps(failures)
-    evidence = SourceEvidence(
-        project, verification=() if combined else verification.files
+    # Preserve each failing assertion once when the XML repeats it in the traceback.
+    for item in failures:
+        if item["message"] and item["message"] in item["failure"]:
+            item["message"] = None
+    failure_context = json.dumps(failures, separators=(",", ":"))
+    reported = {
+        name.partition("[")[0]
+        for name in (
+            *result.failed_test_names,
+            *(item["test"] for item in failures if item["test"]),
+        )
+    }
+    native_cases = [case for case in verification.cases if case.test_name in reported]
+    selected = (
+        {case.test_id for case in native_cases}
+        if reported
+        and not result.timed_out
+        and {c.test_name for c in native_cases} == reported
+        else None
     )
+    failing_scope = (
+        verification.model_copy(
+            update={
+                "cases": native_cases,
+                "platform_cases": [
+                    case
+                    for case in verification.platform_cases
+                    if case.test_id in selected
+                ],
+            }
+        )
+        if selected
+        else verification
+    )
+    static_failure = source_gate_failure(result)
+    if (
+        selected
+        and not combined
+        and reports
+        and all(item["report"].startswith("acceptance/") for item in failures)
+    ):
+        # Drop routine installer output only for a completed setup. Retain
+        # warnings, check diagnostics, server output and the acceptance log.
+        before, setup_marker, rest = check_data["log"].partition("\nPhase: setup\n")
+        setup, checks_marker, after = rest.partition("\nPhase: checks\n")
+        if (
+            setup_marker
+            and checks_marker
+            and "\nPhase: independent acceptance\n" in after
+        ):
+            receipts = "\n".join(
+                line
+                for line in setup.splitlines()
+                if line.startswith(("Phase:", "AIAE_STEP_RESULT="))
+                or re.search(r"error|warn|fail|conflict", line, re.I)
+            )
+            check_data["log"] = before + setup_marker + receipts + checks_marker + after
+    check_context = json.dumps(check_data, sort_keys=True, separators=(",", ":"))
+    context = (
+        source_gate_context(request)
+        if static_failure
+        else verification_context(request, selected, include_visual_reference=combined)
+    )
+    context = _scenario_rows(pack_build_sources(context, executable_only=True))
+    artifacts: dict[str, str | dict] = {}
+    relevant_files = None
+    if static_failure:
+        # Lint, typecheck and build ran before any acceptance test. Keep the
+        # public contract and explicit reads, but don't expand the frozen tests
+        # into a broad application source lookup.
+        relevant_files = {file.path for file in project.files}
+    if selected and not combined and not static_failure:
+        # Only the implicated test modules are needed for a broad source read.
+        # Explicit file reads still cover the full frozen verification suite.
+        with suppress(ValueError, SyntaxError):
+            citations = verification_case_citations(verification, selected)
+            if citations.keys() == selected:
+                relevant_files = {file.path for file in project.files} | {
+                    f"verification/{path}" for path, _ in citations.values()
+                }
+        context, artifacts = page_design_sources(
+            context, include_prototype=True, failing_cases=selected
+        )
+    elif not combined and any(
+        s.category == "build_task_scope" for s in request.sources
+    ):
+        # Keep every active test available when the failure is ambiguous, but
+        # page supplementary designs instead of resending them on every read.
+        context, artifacts = page_design_sources(context, include_prototype=True)
+    # A verified static failure with exact compiler sites can start with the
+    # numbered excerpts. The same source tools still expose the full project.
     diagnostics = "\n".join(
         [
-            *(
-                line
-                for line in result.log.splitlines()
-                if not line.startswith("AIAE_NATIVE_REPORT=")
-            ),
+            check_data["log"],
             *(item["failure"] or item["message"] or "" for item in failures),
         ]
     )
+    sites = []
+    if (
+        static_failure
+        and combined
+        and result.project_sha256 == files_hash(project.files)
+    ):
+        sites = _compiler_locations(project.files, diagnostics)
+    evidence = SourceEvidence(
+        project,
+        verification=() if combined else verification.files,
+        inline_budget=INLINE_SOURCE_BUDGET
+        if static_failure and combined and not sites
+        else 0,
+        artifacts=artifacts,
+        relevant_files=relevant_files,
+    )
     source_context = evidence.initial_context(
-        (), diagnostics=diagnostics, failing_tests=result.failed_test_names
+        (path for path, _ in sites),
+        diagnostics=diagnostics,
+        failing_tests=sorted(reported),
     )
     diagnosis_request = replace(
-        verification_context(request, include_visual_reference=combined),
+        context,
         response_schema=DiagnosedRepair if combined else BuildDiagnosis,
         model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
-        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        thinking_level="low"
+        if static_failure and combined
+        else gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
         system_instruction=load_agent_prompt(AgentPromptName.BUILD_DIAGNOSIS)
         + (
             "\n"
@@ -584,8 +952,10 @@ async def diagnose_failure(
                     "build/diagnosis_messages",
                     "current_source",
                     prompt_project_project=source_context,
-                    verification_metadata=verification.model_dump_json(
-                        exclude={"files"}
+                    verification_metadata=(
+                        verification.model_dump_json(include={"contract"})
+                        if static_failure
+                        else failing_scope.model_dump_json(exclude={"files"})
                     ),
                     check_feedback_result=check_context,
                     dumps_failures=failure_context,
@@ -599,7 +969,7 @@ async def diagnose_failure(
         examples = failures[:4]
         failed_names = {
             item["test"].partition("[")[0] for item in examples if item["test"]
-        }
+        } or reported
         selected = {
             case.test_id
             for case in verification.cases
@@ -611,16 +981,13 @@ async def diagnose_failure(
             for text in (item["message"], item["failure"])
             if text
         ]
-        runner_lines = [
-            line
-            for line in result.log.splitlines()
-            if line.strip() and not line.startswith("AIAE_NATIVE_REPORT=")
-        ]
+        runner_lines = [line for line in diagnostic_lines if line.strip()]
         if not evidence_text:
             evidence_text = runner_lines
         native = [" ".join(text.split()) for text in evidence_text]
 
         def validate_focused(value: BuildDiagnosis) -> None:
+            """Validate that a proposed repair is backed by the failed check."""
             validate(value)
             if value.category in {"application", "verification", "transient"}:
                 quote = " ".join(value.evidence.split())
@@ -631,10 +998,11 @@ async def diagnose_failure(
                         "Quote the actual failing test or runner evidence."
                     )
 
-        scoped = verification_context(request, selected)
+        scoped = _scenario_rows(verification_context(request, selected or None))
         scoped = replace(
             scoped,
             response_schema=BuildDiagnosis,
+            recovery=True,
             model=diagnosis_request.model,
             thinking_level=diagnosis_request.thinking_level,
             system_instruction=render_prompt(
@@ -652,6 +1020,8 @@ async def diagnose_failure(
                         check_feedback_result=json.dumps(
                             {
                                 "exit_code": result.exit_code,
+                                "reported_test_failures": len(failures),
+                                "shown_test_failures": len(examples),
                                 "runner_tail": "\n".join(runner_lines)[-4000:],
                             }
                         ),
@@ -685,7 +1055,8 @@ async def diagnose_failure(
         digest = request_digest(
             diagnosis_request,
             provider,
-            policy="failure-diagnosis-v1",
+            policy="failure-diagnosis-v7",
+            executor=result.executor_sha256,
             repair=combined,
             **({"focused": True} if focused else {}),
             source=files_hash(project.files),
@@ -693,16 +1064,23 @@ async def diagnose_failure(
         )
         cache = cache_root / "failure-diagnoses" / (digest + ".json")
         with suppress(OSError, ValueError):
-            cached = BuildDiagnosis.model_validate_json(cache.read_text())
-            validate(cached)
+            schema = DiagnosedRepair if combined else BuildDiagnosis
+            cached = schema.model_validate_json(cache.read_text())
             if focused or cached.category in {"application", "verification"}:
-                return cached
+                await validate_response(cached)
+                return BuildDiagnosis.model_validate(
+                    cached.model_dump(exclude={"repair"})
+                )
     if focused:
         diagnosis = await reconsider()
     else:
         try:
             diagnosis = await evidence.generate(
-                provider, diagnosis_request, validate_response
+                provider,
+                diagnosis_request,
+                validate_response,
+                prefer_targeted_read=True,
+                lookup_cache=cache.with_suffix(".reads.json") if cache else None,
             )
         except ProviderUnavailableError as error:
             # A rejected combined diagnosis and source patch stays rejected.
@@ -712,12 +1090,24 @@ async def diagnose_failure(
             }:
                 raise
             diagnosis = await reconsider()
+        else:
+            if diagnosis.category == "unknown" and (failures or diagnostics.strip()):
+                second = await reconsider()
+                if second.category in {"application", "verification", "transient"}:
+                    diagnosis = second
     if cache is not None and (
         focused or diagnosis.category in {"application", "verification"}
     ):
         with suppress(OSError):
+            # Keep the verified edit with its exact failure. Revalidate it on use,
+            # but never repeat the patch in later prompts or public diagnoses.
+            schema = DiagnosedRepair if combined else BuildDiagnosis
             save_snapshot(
                 cache,
-                BuildDiagnosis.model_validate(diagnosis.model_dump(exclude={"repair"})),
+                schema.model_validate(
+                    diagnosis.model_dump(exclude={"source_requests"})
+                ),
             )
-    return diagnosis
+    return BuildDiagnosis.model_validate(
+        diagnosis.model_dump(exclude={"repair", "source_requests"})
+    )

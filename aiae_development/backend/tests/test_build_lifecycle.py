@@ -24,6 +24,36 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class BuildLifecycleTests(BuildLifecycleCase):
+    async def test_build_fingerprint_batches_every_gate_and_rechecks_revocation(self):
+        from datetime import UTC, datetime
+
+        from core.v1.services.lifecycle.evidence_queries import deliverable_inputs
+        from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+        from utils.v1.errors import ConflictError
+
+        args = (
+            self.session,
+            self.system.id,
+            self.system.working_version_id,
+            self.conversation.id,
+            "requirement_baseline",
+            deliverable_inputs("build_candidate"),
+        )
+        self.reset_statement_count()
+        fingerprint = await ArtifactEvidenceService.current_fingerprint(*args)
+        self.assertEqual(self.executed_statements, 3)
+        self.assertEqual(
+            fingerprint, await ArtifactEvidenceService.current_fingerprint(*args)
+        )
+        plan = next(a for a in self.input_artifacts if a.kind == "implementation_plan")
+        for approval in await self.session.scalars(
+            select(Approval).where(Approval.subject_id == plan.id)
+        ):
+            approval.invalidated_at = datetime.now(UTC)
+        await self.session.flush()
+        with self.assertRaises(ConflictError):
+            await ArtifactEvidenceService.current_fingerprint(*args)
+
     async def test_parallel_validation_failure_keeps_its_error_code(self):
         self.draft.side_effect = ExceptionGroup(
             "Verification batch failed",

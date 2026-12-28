@@ -76,6 +76,7 @@ class AgentEventFormatter:
         conversation_created: bool,
         accepted_message_id: UUID | None,
         checking_answers: bool = False,
+        resumed: bool = False,
     ) -> AsyncIterator[AgentStreamEvent]:
         """Load and return ordered events for agent event formatter."""
         if conversation_created:
@@ -97,7 +98,7 @@ class AgentEventFormatter:
             if checking_answers
             else WORKFLOW_STARTED_EVENTS.get(action)
         )
-        if started is not None:
+        if started is not None and not resumed:
             yield AgentStreamEvent(
                 name=started,
                 data=cls._safe_data({}, system_id, conversation_id),
@@ -108,6 +109,7 @@ class AgentEventFormatter:
                 update,
                 system_id,
                 conversation_id,
+                checking_answers=checking_answers,
             ):
                 yield event
 
@@ -118,8 +120,10 @@ class AgentEventFormatter:
         update: Mapping[str, object],
         system_id: UUID,
         conversation_id: UUID,
+        *,
+        checking_answers: bool = False,
     ) -> list[AgentStreamEvent]:
-        """Load and return ordered events for for update."""
+        """Translate a graph update into ordered events for the current run."""
         if progress := progress_event(update, system_id, conversation_id):
             return [progress]
         if update.get("__completed__") is True:
@@ -147,7 +151,11 @@ class AgentEventFormatter:
             value = raw_value if isinstance(raw_value, Mapping) else {}
             phase = value.get("phase")
             names: list[str] = []
-            if node == "clarification_agent":
+            if node == "clarification_agent" or (
+                node == "answer_gate"
+                and checking_answers
+                and phase == "context_draft_started"
+            ):
                 names.append("clarification_completed")
                 if phase == "context_draft_started":
                     names.append("context_package_started")
@@ -189,10 +197,17 @@ class AgentEventFormatter:
                 elif phase == "completed":
                     names.append("workflow_completed")
             elif node == "requirements_agent":
-                names.append("requirements_completed")
+                names.append(
+                    "workflow_completed"
+                    if phase == "completed"
+                    else "requirements_completed"
+                )
             elif node == "test_cases_agent":
                 names.append("test_cases_completed")
             elif node == "build_agent":
+                if phase == "build_revision" and not value.get("build_artifact_id"):
+                    # No task was selected, so no build or check result exists.
+                    continue
                 names.append("build_completed")
                 if phase == "build_revision":
                     names.append("build_checks_failed")

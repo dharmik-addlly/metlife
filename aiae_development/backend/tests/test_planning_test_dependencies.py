@@ -7,6 +7,7 @@ from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
 from core.v1.services.planning.schemas import TestPrerequisite, TestPrerequisites
@@ -15,14 +16,18 @@ from core.v1.services.planning.test_dependencies import (
     affected_test_dependencies,
     audit_test_dependencies,
     connect_test_prerequisites,
+    include_destination_screens,
     repair_test_placement,
+    review_prerequisite,
     validate_prerequisites,
     validate_test_placement,
 )
 from core.v1.services.prototype.draft_cache import reviewed_draft
+from core.v1.services.requirements.case_baseline import case_sections
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.planning_results import task_plan
+from tests.prototype_fixture import prototype_plan
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -48,6 +53,100 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
 
+    async def test_patch_keeps_valid_rows_and_expands_each_approved_result(self):
+        body = "\n".join(
+            f"## {case.test_id}\n- **Expected result:** {case.test_quote}\n"
+            for case in self.cases
+        )
+        source = AISource(
+            uuid4(), "cases.md", "test_case_baseline", "text/markdown", body
+        )
+        request = AIRequest(
+            "Plan", (), (source,), type(self.plan), "fixture", "v1", "medium"
+        )
+        rows = [
+            case.model_copy(update={"test_quote": "@expected"}) for case in self.cases
+        ]
+        wrong = rows[1].model_copy(update={"required_task_ids": ["TASK-999"]})
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            _agent_result(TestPrerequisites(cases=[rows[0], wrong]), "draft"),
+            _agent_result(TestPrerequisites(cases=[rows[1]]), "repair"),
+        ]
+        storage = MemoryArtifactStorage()
+        result = await audit_test_dependencies(
+            provider, request, self.plan, [], storage, review_with_plan=True
+        )
+        cached = await audit_test_dependencies(
+            provider, request, self.plan, [], storage, review_with_plan=True
+        )
+        self.assertEqual(cached.cases, self.cases)
+        self.assertEqual(
+            review_prerequisite(result.cases[0], case_sections(body)["TC-001"])[
+                "test_quote"
+            ],
+            "@expected",
+        )
+        self.assertEqual(result.cases, self.cases)
+        self.assertEqual(provider.generate.await_count, 2)
+        repair = provider.generate.call_args_list[-1].args[0]
+        self.assertIn("TC-002", repair.sources[0].content)
+        self.assertNotIn("TC-001", repair.sources[0].content)
+        self.assertNotIn(
+            "TC-001", " ".join(message.text for message in repair.messages)
+        )
+
+    def test_destination_requires_positive_outcome_and_unique_downstream_owner(self):
+        screen = (
+            prototype_plan()
+            .screens[0]
+            .model_copy(update={"screen_id": "SCR-001", "title": "Personal Task List"})
+        )
+        ui, guard = self.plan.tasks
+        ui.description = "Implement SCR-001."
+        for outcome, move in (
+            ("The app opens the Personal Task List.", True),
+            ("The Personal Task List request succeeds.", True),
+            ("The app never opens the Personal Task List.", False),
+            ("The app displays the Personal Task List error.", False),
+            ("Access to the Personal Task List is denied.", False),
+        ):
+            with self.subTest(outcome=outcome):
+                case = self.cases[1].model_copy(deep=True)
+                sections = {case.test_id: f"- **Expected result:** {outcome}"}
+                include_destination_screens(
+                    self.plan, [case], sections, [screen], set()
+                )
+                self.assertEqual(
+                    case.required_task_ids,
+                    [guard.task_id, ui.task_id] if move else [guard.task_id],
+                )
+        ui.depends_on = []
+        sections = {
+            "TC-002": "- **Expected result:** The app opens the Personal Task List."
+        }
+        include_destination_screens(
+            self.plan, [self.cases[1]], sections, [screen], set()
+        )
+        self.assertEqual(self.cases[1].required_task_ids, [guard.task_id])
+        self.assertEqual(ui.depends_on, [])
+
+    def test_control_append_requires_exact_unchanged_outcomes_and_dependencies(self):
+        updated = self.plan.model_copy(deep=True)
+        updated.tasks[1].description += "\nTest control TC-002: Freeze time in tests."
+
+        def affected():
+            return affected_test_dependencies(
+                self.plan, updated, self.cases, controls={"TC-002"}
+            )
+
+        self.assertEqual(affected(), {"TC-002"})
+        updated.tasks[0].depends_on = []
+        self.assertIsNone(affected())
+        updated.tasks[0].depends_on = ["TASK-002"]
+        updated.tasks[1].description += "\nChange the permission check."
+        self.assertIsNone(affected())
+
     def test_ordering_change_reaudits_only_cases_on_that_dependency_path(self):
         updated = self.plan.model_copy(deep=True)
         updated.tasks[0].depends_on = []
@@ -56,6 +155,24 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         )
         updated.tasks[1].description = "Implement different business behavior."
         self.assertIsNone(affected_test_dependencies(self.plan, updated, self.cases))
+
+    def test_local_change_keeps_independent_owners_and_expands_linked_cases(self):
+        self.plan.tasks[0].requirement_ids = ["REQ-002"]
+        updated = self.plan.model_copy(deep=True)
+        updated.tasks[0].description = "Show the revised permissions."
+        baseline = "TC-001: REQ-002: Review.\nTC-002: REQ-001: Guard.\n"
+
+        def scope(text):
+            return affected_test_dependencies(
+                self.plan, updated, self.cases, baseline=text
+            )
+
+        self.assertEqual(scope(baseline), {"TC-001"})
+        self.assertEqual(scope(baseline + "Use TC-001."), {"TC-001", "TC-002"})
+        self.assertIsNone(scope(baseline + "Use TC-099."))
+        self.assertIsNone(scope(self.text))
+        updated.tasks[1].description = "Check the revised permissions."
+        self.assertEqual(scope(baseline), {"TC-001", "TC-002"})
 
     def test_future_feature_is_rejected_but_correct_placement_passes(self):
         audit = TestPrerequisites(cases=self.cases)
@@ -371,6 +488,175 @@ class TestDependencyAuditTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.cases, cases)
         self.assertCountEqual(generated, ["TC-000", "TC-016"])
         self.assertCountEqual(reviews, ["TC-000", "TC-016", "TC-016"])
+
+    async def test_uneven_audit_balances_groups_and_preserves_case_order(self):
+        cases = [
+            self.cases[0].model_copy(update={"test_id": f"TC-{i:03d}"})
+            for i in range(27)
+        ]
+        text = "".join(
+            f"## {case.test_id}\n{case.test_quote}\n" + "Verify the reply. " * 12 + "\n"
+            for case in cases
+        )
+        source = AISource(
+            uuid4(), "cases.md", "test_case_baseline", "text/markdown", text
+        )
+        request = AIRequest(
+            "Plan", (), (source,), type(self.plan), "test", "v1", "medium"
+        )
+        sizes = []
+
+        async def generate(current):
+            body = current.sources[0].content
+            batch = [c for c in cases if c.test_id in body]
+            sizes.append(len(batch))
+            return _agent_result(TestPrerequisites(cases=batch), "audit")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3):
+            result = await audit_test_dependencies(
+                provider, request, self.plan, [], review_with_plan=True
+            )
+        self.assertCountEqual(sizes, [14, 13])
+        self.assertEqual(result.cases, cases)
+
+    async def test_large_audit_uses_smaller_parallel_groups_with_bounded_duplication(
+        self,
+    ):
+        cases = [
+            self.cases[0].model_copy(update={"test_id": f"TC-{i:03d}"})
+            for i in range(96)
+        ]
+        text = "".join(
+            f"## {case.test_id} · Review\n- **Requirements:** REQ-{i // 16 + 1:03}\n"
+            f"{case.test_quote}\n" + "Check saved values. " * 12 + "\n"
+            for i, case in enumerate(cases)
+        )
+        rules = "# Requirement Story Baseline\n" + "".join(
+            f"## REQ-{i:03} · Group\n- **Type:** functional\n### Acceptance scenarios\n"
+            f"### REQ-{i:03}-SC-01 · Positive · Save\n- **Then:** "
+            + "Check persisted state. " * 600
+            + "\n"
+            for i in range(1, 7)
+        )
+        sources = (
+            AISource(uuid4(), "cases.md", "test_case_baseline", "text/markdown", text),
+            AISource(
+                uuid4(), "rules.md", "requirement_baseline", "text/markdown", rules
+            ),
+        )
+        request = AIRequest(
+            "Plan", (), sources, type(self.plan), "test", "v1", "medium"
+        )
+        sizes = []
+        ready = asyncio.Event()
+
+        async def generate(current):
+            body, baseline = (s.content for s in current.sources[:2])
+            selected = [c for c in cases if c.test_id in body]
+            self.assertIn(len(selected), (16, 32))
+            self.assertEqual(
+                baseline.count("Check persisted state."), 600 * len(selected) // 16
+            )
+            sizes.append(sum(len(s.content) for s in current.sources))
+            if len(sizes) == 3:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), 2)
+            return _agent_result(TestPrerequisites(cases=selected), "audit")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 8):
+            result = await audit_test_dependencies(
+                provider, request, self.plan, [], review_with_plan=True
+            )
+        self.assertEqual(result.cases, cases)
+        self.assertLess(max(sizes), (len(text) + len(rules)) / 2)
+        self.assertLess(sum(sizes), (len(text) + len(rules)) * 1.2)
+
+    async def test_large_plan_audit_limits_repeated_evidence_to_two_batches(self):
+        cases = [
+            self.cases[0].model_copy(update={"test_id": f"TC-{i:03d}"})
+            for i in range(64)
+        ]
+        text = "".join(
+            f"## {case.test_id}\n{case.test_quote}\n" + "Check the record. " * 30 + "\n"
+            for case in cases
+        )
+        source = AISource(
+            uuid4(), "cases.md", "test_case_baseline", "text/markdown", text
+        )
+        rules = replace(
+            source, category="requirement_baseline", content="x" * len(text)
+        )
+        request = AIRequest(
+            "Plan", (), (source, rules), type(self.plan), "test", "v1", "medium"
+        )
+        sizes = []
+
+        async def generate(current):
+            batch = [c for c in cases if c.test_id in current.sources[0].content]
+            sizes.append(len(batch))
+            return _agent_result(TestPrerequisites(cases=batch), "audit")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3):
+            result = await audit_test_dependencies(
+                provider, request, self.plan, [], review_with_plan=True
+            )
+            self.assertEqual(result.cases, cases)
+            huge = replace(rules, content=rules.content * 2)
+            await audit_test_dependencies(
+                provider,
+                replace(request, sources=(source, huge)),
+                self.plan,
+                [],
+                review_with_plan=True,
+            )
+        self.assertEqual(sizes, [32, 32, 64])
+
+    async def test_partial_links_keep_only_connected_cases_together(self):
+        cases = [
+            self.cases[0].model_copy(update={"test_id": f"TC-{i:03d}"})
+            for i in range(24)
+        ]
+        links = {0: "TC-022", 22: "TC-023", 23: "TC-000"}
+        text = "".join(
+            f"## {case.test_id} · Example\n{case.test_quote}\n"
+            + "Use the result of "
+            + links.get(i, "this case")
+            + " Verify the result." * 12
+            + "\n"
+            for i, case in enumerate(cases)
+        )
+        source = AISource(
+            uuid4(), "cases.md", "test_case_baseline", "text/markdown", text
+        )
+        request = AIRequest(
+            "Plan", (), (source,), type(self.plan), "test", "v1", "medium"
+        )
+        seen = []
+        ready = asyncio.Event()
+
+        async def generate(current):
+            body = current.sources[0].content
+            batch = [case for case in cases if f"## {case.test_id} " in body]
+            seen.append({case.test_id for case in batch})
+            if len(seen) == 2:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), 2)
+            return _agent_result(TestPrerequisites(cases=batch), "audit")
+
+        provider = AsyncMock()
+        provider.generate.side_effect = generate
+        result = await audit_test_dependencies(
+            provider, request, self.plan, [], review_with_plan=True
+        )
+        self.assertEqual([len(keys) for keys in seen], [12, 12])
+        self.assertTrue(any(set(links.values()) <= keys for keys in seen))
+        self.assertEqual(result.cases, cases)
 
     async def test_linked_cases_stay_in_one_audit(self):
         cases = [

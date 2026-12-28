@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+from core.v1.services.code_change.edit_transaction import apply_prepared, prepare_edits
 from core.v1.services.code_change.repository import LocalRepository
 from core.v1.services.code_change.service import CodeChangeService
 from model.api.v1.code_change import CodeEdit, CodeRunCreate
@@ -58,7 +59,7 @@ class CodeChangeRepositoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((worktree / "feature.py").read_text(), "VALUE = 1\n")
 
         with self.assertRaises(ConflictError):
-            LocalRepository.apply_edits(
+            prepare_edits(
                 worktree,
                 [
                     CodeEdit(
@@ -72,7 +73,7 @@ class CodeChangeRepositoryTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual((worktree / "feature.py").read_text(), "VALUE = 1\n")
 
-        changes = LocalRepository.apply_edits(
+        prepared = prepare_edits(
             worktree,
             [
                 CodeEdit(
@@ -84,6 +85,8 @@ class CodeChangeRepositoryTests(unittest.IsolatedAsyncioTestCase):
             ],
             ["feature.py"],
         )
+        self.assertEqual((worktree / "feature.py").read_text(), "VALUE = 1\n")
+        changes = apply_prepared(worktree, prepared)
         self.assertEqual(
             changes[0]["after_sha256"], hashlib.sha256(b"VALUE = 2\n").hexdigest()
         )
@@ -97,7 +100,7 @@ class CodeChangeRepositoryTests(unittest.IsolatedAsyncioTestCase):
         base_sha, hashes = await repository.snapshot(["feature.py", "other.py"])
         worktree = await repository.create_worktree(uuid4(), base_sha)
         with self.assertRaises(BadRequestError):
-            LocalRepository.apply_edits(
+            prepare_edits(
                 worktree,
                 [
                     CodeEdit(
@@ -110,7 +113,7 @@ class CodeChangeRepositoryTests(unittest.IsolatedAsyncioTestCase):
                 ["feature.py"],
             )
         with self.assertRaises(BadRequestError):
-            LocalRepository.apply_edits(
+            prepare_edits(
                 worktree,
                 [
                     CodeEdit(
@@ -125,7 +128,7 @@ class CodeChangeRepositoryTests(unittest.IsolatedAsyncioTestCase):
         (worktree / "feature.py").unlink()
         (worktree / "feature.py").symlink_to(self.repo / "feature.py")
         with self.assertRaises(BadRequestError):
-            LocalRepository.apply_edits(
+            prepare_edits(
                 worktree,
                 [
                     CodeEdit(

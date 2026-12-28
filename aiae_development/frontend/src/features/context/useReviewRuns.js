@@ -1,0 +1,76 @@
+import { useCallback, useState } from "react";
+import { createUuid } from "../../util/createUuid";
+import { getErrorMessage } from "../auth/authUtils";
+import { composeReviewBatch, composeReviewReply } from "../../Components/System/Lifecycle/reviewNoteAnswers";
+import { reviewNoteContext } from "../../Components/System/Lifecycle/requirementNotes";
+
+function forArtifact(job, artifact) {
+  return job.artifactId === artifact?.artifact_id && job.revision === artifact.revision
+    && job.draft === Boolean(artifact.draft);
+}
+
+function reviewOutcome(job, run, turns, messageId, replyId) {
+  if (run.status !== "completed") {
+    return { error: run.status === "cancelled" ? "Request stopped." : run.current_message || "The request could not finish. Try again." };
+  }
+  const sentId = messageId ?? turns.findLast((turn) =>
+    turn.sender_type === "user" && turn.body === job.bodySent)?.id;
+  const response = turns.find((turn) => turn.sender_type === "agent" &&
+    ((replyId && turn.id === replyId) || (sentId && turn.reply_to_message_id === sentId)));
+  const body = response?.body;
+  if (!body) return { error: "Could not verify the result. Check Chat before submitting again." };
+  if (job.intent === "suggest") return { body };
+  if (!/^Answers? saved\./.test(body)) return { error: body };
+  return { body, saved: true, changeRunId: response.change_run_id, requirement: response.requirement_change };
+}
+
+// Submit immediately to the durable conversation queue. Follow one stream at a
+// time, in click order, even when the HTTP acknowledgements arrive out of order.
+export function useReviewRuns(artifact) {
+  const [jobs, setJobs] = useState([]);
+  const active = jobs.find((job) => job.pending);
+  const scoped = jobs.filter((job) => forArtifact(job, artifact));
+  const update = useCallback((key, values) => {
+    setJobs((current) => current.map((job) => {
+      if (job.key !== key) return job;
+      const updated = { ...job, ...values };
+      if (!updated.pending) delete updated.bodySent;
+      return updated;
+    }));
+  }, []);
+  const finish = useCallback((job, run, turns, messageId, replyId) => {
+    update(job.key, { pending: false, ...reviewOutcome(job, run, turns, messageId, replyId) });
+  }, [update]);
+
+  async function submit(entries, intent, startChat) {
+    const [{ note }] = entries;
+    const noteIds = entries.map((item) => item.note.id);
+    const items = entries.map(({ note: item, text }) => composeReviewReply(
+      reviewNoteContext([item]), intent === "suggest" ? "Suggest one answer to this question." : text.trim(),
+    ));
+    const key = createUuid();
+    const bodySent = composeReviewBatch(items);
+    const job = {
+      key, noteIds, intent, bodySent, pending: true,
+      artifactId: note.artifactId, draft: note.draft, revision: note.revision,
+    };
+    setJobs((current) => [
+      // Keep the latest confirmed save visible while an update is pending.
+      // Falling back to an older receipt would clear unrelated drafts again.
+      ...current.filter((prev) => prev.pending || !forArtifact(prev, artifact) ||
+        prev.intent !== intent || prev.saved || !prev.noteIds.some((id) => noteIds.includes(id))),
+      job,
+    ]);
+    if (items.some((item) => item.length > 10000)) {
+      update(key, { pending: false, error: "Use a shorter answer." });
+      return;
+    }
+    try {
+      const run = await startChat(bodySent, intent, note.draft ? undefined : note.artifactId, artifact.kind);
+      update(key, { runId: run.id });
+    } catch (err) {
+      update(key, { pending: false, error: getErrorMessage(err, "Could not send this request. Try again.") });
+    }
+  }
+  return { active, scoped, submit, finish, clear: () => setJobs([]) };
+}

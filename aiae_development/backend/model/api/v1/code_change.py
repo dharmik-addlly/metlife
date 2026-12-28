@@ -15,6 +15,22 @@ from model.api.v1.code_edit import CodeEdit as CodeEdit
 from model.api.v1.code_edit import CodeEditProposal as CodeEditProposal
 
 
+class FileOperation(BaseModel):
+    """Reserve a specific structural change for explicit plan approval."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    kind: Literal["create", "delete", "rename"]
+    path: str = Field(min_length=1, max_length=500)
+    destination: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def rename_target(self) -> FileOperation:
+        """Keep rename targets distinct from creates and removals."""
+        if (self.kind == "rename") != bool(self.destination):
+            raise ValueError("Only a rename requires a destination.")
+        return self
+
+
 class CodeRunCreate(BaseModel):
     """Define the data and behavior for code run create."""
 
@@ -24,12 +40,21 @@ class CodeRunCreate(BaseModel):
     context_package_id: UUID
     repository: str = Field(min_length=1, max_length=300)
     intent: str = Field(min_length=10, max_length=8000)
-    allowed_paths: list[str] = Field(min_length=1, max_length=30)
+    allowed_paths: list[str] = Field(default_factory=list, max_length=30)
+    operations: list[FileOperation] = Field(default_factory=list, max_length=12)
+    diagnostics: list[str] = Field(default_factory=list, max_length=8)
+    discover_paths: bool = Field(default=False, strict=True)
     check_commands: list[list[str]] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
     def unique_paths(self) -> CodeRunCreate:
         """Validate unique paths before accepting the model."""
+        if (self.discover_paths and self.allowed_paths) or not (
+            self.discover_paths or self.allowed_paths or self.operations
+        ):
+            raise ValueError(
+                "Specify exact allowed paths or explicitly request path discovery."
+            )
         if len(self.allowed_paths) != len(set(self.allowed_paths)):
             raise ValueError("Allowed paths must be unique.")
         permitted = {
@@ -51,6 +76,10 @@ class CodePlan(BaseModel):
     summary: str = Field(min_length=10, max_length=4000)
     steps: list[str] = Field(min_length=1, max_length=12)
     files: list[str] = Field(min_length=1, max_length=30)
+    operations: list[FileOperation] = Field(default_factory=list, max_length=12)
+    mcp_tools: dict[str, str] = Field(default_factory=dict)
+    docker_contexts: list[str] = Field(default_factory=list, max_length=16)
+    check_image: str = Field(default="", max_length=300)
     checks: list[str] = Field(default_factory=list, max_length=12)
     risks: list[str] = Field(default_factory=list, max_length=12)
     verification_profile_ids: list[str] = Field(default_factory=list, max_length=8)

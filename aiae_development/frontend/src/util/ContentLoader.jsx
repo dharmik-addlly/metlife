@@ -28,10 +28,25 @@ export function ContentLoadingSkeleton() {
   </div>;
 }
 
+function RunElapsed({ startedAt, queuedAt }) {
+  const [now, setNow] = useState(Date.now);
+  const since = Date.parse(startedAt || queuedAt);
+  useEffect(() => {
+    if (!Number.isFinite(since)) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [since]);
+  if (!Number.isFinite(since)) return null;
+  const seconds = Math.max(0, Math.floor((now - since) / 1000));
+  return <span className="shrink-0 text-xs tabular-nums text-ink-3" role="timer">
+    {startedAt ? "Elapsed" : "Queued"} {Math.floor(seconds / 60)}m {seconds % 60}s
+  </span>;
+}
+
 const OUTCOME_LABELS = { completed: "Completed", waiting: "Waiting for your input", failed: "Run stopped", cancelled: "Cancelled" };
 
 /** A persistent, non-modal progress view confined to the current page body. */
-export function RunProgressPanel({ title, steps = [], message, terminal, onStop, stopping = false, error }) {
+export function RunProgressPanel({ title, steps = [], message, terminal, onStop, stopping = false, error, startedAt, queuedAt }) {
   const [host, setHost] = useState(null);
   const attach = useCallback((node) => setHost(node?.closest("[data-content-page]") ?? null), []);
   const entries = steps.length ? steps : !terminal && message ? [{ id: "run-status", message, status: "current" }] : [];
@@ -51,7 +66,10 @@ export function RunProgressPanel({ title, steps = [], message, terminal, onStop,
           <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-primary-ink">{terminal ? OUTCOME_LABELS[terminal.status] : "AIAE working"}</p>
           <h2 className="mt-1 type-section-title">{title}</h2>
           {statusMessage && <p className="mt-1 type-subtitle break-words">{statusMessage}</p>}
+          {!terminal && current?.progress && <progress className="mt-2 block h-1 w-full accent-primary-ink"
+            aria-label="Current step progress" value={current.progress.completed} max={current.progress.total} />}
         </div>
+        {!terminal && <RunElapsed startedAt={startedAt} queuedAt={queuedAt} />}
       </header>
       {(!terminal || entries.length > 0) && <div ref={historyRef} className="run-progress-panel__history px-6 py-4" role="region" aria-label="Progress history" tabIndex={0}
         onScroll={(event) => {
@@ -61,9 +79,15 @@ export function RunProgressPanel({ title, steps = [], message, terminal, onStop,
         <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">Progress</h3>
         {!entries.length && <p role="status" className="type-subtitle">Waiting for progress updates.</p>}
         <ol aria-label="Workflow progress" className="space-y-3.5" aria-live="polite" aria-relevant="additions text">
-          {entries.map((entry) => <li key={entry.id} className="flex items-start gap-3 text-ui" aria-current={entry.status === "current" ? "step" : undefined}>
+          {entries.map((entry) => <li key={entry.id} className="flex items-start gap-3 text-ui" aria-current={entry === current ? "step" : undefined}>
             <span className="mt-0.5 shrink-0" aria-hidden="true">{entry.status === "done" ? <CheckIcon className="size-4 text-success-700" /> : entry.status === "failed" ? <ExclamationTriangleIcon className="size-4 text-danger-700" /> : <Spinner size={16} />}</span>
-            <span className="min-w-0 flex-1 break-words">{entry.message}</span>
+            <div className="min-w-0 flex-1 break-words">
+              {entry.message}
+              {!terminal && entry.draftPreview && <details className="mt-2">
+                <summary className="cursor-pointer font-medium text-primary-ink">View draft pending review</summary>
+                <div className="mt-2 whitespace-pre-wrap text-ink-2">{entry.draftPreview}</div>
+              </details>}
+            </div>
             {entry.status !== "current" && <span className={`shrink-0 text-xs ${entry.status === "done" ? "text-success-700" : "text-danger-700"}`}>{entry.status === "done" ? "Done" : "Stopped"}</span>}
           </li>)}
         </ol>
