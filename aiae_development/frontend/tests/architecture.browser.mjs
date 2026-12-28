@@ -321,6 +321,10 @@ test("Infrastructure connects the application and proposed Azure services on one
       assert.equal(await description.innerText(), "Checks the request before sending it.");
       await page.keyboard.press("Escape");
       await description.waitFor({ state: "hidden" });
+      const attach = page.getByRole("button", { name: "Request changes", exact: true });
+      assert.ok(await attach.locator("svg").isVisible());
+      await attach.click();
+      await page.getByLabel("Attached review items").getByText("Architecture", { exact: true }).waitFor();
       assert.deepEqual(errors, []);
       await page.close();
     }

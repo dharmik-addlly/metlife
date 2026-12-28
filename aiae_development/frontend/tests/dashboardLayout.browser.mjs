@@ -23,7 +23,13 @@ test("workspace navigation reserves its width on desktop and overlays content on
         return route.fulfill({ path: asset });
       }
       if (url.pathname === "/api/v1/auth/me") {
-        return route.fulfill({ json: { principal: { user_id: "reviewer", name: "Reviewer" } } });
+        return route.fulfill({ json: { principal: { user_id: "reviewer", name: "Reviewer", is_workspace_admin: true } } });
+      }
+      if (url.pathname === "/api/v1/workspace/members") {
+        const items = ["active", "revoked"].map((status) => ({
+          assignment_id: status, user_id: status, email: status + "@example.test", role_key: "technical_owner", status,
+        }));
+        return route.fulfill({ json: { items, total: items.length } });
       }
       if (url.pathname === "/api/v1/systems") {
         return route.fulfill({ json: {
@@ -54,6 +60,10 @@ test("workspace navigation reserves its width on desktop and overlays content on
 
     await sidebar.getByRole("link", { name: "Workspace settings" }).click();
     await main.getByRole("heading", { name: "Workspace settings" }).waitFor();
+    const revoke = (status) => main.getByRole("row").filter({ hasText: status + "@example.test" })
+      .getByRole("button", { name: /^Revoke / });
+    assert.ok(await revoke("active").isEnabled());
+    assert.ok(await revoke("revoked").isDisabled());
     await waitForLayout(264);
     await page.getByRole("button", { name: "Collapse navigation" }).click();
     await waitForLayout(64);

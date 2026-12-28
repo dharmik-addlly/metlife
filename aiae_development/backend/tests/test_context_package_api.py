@@ -228,6 +228,12 @@ class ContextPackageTests(
     async def asyncTearDown(self) -> None:
         await self.close_foundation_database()
 
+    async def test_revision_requires_a_saved_context_before_calling_the_model(self):
+        provider = PackageProvider(self.session, self._package_output())
+        with self.assertRaisesRegex(ConflictError, "version to revise"):
+            await self._generate_package(provider, revision=True)
+        self.assertFalse(provider.requests)
+
     async def test_same_inputs_reuse_draft_in_a_new_run(self):
         provider = PackageProvider(self.session, self._package_output())
         generate = provider.generate
@@ -668,7 +674,9 @@ class ContextPackageTests(
         )
         self.assertEqual(count, 1)
 
-    async def _generate_package(self, provider: PackageProvider | None = None):
+    async def _generate_package(
+        self, provider: PackageProvider | None = None, *, revision: bool = False
+    ):
         return await ContextPackageService.generate(
             self.session,
             self.principal,
@@ -678,6 +686,7 @@ class ContextPackageTests(
             provider or PackageProvider(self.session, self._package_output()),
             self.storage,
             uuid4(),
+            revision=revision,
         )
 
     async def _decide(

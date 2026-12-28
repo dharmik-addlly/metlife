@@ -157,6 +157,40 @@ test("Complete ER model stays stable on hover and expands fields inline", async 
   }
 });
 
+test("ER full screen preserves expanded fields and selection and closes by button or Escape", async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(5000);
+      await serveDiagram(page, model);
+      await page.goto(origin + base + "/data/model");
+      const diagram = page.getByLabel("Entity relationship diagram");
+      await diagram.getByText("LeadRecord", { exact: true }).click();
+      await diagram.getByRole("button", { name: "Show full table Receipt" }).click();
+      const open = diagram.getByRole("button", { name: "Full screen", exact: true });
+      assert.equal(await open.count(), 1);
+      await open.click();
+      const dialog = page.getByRole("dialog", { name: "ER diagram full screen" });
+      await dialog.getByText("value_4", { exact: true }).waitFor();
+      await dialog.getByRole("status").filter({ hasText: /Select the table again/ }).waitFor();
+      assert.deepEqual(await dialog.boundingBox(), { x: 0, y: 0, width, height: 900 });
+      await dialog.getByRole("button", { name: "Zoom in" }).click();
+      await dialog.getByRole("button", { name: "Exit full screen" }).click();
+      await diagram.getByText("value_4", { exact: true }).waitFor();
+      await open.click();
+      await dialog.waitFor();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await diagram.getByRole("tab", { name: "Model notes" }).click();
+      assert.equal(await open.count(), 0);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("a small ER model still fits an expanded table taller than the viewport", async () => {
   const browser = await chromium.launch();
   try {

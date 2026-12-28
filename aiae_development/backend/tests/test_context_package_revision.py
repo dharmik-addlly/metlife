@@ -25,12 +25,14 @@ from core.v1.services.agents.runtime.structured_response import (
     parse_response,
 )
 from core.v1.services.build.runtime_selection import initial_request
-from core.v1.services.context.context_evidence import ContextEvidence
+from core.v1.services.context.context_evidence import ContextEvidence, GroundingRecord
 from core.v1.services.context.context_package_service import (
+    ContextCorrectionError,
     ContextPackageService,
     ContextStatementError,
     _review_level,
 )
+from core.v1.services.context.package_review import ContextChange
 from core.v1.services.context.package_revision import (
     PackageRevision,
     StatementEdit,
@@ -45,6 +47,7 @@ from model.database.v1 import Message
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
+from utils.v1.enum import MessageSenderType
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -312,6 +315,86 @@ class ContextPackageRevisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fail.await_args.args[2], "provider_invalid_response")
         self.assertFalse(caught.exception.retryable_generation)
         self.assertNotIn("Stale anchor", caught.exception.message)
+
+    async def test_repeated_citation_only_revisions_never_reach_review(self):
+        source = AISource(
+            uuid4(), "Brief", "source_document", "text/plain", "Keep both rules."
+        )
+        sources = SourceContext(
+            uuid4(), "test", (source.artifact_id,), (source,), (), (), None, ()
+        )
+        for row in self.package.sections[0].statements:
+            row.source_references = [str(source.artifact_id)]
+        prior = ContextPackageService._render_markdown(
+            _agent_result(self.package, "original"), sources, ()
+        )
+        note = GroundingRecord(uuid4(), 2, "Add hover effects.", MessageSenderType.USER)
+        older = replace(note, id=uuid4(), sequence_no=1, body="Earlier feedback.")
+        row = self.package.sections[0].statements[0]
+        edit = StatementEdit(
+            heading="Rules",
+            old_text=row.text,
+            statement=row.model_copy(
+                update={
+                    "text": "Keep  existing rule",
+                    "source_references": [str(note.id)],
+                }
+            ),
+        )
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            PackageRevision(edits=[edit]), "ignored"
+        )
+        with self.assertRaises(ContextCorrectionError):
+            await ContextPackageService._generate_markdown(
+                provider,
+                sources,
+                sources,
+                (),
+                grounding=(older, note),
+                prior_markdown=prior,
+                feedback_id=note.id,
+            )
+        self.assertEqual(provider.generate.await_count, 3)
+        for call in provider.generate.await_args_list:
+            request = call.args[0]
+            self.assertIs(request.response_schema, PackageRevision)
+            self.assertTrue(request.messages[0].text.startswith("PROJECT NOTE"))
+            self.assertTrue(
+                request.messages[1].text.startswith("CURRENT CONTEXT CHANGE")
+            )
+            self.assertIn(note.body, request.messages[1].text)
+        self.assertIn("Only references", request.messages[-1].text)
+
+    def test_review_must_quote_an_edited_statement_for_the_current_change(self):
+        revised = self.package.model_copy(deep=True)
+        revised.sections[0].statements[1].text = "Buttons respond to hover."
+        change = ContextChange.between(self.package, revised)
+        review = ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="CONTEXT-CHANGE",
+                    candidate_location="/sections/0/statements/0/text",
+                    candidate_quote="Keep existing rule",
+                    status="covered",
+                    explanation="The earlier statement is still valid.",
+                )
+            ],
+            decision_checks=[],
+            findings=[],
+        )
+        with self.assertRaises(QualityReviewError):
+            change.require_proof(review)
+        review.coverage[0].candidate_location = "/sections/0/statements/1/text"
+        review.coverage[0].candidate_quote = "Buttons respond to hover."
+        change.require_proof(review)
+
+    def test_deletion_is_a_change_even_when_remaining_rows_only_move_up(self):
+        revised = self.package.model_copy(deep=True)
+        revised.sections[0].statements.pop(0)
+        change = ContextChange.between(self.package, revised)
+        self.assertEqual(change.changed_paths, [])
+        self.assertEqual(change.removed, [("Rules", "supported", "Keep existing rule")])
 
     async def test_overlong_permission_retries_only_its_original_statement(self):
         source = AISource(

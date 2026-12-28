@@ -114,6 +114,8 @@ class ChangeIntentTests(TestCase):
             ("What was added in revision 2?", [2]),
             ("What changed since v1?", [1, "latest"]),
             ("What changed in this version?", []),
+            ("Why was the new version created then?", []),
+            ("Why was version 2 created?", [2]),
         ]:
             with self.subTest(question=question):
                 self.assertEqual(
@@ -1005,7 +1007,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
             }
         )
 
-    async def _confirm_context_change(self):
+    async def _confirm_context_change(self, confirmation="do it"):
         change = (
             "Include click animations and button hover effects on the Sign Up, "
             "Sign In, and My Tasks screens."
@@ -1015,7 +1017,7 @@ class ChatChangesTests(RequirementsLifecycleCase):
             stage="context",
             section_kind="context_package",
             output=GroundedChatOutput(
-                answer="I’ll revise the UI requirements.",
+                answer="Only a Data Owner can request this change.",
                 evidence_basis="conversation",
                 change_intent="apply",
                 stage_change=StageChangeOutput(kind="context_package", change=change),
@@ -1023,8 +1025,9 @@ class ChatChangesTests(RequirementsLifecycleCase):
         )
         self.assertIsNone(proposal.change_run_id)
         self.assertIn("Confirm to draft", proposal.body)
+        self.assertNotIn("Only a Data Owner", proposal.body)
         reply = await self.chat(
-            "do it",
+            confirmation,
             stage="context",
             section_kind="context_package",
             thread=proposal.conversation_id,
@@ -1034,6 +1037,32 @@ class ChatChangesTests(RequirementsLifecycleCase):
         run = await self.session.get(AgentRun, reply.change_run_id)
         self.assertEqual(run.created_by_id, self.principal.user_id)
         return run
+
+    async def test_linked_context_confirmation_uses_the_same_proposal_once(self):
+        original = await self.draft_context()
+        self.principal = await self._assign_single_reviewer()
+        run = await self._confirm_context_change(
+            "Request changes to Context review: do it"
+        )
+        self.assertEqual(run.request_payload["package_artifact_id"], str(original))
+        self.assertIn("hover effects", run.request_payload["comment"])
+
+    async def test_linked_context_confirmation_cannot_apply_a_requirements_proposal(
+        self,
+    ):
+        await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        proposal = await self.chat(
+            "Suggest a different minimum for registration.",
+            output=self.requirement_change("advisory"),
+        )
+        reply = await self.chat(
+            "Request changes to Context review: do it", thread=proposal.conversation_id
+        )
+        self.assertIsNone(reply.change_run_id)
+        self.assertIn("Which change should I make?", reply.body)
+        self.assertEqual(self.provider.requests, [])
 
     async def test_single_reviewer_can_confirm_pending_context_revision(self):
         async def read_package(artifact_id):
@@ -1131,6 +1160,16 @@ class ChatChangesTests(RequirementsLifecycleCase):
         )
         self.assertIn(addition, summary.body)
         self.assertIsNone(summary.change_run_id)
+        reason = await self.chat(
+            "Why was the new version created then? "
+            "How does it differ from the version 1?",
+            stage="context",
+            section_kind="context_package",
+            review_kind="context_package",
+            review_artifact=revised,
+        )
+        self.assertIn("requested changes to v1 before v2 was saved", reason.body)
+        self.assertIn(addition, reason.body)
         self.assertEqual(self.provider.requests, [])
 
     async def test_single_reviewer_can_confirm_approved_context_refresh(self):
