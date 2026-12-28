@@ -16,6 +16,103 @@ const questions = [
 const plainAnswer = "Show tasks due within the next three calendar days.";
 const directAnswer = "Only managers can archive a task.";
 
+test("Data flow change requests upload, remove and send only the chosen files", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });
+    page.setDefaultTimeout(5000);
+    const artifacts = Object.fromEntries(["context_package", "requirement_baseline", "data_source_catalog",
+      "data_mapping_feasibility", "data_flow_design"].map((kind) => [kind, {
+      artifact_id: kind, revision: 1, conversation_id: "design-thread",
+      approvals: [{ role: "data_owner", status: kind === "data_flow_design" ? "pending" : "approved" }],
+    }]));
+    const commands = [];
+    let uploads = 0;
+    let canUpload = true;
+    const pending = Promise.withResolvers();
+    await page.route("**/*", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith("/api/v1/")) {
+        const path = resolve(dist, url.pathname.startsWith("/assets/") ? "." + url.pathname : "index.html");
+        assert.ok(path.startsWith(dist + sep));
+        return route.fulfill({ path });
+      }
+      const api = url.pathname.slice("/api/v1".length);
+      const json = (value) => route.fulfill({ json: value });
+      if (api === "/auth/me") return json({ principal: { user_id: "owner", is_workspace_admin: true } });
+      if (api === base) return json({ id: project, display_name: "Flow", status: "active", current_stage: "data_design",
+        working_version_id: "working", current_user_roles: ["data_owner"],
+        review_gate_roles: { data_flow: ["data_owner"], context: canUpload ? ["data_owner"] : [] } });
+      if (api === base + "/lifecycle") return json({ artifacts, runs: [], current_stage: "data_design" });
+      if (api.endsWith("/artifacts/data_flow_design/content")) return json({ start_step_id: "STEP-001",
+        steps: [{ step_id: "STEP-001", name: "Save the record", kind: "outcome", transitions: [] }] });
+      if (api === base + "/artifacts" && request.method() === "POST") {
+        uploads++;
+        if (uploads === 1) await pending.promise;
+        const name = uploads === 1 ? "old.txt" : "flow.txt";
+        assert.ok(request.postDataBuffer().includes(Buffer.from(name)));
+        return json({ id: "file-" + uploads, original_filename: name });
+      }
+      if (api === base + "/agent-runs" && request.method() === "POST") {
+        commands.push(request.postDataJSON());
+        if (commands.length === 1) return route.fulfill({ status: 409, json: { detail: "Please retry." } });
+        return json({ id: "request", status: "queued", action: "chat" });
+      }
+      if (api.endsWith("/agent-runs/request")) return json({ id: "request", status: "queued", action: "chat" });
+      if (api.endsWith("/events")) return route.fulfill({ contentType: "text/event-stream", body: "" });
+      if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
+      return json([]);
+    });
+    const open = async () => {
+      await page.goto(origin + base + "/data/flow");
+      await page.getByRole("button", { name: "Request changes", exact: true }).click();
+    };
+    await open();
+    const form = page.getByLabel("Linked change request");
+    const attach = form.getByRole("button", { name: "Attach a file" });
+    const send = form.getByRole("button", { name: "Send change request" });
+    await form.getByPlaceholder("Describe the change…").fill("Add the fallback path.");
+    const pick = async (name) => {
+      const picker = page.waitForEvent("filechooser", { timeout: 5000 });
+      await attach.click();
+      await (await picker).setFiles({ name, mimeType: "text/plain", buffer: Buffer.from("Route to review.") });
+    };
+    assert.equal(await attach.count(), 1);
+    await pick("blocked.exe");
+    await form.getByRole("alert").filter({ hasText: "not accepted" }).waitFor();
+    assert.ok(await send.isDisabled());
+    await form.getByRole("button", { name: "Dismiss" }).click();
+    await pick("old.txt");
+    await form.getByText("Uploading…").waitFor();
+    assert.ok(await send.isDisabled());
+    await form.getByPlaceholder("Describe the change…").press("Enter");
+    assert.equal(commands.length, 0);
+    pending.resolve();
+    await form.getByRole("button", { name: "Remove old.txt from this message" }).click();
+    await pick("flow.txt");
+    await form.getByText("flow.txt", { exact: true }).waitFor();
+    await send.click();
+    await form.getByRole("alert").waitFor();
+    assert.ok(await form.getByText("flow.txt", { exact: true }).isVisible());
+    await send.click();
+    await form.waitFor({ state: "hidden" });
+    assert.equal(commands.length, 2);
+    assert.deepEqual(commands[1], commands[0]);
+    assert.equal(commands[0].section_kind, "data_flow_design");
+    assert.equal(commands[0].message, "Request changes to Data flow: Add the fallback path.");
+    assert.deepEqual(commands[0].artifact_ids, ["file-2"]);
+    canUpload = false;
+    await open();
+    assert.ok(await attach.isDisabled());
+    await form.getByText(/Only.*Context reviewer/).waitFor();
+    assert.equal(uploads, 2);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("review questions can be answered in place without duplicate attachments", async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
