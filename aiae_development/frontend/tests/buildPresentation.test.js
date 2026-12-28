@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acceptanceRepairHistory, buildActivity, buildRunStatus, buildTaskPercent, buildTaskProgress, buildTaskTimings, logSeverity, reviewForCheck, taskPresentation, taskStageDurations } from "../src/Components/System/Build/buildPresentation.js";
+import { acceptanceRepairHistory, buildActivity, buildRunStatus, buildTaskPercent, buildTaskProgress, buildTaskTimings, logSeverity, pausedTaskStage, reviewForCheck, taskPresentation, taskStageDurations, technicalBuildReason } from "../src/Components/System/Build/buildPresentation.js";
+
+test("only this run's current attempt identifies the paused stage, with a public reason", () => {
+  const run = { id: "new", message: "private repair details", error_code: "provider_unavailable" };
+  const task = { logs: [
+    { step: "coding", run_id: "old" },
+    { step: "repair", run_id: "new", earlier_attempt: true },
+    { step: "task_needs_repair", run_id: "new" },
+  ] };
+  assert.equal(pausedTaskStage(run, task), undefined);
+  assert.match(technicalBuildReason(run), /could not reach/);
+  assert.doesNotMatch(technicalBuildReason({ ...run, error_code: "other" }), /private/);
+});
 
 test("measure each repair separately and exclude interrupted waiting time", () => {
   const logs = ["repair", "ProjectRepair", "checks", "repair", "checks", "review"]

@@ -228,6 +228,50 @@ test("a compound Build revision polls task activity and preserves earlier delive
   }
 });
 
+test("a rejected repair identifies the current task and the next actor without asking a project question", async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const admin of [false, true]) {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(8000);
+      const run = { id: "failed-run", action: "start_build", status: "failed", current_stage: "build",
+        error_code: "provider_invalid_response", technical_pause: true, is_build_execution: true,
+        message: "Private diagnosis and source details" };
+      const task = { task_id: "TASK-004", title: "Administrator setup", status: "needs_attention",
+        requirement_ids: [], depends_on: [], logs: ["diagnosis", "task_needs_repair"].map((step, sequence) => ({
+          step, sequence, run_id: run.id, at: "2026-12-13T08:00:00Z", message: "Checking task",
+        })) };
+      const previous = { ...task, task_id: "TASK-002", status: "stopped", logs: [] };
+      await mockBuild(page, [run], () => ({ tasks: [previous, task] }), admin);
+      await page.route(`**${base}/build/decisions`, (route) => route.fulfill({ json: {
+        scope_key: "scope", can_answer: true, blocking_decision_ids: [],
+        decisions: [{ id: "old", question: "Already answered?", answer: "Yes" },
+          { id: "draft", question: "Unrelated plan question?" }],
+      } }));
+      await page.goto(`${origin}${base}/build/tasks?buildTab=tasks`);
+      const workspace = page.getByRole("region", { name: "Code build" });
+      const notice = workspace.getByRole("status").filter({ hasText: "No project decision is needed." });
+      await notice.getByText(/generated output failed validation/i).waitFor();
+      assert.match(await notice.innerText(), /TASK-004.*Administrator setup/);
+      assert.match(await notice.innerText(), /Diagnosis/);
+      assert.match(await notice.innerText(), admin ? /retry/i : /workspace administrator/i);
+      assert.doesNotMatch(await notice.innerText(), /TASK-002/);
+      assert.equal(await page.getByText(/Private diagnosis|View question/).count(), 0);
+      assert.equal(await page.getByRole("button", { name: "Retry Build" }).count(), Number(admin));
+      await notice.getByRole("button", { name: "View build activity" }).click();
+      await page.getByRole("region", { name: "Build activity" }).waitFor();
+      await page.getByRole("button", { name: "Conversation", exact: true }).click();
+      const pane = page.getByRole("complementary", { name: "Conversation about Decision review" });
+      await pane.getByText("Build decisions", { exact: true }).click();
+      await pane.getByText("Already answered?").waitFor();
+      assert.equal(await pane.getByText("Unrelated plan question?").count(), 0);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("technical Build pauses give business users status and administrators scoped check evidence", async () => {
   const browser = await chromium.launch();
   try {
@@ -244,7 +288,7 @@ test("technical Build pauses give business users status and administrators scope
       await mockBuild(page, [run], () => ({ tasks: [task], logs: [] }), admin);
       await page.goto(`${origin}${base}/build/tasks`);
       const workspace = page.getByRole("region", { name: "Code build" });
-      await workspace.getByText("Build is paused for technical review.", { exact: true }).waitFor();
+      await workspace.getByText("The build checks or code review did not pass.", { exact: true }).waitFor();
       assert.equal(await workspace.getByText(/Inspect \/build-tasks/).count(), 0);
       assert.equal(await workspace.getByRole("button", { name: "View task details" }).count(), Number(admin));
       if (!admin) assert.equal(await page.getByRole("button", { name: "Retry Build" }).count(), 0);
@@ -306,6 +350,70 @@ test("a cancelled build keeps project progress and retry available", async () =>
     await workspace.getByText("1 / 2", { exact: true }).waitFor();
     await workspace.getByRole("row", { name: /TASK-002/ }).getByText("Stopped", { exact: true }).waitFor();
     await workspace.getByRole("button", { name: "Retry Build" }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Tasks shows the blocking Build questions and offers answers only to the assigned reviewer", async () => {
+  const browser = await chromium.launch();
+  try {
+    const run = { id: "waiting", action: "start_build", status: "waiting_human", current_stage: "build",
+      error_code: "build_decision_required", is_build_execution: true };
+    const decisions = [
+      { id: "draft", question: "Which telemetry service should we use?" },
+      { id: "pending", question: "Who approves high-value transfers?" },
+      { id: "saved", question: "What currency should the report use?", answer: "USD" },
+      { id: "reopened", question: "Which payment method should be the default?", answer: "Card" },
+    ];
+    for (const canAnswer of [true, false]) {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(8000);
+      await mockBuild(page, [run]);
+      await page.route(`**${base}/build/decisions`, (route) => route.fulfill({ json: {
+        scope_key: "scope", can_answer: canAnswer, blocking_decision_ids: ["pending", "reopened"], decisions,
+      } }));
+      await page.goto(`${origin}${base}/build/tasks?buildTab=tasks`);
+      const questions = page.getByRole("region", { name: "Required Build decisions" });
+      await questions.getByText(decisions[1].question).waitFor();
+      await questions.getByText(decisions[3].question).waitFor();
+      assert.equal(await questions.getByRole("listitem").count(), 2);
+      const answer = questions.getByRole("button", { name: "Answer in conversation" });
+      if (canAnswer) {
+        await answer.click();
+        const chat = page.getByRole("complementary", { name: "Conversation about Decision review" });
+        await chat.getByText(decisions[1].question, { exact: false }).waitFor();
+        await chat.getByRole("button", { name: "Update answer" }).waitFor();
+      } else {
+        await questions.getByText(/assigned Build reviewer/).waitFor();
+        assert.equal(await answer.count(), 0);
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test("Tasks handles unavailable Build questions without promoting draft questions", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(8000);
+    await mockBuild(page, [{ id: "waiting", action: "start_build", status: "waiting_human", current_stage: "build",
+      error_code: "build_decision_required", is_build_execution: true }]);
+    let failed = true;
+    await page.route(`**${base}/build/decisions`, (route) => failed ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: { scope_key: "scope", can_answer: true, blocking_decision_ids: [],
+        decisions: [{ id: "draft", question: "Which telemetry service should we use?" }] } }));
+    await page.goto(`${origin}${base}/build/tasks?buildTab=tasks`);
+    const error = page.getByRole("alert").filter({ hasText: "Could not load the required Build questions." });
+    await error.waitFor();
+    failed = false;
+    await error.getByRole("button", { name: "Retry" }).click();
+    await page.getByText("No pending Build questions are available.").waitFor();
+    assert.equal(await page.getByText("Which telemetry service should we use?").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Answer in conversation" }).count(), 0);
   } finally {
     await browser.close();
   }

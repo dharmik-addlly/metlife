@@ -1,6 +1,11 @@
 """Normalization cache avoids repeatedly starting an unchanged formatter."""
 
+import json
+import runpy
+import subprocess
+import sys
 import unittest
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -10,6 +15,73 @@ from core.v1.services.build.formatting import FormattedSource, format_project
 from core.v1.services.build.runtime_seeds import RuntimeSeeds
 from tests.native_build_fixture import native_profile, native_project
 from utils.v1.errors import ProviderUnavailableError
+
+
+class ImportFormattingTests(unittest.TestCase):
+    def test_formatting_agrees_with_native_ruff_for_local_cli_and_module(self):
+        formatter = (
+            Path(__file__).parents[1] / "dockerfiles/fullstack/format_project.py"
+        )
+        ruff = Path(sys.executable).with_name("ruff")
+        run = subprocess.run
+
+        def execute(argv, **kwargs):
+            if argv[0] == "node":
+                data = json.loads(kwargs["input"])
+                return SimpleNamespace(
+                    returncode=0, stdout=json.dumps(dict(data, lint_errors=[]))
+                )
+            return run([ruff, *argv[1:]], **kwargs)
+
+        imports = (
+            "from fastapi import FastAPI\n"
+            "from helpers import run\n"
+            "from scripts.set_password import main\n\n"
+            "from backend.app import create_app\n"
+        )
+        test_file = "backend/tests/test_cli.py"
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [
+                test_file,
+                "backend/app.py",
+                "scripts/set_password.py",
+                "helpers.py",
+            ]
+            files = [
+                {"path": path, "content": imports if path == test_file else ""}
+                for path in paths
+            ]
+            for path in paths:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).touch()
+            with (
+                patch("subprocess.run", side_effect=execute),
+                patch(
+                    "sys.stdin",
+                    StringIO(json.dumps({"files": files, "protected_paths": []})),
+                ),
+                patch("sys.stdout", new_callable=StringIO) as output,
+            ):
+                runpy.run_path(str(formatter))
+            formatted = json.loads(output.getvalue())["files"][0]["content"]
+            (root / test_file).write_text(formatted)
+            result = run(
+                [
+                    ruff,
+                    "check",
+                    "--isolated",
+                    "--no-cache",
+                    "--select=I",
+                    "--ignore-noqa",
+                    "--target-version=py314",
+                    "backend",
+                ],
+                cwd=root,
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class FormattingCacheTests(unittest.IsolatedAsyncioTestCase):
