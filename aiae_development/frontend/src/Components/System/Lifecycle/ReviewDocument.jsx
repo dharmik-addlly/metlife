@@ -6,6 +6,7 @@ import { BookOpenIcon, ChatBubbleLeftRightIcon, DocumentTextIcon, PencilSquareIc
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import RequirementEditor from "./RequirementEditor";
 import TestCaseEditor from "./TestCaseEditor";
+import TestCaseSummary from "./TestCaseSummary";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
 import RequestChangesButton from "./RequestChangesButton";
@@ -455,15 +456,18 @@ function reviewSections(value) {
   });
 }
 
-function ReviewRowDetails({ row, cases }) {
-  if (cases && row.uat) return <BusinessCaseDetails key={row.id} row={row} />;
+function ReviewRowDetails({ row, cases, caseReviewStatus }) {
   return <>
-    <h3 className="type-section-title mb-4">{row.name}</h3>
-    <ReviewDocument value={cases ? row.body : requirementDetails(row.body)} />
+    {cases ? <TestCaseSummary name={row.name}
+      description={parseField(row.body, "Description") || row.uat?.scenario || row.name}
+      reviewStatus={caseReviewStatus} />
+      : <h3 className="type-section-title mb-4">{row.name}</h3>}
+    {cases && row.uat ? <BusinessCaseDetails key={row.id} row={row} />
+      : <ReviewDocument value={cases ? row.body : requirementDetails(row.body)} />}
   </>;
 }
 
-export function ReviewTable({ value, cases = false, draftValue, draftChanges = [], showChanges, onEdit, onDelete, caseActionsDisabled = false, onRequestChanges, linkedId, linkedRequirementId, reviewAttachments = [] }) {
+export function ReviewTable({ value, cases = false, caseReviewStatus, draftValue, draftChanges = [], showChanges, onEdit, onDelete, caseActionsDisabled = false, onRequestChanges, linkedId, linkedRequirementId, reviewAttachments = [] }) {
   const tabHeader = useContext(TabHeaderContext);
   const [searchParams] = useSearchParams();
   const linkedSupport = searchParams.get("section");
@@ -621,7 +625,7 @@ export function ReviewTable({ value, cases = false, draftValue, draftChanges = [
             : selection.editing && editable(selected) ? <RequirementEditor row={editorRow(editingRow)}
             onSave={finishEdit}
             onCancel={() => select(selected)} />
-            : <ReviewRowDetails row={selected} cases={cases} />}
+            : <ReviewRowDetails row={selected} cases={cases} caseReviewStatus={caseReviewStatus} />}
           </>}
         </Drawer>
       )}

@@ -223,7 +223,7 @@ export function nextConversationStep(state, moduleId) {
   if (moduleId === "data" && state.current_stage === "data_design") {
     const path = workingRoute(state);
     if (path?.startsWith("data/")) {
-      return { path, label: `View ${lifecycleViews[path].title.toLowerCase()} progress` };
+      return { path, label: `View ${lifecycleViews[path].title.toLowerCase().replace(/\ber\b/g, "ER")} progress` };
     }
     if (!artifacts.data_mapping_feasibility?.approvals?.length) return { path: "data/sources", label: "Choose source files" };
   }
@@ -254,7 +254,7 @@ export function nextConversationStep(state, moduleId) {
     : !artifacts[view.kind]) ?? steps.at(-1);
   if (!current) return null;
   const [path, view] = current;
-  const title = view.title.toLowerCase();
+  const title = view.title.toLowerCase().replace(/\ber\b/g, "ER");
   return {
     path,
     label: artifacts[view.kind] ? `Review ${title}` : working ? `View ${title} progress` : `Check ${title} status`,

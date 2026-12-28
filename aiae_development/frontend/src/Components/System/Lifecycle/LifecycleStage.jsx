@@ -485,6 +485,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         (approved || (currentIndex === stageIndex && (pending.length > 0 || changes)));
       const draftContent = workingDraft.currentData?.content;
       output = <ReviewTable key={artifactId} value={isRequirements ? reviewContent ?? data : data} cases={isTestCases}
+        caseReviewStatus={isTestCases ? reviewStatus(review, { historical }) : undefined}
         draftValue={draftContent} draftChanges={workingChanges} showChanges={showWorkingDraft}
         linkedId={params.get(isTestCases ? "case" : "requirement")}
         linkedRequirementId={linkedRequirement?.artifactId === artifactId ? linkedRequirement.item.id : undefined}
