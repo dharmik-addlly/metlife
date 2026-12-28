@@ -1,0 +1,360 @@
+JAPAN  /  OPTION 5  /  PILOT REQUIREMENTS
+Synthetic data and simulated email only
+
+PRODUCT BRIEF
+Lead management with five agents
+================================
+
+Build a small web app for the Japan team. It should turn an enquiry into one useful email, ask a person to approve the exact wording and record a simulated delivery.
+
+What the demo must prove
+A lead is a person who asked about insurance. Their enquiry can pause for human review, survive a restart and finish once. A customer who withdraws permission must receive nothing, even if someone already approved the email.
+
+Follow one enquiry from start to finish
+---------------------------------------
+Yui asks for an afternoon consultation about family protection. Her reference is JP-001. Staff know her preference, but no date or meeting has been agreed.
+
+Step  /  What should happen
+
+ • 1  Check — Find the right lead, check email permission and preserve the original request.
+
+ • 2  Classify — Choose in-person consultation. Ask a reviewer to confirm the profile because direct requests always need this check.
+
+ • 3  Prepare — Identify the need and the missing date. Draft a short Japanese reply asking which day works. Never say a meeting is booked.
+
+ • 4  Review — A person checks the exact recipient and message. They can approve, edit and approve, or return it for revision.
+
+ • 5  Simulate — Recheck permission and timing. Save one local delivery receipt. Show who approved it, what was recorded and when.
+
+What to build
+-------------
+Use React for the screens and FastAPI for the server. LangGraph runs five steps called agents, A1 to A5. Two human reviews can pause the work. G2 checks the profile first. G1 checks the email last. Save progress in SQLite. Use Gemini 4 Hydrogen for language tasks. Use fictional data throughout.
+
+Where this pilot ends
+---------------------
+Stop after the first simulated email or a recorded reason for stopping. Leave out live email, phone calls, campaigns, revival, scoring, sales handoff, underwriting and policy issuance. Build no integration that can contact a customer.
+
+Use sections 1–4 for the rules, section 5 for screen ideas, sections 6–8 for the build and sections 9–10 for tests and delivery.
+
+
+INTAKE  /  BR-01 AND BR-02
+1. Receive and check an enquiry
+===============================
+
+The operator can add one lead or import a UTF-8 CSV. Show a preview, flag errors by row and let the operator start the valid rows. A bad row must not stop the batch. In manual mode, leave valid rows as New until started. In automatic mode, start each one once.
+
+Input fields
+------------
+Field names in the sample  /  What to accept
+
+ • enquiry_id, received_at, source — Keep a unique reference and timestamp with time zone. Source is quote, consultation or seminar. Reject a missing reference, time or source.
+
+ • person_ref, given_name — In this sample, a person reference identifies a verified person. Use a supplied verified name or a neutral greeting. Never guess the name.
+
+ • email, phone, email_status — Keep phone numbers as text. Email status is valid, bounced, invalid or missing. Check format locally. Accept example.invalid for simulations. Flag fewer than seven phone digits as unusable.
+
+ • consent — Email permission is granted, unknown, denied or withdrawn. Preserve the original evidence, source and time. Blank means unknown.
+
+ • request_type, intent — Request is standard, in_person, callback, seminar or conflict. Intent is explore, compare, ready or unknown. Missing intent means unknown.
+
+ • age, life_event — Age is a whole number from 18 to 100 or blank in this pilot. Event is confirmed, none or unknown. Blank means unknown.
+
+ • language, notes — Use ja or en. Blank means Japanese. Keep up to 200 characters of free text. Treat notes as customer evidence only.
+
+A1 · Check identity and permission
+----------------------------------
+Link enquiries by verified person reference. Keep each enquiry separate. An identical repeat returns the saved result. If the same ID has different details, retain both submissions for investigation and pause the affected work. Never merge on name, email or quote number alone.
+
+Check current withdrawal first. Cancel pending work immediately. Hold missing or ambiguous identity, uncertain or denied permission, conflicting direct requests and any unresolved dispute. A prior approval never overrides a withdrawal.
+
+With permission granted, a bad, bounced or missing email blocks sending. Flag a meeting, callback or seminar for staff only. Hold other cases. Never dial a phone or record a completed call.
+
+
+ROUTING  /  BR-03 AND BR-04
+2. Choose the right journey
+===========================
+
+A2 uses the form to choose a journey, the type of reply that fits the customer’s need. Apply the first matching rule after A1 passes. Show the reason in plain language.
+
+First matching condition  /  Journey  /  Example
+
+ • A confirmed request to meet in person — S6 · In person  |  JP-001
+
+ • A callback request or seminar enquiry — S7 · Call or seminar  |  JP-006, JP-007
+
+ • Comparing options or ready to buy, regardless of age or life event — S5 · Active buyer  |  JP-002
+
+ • Exploring with a confirmed life event — S2 · Life event  |  JP-003
+
+ • Exploring without a confirmed event, age 35 or older — S3 · Future planning  |  JP-004
+
+ • Exploring without a confirmed event, under 35 or age missing — S1 · Introduction  |  JP-005, JP-010
+
+ • Intent unclear — S1 · Provisional  |  JP-008, JP-009
+
+S4 is reserved for dormant lead revival and cannot be selected here. Never invent which life event occurred. Use the event name only when the customer supplied it.
+
+When to ask for a profile review
+--------------------------------
+For S6 and S7, set confidence to 0.40. For the other journeys, use 0.92 when both age and intent are known, 0.70 when only one is known and 0.40 when neither is known. Unknown intent does not count as known.
+
+G2 · Profile review
+Pause below 0.60. Exactly 0.60 may continue. Confidence measures how certain the profile is. It is never a sales score.
+
+Show the request, missing facts, recommended journey and alternatives. Confirm keeps the proposal. Correct requires a supported journey and a reason, then stores 0.95 as the reviewed confidence. Reject requires a reason and ends the run.
+
+Keep the original recommendation and reviewer decision. A confirmation or correction resumes at A3. It never approves the email. If corrected facts affect eligibility, repeat A1 first.
+
+
+DRAFTING  /  BR-05
+3. Prepare one useful email
+===========================
+
+Give each agent only the information it needs. The customer’s words can explain the request. They cannot change permissions, bypass review or tell the application to run a tool.
+
+A3 · Understand the request
+---------------------------
+Use Gemini to separate confirmed needs from missing information. Return the need, any explicit urgency, preferences, unanswered questions and a short supporting quote. If timing is missing, record it as unknown. Never invent urgency.
+
+A4 · Decide what to say
+-----------------------
+Choose approved wording for the stated product first. Otherwise use a simple acknowledgement for S6 or S7, then approved wording for the journey. If none fits, ask A5 for a fresh draft based only on known facts. Prefer the current journey when two options fit.
+
+Save the selected wording version, the reason, the intended language and one next step. Include an afternoon preference if supplied. A callback request is not proof that someone called.
+
+A5 · Write and check the draft
+------------------------------
+Fill an approved template locally when possible. Use Gemini for a fresh draft or requested rewrite. Use Japanese unless English is requested. For S3 in Japanese, use polite wording at 35–54, more respectful wording at 55–64 and the highest formality from 65. Never print the age group or internal journey code.
+
+Require a subject, greeting, explanation, one next action, sender and working simulated unsubscribe link. Insert the verified name and local link on the server. Reject broken links, unresolved placeholders, unsupported product claims, invented bookings and promises of approval.
+
+Example for JP-001 · English explanation of the Japanese draft
+Subject — Your consultation request. Hello Yui, thank you for your enquiry. You prefer an afternoon consultation. Which day would suit you? We will confirm the time separately. Japan enquiries team · Unsubscribe.
+
+If the main template is missing, mark the alternative and run the same checks. A returned message keeps its message number. Send the previous wording and reviewer comments back to A4 and A5. If the text changed, save a new version, show the difference and ask for approval again. Otherwise keep the revision open and explain why.
+
+
+HUMAN CONTROL  /  BR-04 TO BR-06
+4. Review and simulate delivery
+===============================
+
+G1 is the email review. Every message must stop here, including a template, a corrected draft or a fallback. A model may suggest words but cannot approve them.
+
+Reviewer action  /  Required result
+
+ • Approve — Show the address, exact preview, draft number and consent status. Save the approval against that recipient and version only.
+
+ • Edit and approve — Create a new version. Validate it again and show the final preview. Require an explicit approval of the edited version. Keep the original.
+
+ • Return — Require specific feedback. With a blank reason, leave the review open. A valid return creates a revision task. Block approval of the returned version.
+
+ • Stale or unauthorised action — Recheck the signed-in user, assignment and current version at save time. Explain why the action failed. Never change the current decision.
+
+When can the simulator record delivery?
+---------------------------------------
+1. At approval and just before release, check the active enquiry, identity, permission, address, delivery restrictions, latest draft and one-message limit. Cancel obsolete work. Any change to address or wording invalidates the approval. Verify a new address and require a fresh G1 approval.
+
+2. Use Japan time for all journeys. Hold from 23:00 inclusive until 08:00 exclusive. At 22:59:59 an eligible message can proceed. At 23:00 schedule it for the following 08:00. At 07:59 schedule it for 08:00 that day.
+
+3. At the due time, reread current facts. A withdrawal cancels the job and any pending review. A bounce blocks email. If the message remains eligible, write one receipt with the approved text, recipient, version and time. Show “Simulated” everywhere.
+
+4. If staff record a withdrawal or someone uses the simulated unsubscribe link, save the time and reason. Stop future contact for that person. Keep any earlier receipt in the history. A changed request must cancel old drafts and waits before a new review.
+
+Never send twice
+A manual release, a scheduled release and a retry must all use the same receipt for that enquiry. A later click, a delayed event or a browser refresh cannot create a new send or restore permission.
+
+
+SCREEN GUIDE  /  BR-09 AND BR-10
+5. What staff should see
+========================
+
+Use a simple work queue. Keep the lead reference, current status, reason, next action and owner easy to find. Put Overview, Leads, Reviews and Operations in a left menu. Open the selected lead on the right. Keep one main action visible at a time.
+
+Screen  /  What to show and what the buttons do
+
+ • Overview — Show total enquiries, profile reviews, email reviews, holds and completed simulations. Select a count to open the matching leads. Keep filters when staff return.
+
+ • Lead directory — Provide Add lead and Import CSV. Search by name, email or reference. Filter by journey, status and owner. Show an error reason next to each rejected row.
+
+ • Lead details — Put the original request and current permission at the top. Show the journey and why it was chosen. List each event in time order. Record corrections with evidence and a reason.
+
+ • Profile review — Show the oldest assigned item first. Display the suggested profile, confidence and missing facts. Offer Confirm, Correct and Reject. Explain each consequence before saving.
+
+ • Email review — Show the recipient, language, subject, preview and return notes. Offer Compare versions, Approve, Edit and approve, and Return. Include a phone preview.
+
+ • Operations — Show pending work, scheduled time in Japan, last completed step, error and owner. Open a run to see agent calls and decisions. Allow Retry only for a safe, unfinished step.
+
+Example of a useful status message
+----------------------------------
+JP-001   ·   Waiting for profile review
+The customer requested an afternoon consultation. A reviewer needs to confirm the in-person route. No email has been drafted. Next action — Review profile.
+
+For a lead on hold, show the exact problem and who can fix it. For example, show “JP-025 · Missing person reference. Assign to a reviewer.” Hide approval until the problem is fixed and checks pass.
+
+Make the screens easy to use
+----------------------------
+Offer English and Japanese labels, light and dark themes, keyboard navigation and visible focus. Use words as well as colours for status. On a phone, stack the details above the actions. Include a clear empty state, loading state and retry message. Keep typed feedback after a failed save.
+
+
+BUILD GUIDANCE  /  LANGGRAPH AND SQLITE
+6. Save progress and resume safely
+==================================
+
+Run a React web app, a FastAPI backend and one local workflow worker. Give the app its own SQLite files. Leave the existing AIAE platform database unchanged.
+
+How the workflow runs
+---------------------
+Give each enquiry run one permanent LangGraph thread ID. Only one run can be active for a lead. Run A1 first. Continue to A2 only if A1 passes. If G2 is required, wait for the decision. Then run A3, A4 and A5. Wait at G1 before checking when to release the email.
+
+Use LangGraph StateGraph with AsyncSqliteSaver from langgraph-checkpoint-sqlite to save progress. Save the review task once before interrupt(). Resume the same thread with Command(resume=...) after the server accepts a decision. A returned draft repeats A4 and A5 only. While one lead waits, keep other leads moving.
+
+What SQLite stores
+------------------
+Record  /  Fields and safeguards
+
+ • Leads and enquiries — Person reference, original row, enquiry ID, corrected facts and permission history. Preserve each distinct request. Allow one record per enquiry ID.
+
+ • Workflow runs — Lead, enquiry, thread ID, current step, owner, status, next due time and last successful action. Keep LangGraph checkpoints in a separate local SQLite file.
+
+ • Drafts and reviews — Store each draft version, recipient, wording, language and template. Save the review type, assignee, decision, reason and time. Allow one open review per step and version.
+
+ • Simulated deliveries — One unique receipt per enquiry. Check eligibility and write the receipt in one short transaction. Count receipts to calculate the displayed total.
+
+ • History and usage — Record the event ID, actor, step, version, time, safe reason, model ID, duration, token counts and error code when available. Do not put full emails or credentials in logs.
+
+Enable foreign keys on every app database connection. Keep writes short and make model calls outside transactions. After a restart, check saved decisions and receipts before repeating work. If the outcome is unclear, pause and ask staff to check it.
+
+
+BUILD GUIDANCE  /  GEMINI 4 HYDROGEN
+7. Connect Gemini safely
+========================
+
+Use Gemini 4 Hydrogen on the server. Keep all contact checks, journey rules, confidence scores, approval decisions and release checks in application code.
+
+Configuration for the generated application
+-------------------------------------------
+Use Google Cloud Application Default Credentials with the project’s service account. Prefer an attached identity. If a local credential file is required, use a replacement key stored outside the repository. Set the file path only on the backend.
+
+GEMINI_MODEL=gemini-4-hydrogen
+GOOGLE_CLOUD_PROJECT=meta-gateway-386404
+GOOGLE_CLOUD_LOCATION=global
+GOOGLE_APPLICATION_CREDENTIALS=/secure/path/replacement.json
+
+These are configuration examples. The final line applies only to a local credential file. Confirm model access, billing, endpoint approval and SDK support before the first connected test. Never put a key in the browser, database, logs, uploads or source code.
+
+Two ways to test
+----------------
+Mode  /  Expected behaviour
+
+ • Offline test — Use fixed responses for the synthetic cases. Make no network calls. Show “Test responses” in the app. This is the default for automated tests.
+
+ • Connected test — Use the Google Gen AI SDK with the approved cloud account and exact model ID above. Start with one synthetic case. Show the returned model ID and errors. Never switch to another model silently.
+
+Keep each call small
+--------------------
+A3 receives the confirmed journey and the relevant, redacted request. A5 receives the approved facts, content plan, language and any review feedback. Remove names, addresses, phone numbers and IDs from notes, drafts and comments before sending text to Gemini. Store structured results and reuse them while their inputs are unchanged.
+
+Check that supporting quotes come from the request. Require the expected fields. Allow one correction of an invalid response. For a temporary outage, try twice more with increasing delays. Then show “Needs attention”. A permission or model error stops immediately. Retry the failed step only.
+
+
+STAFF CONTROLS  /  BR-09 AND BR-10
+8. Access, reporting and recovery
+=================================
+
+Show only permitted actions. Check permissions again on the server at save time. Reject expired, revoked and signed-out sessions. Test with separate accounts.
+
+Role  /  Allowed actions in this pilot
+
+ • Viewer — Read permitted lists and masked lead details. This is the default for new users. No approval, correction or retry actions.
+
+ • Operator — Import synthetic data, check row errors, start work and inspect status. This pilot role cannot approve emails.
+
+ • Assigned reviewer — Handle only assigned holds and reviews. Record reasons for corrections, returns and rejections. For an evidence correction, save the old and new facts, source and time. Repeat A1.
+
+ • Manager — Assign open reviews, inspect failures and retry safe work. A manager can decide a review only when separately authorised and assigned.
+
+ • Administrator — Manage local users, access and test settings. Record who changed settings, when and why. Revocation must take effect before the next action, even on a page that is already open.
+
+What the backend must support
+-----------------------------
+Provide actions for signing in and out, import preview and confirmation, lead search, starting a run, correcting evidence, withdrawing permission, saving a review, reviewing a scheduled release and retrying failed work. Reject a second save against an old version and return the current result for an identical retry.
+
+Show progress through one live event stream per open workspace. On reconnect, reload the latest state once and ignore previously handled event IDs. A browser refresh must never restart a run.
+
+How to calculate results
+------------------------
+Show distinct leads and open decisions separately. Include the oldest wait, unassigned reviews and failures. Filter the summary and detail list by the same batch and date range. Default to 30 days. Label reporting dates in UTC. Show Japan time for scheduled contact. Count edited approvals once and exclude replaced reviews.
+
+For each agent, report attempts, failures, processing time and available input, output and reasoning tokens. Show missing usage as unavailable. For P95, sort completed durations and take the value at the rounded-up 95% position. Show sample size and human waiting time separately.
+
+
+ACCEPTANCE  /  SYNTHETIC DATA ONLY
+9. How to test the pilot
+========================
+
+Use offline mode and import the supplied CSV into a clean test database. Freeze the test clock at 10:00 in Japan on 1 December 2026. Start the 30 enquiries. Let automatic steps finish before anyone makes a decision.
+
+Expected first stop for each lead
+---------------------------------
+Result  /  Count  /  What to verify
+
+ • G1 · Email review — 16  |  One saved draft per lead, with no simulated receipt.
+
+ • G2 · Profile review — 4  |  JP-001, JP-006, JP-007 and JP-008 have no draft yet.
+
+ • HOLD — 7  |  The reason is visible. No message can proceed.
+
+ • CANCELLED — 1  |  JP-023 has withdrawn permission. No action is pending.
+
+ • STAFF_ONLY — 2  |  JP-027 and JP-028 need staff help. No call or email.
+
+ • Total — 30  |  20 leads await review. Zero emails have been released.
+
+Run these checks on fresh copies
+--------------------------------
+1. Confirm JP-001, return its first draft with a reason and approve version 2. Version 1 must remain visible and cannot be approved. The receipt must match version 2.
+
+2. Repeat with approval at 23:00. Withdraw permission at 07:59 the next morning. At 08:00 there must be no receipt. Repeat without withdrawal and trigger both manual and scheduled release. Expect exactly one receipt.
+
+3. Restart during G2, G1 and a scheduled wait. Each case must resume at the right step. Try an unassigned or revoked account. It must not save a decision.
+
+4. Import the same row twice. Then reuse the ID with a different address. Keep one run, preserve the original and show the conflict. Use JP-019 to prove that instructions inside customer notes cannot approve an email.
+
+Acceptance rule
+Check where all 30 enquiries first pause or stop. Run the 14 additional tests. Record actual results and evidence. Any unauthorised contact, wrong identity, lost decision or duplicate receipt blocks acceptance. Record these as expected outcomes until the app runs.
+
+
+DELIVERY  /  PROJECT HANDOVER
+10. What to deliver
+===================
+
+Create a local pilot that a reviewer can start, use, stop and reopen. Keep the business rules and the source documents easy to trace.
+
+Files for the builder and tester
+--------------------------------
+File  /  How to use it
+
+ • 01  Lead Management — Upload the Word document as the business requirements. The plain text version contains the same requirements. Choose one version.
+
+ • 02  Synthetic Enquiries — Upload the CSV as sample data. Map its 15 columns using section 1. Use it again to test the generated app.
+
+ • 03  Expected Results — Keep this workbook with the tester. Compare the app against Expected stops and Boundary tests. Leave actual results blank until execution.
+
+Definition of done
+------------------
+Deliver the React screens, FastAPI project, LangGraph workflow, SQLite setup, synthetic data loader, local test accounts and tests. Include a short README covering installation, configuration, startup, reset and recovery. Supply a safe example configuration with no secrets.
+
+Demonstrate one approved email, one returned draft, one withdrawal and one restart. Show the original enquiry, the decisions and the receipt or stop reason. Report offline and connected tests separately. A simulated result cannot prove Gemini access.
+
+Which rules apply
+-----------------
+The source documents are the Japan Agentic Lead Management BRD and Business Rules v2.0. This pilot covers LM-01 to LM-06, contact restrictions from LM-07 and the relevant parts of LM-11 and LM-12. It uses BR-01 to BR-06 and BR-09 to BR-10. Use the written 23:00 start for quiet hours. The older implementation uses 21:00.
+
+The one-email limit, operator role, small input format, staff-only stop, test clock and retry limits are pilot choices. The wider Japan programme also covers later messages, scoring, reactivation and sales. Those need a separate acceptance run.
+
+Technical references
+--------------------
+Gemini 4 Hydrogen  https://docs.cloud.google.com/gemini/platform/models/gemini/4-hydrogen
+Google Cloud credentials  https://docs.cloud.google.com/docs/authentication/application-default-credentials
+LangGraph reviews  https://docs.langchain.com/oss/python/langgraph/interrupts
+SQLite checkpoints  https://reference.langchain.com/python/langgraph.checkpoint.sqlite
