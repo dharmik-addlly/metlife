@@ -1,5 +1,21 @@
 import { baseApi } from "../../app/api/baseApi";
 
+// One committed read can produce both a mutation result and a PostgreSQL hint.
+// Use a bounded window so a burst of changes cannot postpone updates indefinitely.
+let refreshTimer;
+export function refreshNotifications(dispatch) {
+  if (refreshTimer) return;
+  refreshTimer = setTimeout(() => {
+    refreshTimer = undefined;
+    dispatch(baseApi.util.invalidateTags(["Notification", "ApprovalInbox"]));
+  }, 200);
+}
+
+async function refreshAfterRead(_arg, { dispatch, queryFulfilled }) {
+  try { await queryFulfilled; } catch { return; }
+  refreshNotifications(dispatch);
+}
+
 export const notificationsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getNotifications: builder.query({
@@ -15,11 +31,11 @@ export const notificationsApi = baseApi.injectEndpoints({
     }),
     markNotificationRead: builder.mutation({
       query: ({ id, isRead = true, notificationIds = [] }) => ({ url: `/notifications/${id}/read`, method: "PATCH", data: { is_read: isRead, notification_ids: notificationIds } }),
-      invalidatesTags: ["Notification"],
+      onQueryStarted: refreshAfterRead,
     }),
     markNotificationsRead: builder.mutation({
       query: ({ systemId }) => ({ url: "/notifications/read-all", method: "POST", data: { ...(systemId && { system_id: systemId }) } }),
-      invalidatesTags: ["Notification"],
+      onQueryStarted: refreshAfterRead,
     }),
   }),
 });

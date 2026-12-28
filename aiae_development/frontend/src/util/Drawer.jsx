@@ -66,6 +66,7 @@ export default function Drawer({
   width = 420,
   bodyClassName = "",
   besidePanel = false,
+  fullscreen = false,
   children,
 }) {
   const panelRef = useRef(null);
@@ -83,6 +84,7 @@ export default function Drawer({
   });
 
   useLayoutEffect(() => {
+    if (fullscreen) return;
     const node = wrapperRef.current;
     const previousFocus = document.activeElement;
     if (!panes.size || order.current > Math.max(...[...panes.values()].map((pane) => pane.order))) showDockPane("details");
@@ -101,21 +103,23 @@ export default function Drawer({
       syncDockedPanes();
       if (previousFocus?.isConnected && !previousFocus.closest("[hidden]")) previousFocus.focus();
     };
-  }, [width, side]);
+  }, [width, side, fullscreen]);
 
   useLayoutEffect(() => {
+    if (fullscreen) return;
     const pane = panes.get(wrapperRef.current);
     if (pane) {
       pane.closing = closing;
       pane.besidePanel = besidePanel;
     }
     syncDockedPanes();
-  }, [closing, besidePanel]);
+  }, [closing, besidePanel, fullscreen]);
 
   useEffect(() => {
     const onKey = (e) => {
       const menuOpen = [...document.querySelectorAll('[role="menu"]')].some((menu) => menu.getClientRects().length);
-      const modalOpen = [...document.querySelectorAll('[aria-modal="true"]')].some((dialog) => dialog.getClientRects().length);
+      const modalOpen = [...document.querySelectorAll('[aria-modal="true"]')]
+        .some((dialog) => dialog.getClientRects().length && !dialog.contains(wrapperRef.current));
       if (e.key === "Escape" && !menuOpen && !modalOpen && wrapperRef.current?.dataset.active === "true") {
         e.preventDefault();
         closeRef.current();
@@ -130,9 +134,10 @@ export default function Drawer({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  return createPortal(
+  const content = (
     <div
       ref={wrapperRef}
+      data-active={fullscreen || undefined}
       data-closing={closing || undefined}
       data-side={side}
       data-beside-panel={besidePanel || undefined}
@@ -169,7 +174,7 @@ export default function Drawer({
           </button>
         </div>
 
-        <PaneSwitcher />
+        {!fullscreen && <PaneSwitcher />}
 
         {header && (
           <div className="shrink-0 border-b border-line px-4 py-3">
@@ -190,7 +195,7 @@ export default function Drawer({
           </div>
         )}
       </div>
-    </div>,
-    document.body,
+    </div>
   );
+  return fullscreen ? content : createPortal(content, document.body);
 }

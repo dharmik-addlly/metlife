@@ -92,10 +92,27 @@ function canSlowPoll(confirmed, deciding, answering) {
   return confirmed || !(deciding || answering);
 }
 
-async function followRun(client, config, submission) {
+async function readProgress(readQuery, systemId, runId, checkApproval, signal) {
+  const lifecycle = checkApproval ? await readQuery("getLifecycle", systemId) : null;
+  if (signal.aborted) throw signal.reason;
+  const run = lifecycle?.runs?.find(item => item.id === runId)
+    ?? await readQuery("getAgentRun", { systemId, runId });
+  return { lifecycle, run };
+}
+
+async function savedApprovals(readQuery, lifecycle, command, systemId, kind) {
+  const artifactId = command.artifact_id ?? command.package_artifact_id;
+  const current = Object.values(lifecycle.artifacts ?? {}).find(item => item.artifact_id === artifactId);
+  if (current || !kind) return current?.approvals ?? [];
+  const versions = await readQuery("getReviewVersions", { systemId, kind });
+  return versions.find(item => item.artifact_id === artifactId)?.approvals ?? [];
+}
+
+async function followRun(client, config, submission, readQuery) {
   const command = body(config);
   const runId = submission?.id;
   const systemBase = config.url.split("/agent-runs")[0];
+  const systemId = systemBase.split("/").at(-1);
   const deciding = ["approve", "request_changes"].includes(command.decision);
   const approving = command.decision === "approve";
   const answering = command.action === "submit_answers";
@@ -112,18 +129,15 @@ async function followRun(client, config, submission) {
   let acknowledged = false;
   const key = `run:${runId}`;
   try {
+    // Let the submitting mutation invalidate its tags first, then join the same request.
+    await new Promise(resolve => setTimeout(resolve, 0));
     for (let attempt = 0; attempt < 1200 && !controller.signal.aborted; attempt += 1) {
-      const run = unwrap((await client.get(`${systemBase}/agent-runs/${runId}`, options)).data);
-      if (!confirmed && deciding) {
+      const { run, lifecycle } = await readProgress(readQuery, systemId, runId, !confirmed && deciding, controller.signal);
+      if (controller.signal.aborted) break;
+      if (lifecycle) {
         // Check the committed approval even when a later generation step fails.
-        const lifecycle = unwrap((await client.get(`${systemBase}/lifecycle`, options)).data);
-        const artifactId = command.artifact_id ?? command.package_artifact_id;
-        let artifact = Object.values(lifecycle.artifacts ?? {}).find((item) => item.artifact_id === artifactId);
-        if (!artifact && kind) {
-          const versions = unwrap((await client.get(`${systemBase}/lifecycle/${kind}/versions`, options)).data);
-          artifact = versions.find((item) => item.artifact_id === artifactId);
-        }
-        const approvals = artifact?.approvals ?? [];
+        const approvals = await savedApprovals(readQuery, lifecycle, command, systemId, kind);
+        if (controller.signal.aborted) break;
         if (approvals.some((item) => item.status === (approving ? "approved" : "changes_requested") && item.approver_id === account)) {
           confirmed = true;
           publishFeedback(success(!approving ? "Change request submitted" : approvals.every((item) => item.status === "approved") ? `${config.toastContext?.section || section || "Section"} approved` : "Your approval was recorded; another approval is still required."), ownEpoch);
@@ -175,7 +189,7 @@ async function followRun(client, config, submission) {
   }
 }
 
-export function installWorkflowFeedback(client) {
+export function installWorkflowFeedback(client, readQuery) {
   client.interceptors.request.use((config) => {
     config.feedbackEpoch ??= epoch;
     return config;
@@ -187,11 +201,10 @@ export function installWorkflowFeedback(client) {
     if (config.feedbackEpoch !== epoch) return response;
     const message = mutationFeedback(config, response.data);
     if (message) publishFeedback(message, config.feedbackEpoch);
-    if (!/^(get|head|options)$/i.test(config.method ?? "get") && !/\/(notifications|auth)\b/.test(config.url)) workflowChanged();
     if (/\/agent-runs(?:\/[^/]+\/cancel)?$/.test(config.url) && config.toastContext !== false) {
       const command = body(config);
       if (config.toastContext?.intentional && !command.decision && command.action !== "submit_answers") publishFeedback({ ...success("Request queued", "info"), key: `run:${unwrap(response.data)?.id}` }, config.feedbackEpoch);
-      void followRun(client, config, unwrap(response.data));
+      void followRun(client, config, unwrap(response.data), readQuery);
     }
     return response;
   }, (error) => {
