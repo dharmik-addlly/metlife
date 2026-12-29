@@ -153,8 +153,11 @@ function SystemLayoutContent() {
   const [reviewNotesSource, setReviewNotesSource] = useState(null);
   const [tabHeaderTarget, setTabHeaderTarget] = useState(null);
   const [tabControlsTarget, setTabControlsTarget] = useState(null);
+  const [sectionInfoTarget, setSectionInfoTarget] = useState(null);
   const activePageTitle = lifecycleViews[currentRoute]?.title;
-  const tabHeaderTargets = useMemo(() => ({ helper: tabHeaderTarget, controls: tabControlsTarget, title: activePageTitle }), [tabHeaderTarget, tabControlsTarget, activePageTitle]);
+  const tabHeaderTargets = useMemo(() => ({ helper: tabHeaderTarget, controls: tabControlsTarget,
+    info: sectionInfoTarget, title: activePageTitle,
+  }), [tabHeaderTarget, tabControlsTarget, sectionInfoTarget, activePageTitle]);
   const closeNav = useCallback(() => setNavOpen(false), []);
 
   const openNav = () => {
@@ -536,8 +539,9 @@ function SystemLayoutContent() {
           <SystemHeader
             onHelperTarget={setTabHeaderTarget}
             onControlsTarget={setTabControlsTarget}
+            onInfoTarget={setSectionInfoTarget}
             title={system.name}
-            pageTitle={onSettings ? "Project settings" : !moduleId ? "Project overview" : undefined}
+            pageTitle={onSettings ? "Project settings" : !moduleId ? "Project overview" : activePageTitle}
             pageDescription={onSettings ? "Manage project details, reviewers, versions, and repository settings." : undefined}
             filesCount={inputFiles.length}
             onFiles={() => setPanel({ kind: "files" })}
@@ -547,7 +551,6 @@ function SystemLayoutContent() {
               setPanel(panel?.kind === "chat" ? null : { kind: "chat" })
             }
             navigation={navigation}
-            systemId={systemId}
           />
 
           <div

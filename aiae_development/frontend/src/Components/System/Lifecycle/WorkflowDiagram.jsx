@@ -20,7 +20,7 @@ import InfoButton from "../../../util/InfoButton";
 import NumberedTable from "../../../util/NumberedTable";
 import BoundedTable from "./BoundedTable";
 import LifecycleActions from "./LifecycleActions";
-import { filterMappingRows, mappingRows } from "./mappingPresentation";
+import { filterMappingRows, mappingRows, mappingSourceOptions } from "./mappingPresentation";
 
 function BypassEdge({ id, sourceX, sourceY, targetX, targetY, data, markerEnd, style }) {
   const path = data.vertical
@@ -562,18 +562,17 @@ const mappingColumns = [
   ["Status", "How well the sources support this mapping. Supported by sources does not mean the mapping has already been built."],
 ];
 
-export const MappingReview = memo(function MappingReview({ value, sources = [] }) {
+export const MappingReview = memo(function MappingReview({ value, sources = [], files = [] }) {
   const [search, setSearch] = useState("");
   const [source, setSource] = useState("");
   const [decisionsOnly, setDecisionsOnly] = useState(false);
   const [showColumnHelp, setShowColumnHelp] = useState(false);
   const citationId = useId();
-  const rows = mappingRows(value, sources);
+  const rows = mappingRows(value, sources, files);
   const decisionCount = rows.filter((row) => row.needsDecision).length;
   const filtered = filterMappingRows(rows, search, decisionsOnly && decisionCount > 0)
     .filter((row) => !source || row.source_id === source);
-  const sourceOptions = [...new Map(rows.map((row) => [row.source_id, row.sourceDisplayName]))]
-    .sort(([, a], [, b]) => a.localeCompare(b));
+  const sourceOptions = mappingSourceOptions(rows);
   const mobileLabel = "type-caption block font-medium sm:hidden";
   return <section className="card overflow-hidden" aria-label="Field mappings review">
     <div className="flex min-w-0 flex-wrap items-center gap-3 border-b border-line px-4 py-3">
@@ -600,9 +599,9 @@ export const MappingReview = memo(function MappingReview({ value, sources = [] }
           Only items to review ({decisionCount})
         </label>}
       </>}
+      <LifecycleActions />
       <div className="ml-auto flex shrink-0 flex-wrap items-center gap-3">
         <p className="type-caption tabular-nums" role="status">{filtered.length === rows.length ? rows.length : `${filtered.length} of ${rows.length}`} {rows.length === 1 ? "mapping" : "mappings"}</p>
-        <LifecycleActions />
       </div>
     </div>
     {filtered.length > 0 && <div className="border-b border-line px-5 py-3 text-[13px] text-ink-2 sm:hidden" data-mapping-column-help>
@@ -635,7 +634,10 @@ export const MappingReview = memo(function MappingReview({ value, sources = [] }
               <th role="rowheader" scope="row" className="min-w-0 text-left font-normal sm:w-[24%] sm:px-5 sm:py-3 sm:align-top">
                 <p aria-hidden="true" className={mobileLabel}>{dataSourceLabel}</p>
                 <p className="text-[14px] leading-5 font-semibold text-ink" title={row.source_field}>{row.sourceLabel}</p>
-                <p className="type-caption mt-1" title={row.sourceName}>{row.sourceFileName ?? row.sourceDisplayName}</p>
+                <p className="type-caption mt-1" title={row.sourceName}>{row.sourceDisplayName}</p>
+                {row.sourceFileNames.filter(name => name !== row.sourceDisplayName).map(name => (
+                  <p key={name} className="type-caption mt-1 text-ink-3" title={name}>Source file: {name}</p>
+                ))}
               </th>
               <td role="cell" className="min-w-0 sm:w-[23%] sm:px-5 sm:py-3 sm:align-top">
                 <p aria-hidden="true" className={mobileLabel}>Destination</p>

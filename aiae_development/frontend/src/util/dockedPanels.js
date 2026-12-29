@@ -25,8 +25,8 @@ export const setDockDetails = (hasDetails) => publish({ hasDetails });
 export const setDockChatLabel = (request) => publish({ chatLabel: request ? "Request chat" : "Conversation" });
 export const showDockPane = (front) => publish({ front });
 
-export function registerDockConversation(node, request) {
-  const entry = { node };
+export function registerDockConversation(node, request, sideBySide = false) {
+  const entry = { node, sideBySide };
   conversation = entry;
   publish({ hasChat: true, front: "chat", chatLabel: request ? "Request chat" : "Conversation" });
   return () => {

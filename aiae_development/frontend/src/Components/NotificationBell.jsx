@@ -65,14 +65,19 @@ export default function NotificationBell({ systemId, userKey }) {
   const view = history ? "history" : "inbox";
   const args = { userKey, systemId: scopedId, unreadOnly, offset, view };
   const stream = useNotificationStream(userKey);
-  const countQuery = useGetNotificationCountsQuery({ userKey, systemId: scopedId }, stream);
+  // The bell stays global even when the open inbox is filtered to one project.
+  const countQuery = useGetNotificationCountsQuery({ userKey }, stream);
+  const scopedCountQuery = useGetNotificationCountsQuery({ userKey, systemId: scopedId }, {
+    ...stream, skip: stream.skip || !open || !scopedId,
+  });
   const query = useGetNotificationsQuery(args, { ...stream, skip: !userKey || !open });
   const [getDetail, detailQuery] = useLazyGetNotificationQuery();
   const [markRead, markState] = useMarkNotificationReadMutation();
   const [markAll, allState] = useMarkNotificationsReadMutation();
   const count = countQuery.currentData?.unread ?? 0;
+  const visibleCounts = scopedId ? scopedCountQuery.currentData : countQuery.currentData;
   const data = query.currentData;
-  const needsAction = countQuery.currentData?.needs_action ?? 0;
+  const needsAction = visibleCounts?.needs_action ?? 0;
   const busy = markState.isLoading || allState.isLoading || detailQuery.isFetching;
   const { refetch: refreshCount } = countQuery;
   const { refetch: refreshList } = query;
@@ -178,6 +183,7 @@ export default function NotificationBell({ systemId, userKey }) {
     try {
       await Promise.allSettled([
         ...(!countQuery.isUninitialized ? [refreshCount()] : []),
+        ...(scopedId && !scopedCountQuery.isUninitialized ? [scopedCountQuery.refetch()] : []),
         ...(!query.isUninitialized ? [refreshList()] : []),
       ]);
     } finally {
@@ -190,9 +196,9 @@ export default function NotificationBell({ systemId, userKey }) {
     setCurrent(next);
     setError("");
   };
-  const updating = countQuery.isFetching || query.isFetching;
+  const updating = countQuery.isFetching || (scopedId && scopedCountQuery.isFetching) || query.isFetching;
   const initialLoading = Boolean(!data && !query.isError);
-  const hasUnread = count > 0 || data?.items.some((item) => !item.read_at);
+  const hasUnread = (visibleCounts?.unread ?? 0) > 0 || data?.items.some((item) => !item.read_at);
   const content = <div hidden={showingDetail} className={showingDetail ? "hidden" : "flex min-h-0 flex-col"}>
     <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-line px-4">
       <div role="group" aria-label="Notification view" className="flex items-center gap-3 sm:gap-4">

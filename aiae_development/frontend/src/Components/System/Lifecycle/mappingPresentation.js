@@ -125,11 +125,47 @@ function groupSharedNotes(notes) {
   return [...groups.values()];
 }
 
-export function mappingRows(value, sources) {
+const fileNamePattern = /\.(?:csv|tsv|xlsx?|jsonl?|ndjson|xml|parquet|txt|pdf|docx?|html?)$/i;
+const artifactIdPattern = /\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b/gi;
+
+function mappingFileNames(row, source, files) {
+  if (source?.source_type !== "file") return [];
+  const namedFile = [source.name, source.system_name, source.object_name]
+    .find(name => typeof name === "string" && fileNamePattern.test(name));
+  if (source.origin !== "application_created") {
+    const field = source.fields?.find(item => item.name === row.source_field);
+    // Row/field citations are more precise than the shared catalog citations.
+    for (const references of [row.source_references, field?.source_references, source.source_references]) {
+      const refs = (references ?? []).filter(ref => typeof ref === "string");
+      const ids = new Set(refs.flatMap(ref => ref.match(artifactIdPattern) ?? []).map(id => id.toLowerCase()));
+      const matches = files.filter(file =>
+        ids.has(String(file.artifactId ?? file.id).toLowerCase()) || refs.some(ref =>
+          ref === file.name || ref.startsWith(`${file.name} |`) || ref.startsWith(`[${file.name} |`)));
+      if (matches.length) return [...new Set(matches.map(file => file.name).filter(Boolean))];
+    }
+    const matches = files.filter(file => [source.name, source.system_name, source.object_name].includes(file.name));
+    if (matches.length) return [...new Set(matches.map(file => file.name).filter(Boolean))];
+  }
+  return namedFile ? [namedFile] : [];
+}
+
+export function mappingSourceOptions(rows) {
+  const labels = new Map();
+  for (const row of rows) {
+    const names = labels.get(row.source_id) ?? new Set([row.sourceDisplayName]);
+    for (const name of row.sourceFileNames ?? []) names.add(name);
+    labels.set(row.source_id, names);
+  }
+  return [...labels].map(([id, names]) => [id, [...names].join(" · ")])
+    .sort(([, a], [, b]) => a.localeCompare(b));
+}
+
+export function mappingRows(value, sources, files = []) {
   const bySource = new Map(sources.map((source) => [source.source_id, source]));
   const byTarget = new Map(value.target_entities.map((target) => [target.entity_id, target]));
   const rows = value.mappings.map((row) => {
     const source = bySource.get(row.source_id);
+    const sourceFileNames = mappingFileNames(row, source, files);
     const target = byTarget.get(row.target_entity_id);
     const targetName = target?.name ?? row.target_entity_id;
     const status = Object.hasOwn(statusLabels, row.status)
@@ -138,8 +174,10 @@ export function mappingRows(value, sources) {
     return {
       ...row,
       sourceName: source?.name ?? row.source_id,
-      sourceFileName: source?.source_type === "file" ? source.name : undefined,
-      sourceDisplayName: source?.name ? displayRecord(source.name) : "Not specified",
+      sourceFileName: sourceFileNames[0],
+      sourceFileNames,
+      sourceDisplayName: source?.name ? source.source_type === "file" && fileNamePattern.test(source.name)
+        ? source.name : displayRecord(source.name) : "Not specified",
       sourceLabel: fieldNames.get(row.source_field) ?? fieldLabel(row.source_field),
       sourceMeaning: source?.fields?.find((field) => field.name === row.source_field)?.business_meaning,
       targetName,
@@ -163,11 +201,13 @@ export function filterMappingRows(rows, search, decisionsOnly) {
     if (!terms.length) return true;
     const words = [
       row.sourceName, row.sourceDisplayName, row.source_id, row.sourceLabel, fieldLabel(row.source_field), row.source_field,
+      ...(row.sourceFileNames ?? []),
       row.targetName, row.targetDisplayName, row.target_entity_id, row.targetLabel, fieldLabel(row.target_field), row.target_field,
       row.sourceMeaning, row.targetMeaning,
       row.rule, row.transformation, row.missingRule, row.label, row.status, row.mapping_id,
       ...(row.requirement_ids ?? []),
     ].join(" ").toLowerCase().split(/[^\p{L}\p{N}_-]+/u);
-    return terms.every((term) => words.some((word) => word.startsWith(term)));
+    return terms.every((term) => words.some((word) => word.startsWith(term)) ||
+      (row.sourceFileNames ?? []).some(name => name.toLowerCase().includes(term)));
   });
 }

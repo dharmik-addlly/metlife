@@ -243,6 +243,9 @@ test("review questions can be answered in place without duplicate attachments", 
     });
 
     await page.goto(origin + base + "/data/mapping");
+    await page.getByRole("button", { name: "Request changes", exact: true }).click();
+    const requestDraft = page.getByRole("textbox", { name: "Describe the requested changes" });
+    await requestDraft.fill("Keep this separate change request draft.");
     await page.getByRole("button", { name: /open questions/i }).click();
     const pane = page.getByRole("complementary", { name: "Conversation about Question review" });
     await pane.getByRole("heading", { name: "Open questions" }).waitFor();
@@ -250,12 +253,18 @@ test("review questions can be answered in place without duplicate attachments", 
     await pane.getByRole("button", { name: questions[0] }).click();
     const answer = pane.getByRole("textbox", { name: "Your answer" });
     await answer.waitFor();
+    assert.ok(await answer.isEnabled(), "an attached change request must not lock scope answers");
+    await answer.fill(plainAnswer);
+    assert.ok(await pane.getByRole("button", { name: "Submit answers", exact: true }).isEnabled());
+    await answer.fill("");
     assert.equal(await pane.getByText("No messages yet").isVisible(), false);
     assert.equal(await pane.getByRole("list", { name: "Attached review notes" }).isVisible(), false);
     assert.equal(await pane.getByRole("link", { name: "Field mapping · Version 1" }).getAttribute("href"), `${base}/data/mapping?version=1`);
     const ask = pane.getByRole("button", { name: "Ask AIAE" });
     await ask.click();
     assert.ok(await ask.isDisabled());
+    assert.equal(await requestDraft.inputValue(), "Keep this separate change request draft.");
+    await pane.getByRole("button", { name: "Remove Field mapping attachment" }).click();
     await pane.getByRole("button", { name: questions[2] }).click();
     await answer.fill("Draft before suggestion");
     const submitted = page.waitForResponse((response) =>

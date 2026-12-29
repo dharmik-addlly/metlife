@@ -1,4 +1,5 @@
 import { NavLink } from "react-router-dom";
+import { useSelector } from "react-redux";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -10,6 +11,8 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { useSystems } from "../../features/systems/useSystems";
+import { selectAuthUser } from "../../features/auth/authSlice";
+import { useGetApprovalInboxQuery } from "../../features/systems/approvalInboxApi";
 import { AZURE_BOARDS_ENABLED, MONITORING_ENABLED } from "../../config/features";
 
 const ICON = { strokeWidth: 1.75 };
@@ -49,7 +52,7 @@ const NavIcon = ({ icon: Icon, active, rail }) => (
   />
 );
 
-function NavItem({ icon, label, to, active, onClick, rail }) {
+function NavItem({ icon, label, to, active, onClick, rail, count = 0 }) {
   const rowClass = (isActive) =>
     `relative flex w-full items-center rounded-ctl text-sm transition-colors duration-150 ${
       rail ? "h-[38px] justify-center px-0" : "h-9 gap-2.5 px-2.5"
@@ -75,6 +78,10 @@ function NavItem({ icon, label, to, active, onClick, rail }) {
       ) : (
         <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       )}
+      {count > 0 && <>
+        <span aria-hidden="true" className={`${rail ? "absolute -top-0.5 -right-0.5" : "shrink-0"} min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] font-semibold leading-4 tabular-nums text-on-solid`}>{count}</span>
+        <span className="sr-only">, {count} pending approvals</span>
+      </>}
     </>
   );
 
@@ -84,7 +91,7 @@ function NavItem({ icon, label, to, active, onClick, rail }) {
         <NavLink
           to={to}
           onClick={onClick}
-          title={rail ? label : undefined}
+          title={rail ? `${label}${count > 0 ? ` (${count})` : ""}` : undefined}
           className={({ isActive }) => rowClass(isActive)}
         >
           {({ isActive }) => row(isActive)}
@@ -109,8 +116,18 @@ function NavItem({ icon, label, to, active, onClick, rail }) {
 }
 
 export default function Sidebar({ open = false, collapsed = false, onClose }) {
+  const user = useSelector(selectAuthUser);
   const rail = collapsed && !open;
   const { systems } = useSystems();
+  const { data: approvals } = useGetApprovalInboxQuery(undefined, {
+    skip: !user,
+    refetchOnMountOrArgChange: true,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+    pollingInterval: 30000,
+    skipPollingIfUnfocused: true,
+  });
+  const pendingApprovals = (approvals?.for_you?.length ?? 0) + (approvals?.waiting?.length ?? 0);
 
   return (
     <>
@@ -155,6 +172,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
                 to={item.to}
                 onClick={onClose}
                 rail={rail}
+                count={item.id === "approvals" ? pendingApprovals : 0}
               />
             ))}
           </ul>
@@ -185,7 +203,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
           )}
         </nav>
 
-        <div
+        {user?.is_workspace_admin === true && <div
           className={`mt-auto border-t border-line ${rail ? "py-2" : "py-2"}`}
         >
           <ul className="flex list-none flex-col p-0">
@@ -197,7 +215,7 @@ export default function Sidebar({ open = false, collapsed = false, onClose }) {
               rail={rail}
             />
           </ul>
-        </div>
+        </div>}
       </aside>
     </>
   );

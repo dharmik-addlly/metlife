@@ -5,7 +5,7 @@ export default function PaneSwitcher() {
   const { hasDetails, hasChat, front, chatLabel } = useSyncExternalStore(subscribeDock, getDockSnapshot, getDockSnapshot);
   if (!hasDetails || !hasChat) return null;
   return (
-    <div className="shrink-0 border-b border-line px-4 py-2.5">
+    <div data-pane-switcher className="shrink-0 border-b border-line px-4 py-2.5">
       <div role="group" aria-label="Workspace pane" className="flex gap-1 rounded-ctl bg-n-100 p-1">
         {[["details", "Details"], ["chat", chatLabel]].map(([pane, label]) => (
           <button key={pane} type="button" data-dock-tab={pane} aria-pressed={front === pane}

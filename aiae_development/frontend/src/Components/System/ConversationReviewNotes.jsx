@@ -39,7 +39,7 @@ function QuestionStatus({ draft, saving, request }) {
 }
 
 export default function ConversationReviewNotes({
-  systemId, artifact, review, openTarget, visible, busy, disabled, lockedByRequest, selectedNotes,
+  systemId, artifact, review, openTarget, visible, busy, disabled, selectedNotes,
   onToggleNote, onViewAnswer, onSubmit, jobs, active, changeStatus,
 }) {
   const notes = useMemo(() => review.groups?.flatMap((group) => group.notes) ?? [], [review.groups]);
@@ -170,9 +170,7 @@ export default function ConversationReviewNotes({
     {review.error && <p role="alert" className="mb-3 text-ui text-danger-700">
       Could not check the saved questions and answers. <button type="button" className="link" onClick={review.retry}>Retry</button>
     </p>}
-    {disabled && !review.loading && <p className="mb-3 text-xs text-ink-2">{lockedByRequest
-      ? "Finish or close the change request before saving an answer."
-      : "Only the assigned section reviewer can send an answer."}</p>}
+    {disabled && !review.loading && <p className="mb-3 text-xs text-ink-2">Only the assigned section reviewer can send an answer.</p>}
     {success && result?.saved && <p role="status" className="mb-2 text-ui text-success-700">
       {result.noteIds.length > 1 ? "Answers saved." : openRows.length ? "Answer saved. Next question is ready." : "Answer saved."}
     </p>}

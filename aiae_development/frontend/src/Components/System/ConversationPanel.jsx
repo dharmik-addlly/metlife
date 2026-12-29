@@ -173,19 +173,24 @@ export default function ConversationPanel({
     useBuildDecisions(systemId, stageKey, workflowState, request, decisionId);
   const [submit, mutation] = useCreateAgentRunMutation();
   const [cancel, stopping] = useCancelAgentRunMutation();
-  const [closing, onClose] = useExit(close, 0);
+  // Match the sidebar exit duration in theme.css before unmounting the chat.
+  const [closing, closeConversation] = useExit(close, 440);
+  const onClose = useCallback(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) close();
+    else closeConversation();
+  }, [close, closeConversation]);
   const paneRef = useRef(null);
   const [expanded, setExpanded] = useState(false);
   const paneIsRequest = useRef(Boolean(request));
   useLayoutEffect(() => setDockChatLabel(false), []);
   const paneClose = useRef(onClose);
   useLayoutEffect(() => { paneClose.current = onClose; });
-  useLayoutEffect(() => registerDockConversation(paneRef.current, paneIsRequest.current), []);
   useEffect(() => {
     const onKey = (event) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const dock = getDockSnapshot();
-      if (dock.hasDetails && dock.front !== "chat") return;
+      if (dock.hasDetails && (document.body.dataset.dockSplit === "true"
+        ? !paneRef.current?.contains(document.activeElement) : dock.front !== "chat")) return;
       const blocking = [...document.querySelectorAll('[role="menu"], [aria-modal="true"]')]
         .some((element) => element.getClientRects().length);
       if (!blocking) {
@@ -235,6 +240,8 @@ export default function ConversationPanel({
   const threadSection = isProjectConversation(thread?.view_key) && !isProjectWideConversation(thread.view_key)
     ? thread.view_key.slice("project-conversation:".length) : undefined;
   const sectionKind = linkedContext?.kind ?? threadSection ?? stageKinds[stageKey];
+  const sideBySideReview = ["requirement_baseline", "test_case_baseline", "implementation_plan", "build_candidate"].includes(sectionKind);
+  useLayoutEffect(() => registerDockConversation(paneRef.current, paneIsRequest.current, sideBySideReview), [sideBySideReview]);
   const requestReadOnly = request && !canEditSection(system, authPerson, request.kind);
   const sectionReadOnly = !canEditSection(system, authPerson, sectionKind);
   const notesReadOnly = !canEditSection(system, authPerson, notesArtifact?.kind);
@@ -423,7 +430,9 @@ export default function ConversationPanel({
   };
 
   const sendReviewAnswer = (entries, intent) => {
-    if (notesReadOnly || request || !entries.length) return;
+    // Answers carry their own artifact/question context. A change-request
+    // attachment must not lock questions raised while that request is open.
+    if (notesReadOnly || !entries.length) return;
     setError("");
     setStopped(false);
     return submitReview(entries, intent, startChat);
@@ -556,7 +565,7 @@ export default function ConversationPanel({
         <ConversationReviewNotes key={`${notesArtifact.artifact_id}:${notesArtifact.revision}:${notesArtifact.draft}`}
           systemId={systemId} artifact={notesArtifact} review={review} openTarget={reviewNotesTarget} visible={usingQuestions}
           busy={waitingForChat(chatRunId, loadingThread, threadError, busy, threadId, mode)}
-          disabled={notesReadOnly || Boolean(request)} lockedByRequest={Boolean(request)} selectedNotes={selectedNotes}
+          disabled={notesReadOnly} selectedNotes={selectedNotes}
           onToggleNote={requestNotesLocked || request?.readOnly || notesReadOnly ? null : toggleNote}
           onViewAnswer={(answer) => { setSurface("chat"); onViewAnswer?.(answer); }}
           onSubmit={sendReviewAnswer} jobs={scoped} active={reviewResult}

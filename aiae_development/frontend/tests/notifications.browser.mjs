@@ -151,7 +151,8 @@ test("notification inbox updates live and opens a current review directly", asyn
       }
       if (api === "/notifications/unread-count") {
         countReads += 1;
-        return json({ unread: pending.filter((item) => !item.read_at).length, needs_action: 1 });
+        const items = pending.filter((item) => !url.searchParams.get("system_id") || item.system_id === url.searchParams.get("system_id"));
+        return json({ unread: items.filter((item) => !item.read_at).length, needs_action: 1 });
       }
       if (api === "/notifications") {
         requests.push(url.searchParams);
@@ -159,7 +160,8 @@ test("notification inbox updates live and opens a current review directly", asyn
         if (failList) return json({ message: "Temporary error" }, 503);
         const items = url.searchParams.get("view") === "history" ? [archived, earlierIssue]
           : url.searchParams.get("unread_only") === "true" ? pending.filter((item) => !item.read_at) : pending;
-        return json({ items, total: items.length, limit: 20, offset: 0 });
+        const scoped = items.filter((item) => !url.searchParams.get("system_id") || item.system_id === url.searchParams.get("system_id"));
+        return json({ items: scoped, total: scoped.length, limit: 20, offset: 0 });
       }
       if (api === "/notifications/read-all" && request.method() === "POST") {
         pending.forEach((item) => { item.read_at = new Date().toISOString(); });
@@ -245,6 +247,28 @@ test("notification inbox updates live and opens a current review directly", asyn
     await page.getByRole("menuitemradio", { name: "Current project" }).click();
     await inbox.getByText(/Version 3/).waitFor();
     assert.ok(requests.some((request) => request.get("system_id") === project));
+    const otherProject = { ...notice("other-project-review", 1, "active"), system_id: "other-project", project_name: "Other project", section: "Other project review" };
+    pending.push(otherProject);
+    await push();
+    await page.getByRole("button", { name: "Notifications, 3 unread" }).waitFor();
+    assert.equal(await inbox.getByText("Other project review", { exact: true }).count(), 0);
+    await inbox.getByRole("button", { name: "Close notifications" }).click();
+    const anotherProject = { ...otherProject, id: "another-project-review" };
+    pending.push(anotherProject);
+    await push();
+    await page.getByRole("button", { name: "Notifications, 4 unread" }).waitFor();
+    await bell.click();
+    await inbox.getByText(/Version 3/).waitFor();
+    assert.equal(await inbox.getByText("Other project review", { exact: true }).count(), 0);
+    await inbox.getByRole("button", { name: "Notification project scope" }).click();
+    await page.getByRole("menuitemradio", { name: "All my projects" }).click();
+    await inbox.getByText("Other project review", { exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "Notifications, 4 unread" }).waitFor();
+    await inbox.getByRole("button", { name: "Notification project scope" }).click();
+    await page.getByRole("menuitemradio", { name: "Current project" }).click();
+    pending.splice(pending.indexOf(otherProject), 2);
+    await push();
+    await page.getByRole("button", { name: "Notifications, 2 unread" }).waitFor();
     await inbox.getByRole("button", { name: "History", exact: true }).click();
     await inbox.getByText(/Version 1/).waitFor();
     await inbox.getByText("Earlier issue in Code build").waitFor();

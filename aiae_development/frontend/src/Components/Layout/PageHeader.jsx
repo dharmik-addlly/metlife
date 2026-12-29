@@ -63,9 +63,10 @@ export default function PageHeader({
   const showEyebrow = eyebrow && eyebrow.trim().toLowerCase() !== title.trim().toLowerCase();
 
   if (compact && tabHeaderTargets?.controls) return <>
-    <h2 className="sr-only">{title}</h2>
+    {subtitle && tabHeaderTargets.info && createPortal(
+      <InfoButton title={title} what={subtitle} />, tabHeaderTargets.info,
+    )}
     {createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">
-      {subtitle && <InfoButton title={title} what={subtitle} />}
       {actions}
       {visibleStats.length > 0 && <dl className="flex flex-wrap gap-3 text-[12px] text-ink-2">
         {visibleStats.map((stat, index) => <div key={stat.label ?? index} className="flex gap-1.5"><dt>{stat.label}</dt><dd className="font-medium tabular-nums text-ink">{stat.value}</dd></div>)}

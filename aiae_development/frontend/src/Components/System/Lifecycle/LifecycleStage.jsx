@@ -7,7 +7,7 @@ import { isTechnicalBuildPause, technicalBuildReason } from "../Build/buildPrese
 import { useSelector } from "react-redux";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import { ArrowRightIcon, ChatBubbleLeftRightIcon, CodeBracketIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
 import RequestChangesButton from "./RequestChangesButton";
 import axiosClient from "../../../app/api/axiosClient";
 import ContentLoader, { ContentLoadingBoundary, ContentLoadingSkeleton } from "../../../util/ContentLoader";
@@ -502,7 +502,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     } else if (typeof data === "string") {
       output = <section className="card px-6 py-5"><ReviewDocument value={data} /></section>;
     } else if (isMapping) {
-      output = <MappingReview key={retained.artifactId} value={data} sources={retained.sources} />;
+      output = <MappingReview key={retained.artifactId} value={data} sources={retained.sources} files={files} />;
     } else if (view.kind === "data_flow_design") {
       output = <DataFlowReview key={artifactId} value={data} />;
     } else if (view.kind === "entity_relationship_design") {
@@ -555,7 +555,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         </>;
 
   return (
-    <LifecycleActionsContext.Provider value={hasPrototypePreview && showPreview ? pageActions : null}>
+    <LifecycleActionsContext.Provider value={<>
+      {hasPrototypePreview && showPreview && pageActions}
+      {view.kind !== "architecture_design" && <ChangeRequestHistory key={artifactId} feedback={feedback} />}
+    </>}>
     <section className={`mx-auto flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden ${view.kind !== "architecture_design" ? "max-w-[1500px]" : ""} ${isDataSources ? "bg-canvas" : "bg-surface"}`}>
         <PageHeader compact localControls actions={hasPrototypePreview && showPreview ? null : pageActions}
           title={view.title}
@@ -666,8 +669,6 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
         </div>
       </> : output}
 
-      {view.kind !== "architecture_design" && <ChangeRequests {...feedback} />}
-
       </div>
 
       {showWorkingDraft && workingChanges.length > 0 && <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-4 py-3">
@@ -718,6 +719,22 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     </section>
     </LifecycleActionsContext.Provider>
   );
+}
+
+function ChangeRequestHistory({ feedback }) {
+  const [open, setOpen] = useState(false);
+  const count = feedback.changeRequests.length;
+  if (!feedback.enabled || (!count && !feedback.requestsError)) return null;
+  return <>
+    <button type="button" className="btn btn--secondary btn--sm shrink-0" aria-haspopup="dialog"
+      aria-label="Change requests" aria-expanded={open} onClick={() => setOpen(true)}>
+      <ChatBubbleLeftRightIcon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+      Change requests{count > 0 && <> <span className="tabular-nums">({count})</span></>}
+    </button>
+    {open && <Drawer title="Change requests" onClose={() => setOpen(false)}>
+      <ChangeRequests {...feedback} inDrawer />
+    </Drawer>}
+  </>;
 }
 
 function ArchitectureReview({ value, feedback, current }) {

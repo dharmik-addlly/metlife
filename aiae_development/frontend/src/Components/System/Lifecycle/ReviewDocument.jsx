@@ -302,7 +302,10 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
     };
   }).filter(({ statements }) => statements.length > 0);
   if (!blocks.length) {
-    return <section className="card p-6"><ReviewDocument value={value} /></section>;
+    return <section className="card p-6">
+      <div className="mb-3 flex flex-wrap justify-end gap-2 empty:hidden"><LifecycleActions /></div>
+      <ReviewDocument value={value} />
+    </section>;
   }
   if (!sections.length) return null;
   const evidenceProps = {
@@ -312,6 +315,7 @@ export function ContextReviewDocument({ value, files = [], onOpenFile, understan
 
   return (
     <div className="@container min-w-0">
+      <div className="mb-3 flex flex-wrap justify-end gap-2 empty:hidden"><LifecycleActions /></div>
       {selectedAnswer && <AnswerDetails key={answerId} entry={selectedAnswer} files={files}
         onOpenFile={onOpenFile} onClose={() => setAnswerId(null)} />}
       {isError && <p role="alert" className="mb-3 text-ui text-danger-700">
@@ -588,7 +592,7 @@ export function ReviewTable({ value, cases = false, caseReviewStatus, draftValue
         </section>
       ))}
       {(support || selected) && (
-        <Drawer title={support ? support.heading : selection.deleting ? "Delete test case" : selection.editing
+        <Drawer reviewDetails title={support ? support.heading : selection.deleting ? "Delete test case" : selection.editing
           ? cases ? "Edit test case" : "Edit requirement"
           : cases ? "Test case details" : "Requirement details"}
           description={selected?.id} onClose={() => setSelection(null)}

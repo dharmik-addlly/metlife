@@ -6,6 +6,7 @@ import { FLOW_NODE_WIDTH, conditionDetailForDisplay, flowCardLabel, flowDecision
 import "./dataFlowReview.css";
 import Dropdown from "../../../util/Dropdown";
 import DiagramWorkspace from "../../../util/DiagramWorkspace";
+import LifecycleActions from "./LifecycleActions";
 
 function outcomeStyle(label) {
   if (/\b(successful|succeeded)\b[.!]?$/i.test(label) || /^grant\s+(?:application\s+)?access\b/i.test(label)) {
@@ -249,6 +250,7 @@ export default function DataFlowReview({ value }) {
   return <section className="flex min-h-0 w-full flex-1 flex-col gap-3" aria-label="Application data flow">
     {!graph.nodes.length ? <p className="card p-5 text-sm text-ink-2">This version has no data flow steps.</p> :
       <DiagramWorkspace title="Workflow diagram"
+        toolbarActions={() => <LifecycleActions />}
         canvasClassName="flex overflow-hidden"
         controls={<>
           {workflows.length > 0 && <div className="flex min-w-0 flex-1 basis-[250px] items-center gap-2 sm:max-w-[390px]">
