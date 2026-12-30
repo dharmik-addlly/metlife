@@ -1,0 +1,301 @@
+{
+  "method": "Three alternating pairs of an interrupted localized edit. Each arm starts with a fresh journal and workspace. The installed image is warm. The same deterministic local adapter requests a source page only when the current anchor is absent. Frozen native QA checks the public and denial paths. Each arm starts with the same two actual failures of the public assertion on the unchanged source. Their shared setup time is separate.",
+  "limits": "Local fixture only. Provider latency, semantic performance and tokens are unmeasured. Three observations per arm give an exploratory p95.",
+  "image_id": "sha256:6e5a4fa309730b82e644d084eb6db520a77cf306d620c44f9c8fb3bd0b83e4a4",
+  "context_target_tokens": 32000,
+  "remote_provider_calls": 0,
+  "shared_failing_preflight_ms": [
+    8202,
+    5819
+  ],
+  "activation": "AIAE_BUILD_TARGETED_REQUEST_SYSTEM_IDS lists project UUIDs opted into targeted_v1. Other projects use observe mode.",
+  "reported_input_tokens": null,
+  "reported_cached_input_tokens": null,
+  "reported_output_tokens": null,
+  "summaries": {
+    "observe": {
+      "wall_ms": {
+        "median": 10586,
+        "p95_nearest_rank": 10819
+      },
+      "logical_coding_requests": {
+        "median": 4,
+        "p95_nearest_rank": 4
+      },
+      "serialized_input_bytes": {
+        "median": 223943,
+        "p95_nearest_rank": 223945
+      },
+      "completed_turns": {
+        "median": 3,
+        "p95_nearest_rank": 3
+      }
+    },
+    "targeted_v1": {
+      "wall_ms": {
+        "median": 10786,
+        "p95_nearest_rank": 11638
+      },
+      "logical_coding_requests": {
+        "median": 3,
+        "p95_nearest_rank": 3
+      },
+      "serialized_input_bytes": {
+        "median": 128183,
+        "p95_nearest_rank": 128187
+      },
+      "completed_turns": {
+        "median": 2,
+        "p95_nearest_rank": 2
+      }
+    }
+  },
+  "runs": [
+    {
+      "policy": "observe",
+      "wall_ms": 10586,
+      "logical_coding_requests": 4,
+      "serialized_input_bytes": 223945,
+      "request_bytes": [
+        55090,
+        55727,
+        56564,
+        56564
+      ],
+      "completed_turns": 3,
+      "turn_times_ms": [
+        3,
+        4889,
+        1
+      ],
+      "developer_batches": 1,
+      "interruptions": 1,
+      "regenerated_edits": 0,
+      "native_final_runs": 1,
+      "final_regression_ms": 5575,
+      "coding_phases": {
+        "cold_workspace": {
+          "milliseconds": 5005,
+          "logical_requests": 3,
+          "serialized_bytes": 167381
+        },
+        "journal_resume": {
+          "milliseconds": 6,
+          "logical_requests": 1,
+          "serialized_bytes": 56564
+        }
+      },
+      "verified_test_ids": [
+        "TC-001",
+        "TC-002"
+      ],
+      "source_sha256": "81462b8fb387a51d640269bbc055ffa4bf87a62f04d84a956eda81f7f0265597",
+      "suite_sha256": "1d754c5681ea84ba01116aa763b5985b2b295629b283f995205054ac9886adcb",
+      "pair": 1
+    },
+    {
+      "policy": "targeted_v1",
+      "wall_ms": 10478,
+      "logical_coding_requests": 3,
+      "serialized_input_bytes": 128181,
+      "request_bytes": [
+        42181,
+        43000,
+        43000
+      ],
+      "completed_turns": 2,
+      "turn_times_ms": [
+        4893,
+        1
+      ],
+      "developer_batches": 1,
+      "interruptions": 1,
+      "regenerated_edits": 0,
+      "native_final_runs": 1,
+      "final_regression_ms": 5468,
+      "coding_phases": {
+        "cold_workspace": {
+          "milliseconds": 5005,
+          "logical_requests": 2,
+          "serialized_bytes": 85181
+        },
+        "journal_resume": {
+          "milliseconds": 5,
+          "logical_requests": 1,
+          "serialized_bytes": 43000
+        }
+      },
+      "verified_test_ids": [
+        "TC-001",
+        "TC-002"
+      ],
+      "source_sha256": "81462b8fb387a51d640269bbc055ffa4bf87a62f04d84a956eda81f7f0265597",
+      "suite_sha256": "1d754c5681ea84ba01116aa763b5985b2b295629b283f995205054ac9886adcb",
+      "pair": 1
+    },
+    {
+      "policy": "targeted_v1",
+      "wall_ms": 10786,
+      "logical_coding_requests": 3,
+      "serialized_input_bytes": 128183,
+      "request_bytes": [
+        42181,
+        43001,
+        43001
+      ],
+      "completed_turns": 2,
+      "turn_times_ms": [
+        5071,
+        0
+      ],
+      "developer_batches": 1,
+      "interruptions": 1,
+      "regenerated_edits": 0,
+      "native_final_runs": 1,
+      "final_regression_ms": 5614,
+      "coding_phases": {
+        "cold_workspace": {
+          "milliseconds": 5167,
+          "logical_requests": 2,
+          "serialized_bytes": 85182
+        },
+        "journal_resume": {
+          "milliseconds": 5,
+          "logical_requests": 1,
+          "serialized_bytes": 43001
+        }
+      },
+      "verified_test_ids": [
+        "TC-001",
+        "TC-002"
+      ],
+      "source_sha256": "81462b8fb387a51d640269bbc055ffa4bf87a62f04d84a956eda81f7f0265597",
+      "suite_sha256": "1d754c5681ea84ba01116aa763b5985b2b295629b283f995205054ac9886adcb",
+      "pair": 2
+    },
+    {
+      "policy": "observe",
+      "wall_ms": 10346,
+      "logical_coding_requests": 4,
+      "serialized_input_bytes": 223943,
+      "request_bytes": [
+        55090,
+        55727,
+        56563,
+        56563
+      ],
+      "completed_turns": 3,
+      "turn_times_ms": [
+        1,
+        5005,
+        1
+      ],
+      "developer_batches": 1,
+      "interruptions": 1,
+      "regenerated_edits": 0,
+      "native_final_runs": 1,
+      "final_regression_ms": 5218,
+      "coding_phases": {
+        "cold_workspace": {
+          "milliseconds": 5122,
+          "logical_requests": 3,
+          "serialized_bytes": 167380
+        },
+        "journal_resume": {
+          "milliseconds": 6,
+          "logical_requests": 1,
+          "serialized_bytes": 56563
+        }
+      },
+      "verified_test_ids": [
+        "TC-001",
+        "TC-002"
+      ],
+      "source_sha256": "81462b8fb387a51d640269bbc055ffa4bf87a62f04d84a956eda81f7f0265597",
+      "suite_sha256": "1d754c5681ea84ba01116aa763b5985b2b295629b283f995205054ac9886adcb",
+      "pair": 2
+    },
+    {
+      "policy": "observe",
+      "wall_ms": 10819,
+      "logical_coding_requests": 4,
+      "serialized_input_bytes": 223941,
+      "request_bytes": [
+        55090,
+        55727,
+        56562,
+        56562
+      ],
+      "completed_turns": 3,
+      "turn_times_ms": [
+        1,
+        4814,
+        1
+      ],
+      "developer_batches": 1,
+      "interruptions": 1,
+      "regenerated_edits": 0,
+      "native_final_runs": 1,
+      "final_regression_ms": 5907,
+      "coding_phases": {
+        "cold_workspace": {
+          "milliseconds": 4907,
+          "logical_requests": 3,
+          "serialized_bytes": 167379
+        },
+        "journal_resume": {
+          "milliseconds": 5,
+          "logical_requests": 1,
+          "serialized_bytes": 56562
+        }
+      },
+      "verified_test_ids": [
+        "TC-001",
+        "TC-002"
+      ],
+      "source_sha256": "81462b8fb387a51d640269bbc055ffa4bf87a62f04d84a956eda81f7f0265597",
+      "suite_sha256": "1d754c5681ea84ba01116aa763b5985b2b295629b283f995205054ac9886adcb",
+      "pair": 3
+    },
+    {
+      "policy": "targeted_v1",
+      "wall_ms": 11638,
+      "logical_coding_requests": 3,
+      "serialized_input_bytes": 128187,
+      "request_bytes": [
+        42181,
+        43003,
+        43003
+      ],
+      "completed_turns": 2,
+      "turn_times_ms": [
+        5940,
+        1
+      ],
+      "developer_batches": 1,
+      "interruptions": 1,
+      "regenerated_edits": 0,
+      "native_final_runs": 1,
+      "final_regression_ms": 5546,
+      "coding_phases": {
+        "cold_workspace": {
+          "milliseconds": 6085,
+          "logical_requests": 2,
+          "serialized_bytes": 85184
+        },
+        "journal_resume": {
+          "milliseconds": 7,
+          "logical_requests": 1,
+          "serialized_bytes": 43003
+        }
+      },
+      "verified_test_ids": [
+        "TC-001",
+        "TC-002"
+      ],
+      "source_sha256": "81462b8fb387a51d640269bbc055ffa4bf87a62f04d84a956eda81f7f0265597",
+      "suite_sha256": "1d754c5681ea84ba01116aa763b5985b2b295629b283f995205054ac9886adcb",
+      "pair": 3
+    }
+  ]
+}

@@ -10,6 +10,12 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.auth import get_current_principal
+from core.v1.services.data_design.display_labels import (
+    FlowLabelEdit,
+    design_checks,
+    flow_for_display,
+    rename_flow_label,
+)
 from core.v1.services.lifecycle import change_requests, review_answers
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
@@ -109,4 +115,50 @@ async def draft_saved_requirement_change(
         artifact_id,
         request_id,
         get_request_correlation_id(request),
+    )
+
+
+@router.get("/{system_id}/artifacts/{artifact_id}/design-checks")
+async def artifact_design_checks(
+    system_id: UUID,
+    artifact_id: UUID,
+    principal: Principal,
+    session: Session,
+    storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
+) -> dict:
+    """Read the saved Design checks for this artifact revision."""
+    return await design_checks(session, principal, system_id, artifact_id, storage)
+
+
+@router.get("/{system_id}/data-flows/{artifact_id}/review")
+async def flow_review(
+    system_id: UUID,
+    artifact_id: UUID,
+    principal: Principal,
+    session: Session,
+    storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
+) -> dict:
+    """Read the signed diagram with its separately governed captions."""
+    return await flow_for_display(session, principal, system_id, artifact_id, storage)
+
+
+@router.put("/{system_id}/data-flows/{artifact_id}/label")
+async def edit_flow_label(
+    system_id: UUID,
+    artifact_id: UUID,
+    payload: FlowLabelEdit,
+    principal: Principal,
+    session: Session,
+    request: Request,
+    storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
+) -> dict[str, str]:
+    """Record a display edit without queuing generation or revising the artifact."""
+    return await rename_flow_label(
+        session,
+        principal,
+        system_id,
+        artifact_id,
+        payload,
+        get_request_correlation_id(request),
+        storage,
     )

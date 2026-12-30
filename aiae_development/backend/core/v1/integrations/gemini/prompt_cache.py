@@ -14,6 +14,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from weakref import WeakValueDictionary
 
 from google.genai import types
 
@@ -27,6 +28,11 @@ from core.v1.storage.json_cache import read_json, save_json
 
 logger = logging.getLogger(__name__)
 _TTL = timedelta(minutes=10)
+# Foreground and speculative clients can share one worker handle map. Drop a
+# prefix lock once neither its owner nor a waiting client holds a reference.
+_PREFIX_LOCKS: WeakValueDictionary[tuple[int, int, str], asyncio.Lock] = (
+    WeakValueDictionary()
+)
 _HANDLE = re.compile(r"(?:projects/[\w.-]+/locations/[\w-]+/)?cachedContents/[\w.-]+")
 
 
@@ -50,7 +56,6 @@ class GeminiPromptCache:
         self._supported_models: set[str] = set()
         self._seen: set[str] = set()
         self._entries: dict[str, object | None] = {}
-        self._locks: dict[str, asyncio.Lock] = {}
         self._owned: set[str] = set()
         self._shared: OrderedDict[str, tuple[str, datetime]] | None = None
         self._scope = ""
@@ -66,6 +71,12 @@ class GeminiPromptCache:
         self._shared = handles
         self._scope = scope
         self._storage = storage if scope else None
+
+    def _prefix_lock(self, key: str) -> asyncio.Lock:
+        """Serialize creation, restoration and eviction only for the same prefix."""
+        owner = self if self._shared is None else self._shared
+        identity = (id(asyncio.get_running_loop()), id(owner), key)
+        return _PREFIX_LOCKS.setdefault(identity, asyncio.Lock())
 
     async def _restore(self, key: str) -> str | None:
         """Look up an exact prefix once per session, without extending its TTL."""
@@ -158,8 +169,14 @@ class GeminiPromptCache:
         digest = hashlib.sha256(
             json.dumps(
                 [
-                    "gemini-prefix-v1",
+                    "gemini-prefix-v2",
                     self._scope,
+                    request.evidence_selection.version
+                    if request.evidence_selection
+                    else None,
+                    request.evidence_selection.authority_identity
+                    if request.evidence_selection
+                    else None,
                     request.model,
                     request.prompt_version,
                     request.system_instruction,
@@ -192,7 +209,7 @@ class GeminiPromptCache:
             logger.debug("Explicit cache skipped reason=no_stable_sources")
             return result("no_stable_sources")
         key = digest.hexdigest()
-        async with self._locks.setdefault(key, asyncio.Lock()):
+        async with self._prefix_lock(key):
             if self._unsupported(request.model):
                 return result("unsupported_model")
             if self._shared is not None and key in self._shared:
@@ -284,8 +301,12 @@ class GeminiPromptCache:
     async def invalidate(self, name: str) -> None:
         """Avoid repeatedly using a cache rejected by the provider."""
         if self._shared is not None:
-            for key, (handle, _) in list(self._shared.items()):
-                if handle == name:
+            for key, entry in list(self._shared.items()):
+                if entry[0] != name:
+                    continue
+                async with self._prefix_lock(key):
+                    if self._shared.get(key) != entry:
+                        continue  # Another client replaced or evicted this handle.
                     del self._shared[key]
                     self._seen.add(key)
                     self._entries[key] = None
@@ -319,4 +340,3 @@ class GeminiPromptCache:
         self._probing.clear()
         self._supported_models.clear()
         self._seen.clear()
-        self._locks.clear()

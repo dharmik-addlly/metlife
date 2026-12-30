@@ -35,16 +35,58 @@ export function runTerminalStatus(eventType) {
   return Object.hasOwn(terminalRunEvents, eventType) ? terminalRunEvents[eventType] : null;
 }
 
-function stepProgress(payload) {
-  for (const unit of ["chunks", "documents"]) {
-    const completed = payload[unit + "_completed"];
-    const total = payload[unit + "_total"];
-    if (Number.isSafeInteger(total) && Number.isSafeInteger(completed) &&
-        total > 0 && completed >= 0 && completed <= total) {
-      return { completed, total };
-    }
+const sourceFailures = Object.freeze({
+  source_evidence_incomplete: [
+    "A selected source could not be read or verified.",
+    "Check the files in Inputs, replace any unreadable file, then retry.",
+  ],
+  source_evidence_invalid_quote: [
+    "A quoted passage could not be verified against its source.",
+    "Retry verification. If it fails again, check the original passage in Inputs.",
+  ],
+  source_evidence_too_dense: [
+    "The selected evidence exceeds the review limit.",
+    "Narrow the selection to the required documents, or ask an administrator to increase the limit, then retry.",
+  ],
+});
+
+/** Keep a specific recovery message across live events, polling and older saved runs. */
+export function sourceEvidenceFailure(run) {
+  if (!run || !Object.hasOwn(sourceFailures, run.error_code)) return null;
+  const [summary, action] = sourceFailures[run.error_code];
+  const saved = (run.current_message ?? run.message)?.trim();
+  if (!saved || saved === "AI provider is temporarily unavailable." ||
+      saved === "The workflow could not complete this action.") return `${summary} ${action}`;
+  if (/\b(?:retry|resume with)\b/i.test(saved)) return saved;
+  if (saved.startsWith("The complete index entry exceeds its storage limit.")) {
+    return `${saved} Ask an administrator to increase the index storage limit, then retry.`;
   }
-  return null;
+  return `${saved} ${action}`;
+}
+
+function reportedCount(payload, unit) {
+  const completed = payload[unit + "_completed"];
+  const total = payload[unit + "_total"];
+  return Number.isSafeInteger(total) && Number.isSafeInteger(completed) &&
+    total > 0 && completed >= 0 && completed <= total ? { completed, total } : null;
+}
+
+const isDocumentIndexStep = step => step === "indexing_source_sections" || step === "indexing_source_documents";
+
+function stepProgress(payload) {
+  const chunks = reportedCount(payload, "chunks");
+  const documents = reportedCount(payload, "documents");
+  const progress = chunks ?? documents;
+  if (!isDocumentIndexStep(payload.step) || !documents) return progress;
+  // The backend's section message includes the section count and source name.
+  // Its document counter is the number already completed, excluding the active document.
+  const current = payload.step === "indexing_source_sections" && documents.completed < documents.total;
+  return {
+    ...progress,
+    label: current ? `Document ${documents.completed + 1} of ${documents.total}`
+      : `${documents.completed} of ${documents.total} documents indexed`,
+    unit: chunks ? "Source sections indexed" : "Source documents indexed",
+  };
 }
 
 /** Scope progress to one task even when independent work finishes out of order. */
@@ -56,7 +98,7 @@ export function updateRunProgress(steps, sequence, payload, eventType = "workflo
   }
   if (typeof payload?.message !== "string" || !payload.message.trim()) return steps;
   const { stage, step, task_id: taskId, attempt } = payload;
-  const activityKey = JSON.stringify([stage, step ?? payload.message, taskId, attempt]);
+  const activityKey = JSON.stringify([stage, isDocumentIndexStep(step) ? "source_index" : step ?? payload.message, taskId, attempt]);
   const failed = ["failed", "cancelled"].includes(payload.status) || step === "task_needs_repair";
   const status = failed ? "failed" : payload.status === "completed" ? "done" : "current";
   const entry = { id: String(sequence), sequence, message: payload.message.trim(), stage,

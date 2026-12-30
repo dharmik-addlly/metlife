@@ -22,9 +22,19 @@ from core.v1.services.build.schemas import BuildBundle, BuildProject
 from core.v1.services.build.structured_generation import reported_total
 from core.v1.services.build.task_scope import TaskBuildScope
 from core.v1.services.build.validation import files_hash
+from core.v1.services.build.verification_generation import build_capacity
 from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 from core.v1.services.planning.schemas import ImplementationTask
 from utils.v1.errors import ConflictError, ProviderUnavailableError
+
+
+def _shared_write(left: set[str] | frozenset[str], right: frozenset[str]) -> bool:
+    """A declared directory also owns edits to every path below it."""
+    return any(
+        a == b or a == "." or b == "." or a.startswith(b + "/") or b.startswith(a + "/")
+        for a in left
+        for b in right
+    )
 
 
 class IndependentTasks:
@@ -57,7 +67,7 @@ class IndependentTasks:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     def next_ready(
-        self, available: list[ImplementationTask]
+        self, available: list[ImplementationTask], provider: AIProvider | None = None
     ) -> ImplementationTask | None:
         """Integrate in-flight writes before a new task editing the same files."""
         if not available:
@@ -67,7 +77,8 @@ class IndependentTasks:
             return first
         # A new dependency may become ready while an older wave is still full.
         # Never let a direct consume() run an extra worker outside that limit.
-        if self.limit is not None and len(self.pending) >= self.limit:
+        limit = build_capacity(provider, self.limit)
+        if limit is not None and len(self.pending) >= limit:
             return next(task for task in available if task.task_id in self.pending)
         if not first.write_keys:
             return first
@@ -75,19 +86,23 @@ class IndependentTasks:
             (
                 task
                 for task in available
-                if self.pending_writes.get(task.task_id, set()).intersection(
-                    first.write_keys
+                if _shared_write(
+                    self.pending_writes.get(task.task_id, set()), first.write_keys
                 )
             ),
             first,
         )
 
     def launchable(
-        self, eligible: list[ImplementationTask], scope: TaskBuildScope
+        self,
+        eligible: list[ImplementationTask],
+        scope: TaskBuildScope,
+        provider: AIProvider | None = None,
     ) -> list[ImplementationTask]:
         """Reserve capacity and shared writes before starting any execution."""
+        limit = build_capacity(provider, self.limit)
         if (
-            self.limit == 1
+            limit == 1
             or scope.previous is None
             or {t.task_id for t in scope.previous.project.tasks}
             != set(scope.completed_task_ids)
@@ -96,9 +111,9 @@ class IndependentTasks:
         claimed = set().union(*self.pending_writes.values())
         wave = []
         for task in eligible:
-            if self.limit is not None and len(self.pending) + len(wave) >= self.limit:
+            if limit is not None and len(self.pending) + len(wave) >= limit:
                 break
-            if task.task_id in self.pending or claimed.intersection(task.write_keys):
+            if task.task_id in self.pending or _shared_write(claimed, task.write_keys):
                 continue
             wave.append(task)
             claimed.update(task.write_keys)
@@ -134,7 +149,7 @@ class IndependentTasks:
         | None = None,
     ) -> None:
         """Start a wave only after a common tested scaffold and frozen QA exist."""
-        wave = self.launchable(eligible, scope)
+        wave = self.launchable(eligible, scope, provider)
         if wave and before_start:
             await before_start(wave)
         for task in wave:

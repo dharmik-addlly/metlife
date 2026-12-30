@@ -371,6 +371,8 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(review)
             self.assertEqual(runner.check.await_args.kwargs["case_ids"], active)
             self.assertEqual("on_verification" in runner.check.await_args.kwargs, early)
+            receipt = runner.check.await_args.kwargs.get("developer_receipt")
+            self.assertIs(receipt, prior if names == [first.test_name] else None)
 
     async def test_fixture_only_retry_schedules_failed_and_edited_modules_first(self):
         suite = verification()
@@ -428,6 +430,10 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 )
             args = runner.check.await_args.kwargs
             self.assertEqual(args["case_ids"], active)
+            self.assertIs(
+                args.get("developer_receipt"),
+                prior if not changed and not helper else None,
+            )
             if narrow:
                 self.assertEqual(args["priority_cases"], (*failed, "test_case_002"))
             else:
@@ -1038,6 +1044,15 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self,
     ):
         evidence = build_evidence()
+
+        def checked_candidate(project, verifier, *_args, **_kwargs):
+            return check().model_copy(
+                update={
+                    "project_sha256": files_hash(project.files),
+                    "verification_sha256": files_hash(verifier.files),
+                }
+            )
+
         first = ProfiledBuildProvider(
             [
                 _agent_result(verification(), "qa"),
@@ -1064,7 +1079,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             ),
             patch(
                 "core.v1.services.build.drafting.DockerBuildRunner.check",
-                AsyncMock(return_value=check()),
+                AsyncMock(side_effect=checked_candidate),
             ) as execute,
         ):
             settings = BuildConfig(

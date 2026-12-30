@@ -262,7 +262,9 @@ def _router_mounts(tree: ast.Module, module: str) -> Iterator[tuple[str, str, st
         yield child, parent, _router_prefix(call)
 
 
-def _router_paths(files: list[ProjectFile]) -> set[str]:
+def _router_handlers(
+    files: list[ProjectFile],
+) -> dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]]:
     """Resolve literal router prefixes and include_router mounts across modules."""
     prefixes: dict[str, str] = {}
     parents: dict[str, list[tuple[str, str]]] = {}
@@ -306,16 +308,18 @@ def _router_paths(files: list[ProjectFile]) -> set[str]:
             resolved[key] = {base + prefixes.get(key, "") for base in mounts or {""}}
         return resolved[key]
 
-    routes = set()
+    routes = {}
     for tree, names in modules.values():
         paths = {name: resolve(key, frozenset()) for name, key in names.items()}
-        routes.update(_declared_routes(tree, paths))
+        for route, handler in _declared_routes(tree, paths):
+            routes.setdefault(route, []).append(handler)
     return routes
 
 
-def _declared_routes(tree: ast.Module, prefixes: dict[str, set[str]]) -> set[str]:
+def _declared_routes(
+    tree: ast.Module, prefixes: dict[str, set[str]]
+) -> Iterator[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]:
     """Index literal FastAPI decorators without importing generated code."""
-    routes = set()
     for node in tree.body:
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
@@ -333,12 +337,12 @@ def _declared_routes(tree: ast.Module, prefixes: dict[str, set[str]]) -> set[str
             for prefix in prefixes.get(method.value.id, {""}):
                 path = prefix + _operation_path(decorator.args[0])
                 if path.startswith("/api/"):
-                    routes.add(
+                    route = (
                         method.attr.upper()
                         + " "
                         + _PATH_PARAMETER.sub("{parameter}", path)
                     )
-    return routes
+                    yield route, node
 
 
 def _positive_control_calls(tree: ast.Module) -> Iterator[str]:
@@ -433,10 +437,149 @@ def missing_route_declarations(
         return []
     try:
         expected = coding_api_operations(suite, active)
-        declared = _router_paths(project.files) if expected else set()
+        declared = _router_handlers(project.files) if expected else {}
     except SyntaxError, ValueError, RecursionError:
         return []
-    return sorted(expected.keys() - declared) if declared else []
+    return sorted(expected.keys() - declared.keys()) if declared else []
+
+
+def _cleared_collections(body: str) -> Iterator[tuple[str, str]]:
+    """Find a populated collection, a mutation, then an explicit empty assertion."""
+    nodes = list(_operation_nodes(ast.parse(dedent(body))))
+    populated = {}
+    for node in nodes:
+        match node:
+            case ast.Subscript(
+                value=ast.Subscript(slice=ast.Constant(value=str(field))),
+                slice=ast.Constant(value=0),
+            ):
+                populated.setdefault(field, node.lineno)
+    if not populated:
+        return
+    actions = []
+    for node in nodes:
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        method = node.func.attr
+        if method in {"put", "patch", "delete", "post"} and node.args:
+            path = _API_PATH.search(_operation_path(node.args[0]))
+            if path:
+                actions.append(
+                    (
+                        node.lineno,
+                        method.upper()
+                        + " "
+                        + _PATH_PARAMETER.sub("{parameter}", path[0]),
+                    )
+                )
+        elif method == "click" and isinstance(node.func.value, ast.Call):
+            locator = node.func.value
+            if (
+                isinstance(locator.func, ast.Attribute)
+                and locator.func.attr == "locator"
+                and locator.args
+            ):
+                match = re.search(
+                    r"""\[data-action=['"]([\w-]+)['"]\]""",
+                    _operation_path(locator.args[0]),
+                )
+                if match:
+                    actions.append((node.lineno, match[1].replace("-", "_")))
+    for node in nodes:
+        if not isinstance(node, ast.Assert):
+            continue
+        match node.test:
+            case ast.Compare(
+                left=ast.Subscript(slice=ast.Constant(value=str(field))),
+                ops=[ast.Eq()],
+                comparators=[ast.List(elts=[])],
+            ):
+                if field in populated:
+                    candidates = [
+                        action
+                        for line, action in actions
+                        if populated[field] < line < node.lineno
+                    ]
+                    if len(candidates) == 1:
+                        yield candidates[0], field
+
+
+def _missing_collection_changes(
+    project: BuildProject,
+    suite: VerificationSuite,
+    added: set[str],
+    routes: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]],
+) -> set[str]:
+    """Recognize a missing side effect on an existing, statically mapped entity.
+
+    This only selects the first drafting path. Runtime checks still establish
+    whether the implementation satisfies the original assertions.
+    """
+    expected = [
+        (case_id, action, field)
+        for case_id, (path, body) in verification_case_citations(suite, added).items()
+        if path.endswith(".py")
+        for action, field in _cleared_collections(body)
+    ]
+    if not expected:
+        return set()
+    entities = {}
+    functions = {}
+    for file in project.files:
+        if (
+            not file.path.startswith("backend/")
+            or not file.path.endswith(".py")
+            or "/tests/" in file.path
+        ):
+            continue
+        tree = ast.parse(file.content)
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    match item:
+                        case ast.Assign(
+                            targets=[ast.Name(id="__tablename__")],
+                            value=ast.Constant(value=str(table)),
+                        ):
+                            entities.setdefault(table, set()).add(node.name)
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            functions.setdefault(node.name, []).append((file.path, node))
+    hints = set()
+    for case_id, action, field in expected:
+        if len(entities.get(field, ())) != 1:
+            continue
+        [entity] = entities[field]
+        if action in routes:
+            if len(routes[action]) != 1:
+                continue
+            calls = {
+                call.func.id
+                for call in _operation_nodes(
+                    ast.Module(body=routes[action][0].body, type_ignores=[])
+                )
+                if isinstance(call, ast.Call)
+                and isinstance(call.func, ast.Name)
+                and call.func.id in functions
+            }
+            if len(calls) != 1:
+                continue
+            [action] = calls
+        if len(functions.get(action, [])) != 1:
+            continue
+        path, handler = functions[action][0]
+        if "/services/" not in path:
+            continue
+        if any(
+            isinstance(node, ast.Name) and node.id == entity
+            for node in ast.walk(handler)
+        ):
+            continue
+        hints.add(
+            f"{case_id}: inspect {path}::{action} for the required empty "
+            f"{field} collection after the action"
+        )
+    return hints
 
 
 def missing_task_operations(
@@ -449,8 +592,12 @@ def missing_task_operations(
         needed = coding_api_operations(suite, added)
         missing = _missing_controls(previous.project, suite, added)
         missing.update(_missing_backend_tests(previous.project, suite, added))
-        if needed and (declared := _router_paths(previous.project.files)):
-            missing.update(needed.keys() - declared)
+        routes = _router_handlers(previous.project.files) if needed else {}
+        missing.update(
+            _missing_collection_changes(previous.project, suite, added, routes)
+        )
+        if routes:
+            missing.update(needed.keys() - routes.keys())
     except SyntaxError, ValueError, RecursionError:
         return []
     return sorted(missing)

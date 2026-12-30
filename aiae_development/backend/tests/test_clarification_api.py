@@ -39,6 +39,7 @@ from core.v1.services.context.clarification_service import (
     ClarificationService,
     _SubmittedReply,
 )
+from core.v1.services.context.early_draft import EarlyDrafts, early_drafts
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.context.source_context_builder import (
     SourceContext,
@@ -82,6 +83,7 @@ from model.database.v1 import (
 from tests.agent_stream_results import LifecycleProvider, _package_result
 from tests.foundation_fakes import (
     FoundationDatabaseTestCase,
+    clear_workspace_notifications,
     enable_database_maintenance,
 )
 from utils.v1.constant import (
@@ -1030,6 +1032,107 @@ class ClarificationServiceTests(
         self.assertEqual(execution.output_token_count, 26)
         self.assertEqual(execution.latency_ms, 14)
 
+    async def _start_context_lease(self):
+        """Exercise worker-owned publication with a real active claim."""
+        run = uuid4()
+        correlation = uuid4()
+        lease = AgentRun(
+            id=run,
+            system_id=self.system_id,
+            system_version_id=self.version_id,
+            conversation_id=self.conversation_id,
+            created_by_id=self.principal.user_id,
+            action="start_context",
+            request_payload={},
+            request_hash="a" * 64,
+            correlation_id=correlation,
+            status="running",
+            lease_owner="first-worker",
+            attempt_count=1,
+            lease_expires_at=datetime.now(UTC) + timedelta(minutes=2),
+        )
+        self.session.add(lease)
+        await self.session.commit()
+        return lease
+
+    async def test_empty_batch_starts_one_draft_during_verification(self):
+        await self.session.delete(self.initial_message)
+        lease = await self._start_context_lease()
+        source, _ = await self._add_source(b"Use approved email templates.")
+        provider = LifecycleProvider([self._result(), self._result()])
+        ready = asyncio.Event()
+        started = asyncio.Event()
+        generate = provider.generate
+
+        async def compose(brief):
+            self.assertEqual(brief.request.sources[0].artifact_id, source.id)
+            started.set()
+            await ready.wait()
+            output = _package_result("with templates")
+            for section in output.output.sections:
+                section.statements[0].source_references = [str(source.id)]
+            return output
+
+        async def verify(request):
+            if request.prompt_version.endswith("-review"):
+                await asyncio.wait_for(started.wait(), 2)
+                ready.set()
+            return await generate(request)
+
+        provider.generate = verify
+        runtime = Runtime(
+            context=AgentRuntimeContext(
+                self.session,
+                self.principal,
+                provider,
+                self.storage,
+                lease.correlation_id,
+                AgentResultSink(),
+            ),
+            stream_writer=lambda event: None,
+        )
+        state = {
+            "operation": "lifecycle",
+            "phase": "clarification_started",
+            "system_id": str(self.system_id),
+            "conversation_id": str(self.conversation_id),
+            "artifact_ids": [str(source.id)],
+        }
+        async with asyncio.TaskGroup() as tasks:
+            from core.v1.services.agents.runtime.preparation import (
+                PrivateDrafts,
+                private_drafts,
+            )
+
+            async def prepare(package):
+                self.assertTrue(package.hold_writers)
+                await package.approval.wait()
+
+            pool = EarlyDrafts(tasks, compose, 2)
+            with (
+                early_drafts.set(pool),
+                private_drafts.set(PrivateDrafts(tasks, prepare)),
+                current_claim.set((lease.id, lease.lease_owner, 1)),
+                patch(
+                    "core.v1.services.context.early_draft._eligible", return_value=True
+                ),
+                patch(
+                    "core.v1.services.agents.runtime.preparation._eligible",
+                    return_value=True,
+                ),
+            ):
+                state.update(await clarification_agent(state, runtime))
+                result = await context_package_agent(state, runtime)
+                self.assertEqual(result["phase"], "waiting_for_approval")
+                self.assertFalse(pool.jobs)
+                self.assertEqual(
+                    sum(
+                        r.response_schema is ContextPackageOutput
+                        for r in provider.requests
+                    ),
+                    0,
+                )
+
     async def test_empty_clarification_and_package_share_one_verified_file_read(self):
         source, blob = await self._add_source(b"Use approved email templates.")
         provider = LifecycleProvider(
@@ -1070,25 +1173,8 @@ class ClarificationServiceTests(
     async def test_review_interruption_cannot_reuse_empty_batch_after_source_change(
         self,
     ):
-        run = uuid4()
-        correlation = uuid4()
-        lease = AgentRun(
-            id=run,
-            system_id=self.system_id,
-            system_version_id=self.version_id,
-            conversation_id=self.conversation_id,
-            created_by_id=self.principal.user_id,
-            action="start_context",
-            request_payload={},
-            request_hash="a" * 64,
-            correlation_id=correlation,
-            status="running",
-            lease_owner="first-worker",
-            attempt_count=1,
-            lease_expires_at=datetime.now(UTC) + timedelta(minutes=2),
-        )
-        self.session.add(lease)
-        await self.session.commit()
+        lease = await self._start_context_lease()
+        run, correlation = lease.id, lease.correlation_id
         provider = InspectingProvider(self.session, self._result())
 
         async def reject_review():
@@ -2173,16 +2259,7 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         async with AsyncSession(self.engine) as session:
             await enable_database_maintenance(session)
-            await session.execute(
-                delete(Notification).where(
-                    Notification.workspace_id == self.workspace_id
-                )
-            )
-            await session.execute(
-                delete(NotificationOutbox).where(
-                    NotificationOutbox.workspace_id == self.workspace_id
-                )
-            )
+            await clear_workspace_notifications(session, self.workspace_id)
             await session.execute(
                 delete(AuditEvent).where(AuditEvent.workspace_id == self.workspace_id)
             )
@@ -2241,6 +2318,45 @@ class ClarificationConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             await session.execute(delete(User).where(User.id == self.user_id))
             await session.commit()
         await self.engine.dispose()
+
+    async def test_teardown_catches_a_delivery_committed_at_outbox_cleanup(self):
+        async with (
+            AsyncSession(self.engine) as sender,
+            AsyncSession(self.engine) as cleanup,
+        ):
+            await sender.scalars(
+                select(NotificationOutbox)
+                .where(NotificationOutbox.workspace_id == self.workspace_id)
+                .with_for_update()
+            )
+            sender.add(
+                Notification(
+                    workspace_id=self.workspace_id,
+                    system_id=self.system.id,
+                    user_id=self.user_id,
+                    event_key=uuid4().hex,
+                    kind="assignment_changed",
+                    title="Concurrent fixture delivery",
+                )
+            )
+            await sender.flush()
+            execute = cleanup.execute
+
+            async def commit_projector(statement):
+                if statement.table.name == NotificationOutbox.__tablename__:
+                    await sender.commit()
+                return await execute(statement)
+
+            with patch.object(cleanup, "execute", side_effect=commit_projector):
+                await clear_workspace_notifications(cleanup, self.workspace_id)
+            self.assertFalse(sender.in_transaction())
+            self.assertIsNone(
+                await cleanup.scalar(
+                    select(Notification.id).where(
+                        Notification.system_id == self.system.id
+                    )
+                )
+            )
 
     async def test_concurrent_answer_tabs_replay_one_run_and_can_retry_failure(self):
         from core.v1.services.agents.jobs import AgentRunService

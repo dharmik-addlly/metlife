@@ -57,6 +57,7 @@ from core.v1.services.build.task_scope import (
     coding_contract,
 )
 from core.v1.services.build.validation import (
+    TaskInputBlocked,
     files_hash,
     input_manifest,
     open_build_decisions,
@@ -100,10 +101,18 @@ from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.enum import ArtifactClassification, ArtifactStorageStatus
 from utils.v1.errors import (
     BuildChecksFailedError,
+    BuildDecisionRequired,
     ConflictError,
     DomainError,
     ProviderUnavailableError,
 )
+
+
+def _task_hold(error: BaseException) -> bool:
+    """Continue independent work around a task-owned approval or input conflict."""
+    if isinstance(error, ExceptionGroup):
+        return all(_task_hold(item) for item in error.exceptions)
+    return isinstance(error, BuildDecisionRequired | TaskInputBlocked)
 
 
 def _task_response_error(error: BaseException) -> bool:
@@ -310,12 +319,17 @@ def _blocked_build(
     deferred: dict[str, tuple[int, DomainError]],
     delivered: list[str],
     previous_id: str | None,
+    *,
+    dependencies: dict[str, list[str]] | None = None,
 ) -> DomainError:
     """Report an exhausted dependency frontier without approving a reduced build."""
-    failure = next(iter(deferred.values()))[1]
-    dependants = blocked_dependants(
-        {task.task_id: task.depends_on for task in scheduled}, set(deferred)
+    failure = next(
+        (e for _, e in deferred.values() if isinstance(e, BuildDecisionRequired)),
+        next(iter(deferred.values()))[1],
     )
+    graph = dependencies or {task.task_id: task.depends_on for task in scheduled}
+    pending = {task.task_id for task in scheduled} - set(delivered)
+    dependants = pending.intersection(blocked_dependants(graph, set(deferred)))
     failure.build_gaps = {
         "outcome": "blocked",
         "checked_tasks": list(delivered),
@@ -607,7 +621,9 @@ async def _active_executions(
 
 def _approved_task_plan(evidence: ApprovedEvidence) -> PlanningBundle:
     """Require unambiguous task ownership before scheduling or revising work."""
-    plan, _ = source_contract(evidence, open_build_decisions(evidence))
+    plan, _ = source_contract(
+        evidence, open_build_decisions(evidence), active_task_ids=set()
+    )
     if len({task.task_id for task in plan.plan.tasks}) != len(plan.plan.tasks):
         raise ConflictError("Approved task IDs must be unique.")
     return plan
@@ -880,11 +896,19 @@ async def draft_task_series(
                 message="Reading the pinned development source before making changes",
             )
             baseline_files = tuple(await bound_source(client, bound))
+        task_deps = {task.task_id: task.depends_on for task in plan.plan.tasks}
         while len(delivered) < len(scheduled):
+            # On a revision, completed includes earlier approved versions. An
+            # unanswered decision on a revised dependency still blocks its callers.
+            decisions = {
+                key for key, (_, cause) in deferred.items() if _task_hold(cause)
+            }
+            held = blocked_dependants(task_deps, decisions) if decisions else set()
             runnable = [
                 task
                 for task in scheduled
                 if task.task_id not in delivered
+                and task.task_id not in held
                 and task_is_runnable(task)
                 and set(task.depends_on) <= set(completed)
             ]
@@ -904,20 +928,47 @@ async def draft_task_series(
                 None,
             )
             if ready is None:
-                ready = independent.next_ready(available)
+                ready = independent.next_ready(available, provider)
             if ready is None and deferred:
                 ready = next(
                     (
                         task
                         for task in runnable
-                        if deferred[task.task_id][0] < len(delivered)
+                        if task.task_id in deferred
+                        and task.task_id not in decisions
+                        and deferred[task.task_id][0] < len(delivered)
                     ),
                     None,
                 )
                 if ready is None:
-                    raise _blocked_build(scheduled, deferred, delivered, previous_id)
+                    raise _blocked_build(
+                        scheduled,
+                        deferred,
+                        delivered,
+                        previous_id,
+                        dependencies=task_deps,
+                    )
                 del deferred[ready.task_id]
             if ready is None:
+                blocked = {
+                    task.task_id: (
+                        len(delivered),
+                        ConflictError(
+                            f"{task.task_id} is blocked in the approved plan. "
+                            + " ".join(task.blockers or task.open_decisions)
+                        ),
+                    )
+                    for task in scheduled
+                    if task.task_id not in delivered and not task_is_runnable(task)
+                }
+                if blocked:
+                    raise _blocked_build(
+                        scheduled,
+                        blocked,
+                        delivered,
+                        previous_id,
+                        dependencies=task_deps,
+                    )
                 raise ConflictError("No dependency-ready approved task is available.")
             if bound is not None:
                 await session.refresh(bound)
@@ -1187,7 +1238,9 @@ async def draft_task_series(
                             ).hexdigest(),
                         )
                 except BaseException as error:
-                    if revision or not _task_response_error(error):
+                    if not _task_hold(error) and (
+                        revision or not _task_response_error(error)
+                    ):
                         await fail_provider(session, handle, error)
                     failure_reason = await record_provider_failure(
                         session, handle, error
@@ -1199,7 +1252,9 @@ async def draft_task_series(
                         progress,
                         stage="build",
                         step="task_needs_repair",
-                        message="Review saved. Checking for other ready tasks.",
+                        message="Waiting for a decision. Continuing independent tasks."
+                        if isinstance(failure_reason, BuildDecisionRequired)
+                        else "Review saved. Checking for other ready tasks.",
                         task_id=ready.task_id,
                     )
                     continue
@@ -1229,7 +1284,8 @@ async def draft_task_series(
                 )
                 review_repair = not revision and _first_review_repair(bundle, failure)
                 if ready.task_id not in retried and (
-                    review_repair or _can_retry_source_failure(bundle)
+                    review_repair
+                    or (failure.repair_key and _can_retry_source_failure(bundle))
                 ):
                     retried.add(ready.task_id)
                     records[ready.task_id] = (artifact_id, bundle)
@@ -1417,9 +1473,11 @@ def _task_series_result(
         output=final,
         provider="task-series",
         model=gemini_config.GEMINI_MODEL,
-        input_token_count=sum(call.input_tokens or 0 for call in final.model_requests),
-        output_token_count=sum(
-            call.output_tokens or 0 for call in final.model_requests
+        input_token_count=reported_total(
+            call.input_tokens for call in final.model_requests
+        ),
+        output_token_count=reported_total(
+            call.output_tokens for call in final.model_requests
         ),
         cached_input_token_count=reported_total(
             call.cached_input_tokens for call in final.model_requests

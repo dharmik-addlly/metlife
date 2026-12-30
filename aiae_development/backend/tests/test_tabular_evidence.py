@@ -13,14 +13,17 @@ from openpyxl import Workbook
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.context.sample_profiles import SampleScan
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceObjectIdentity,
 )
+from core.v1.services.context.source_extractors import extract_source
 from core.v1.services.data_design.tabular_evidence import (
     DocumentLayout,
     SheetLayout,
     WorkbookLayout,
+    _from_observations,
     _profile,
     prepare_workbooks,
 )
@@ -44,6 +47,51 @@ def workbook_bytes(rows, extra=None):
 
 
 class TabularEvidenceTests(unittest.TestCase):
+    def test_final_row_duplicate_and_leading_zero_identifiers_are_retained(self):
+        rows = [["reference", "outcome"]]
+        rows.extend([[f"{n:06d}", "allowed"] for n in range(1, 2000)])
+        rows.append(["000001", None])
+        scan = SampleScan()
+        text = extract_source(
+            "sample.xlsx",
+            workbook_bytes(rows),
+            max_output_characters=300_000,
+            sample=scan,
+        )
+        (table,) = scan.observations()
+        self.assertEqual(len(table.data_rows), 2000)
+        self.assertEqual(table.columns[0].duplicate_count, 1)
+        self.assertFalse(table.columns[0].candidate_identifier)
+        self.assertEqual(table.columns[1].empty, 1)
+        self.assertIn("000001", text)
+        self.assertIn("001999", text)
+
+    def test_text_and_reused_profile_preserve_numeric_format_and_formula(self):
+        book = Workbook()
+        sheet = book.active
+        sheet.append(["Reference", "Rate", "Calculated"])
+        sheet.append([12, 0.025, "=B2*2"])
+        sheet["A2"].number_format = "000000"
+        sheet["B2"].number_format = "0.000%"
+        stream = BytesIO()
+        book.save(stream)
+        book.close()
+        data = stream.getvalue()
+        scan = SampleScan()
+        text = extract_source(
+            "sample.xlsx", data, max_output_characters=10_000, sample=scan
+        )
+        self.assertIn("000012", text)
+        self.assertIn("=B2*2", text)
+        layout = WorkbookLayout(sheets=[SheetLayout(sheet=sheet.title, header_row=1)])
+        cached = _from_observations(scan.observations(), layout)
+        self.assertEqual(cached, _profile(data, layout))
+        columns = cached["worksheets"][0]["columns"]
+        self.assertEqual(columns[0]["observed_types"], {"integer": 1})
+        self.assertEqual(columns[0]["number_formats"], ["000000"])
+        self.assertEqual(columns[1]["number_formats"], ["0.000%"])
+        self.assertEqual(columns[2]["observed_types"], {"formula (not evaluated)": 1})
+
     def test_all_rows_counted_without_customer_values_or_inferred_policy(self):
         data = workbook_bytes(
             [

@@ -77,6 +77,67 @@ class GeminiPromptCacheTests(unittest.IsolatedAsyncioTestCase):
         await cache.close(client)
         cache_api.delete.assert_awaited_once_with(name="cache/owned")
 
+    async def test_clients_share_one_inflight_prefix_creation(self):
+        client = SimpleNamespace(aio=SimpleNamespace(caches=caches()))
+        request = fixtures.GeminiProviderTests.request()
+        render = GeminiAIProvider._source_content
+        foreground, private = GeminiPromptCache(), GeminiPromptCache()
+        handles = OrderedDict()
+        for cache in (foreground, private):
+            cache.bind(handles, "same scope")
+            self.assertEqual(await cache.get(client, request, render), (None, 2))
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def create(**kwargs):
+            started.set()
+            await release.wait()
+            return SimpleNamespace(name="cachedContents/new")
+
+        client.aio.caches.create.side_effect = create
+        first = asyncio.create_task(private.get(client, request, render))
+        await started.wait()
+        second = asyncio.create_task(foreground.get(client, request, render))
+        await asyncio.sleep(0)
+        release.set()
+        results = await asyncio.gather(first, second)
+        self.assertEqual(results, [("cachedContents/new", 2)] * 2)
+        client.aio.caches.create.assert_awaited_once()
+
+    async def test_rejected_handle_cannot_remove_a_replacement_during_eviction(self):
+        client = SimpleNamespace(aio=SimpleNamespace(caches=caches()))
+        request = fixtures.GeminiProviderTests.request()
+        render = GeminiAIProvider._source_content
+        handles = OrderedDict()
+        storage = MemoryArtifactStorage()
+        original, replacement = GeminiPromptCache(), GeminiPromptCache()
+        for cache in (original, replacement):
+            cache.bind(handles, "same scope", storage)
+            await cache.get(client, request, render)
+        client.aio.caches.create.return_value.name = "cachedContents/old"
+        await original.get(client, request, render)
+        started, release = asyncio.Event(), asyncio.Event()
+        delete = storage.delete
+
+        async def pause_delete(path):
+            started.set()
+            await release.wait()
+            await delete(path)
+
+        storage.delete = pause_delete
+        evict = asyncio.create_task(original.invalidate("cachedContents/old"))
+        await started.wait()
+        client.aio.caches.create.return_value.name = "cachedContents/new"
+        refresh = asyncio.create_task(replacement.get(client, request, render))
+        await asyncio.sleep(0)
+        release.set()
+        await evict
+        self.assertEqual(await refresh, ("cachedContents/new", 2))
+        resumed = GeminiPromptCache()
+        resumed.bind(OrderedDict(), "same scope", storage)
+        self.assertEqual(
+            await resumed.get(client, request, render), ("cachedContents/new", 2)
+        )
+
     async def test_worker_reuse_is_bound_to_scope_and_provider_expiry(self):
         client = SimpleNamespace(aio=SimpleNamespace(caches=caches()))
         request = fixtures.GeminiProviderTests.request()

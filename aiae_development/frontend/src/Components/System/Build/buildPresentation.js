@@ -44,6 +44,35 @@ export function pausedTaskStage(run, task) {
   return stageLabels.get(latest?.step);
 }
 
+export function pausedBuildTasks(run, tasks) {
+  return tasks.filter((task) => ["needs_attention", "stopped"].includes(task.status) &&
+    task.logs.some((event) => event.run_id === run.id && !event.earlier_attempt));
+}
+
+export function buildPauseEvidence(run, tasks) {
+  const saved = tasks.flatMap((task) => task.logs
+    .filter((event) => event.run_id === run.id && !event.earlier_attempt && event.artifact_id)
+    .map((event) => ({ taskId: task.task_id, artifactId: event.artifact_id, sequence: event.sequence })));
+  return saved.sort((a, b) => b.sequence - a.sequence)[0];
+}
+
+export function buildPauseDetail(value, taskId) {
+  if (value?.status !== "checks_failed" ||
+    (taskId && value.task_execution?.task_id && value.task_execution.task_id !== taskId)) return null;
+  const check = latestBaseline(value.checks ?? []);
+  const review = reviewForCheck(value.reviews, check)?.assessment;
+  const diagnosis = value.diagnoses?.at(-1);
+  if (review?.verdict === "needs_attention" && checkOutcome(check).status === "passed") {
+    return `Developer checks passed. Code review requested changes. ${review.summary ?? ""}`.trim();
+  }
+  const failed = check?.failed_test_names ?? [];
+  const result = check?.timed_out ? "Developer checks timed out." :
+    failed.length ? `Failed tests · ${failed.slice(0, 3).join(", ")}${failed.length > 3 ? ` and ${failed.length - 3} more` : ""}.` :
+    check?.errors > 0 ? `Developer checks reported ${check.errors} ${check.errors === 1 ? "error" : "errors"}.` :
+    check?.failures > 0 ? `Developer checks reported ${check.failures} ${check.failures === 1 ? "failure" : "failures"}.` : "";
+  return [result, diagnosis?.explanation].filter(Boolean).join(" ") || null;
+}
+
 export function buildTaskTimings({ stage_timings_ms: timings = {} }, logs = []) {
   let elapsed, deliveryTime;
   const completed = logs.findLast(event => event.step === "task_completed");

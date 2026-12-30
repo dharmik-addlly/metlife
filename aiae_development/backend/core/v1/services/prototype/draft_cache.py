@@ -79,6 +79,7 @@ from core.v1.services.delivery_stages.fixture_repair import (
 )
 from core.v1.services.delivery_stages.fixture_review import (
     REVIEW_BATCH_SIZE,
+    EarlyFixtureReviews,
     FixtureRejection,
     fixture_thinking,
     review_fixture_batches,
@@ -89,7 +90,8 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureRevision,
     SyntheticDataset,
 )
-from core.v1.services.planning.review_scope import PlanReview
+from core.v1.services.planning.design_contract import plan_design_sources
+from core.v1.services.planning.review_scope import PlanReview, link_planning_rules
 from core.v1.services.planning.revisions import (
     apply_obligation_revision,
     apply_task_revision,
@@ -119,6 +121,7 @@ from core.v1.services.prototype.application_revision import (
     apply_revision_with_anchor_repair,
     apply_syntax_revision,
     continuation_request,
+    generate_plan_revision,
     has_document_end,
     nested_action_hint,
     plan_revision_request,
@@ -313,7 +316,9 @@ def _small_planning_output(output: BaseModel) -> bool:
 
 
 def _first_implementation_pass(
-    request: AIRequest, originals: tuple[AISource, ...]
+    request: AIRequest,
+    originals: tuple[AISource, ...],
+    planning_inputs: tuple[AISource, ...] = (),
 ) -> AIRequest:
     """Use the reviewed plan for drafting. Preserve originals for review and repair."""
     required = {
@@ -332,15 +337,14 @@ def _first_implementation_pass(
     }.get(request.response_schema)
     if not required or request.recovery:
         return request
-    return replace(
-        request,
-        sources=draft_sources(
-            request.sources,
-            required,
-            originals=originals,
-            require_context_citation=request.response_schema is PrototypePlan,
-        ),
-    )
+    sources = draft_sources(request.sources, required, originals=originals)
+    if request.response_schema is TaskPlan and not any(
+        source.category.startswith("prior_") for source in sources
+    ):
+        sources = link_planning_rules(sources)
+        if planning_inputs:
+            sources = plan_design_sources(planning_inputs, sources)
+    return replace(request, sources=sources)
 
 
 def _implementation_request(request: AIRequest, *, simple: bool = False) -> AIRequest:
@@ -1310,6 +1314,39 @@ def _saved_screen_findings(
     return None
 
 
+def _recover_evidence_review(detail: str, enabled: bool) -> QualityReviewError | None:
+    """Recover a structured rejection only when the stage can repair its evidence."""
+    if enabled:
+        with suppress(ValidationError):
+            return QualityReviewError(ArtifactQualityReview.model_validate_json(detail))
+    return None
+
+
+def _restore_screen_review(
+    restored: _SavedRepair,
+    scoped: bool,
+    focus: str | None,
+    subjects: Callable[[BaseModel], dict] | None,
+    sources: Callable[[], tuple[AISource, ...]] | None,
+    scope_for: Callable[[BaseModel, dict, tuple[AISource, ...]], str],
+) -> dict[str, ArtifactQualityReview]:
+    """Restore exact screen findings only after a completed rejected plan review."""
+    candidate, saved = restored.candidate, restored.data
+    if not (
+        scoped
+        and isinstance(candidate, PrototypePlan)
+        and focus is not None
+        and saved.get("last_rejection")
+        and not saved.get("pending_review")
+    ):
+        return {}
+    scope = scope_for(
+        candidate, subjects(candidate) if subjects else {}, sources() if sources else ()
+    )
+    verdict = _saved_screen_findings(restored, scope)
+    return {scope: verdict} if verdict else {}
+
+
 def _resumed_plan_review(
     candidate: BaseModel,
     saved: dict,
@@ -1510,12 +1547,15 @@ def _initial_draft_request(
     recheck: bool,
     first_application: bool,
     light_first_review: bool,
+    planning_inputs: tuple[AISource, ...] = (),
 ) -> AIRequest:
     """Narrow evidence for first drafts while preserving resumed review inputs."""
     if recheck:
         return current
-    if current is request and original_documents:
-        current = _first_implementation_pass(request, original_documents)
+    if current is request and (original_documents or planning_inputs):
+        current = _first_implementation_pass(
+            request, original_documents, planning_inputs
+        )
     if first_application and request.response_schema is PrototypeApplication:
         return _implementation_request(
             current,
@@ -1585,6 +1625,10 @@ async def _generate_candidate(
         # Owner questions are checked separately in the whole-design review.
         requirements = {key for key in required or () if key.startswith("REQ-")}
         result = await draft_architecture(provider, storage, requirements, call)
+    elif current.response_schema is PrototypePlanRevision and isinstance(
+        candidate, PrototypePlan
+    ):
+        result = await generate_plan_revision(provider, call, candidate)
     else:
         if current.response_schema is ArchitectureRevision:
             call = pack_request_routes(call)
@@ -1646,6 +1690,63 @@ def _pending_setup_request(
     return fixture_generation_request(request, allow_series=True)
 
 
+def _fixture_writer_request(
+    base: AIRequest,
+    required: set[str] | None,
+    batch_fixtures: bool,
+    has_model: bool,
+    rejected: int,
+) -> AIRequest:
+    """Rebuild the same case setup requests when resuming a saved catalog."""
+    initial = fixture_generation_request(base, allow_series=len(required or ()) >= 16)
+    if not (batch_fixtures and has_model and not rejected):
+        return initial
+    return replace(
+        initial,
+        response_schema=FixtureCatalogDraft,
+        system_instruction=initial.system_instruction
+        + "\n\n"
+        + render_prompt("synthetic_test_data/fixture_messages", "catalog_draft"),
+        fixture_case_ids=tuple(sorted(required or ())),
+    )
+
+
+async def _review_architecture(
+    provider: AIProvider,
+    request: AIRequest,
+    draft: ArchitectureDesign,
+    subjects: dict,
+    storage: ArtifactStorage | None,
+    usage: list[AIResult],
+    focus: str,
+    passed: dict[str, set[str]],
+    check_design: partial,
+    history: ArchitectureClaimHistory | None,
+) -> None:
+    """Keep small designs in one call and split only larger diagrams."""
+    if len(subjects) > 32:
+        await review_architecture_claims(
+            provider,
+            request,
+            draft,
+            subjects,
+            storage,
+            usage,
+            focus,
+            passed,
+            cross_review=partial(check_design, coverage_subjects=None),
+            history=history,
+        )
+    elif history is not None and storage is not None:
+        usage.append(
+            await history.review_small(
+                storage, request, provider, focus, draft, subjects, check_design
+            )
+        )
+    else:
+        usage.append(await check_design())
+
+
 async def reviewed_draft(
     provider: AIProvider,
     request: AIRequest,
@@ -1658,6 +1759,7 @@ async def reviewed_draft(
     stage: str = "prototype",
     max_attempts: int = 3,
     initial_candidate: BaseModel | None = None,
+    planning_inputs: tuple[AISource, ...] = (),
     edit_prior: bool = True,
     required_coverage_ids: set[str] | None = None,
     coverage_subjects: Callable[[BaseModel], dict[str, tuple[str, str]]] | None = None,
@@ -1676,8 +1778,10 @@ async def reviewed_draft(
     light_first_review: bool = False,
     prepared_inventory: Callable[[AIRequest], Awaitable[AIResult | None]] | None = None,
     fixture_model: EntityRelationshipDesign | None = None,
+    early_fixtures: EarlyFixtureReviews | None = None,
     on_checked: Callable[[BaseModel], None] | None = None,
     review_plan: Callable | None = None,
+    cache_check: Callable | None = None,
     precheck: Callable[[PrototypeApplication, str], Awaitable[None]] | None = None,
     architecture_history: ArchitectureClaimHistory | None = None,
 ) -> BaseModel:
@@ -1796,7 +1900,7 @@ async def reviewed_draft(
         storage,
         key,
         request,
-        check,
+        cache_check or check,
         focus is not None,
         lambda output: review_scope(
             output,
@@ -1841,6 +1945,7 @@ async def reviewed_draft(
         recheck=recheck_candidate,
         first_application=scoped and cached_defect is None and refresh_feedback is None,
         light_first_review=light_first_review,
+        planning_inputs=planning_inputs,
     )
     if repair_candidate is None and (base := _saved_revision_base(request)):
         # Keep prior identity in the cache key. The patch builder supplies the
@@ -1900,20 +2005,14 @@ async def reviewed_draft(
             try:
                 saved = restored.data
                 candidate = restored.candidate
-                if (
-                    scoped
-                    and isinstance(candidate, PrototypePlan)
-                    and focus is not None
-                    and saved.get("last_rejection")
-                    and not saved.get("pending_review")
-                ):
-                    previous_scope = review_scope(
-                        candidate,
-                        coverage_subjects(candidate) if coverage_subjects else {},
-                        review_sources() if review_sources else (),
-                    )
-                    if verdict := _saved_screen_findings(restored, previous_scope):
-                        saved_screen_findings[previous_scope] = verdict
+                saved_screen_findings = _restore_screen_review(
+                    restored,
+                    scoped,
+                    focus,
+                    coverage_subjects,
+                    review_sources,
+                    review_scope,
+                )
                 rejected = restored.rejected
                 feedback_history = restored.history
                 if saved.get("browser_finding") in feedback_history:
@@ -1966,11 +2065,9 @@ async def reviewed_draft(
                     and pending_review
                     and saved.get("pending_setups") is True
                 )
-                if repair_review_evidence is not None:
-                    with suppress(ValidationError):
-                        saved_review = QualityReviewError(
-                            ArtifactQualityReview.model_validate_json(detail)
-                        )
+                saved_review = _recover_evidence_review(
+                    detail, repair_review_evidence is not None
+                )
             except ValidationError, KeyError, ValueError, TypeError:
                 pass
     if (
@@ -1988,19 +2085,13 @@ async def reviewed_draft(
     attempt = 0
 
     def fixture_request(base: AIRequest) -> AIRequest:
-        """Rebuild the same case setup requests when resuming a saved catalog."""
-        initial = fixture_generation_request(
-            base, allow_series=len(required_coverage_ids or ()) >= 16
-        )
-        if not (batch_fixtures and fixture_model is not None and not rejected):
-            return initial
-        return replace(
-            initial,
-            response_schema=FixtureCatalogDraft,
-            system_instruction=initial.system_instruction
-            + "\n\n"
-            + render_prompt("synthetic_test_data/fixture_messages", "catalog_draft"),
-            fixture_case_ids=tuple(sorted(required_coverage_ids or ())),
+        """Apply the current candidate and repair scope to the fixture writer."""
+        return _fixture_writer_request(
+            base,
+            required_coverage_ids,
+            batch_fixtures,
+            fixture_model is not None,
+            rejected,
         )
 
     async def save_pending(candidate: BaseModel, *, catalog: bool = False) -> None:
@@ -2211,6 +2302,7 @@ async def reviewed_draft(
                         usage,
                         storage,
                         review_contract,
+                        early=early_fixtures if attempt == 1 and not rejected else None,
                     )
                     repair_candidate = output
                 if (
@@ -2345,10 +2437,8 @@ async def reviewed_draft(
                     review_context, recovery=rejected > 0 or last_rejection is not None
                 )
 
-                split_design = (
-                    isinstance(output, ArchitectureDesign)
-                    and required_coverage_ids
-                    and len(subjects) > 32
+                architecture_review = (
+                    isinstance(output, ArchitectureDesign) and required_coverage_ids
                 )
                 fixture_targets = (
                     fixture_rejection.affected_cases(
@@ -2367,8 +2457,6 @@ async def reviewed_draft(
                         message="Rechecking all cases because the changes or findings "
                         "cannot be isolated safely.",
                     )
-                if split_design:
-                    review_options.pop("coverage_subjects")
                 if fixture_review and not (batch_fixtures or fixture_targets):
                     review_options["thinking_level"] = fixture_thinking(
                         output, review_context, required_coverage_ids
@@ -2461,12 +2549,12 @@ async def reviewed_draft(
                             complete_focus=focus if complete_application else None,
                         )
                     )
-                elif split_design:
+                elif architecture_review:
                     drafting_progress(
                         "reviewing",
                         "Checking components and requirements across both views",
                     )
-                    await review_architecture_claims(
+                    await _review_architecture(
                         provider,
                         review_context,
                         output,
@@ -2475,8 +2563,8 @@ async def reviewed_draft(
                         usage,
                         focus,
                         passed_claims,
-                        cross_review=check_design,
-                        history=architecture_history,
+                        check_design,
+                        architecture_history,
                     )
                 elif (
                     scoped
@@ -2509,6 +2597,7 @@ async def reviewed_draft(
                         progress,
                         affected=fixture_targets,
                         previous=fixture_rejection,
+                        early=early_fixtures if attempt == 1 and not rejected else None,
                     )
                 else:
                     usage.append(await check_design())

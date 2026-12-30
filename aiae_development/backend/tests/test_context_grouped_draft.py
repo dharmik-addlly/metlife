@@ -3,11 +3,12 @@
 import json
 import unittest
 from dataclasses import replace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from pydantic import ValidationError
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
@@ -120,6 +121,61 @@ class GroupedDraftTests(unittest.IsolatedAsyncioTestCase):
         ]
         with self.assertRaises(StructuredResponseError):
             await generate_draft(provider, request, (answer_id,))
+
+    async def test_small_workbook_uses_compact_rows_and_restores_citations(self):
+        book = replace(
+            self.request.sources[0],
+            display_name="checks.xlsx",
+            content="Worksheet: Results\nRow 1\tID\tExpected outcome\tVerdict\n"
+            "Row 2\tC-1\tNo changes\t",
+        )
+        request = replace(self.request, sources=(book,), thinking_level="medium")
+        provider = AsyncMock()
+        provider.generate.return_value = _agent_result(
+            WorkbookDraft(
+                sections=[
+                    dict(
+                        heading="Scope",
+                        blocks=[
+                            dict(
+                                classification="supported",
+                                source_references=[],
+                                facts=["No changes"],
+                                permissions=[],
+                            )
+                        ],
+                    )
+                ],
+                case_tables=[],
+            ),
+            "compact",
+        )
+        wrapped = replace(book, content=label_untrusted_text(book.content))
+        with (
+            patch.object(gemini_config, "GEMINI_THINKING_LEVEL", "low"),
+            patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "medium"),
+        ):
+            result = await generate_draft(
+                provider, replace(request, sources=(wrapped,)), ()
+            )
+        sent = provider.generate.await_args.args[0]
+        self.assertEqual(sent.thinking_level, "low")
+        self.assertIs(sent.response_schema, WorkbookDraft)
+        self.assertEqual(
+            result.output.sections[0].statements[0].source_references,
+            [str(book.artifact_id)],
+        )
+        self.assertEqual(result.output.source_inventory[0].identifier, "C-1")
+        self.assertEqual(
+            result.output.sections[1].statements[0].text,
+            "C-1: Expected outcome: No changes",
+        )
+        await generate_draft(provider, replace(request, thinking_level="high"), ())
+        self.assertEqual(provider.generate.await_args.args[0].thinking_level, "high")
+        with self.assertRaises(ProviderUnavailableError):
+            await generate_draft(
+                provider, replace(request, sources=(book, self.request.sources[1])), ()
+            )
 
     async def test_restores_exact_document_and_answer_for_every_row(self):
         provider = AsyncMock()

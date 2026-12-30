@@ -316,8 +316,8 @@ class AgentRunWorkerState:
                 return
             await AgentRunStore.finish_cancelled(session, run)
 
-    async def _fail(self, run_id: UUID, error: BaseException) -> None:
-        """Resume recoverable runs or record their terminal outcome."""
+    async def _fail(self, run_id: UUID, error: BaseException) -> bool | None:
+        """Return True only when a generation retry was committed."""
         error_code = (
             error.error_code
             if isinstance(error, (BuildChecksFailedError, ProviderUnavailableError))
@@ -420,6 +420,7 @@ class AgentRunWorkerState:
                         "message": error.message,
                         "scope_key": error.scope_key,
                         "decision_ids": pending,
+                        **(error.build_gaps or {}),
                         "previous_answer_ids": {
                             key: str(latest[key].id) for key in pending if key in latest
                         },
@@ -583,7 +584,7 @@ class AgentRunWorkerState:
                         review_repair=review_repair,
                     )
                     await session.commit()
-                    return
+                    return True
             await AgentRunStore.append(
                 session,
                 run,

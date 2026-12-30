@@ -162,6 +162,12 @@ def _staged_item(change: RequirementDraftItem) -> WorkItemDraft:
     return WorkItemDraft(**fields)
 
 
+class WorkingRequirementEdit(RequirementEdit):
+    """An edit and the staged item revision the reviewer saw."""
+
+    draft_change_id: UUID | None = None
+
+
 async def read_working_draft(
     session: AsyncSession,
     principal: CurrentPrincipal,

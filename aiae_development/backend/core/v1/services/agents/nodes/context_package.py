@@ -37,6 +37,7 @@ async def context_package_agent(
     revision = state["operation"] == "revision"
     refresh_base = state.get("refresh_base_artifact_id")
     refresh_source = state.get("refresh_source_artifact_id")
+    superseded_source = state.get("refresh_replaced_source_id")
     feedback = state.get("refresh_feedback_id") if refresh_base else None
     replacement = state.get("replaces_context_package_id")
     # Refresh runs after Context closes, when the answer gate cannot open.
@@ -62,6 +63,7 @@ async def context_package_agent(
             replaces_package_id=UUID(replacement) if replacement else None,
             refresh_base_id=UUID(refresh_base) if refresh_base else None,
             refresh_source_id=UUID(refresh_source) if refresh_source else None,
+            replaced_source_id=UUID(superseded_source) if superseded_source else None,
             progress=runtime.stream_writer,
             documents=context.results.take(
                 "clarification_documents", PreparedDocuments
@@ -99,6 +101,7 @@ async def context_package_agent(
             {
                 "refresh_base_artifact_id": None,
                 "refresh_source_artifact_id": None,
+                "refresh_replaced_source_id": None,
                 "refresh_feedback_id": None,
             }
             if refresh_base

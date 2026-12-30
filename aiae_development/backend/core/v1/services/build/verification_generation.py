@@ -10,8 +10,8 @@ import hashlib
 import json
 import re
 from collections.abc import Callable
-from contextlib import nullcontext
-from dataclasses import replace
+from contextlib import nullcontext, suppress
+from dataclasses import asdict, replace
 from functools import partial
 from inspect import getsource
 from itertools import batched
@@ -38,7 +38,9 @@ from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AISource,
+    ProviderMeter,
     request_digest,
+    versioned_evidence_request,
 )
 from core.v1.services.agents.runtime.evidence_scope import compact_context_citations
 from core.v1.services.agents.runtime.quality_review import (
@@ -102,9 +104,20 @@ from core.v1.services.requirements.case_baseline import (
     case_sections,
     compact_walkthroughs,
 )
+from core.v1.services.telemetry.observations import record_build_reuse
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.atomic_files import write_text_atomic
 from utils.v1.errors import ProviderUnavailableError
+
+
+def build_capacity(provider: AIProvider | None, configured: int | None) -> int | None:
+    """Read live admission through the build's transparent usage meter."""
+    source = provider.provider if isinstance(provider, ProviderMeter) else provider
+    live = getattr(source, "concurrency_limit", None)
+    if not isinstance(live, int):
+        return configured
+    capacity = max(1, live)
+    return min(configured, capacity) if configured is not None else capacity
 
 
 class VerificationTimingControl(BuildModel):
@@ -336,7 +349,9 @@ def _compact_qa_preview(source: AISource) -> AISource:
         return source
     # Preserve legacy plans and any fields normalized on read. Only pack a
     # canonical projection with all original values and no extra keys.
-    original = plan.model_dump(mode="json", exclude={"criterion_coverage"})
+    original = plan.model_dump(mode="json")
+    if "criterion_coverage" not in document["plan"]:
+        original.pop("criterion_coverage", None)
     if document != {"plan": original}:
         return source
     compact = json.dumps(
@@ -364,23 +379,22 @@ def _compact_qa_rows(request: AIRequest) -> AIRequest:
     )
 
 
-def _contract_group_context(
-    request: AIRequest, ids: set[str], cases: set[str]
-) -> AIRequest:
-    """Include transitive setup cases and their owners without adding verdicts."""
-    baselines = [
-        s.content for s in request.sources if s.category == "test_case_baseline"
-    ]
-    if len(baselines) != 1 or not isinstance(baselines[0], str):
-        return request
-    text = baselines[0]
+def _case_dependencies(
+    text: str, ids: set[str], cases: set[str]
+) -> dict[str, str] | None:
+    """Resolve exact setup dependencies or retain the full baseline on ambiguity."""
     sections = case_sections(text)
     prefix = text[: len(text) - sum(map(len, sections.values()))]
-    if sections.keys() != cases or prefix.strip() not in {
-        "",
-        "# Acceptance Test Case Baseline",
-    }:
-        return request  # Preserve unfamiliar shared preconditions verbatim.
+    if (
+        not ids <= cases
+        or sections.keys() != cases
+        or prefix.strip()
+        not in {
+            "",
+            "# Acceptance Test Case Baseline",
+        }
+    ):
+        return None  # Preserve unfamiliar shared preconditions verbatim.
     selected = set(ids)
     pending = list(ids)
     while pending:
@@ -393,13 +407,68 @@ def _contract_group_context(
             body,
             re.I,
         ):
-            return request
+            return None
         related = set(re.findall(r"\bTC-\d+\b", body.upper())) - selected
         if not related <= cases:
-            return request
+            return None
         pending.extend(related)
         selected.update(related)
 
+    return {key: body for key, body in sections.items() if key in selected}
+
+
+def _verified_partition(
+    request: AIRequest, selected: set[str], cases: set[str]
+) -> AIRequest:
+    """Bind reviewed parts to the unchanged cases and all their setup cases."""
+    scoped = verification_partition(request, selected)
+    originals = [s for s in request.sources if s.category == "test_case_baseline"]
+    if len(originals) != 1:
+        return scoped
+    parent = originals[0]
+    index = parent.evidence_index
+    if (
+        not index
+        or parent.scope_fallback
+        or not isinstance(parent.content, str)
+        or not index.matches(parent.content)
+    ):
+        return scoped
+    dependencies = _case_dependencies(parent.content, selected, cases)
+    if not dependencies:
+        return scoped
+    payload = json.dumps(
+        ["verification-cases-v1", sorted(selected), list(dependencies.items())]
+    )
+    sources = []
+    for source in scoped.sources:
+        if source.category == "test_case_baseline" and isinstance(source.content, str):
+            source = replace(
+                source,
+                projection_proof=(
+                    index.identity,
+                    hashlib.sha256(source.content.encode()).hexdigest(),
+                    hashlib.sha256(payload.encode()).hexdigest(),
+                ),
+            )
+        sources.append(source)
+    return replace(scoped, sources=tuple(sources))
+
+
+def _contract_group_context(
+    request: AIRequest, ids: set[str], cases: set[str]
+) -> AIRequest:
+    """Include transitive setup cases and their owners without adding verdicts."""
+    baselines = [
+        s.content for s in request.sources if s.category == "test_case_baseline"
+    ]
+    if len(baselines) != 1 or not isinstance(baselines[0], str):
+        return request
+    text = baselines[0]
+    dependencies = _case_dependencies(text, ids, cases)
+    if dependencies is None:
+        return request
+    selected = set(dependencies)
     scoped = verification_partition(request, selected) if selected != cases else request
     return replace(
         scoped,
@@ -838,7 +907,10 @@ async def _draft_contract(
                 return error.review
             return None
 
-        results = await run_independent(partial(check_group, ids) for ids in groups)
+        results = await run_independent(
+            (partial(check_group, ids) for ids in groups),
+            limit=build_capacity(provider, max(1, review_width)),
+        )
         # Only replace a group's findings after rechecking its complete case set.
         # Update once after the join so no concurrent reviewer sees partial state.
         group_feedback.clear()
@@ -855,6 +927,7 @@ async def _draft_contract(
             saved = contract_schema.model_validate_json(contract_path.read_text())
             check_contract(saved)
             contract = saved
+            record_build_reuse("verification_contract")
         except FileNotFoundError, ValueError:
             pass
     if contract is None:
@@ -924,6 +997,8 @@ async def _draft_verification(
     checkpoint: Path | None = None,
     *,
     prepared: Path | None = None,
+    reusable_parts: Path | None = None,
+    image_id: str = "",
     priority_cases: frozenset[str] = frozenset(),
     on_priority_ready: Callable[[VerificationSuite], None] | None = None,
     on_repair: Callable[[], None] | None = None,
@@ -932,6 +1007,16 @@ async def _draft_verification(
     # The full implementation plan is intentionally excluded from QA prompts.
     # Retain the small part that defines which features exist when a case runs.
     assignments = _case_features(request, profile)
+    original_designs = {
+        (s.artifact_id, s.category): s
+        for s in request.sources
+        if s.category
+        in {
+            "entity_relationship_design",
+            "data_mapping_feasibility",
+            "data_flow_design",
+        }
+    }
     request, guidance = _qa_request(request, profile)
     size = profile.verification_batch_size if profile else 0
     if not size or len(cases) <= size:
@@ -1010,12 +1095,22 @@ async def _draft_verification(
     slots = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
     width = max(1, min(6, slots - 1))
 
+    partition_inputs = replace(
+        request,
+        sources=tuple(
+            original_designs.get((s.artifact_id, s.category), s)
+            for s in request.sources
+        ),
+    )
+    reusable = {}
+
     async def part(selected: set[str]) -> VerificationSuite:
         """Generate and independently review one bounded original-case partition."""
         path = part_path(selected)
         if path:
             saved = read_reviewed_suite(path, selected, requirements, profile)
             if saved and saved.contract == shared_contract:
+                record_build_reuse("verification_group")
                 return saved
         scope = {key: assignments[key] for key in sorted(selected & assignments.keys())}
         partition_instruction = AIMessage(
@@ -1038,7 +1133,11 @@ async def _draft_verification(
             ),
         )
         current = replace(
-            _compact_qa_rows(verification_partition(request, selected)),
+            _compact_qa_rows(
+                pack_build_sources(
+                    _verified_partition(partition_inputs, selected, cases)
+                )
+            ),
             system_instruction=render_prompt(
                 "build/verification_generation_messages",
                 "protected_file_paths_are_relative_to_the",
@@ -1059,6 +1158,39 @@ async def _draft_verification(
                     "Do not implement the application or its developer tests. "
                     "Use the selected runtime's public verification boundary."
                 )
+
+        normalized = versioned_evidence_request(current) if reusable_parts else None
+        if normalized and path is not None:
+            scoped, prefixes = normalized
+            digest = request_digest(
+                scoped,
+                provider,
+                policy=verification_policy_identity(),
+                image=image_id,
+                runtime=profile.model_dump(mode="json") if profile else None,
+                contract=contract_key,
+                cases=sorted(selected),
+                requirements=sorted(requirements),
+                review_model=gemini_config.GEMINI_REVIEW_MODEL or current.model,
+                review_effort=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+                review_prompt=artifact_review_prompt("VerificationSuite"),
+                review_focus=load_agent_prompt(
+                    AgentPromptName.BUILD_VERIFICATION_REVIEW
+                ),
+            )
+            portable = reusable_parts / (digest + ".json")
+            reusable[frozenset(selected)] = (portable, prefixes)
+            if not path.with_suffix(".repair.json").exists():
+                saved = read_reviewed_suite(portable, selected, requirements, profile)
+                if saved and saved.contract == shared_contract:
+                    try:
+                        await check_part(saved)
+                    except ValueError:
+                        pass
+                    else:
+                        save_snapshot(path, saved)
+                        record_build_reuse("verification_group")
+                        return saved
 
         async def review_part(
             value: VerificationSuite, review_request: AIRequest
@@ -1203,8 +1335,12 @@ async def _draft_verification(
                         ready = [completed[i] for i in range(priority_count)]
                         on_priority_ready(assemble(ready, priority_cases))
 
+        capacity = build_capacity(provider, slots) or slots
+        # Keep the original partition identities and retry policy, but admit
+        # fewer workers when the provider has reduced its live capacity.
+        workers = min(width, max(1, capacity - 1))
         async with asyncio.TaskGroup() as tasks:
-            for _ in range(min(width, len(groups))):
+            for _ in range(min(workers, len(groups))):
                 tasks.create_task(worker())
         return [completed[i] for i in range(len(groups))]
 
@@ -1222,6 +1358,14 @@ async def _draft_verification(
                 partitions_reviewed=True,
                 review_checkpoint=checkpoint,
             )
+            for group, suite in zip(groups, suites, strict=True):
+                entry = reusable.get(frozenset(group))
+                if entry:
+                    portable, prefixes = entry
+                    content = suite.model_dump_json().casefold()
+                    if not any(prefix in content for prefix in prefixes):
+                        with suppress(OSError):
+                            save_snapshot(portable, suite)
             return combined
         except QualityReviewError as error:
             if checkpoint is None:
@@ -1319,7 +1463,7 @@ def verification_checkpoint(
             ),
             "review_model": gemini_config.GEMINI_REVIEW_MODEL or request.model,
             "review_thinking": gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-            "messages": [(m.role, m.text) for m in request.messages],
+            "messages": [asdict(m) for m in request.messages],
             "case_features": _case_features(request, profile),
             "sources": sources,
             "runtime": profile.model_dump(mode="json") if profile else None,
@@ -1396,6 +1540,7 @@ async def draft_verification(
     with nullcontext(cache_root) if cache_root else TemporaryDirectory() as root:
         path = verification_checkpoint(request, profile, Path(root), image_id)
         if suite := read_reviewed_suite(path, cases, requirements, profile):
+            record_build_reuse("verification_suite")
             return suite
         suite = await _draft_verification(
             provider,
@@ -1404,6 +1549,8 @@ async def draft_verification(
             requirements,
             profile,
             path,
+            reusable_parts=cache_root / "reviewed-parts" if cache_root else None,
+            image_id=image_id,
             prepared=_prepared_contract_path(
                 request, profile, path.parent, image_id, cases
             )

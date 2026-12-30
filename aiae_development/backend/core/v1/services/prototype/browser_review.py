@@ -18,7 +18,11 @@ from config.v1.build_config import BuildConfig
 from core.v1.services.agents.runtime.contracts import AISource
 from core.v1.services.build.container_process import run_container
 from core.v1.services.build.image_provisioning import image_identity
-from core.v1.services.prototype.preview import application_document
+from core.v1.services.prototype.preview import (
+    application_document,
+    reload_fixture_document,
+    uses_reload,
+)
 from core.v1.services.prototype.validation import invalid
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
@@ -38,6 +42,12 @@ async def prepare_prototype_browser() -> str:
     return await image_identity(BuildConfig(), "aiae-python-browser:build")
 
 
+def _checked_document(html: str, checks: list[dict]) -> str:
+    """Run the same opted-in fixture host used by the product preview."""
+    document = application_document(html, "", {})
+    return reload_fixture_document(document) if uses_reload(checks) else document
+
+
 async def verify_shared_revision(
     previous: str,
     current: str,
@@ -45,6 +55,7 @@ async def verify_shared_revision(
     protected: set[str],
     *,
     sign_in: tuple[str, str] | None = None,
+    checks: list[dict] | None = None,
     journeys: list[tuple[str, list[str]]] | None = None,
     browser_image: str | None = None,
     storage: ArtifactStorage | None = None,
@@ -52,8 +63,8 @@ async def verify_shared_revision(
 ) -> None:
     """Compare shared prototype behavior in the isolated browser profile."""
     payload = {
-        "previous": application_document(previous, "", {}),
-        "current": application_document(current, "", {}),
+        "previous": _checked_document(previous, checks or []),
+        "current": _checked_document(current, checks or []),
         "screens": screens,
         "protected": sorted(protected),
         "sign_in": sign_in,
@@ -100,8 +111,33 @@ async def precheck_failed_journeys(
     # Avoid a third Chromium startup and replaying the same action on success.
     if len(checks) >= 4 and sum(len(c.get("steps", ())) for c in checks) <= 64:
         return
+    # A repaired control can participate in multiple approved journeys.
+    # Replay their real controls as well before paying for a full verification.
+    affected_cases = {key for i in failures for key in checks[i].get("test_ids", ())}
+    affected_screens = {
+        key for i in failures for key in checks[i].get("screen_ids", ())
+    }
+    affected_controls = {
+        step["selector"]
+        for i in failures
+        for step in checks[i].get("steps", ())
+        if step.get("action") in {"click", "fill", "check", "select"}
+        and step.get("selector")
+    }
+    for i, check in enumerate(checks):
+        if (
+            affected_cases.intersection(check.get("test_ids", ()))
+            or affected_screens.intersection(check.get("screen_ids", ()))
+            or any(
+                step.get("selector") in affected_controls
+                for step in check.get("steps", ())
+            )
+        ):
+            failures.add(i)
+    if len(failures) == len(checks):
+        return  # The following complete suite already covers every dependency.
     payload = {
-        "current": application_document(html, "", {}),
+        "current": _checked_document(html, checks or []),
         "transitions": [],
         "checks": checks,
         "skip_checks": sorted(set(range(len(checks))) - failures),
@@ -130,7 +166,7 @@ async def verify_rendered_navigation(
     """Check navigation and visible outcomes in the contained preview."""
     code, detail = await _run_probe(
         {
-            "current": application_document(html, "", {}),
+            "current": _checked_document(html, checks or []),
             "transitions": transitions,
             "entry_transitions": entry_transitions or [],
             "journeys": journeys or [],
@@ -393,7 +429,23 @@ async def _run_batch(
             digest = hashlib.sha256(identity + b"\0" + body).hexdigest()
             return f"prototype-browser/{digest}{suffix}.json"
 
-        cache_key = key(payload, "")
+        # A passed probe carries runtime evidence and images. Presentation-only
+        # titles and traceability IDs can be reattached to identical executions.
+        commands = [
+            {
+                k: value
+                for k, value in check.items()
+                if k not in {"title", "test_ids", "screen_ids", "design_reason"}
+            }
+            if check.get("steps")
+            and all(
+                step.get("action") and step.get("selector") for step in check["steps"]
+            )
+            else check
+            for check in checks
+        ]
+        execution = {**payload, "checks": commands} if checks else payload
+        cache_key = key(execution, "")
         with suppress(DomainError, OSError):
             receipt = await read_json(storage, cache_key, 350_000)
             if isinstance(receipt, dict) and receipt.get("passed") is True:
@@ -401,8 +453,8 @@ async def _run_batch(
         if checks or routes:
             receipt_key = key({**payload, "checks": []}, ".checks")
             ids = [
-                hashlib.sha256(json.dumps(c, sort_keys=True).encode()).hexdigest()
-                for c in checks
+                hashlib.sha256(json.dumps(command, sort_keys=True).encode()).hexdigest()
+                for command in commands
             ]
             with suppress(DomainError, OSError):
                 saved = await read_json(storage, receipt_key, 64 * 1024)

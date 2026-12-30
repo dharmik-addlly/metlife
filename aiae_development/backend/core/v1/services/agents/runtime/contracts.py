@@ -7,17 +7,19 @@ compliant asynchronous model integration.
 
 import hashlib
 import json
+from collections.abc import Iterable
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from time import perf_counter
 from typing import TYPE_CHECKING, Generic, Literal, Protocol, TypeVar
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
+    from core.v1.services.agents.runtime.evidence_scope import RequestEvidenceSelection
     from core.v1.services.lifecycle.evidence_index import EvidenceIndex
 
 # Per-invocation transport counters. Never attach payloads or cache handles.
@@ -80,6 +82,35 @@ class AISource:
     evidence_index: EvidenceIndex | None = field(
         default=None, compare=False, repr=False
     )
+    # Only a checked selector may bind (parent, final bytes, dependency digest).
+    projection_proof: tuple[str, str, str] | None = field(
+        default=None, compare=False, repr=False, kw_only=True
+    )
+
+    def work_scope(self) -> tuple:
+        """Preserve authority even for equal visible bytes in distinct snapshots."""
+        index = self.evidence_index
+        return (
+            self.cacheable,
+            (index.version, index.identity) if index else None,
+            self.scope_fallback,
+            self.projection_proof,
+        )
+
+    def dependency_digest(self) -> str | None:
+        """Retain full parent scope unless a verified projection is unchanged."""
+        index = self.evidence_index
+        if index is None:
+            return None
+        if (
+            self.projection_proof
+            and not self.scope_fallback
+            and isinstance(self.content, str)
+        ):
+            parent, visible, digest = self.projection_proof
+            if parent == index.identity and visible == source_identity(self)[-1]:
+                return digest
+        return index.content_hash
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +148,12 @@ class AIRequest:
     owner_patch_target: str | None = field(default=None, kw_only=True)
     # Local routing metadata only. The approved source still defines the request.
     context_rules: tuple[tuple[int, str, int], ...] = ()
+    request_trace: tuple[tuple[str, int | str], ...] = field(
+        default=(), compare=False, repr=False, kw_only=True
+    )
+    evidence_selection: RequestEvidenceSelection | None = field(
+        default=None, compare=False, repr=False, kw_only=True
+    )
 
     def work_key(self) -> tuple:
         """Keep recovery, timeout and source caching boundaries when sharing work."""
@@ -125,19 +162,31 @@ class AIRequest:
             self.recovery_task,
             self.split_on_first_frame_timeout,
             self.first_frame_retry,
+            tuple(s.work_scope() for s in self.first_frame_retry.sources)
+            if self.first_frame_retry
+            else (),
             self.timeout_seconds,
             self.recovery,
-            tuple(source.cacheable for source in self.sources),
+            self.evidence_selection.identity if self.evidence_selection else None,
+            tuple(s.work_scope() for s in self.sources),
         )
 
     def __post_init__(self) -> None:
         """Coalesce exact evidence copies only within this authorized request."""
-        if len(self.sources) < 2:
+        if len(self.sources) < 2 and self.evidence_selection is None:
             return
         # Preserve distinct IDs, slices, labels and the dynamic cache boundary.
-        unique = dict.fromkeys((s, s.cacheable) for s in self.sources)
+        unique = dict.fromkeys((s, s.work_scope()) for s in self.sources)
         if len(unique) != len(self.sources):
             object.__setattr__(self, "sources", tuple(s for s, _ in unique))
+        if self.evidence_selection is not None:
+            from core.v1.services.agents.runtime.evidence_scope import (
+                request_evidence_selection,
+            )
+
+            object.__setattr__(
+                self, "evidence_selection", request_evidence_selection(self)
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +220,16 @@ class AIResult(Generic[OutputT]):
         )
 
 
+def reported_total(counts: Iterable[int | None]) -> int | None:
+    """Return a complete total only when every contributing count is known."""
+    total = 0
+    for count in counts:
+        if count is None:
+            return None
+        total += count
+    return total
+
+
 def combine_results(
     results: list[AIResult], output: BaseModel, started: float
 ) -> AIResult:
@@ -179,9 +238,11 @@ def combine_results(
     return replace(
         results[-1],
         output=output,
-        input_token_count=sum(r.input_token_count or 0 for r in results),
-        output_token_count=sum(r.output_token_count or 0 for r in results),
-        cached_input_token_count=sum(r.cached_input_token_count or 0 for r in results),
+        input_token_count=reported_total(r.input_token_count for r in results),
+        output_token_count=reported_total(r.output_token_count for r in results),
+        cached_input_token_count=reported_total(
+            r.cached_input_token_count for r in results
+        ),
         latency_ms=round((perf_counter() - started) * 1000),
         response_hash=hashlib.sha256(payload.encode()).hexdigest(),
     )
@@ -205,6 +266,89 @@ class ProviderMeter:
     provider: AIProvider
 
 
+def versioned_evidence_request(request: AIRequest) -> tuple[AIRequest, set[str]] | None:
+    """Identify content-equivalent review inputs inside one authorized version.
+
+    Only generated artifacts with a host-bound version index qualify. All other
+    source IDs, the visible candidate, decisions and byte contents stay exact.
+    """
+    indexed = [s for s in request.sources if s.evidence_index is not None]
+    versions = {s.evidence_index.version for s in indexed}
+    if len(versions) != 1 or len({s.category for s in indexed}) != len(indexed):
+        return None
+    version = versions.pop()
+    from config.v1.metiq_config import gemini_config
+
+    def applies(families: frozenset[str]) -> bool:
+        """Match a whole prompt family inside the selected project version."""
+        return any(
+            family == "*"
+            or request.prompt_version == family
+            or request.prompt_version.startswith(family + "-")
+            for family in families
+        )
+
+    if not applies(
+        gemini_config.GEMINI_DEPENDENCY_REUSE.get(version, frozenset())
+    ) or applies(gemini_config.GEMINI_EXACT_REUSE_ONLY.get(version, frozenset())):
+        return None
+    dependencies = {str(s.artifact_id): s.dependency_digest() for s in indexed}
+    if len(dependencies) != len(indexed):
+        return None
+    namespace = version
+    if selection := request.evidence_selection:
+        if selection.version != str(version) or any(
+            row.state in {"unreadable", "unresolved"} for row in selection.selected
+        ):
+            return None
+        # The projected source bytes can stay identical after an authority or
+        # assignment change. Normalize generated IDs only inside that scope.
+        namespace = uuid5(
+            version,
+            json.dumps(
+                [
+                    "projection-v2",
+                    selection.reason,
+                    selection.targets,
+                    [
+                        (s.kind, s.state, s.reason, s.locations)
+                        for s in selection.selected
+                    ],
+                    [
+                        (
+                            s.kind,
+                            dependencies.get(s.artifact_id, s.source_hash),
+                            s.availability,
+                        )
+                        for s in selection.inventory
+                        if s.availability != "eligible" or s.artifact_id in dependencies
+                    ],
+                    selection.decision_inventory,
+                    selection.included_decisions,
+                    selection.authority_identity,
+                ]
+            ),
+        )
+    identities = {}
+    for source in indexed:
+        index = source.evidence_index
+        if index.artifact_id != source.artifact_id or index.kind != source.category:
+            return None
+        identities[source.artifact_id] = uuid5(
+            namespace,
+            f"review-input/{source.category}/{dependencies[str(source.artifact_id)]}",
+        )
+    sources = tuple(
+        replace(s, artifact_id=identities[s.artifact_id])
+        if s.evidence_index is not None
+        else s
+        for s in request.sources
+    )
+    return replace(request, sources=sources, evidence_selection=None), {
+        str(key)[:8] for key in identities
+    }
+
+
 def source_identity(source: AISource) -> tuple[str, ...]:
     """Bind evidence identity to its exact bytes and visible metadata."""
     content = source.content
@@ -213,6 +357,7 @@ def source_identity(source: AISource) -> tuple[str, ...]:
         source.category,
         source.display_name,
         source.media_type,
+        *(("inline_data",) if isinstance(content, bytes) else ()),
         hashlib.sha256(
             content.encode() if isinstance(content, str) else content
         ).hexdigest(),
@@ -234,6 +379,11 @@ def request_digest(
     routes = getattr(provider, "route_identity", None)
     identity = {
         "scope": scope,
+        **(
+            {"selection": request.evidence_selection.identity}
+            if request.evidence_selection is not None
+            else {}
+        ),
         **(
             {"owner_patch_target": request.owner_patch_target}
             if request.owner_patch_target

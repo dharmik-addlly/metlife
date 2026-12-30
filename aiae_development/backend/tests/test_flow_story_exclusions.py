@@ -24,6 +24,33 @@ class FlowStoryExclusionsTests(unittest.TestCase):
             "## Open questions\n- Who owns the policy?\n"
         )
 
+    def test_explicit_scenario_dependencies_are_verified_before_narrowing(self):
+        for linked in ("REQ-001-SC-02", "REQ-002-SC-01", "REQ-002-SC-99"):
+            text = self.source.replace("Save locally.", "Apply " + linked + ".")
+            scoped = scope_flow_baseline(text, {"REQ-001-SC-01"})
+            if linked.endswith("99"):
+                self.assertEqual(scoped, text)
+            else:
+                self.assertIn("### " + linked, scoped)
+
+    def test_follow_only_reachable_links_and_keep_shared_rules(self):
+        source = self.source.replace("Save locally.", "Save REQ-001-SC-01 locally.")
+        source = source.replace("Read locally.", "Check REQ-002-SC-01 first.")
+        isolated = scope_flow_baseline(source, {"REQ-001-SC-01"})
+        self.assertEqual(FLOW_SCENARIO_SECTIONS.findall(isolated), ["REQ-001-SC-01"])
+        source = source.replace("Save REQ-001-SC-01 locally.", "Check REQ-001-SC-02.")
+        linked = scope_flow_baseline(source, {"REQ-001-SC-01"})
+        self.assertEqual(
+            set(FLOW_SCENARIO_SECTIONS.findall(linked)),
+            {
+                "REQ-001-SC-01",
+                "REQ-001-SC-02",
+                "REQ-002-SC-01",
+            },
+        )
+        ambiguous = source.replace("### REQ-002-SC-01", "### REQ-001-SC-01")
+        self.assertEqual(scope_flow_baseline(ambiguous, {"REQ-001-SC-01"}), ambiguous)
+
     def test_global_review_preserves_every_exclusion_without_any_scenarios(self):
         scoped = FLOW_SCENARIO_SECTIONS.sub("", self.source)
         self.assertNotIn("-SC-", scoped)

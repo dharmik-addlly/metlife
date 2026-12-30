@@ -6,6 +6,7 @@ Use verified evidence per group and retain a separate check for shared dependenc
 import hashlib
 import json
 import logging
+import re
 from dataclasses import replace
 from functools import partial
 from itertools import batched
@@ -34,6 +35,7 @@ from core.v1.services.data_design.evidence import (
     EvidenceItem,
     compact_flow_sources,
 )
+from core.v1.services.data_design.group_receipts import record_review
 from core.v1.services.data_design.mapping_repair import (
     mapping_group_sources,
     mapping_review_rows,
@@ -71,6 +73,8 @@ def mapping_review_binding(
             request,
             sources=sources,
             messages=evidence.decision_messages,
+            # The prior output has its own receipt; hash only governing inputs here.
+            evidence_selection=None,
             revision_binding=None,
             owner_patch_target=None,
             response_schema=ArtifactQualityReview,
@@ -129,6 +133,7 @@ async def verified_mapping(
 async def record_mapping_review(
     storage: ArtifactStorage, artifact_id: UUID, binding: str, checksum: str
 ) -> None:
+    """Save a completed review against its mapping revision and evidence binding."""
     try:
         await save_json(
             storage,
@@ -139,6 +144,38 @@ async def record_mapping_review(
         logger.warning(
             "Could not retain the completed field mapping review", exc_info=True
         )
+
+
+def _binding_consumers(prior: MappingFeasibilityDesign, target: str) -> set[str] | None:
+    """Follow explicit mapping references and shared source or target fields."""
+    ids = {r.mapping_id for r in prior.mappings}
+    if len(ids) != len(prior.mappings):
+        return None
+    shared = {}
+    links = {}
+    for row in prior.mappings:
+        rules = f"{row.transformation} {row.null_handling}"
+        refs = set(re.findall(r"\bMAP-[0-9]{3}\b", rules))
+        if refs - ids or (
+            not refs and re.search(r"\b(join|joins|lookup|look up)\b", rules, re.I)
+        ):
+            return None
+        keys = [
+            ("source", row.source_id, row.source_field),
+            ("target", row.target_entity_id, row.target_field),
+        ]
+        for key in keys:
+            refs.add(shared.setdefault(key, row.mapping_id))
+        for owner in refs - {row.mapping_id}:
+            links.setdefault(owner, set()).add(row.mapping_id)
+            links.setdefault(row.mapping_id, set()).add(owner)
+    affected = {target}
+    pending = [target]
+    while pending:
+        neighbors = links.get(pending.pop(), set()) - affected
+        affected.update(neighbors)
+        pending.extend(neighbors)
+    return affected
 
 
 def selected_mapping_scope(
@@ -156,19 +193,20 @@ def selected_mapping_scope(
         or any(not m.requirement_ids for m in prior.mappings)
     ):
         return None
-    if any(
-        m.mapping_id != target
-        and (
-            (m.source_id, m.source_field) == (row.source_id, row.source_field)
-            or (m.target_entity_id, m.target_field)
-            == (row.target_entity_id, row.target_field)
-        )
-        for m in prior.mappings
-    ):
+    affected = _binding_consumers(prior, target)
+    if affected is None:
         return None
-    owners = set(row.requirement_ids) | {
-        f.requirement_id for f in prior.feature_feasibility if target in f.mapping_ids
+    owners = {
+        req
+        for m in prior.mappings
+        if m.mapping_id in affected
+        for req in m.requirement_ids
     }
+    owners.update(
+        f.requirement_id
+        for f in prior.feature_feasibility
+        if affected.intersection(f.mapping_ids)
+    )
     if not owners <= required:
         return None
     owners, sources = mapping_scope(request.sources, owners, required)
@@ -185,6 +223,8 @@ def local_mapping_edit(
     """Allow only the selected transformation or null rule to use prior verdicts."""
     changed = next((m for m in current.mappings if m.mapping_id == target), None)
     if not changed or current == prior:
+        return False
+    if _binding_consumers(prior, target) != _binding_consumers(current, target):
         return False
     expected = [
         m.model_copy(
@@ -285,7 +325,6 @@ def scoped_request(
         sources,
         {"context_package", "data_source_catalog"},
         originals=sources,
-        require_context_citation=True,
     )
     # The rationale describes the whole design. A masked entity must not be
     # mistaken for a missing one, or its fields used as evidence for this group.
@@ -327,6 +366,7 @@ async def review_mapping(
     output: MappingFeasibilityDesign,
     *,
     catalog: DataSourceCatalog,
+    group_history: list[dict] | None = None,
     **options: str | bool | set[str] | ArtifactStorage | None,
 ) -> AIResult:
     """Gate publication on every local verdict and a separate consistency pass."""
@@ -337,7 +377,9 @@ async def review_mapping(
         or output.unmapped_fields
         or any(not m.requirement_ids for m in output.mappings)
     ):
-        return await review_artifact(provider, request, output, **options)
+        result = await review_artifact(provider, request, output, **options)
+        record_review(group_history, request, result, required)
+        return result
 
     async def check(owners: set[str] | None) -> AIResult | QualityReviewError:
         """Review one requirement group or check consistency across all mappings."""
@@ -404,7 +446,9 @@ async def review_mapping(
                 ),
             )
         try:
-            return await review_artifact(provider, evidence, candidate, **scope)
+            result = await review_artifact(provider, evidence, candidate, **scope)
+            record_review(group_history, evidence, result, owners or required)
+            return result
         except QualityReviewError as error:
             return error
 

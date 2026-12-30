@@ -35,6 +35,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     AISource,
     ProviderMeter,
+    reported_total,
     request_digest,
     single_revision_target,
     source_identity,
@@ -44,8 +45,15 @@ from core.v1.services.agents.runtime.decision_evidence import (
     substantive_answer,
 )
 from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
-from core.v1.services.agents.runtime.evidence_scope import draft_sources
-from core.v1.services.agents.runtime.model_work import preparation_scope
+from core.v1.services.agents.runtime.evidence_scope import (
+    bind_evidence_selection,
+    draft_sources,
+    scoped_evidence_request,
+)
+from core.v1.services.agents.runtime.model_work import (
+    pending_preparations,
+    preparation_scope,
+)
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
     InvalidReviewResponseError,
@@ -107,8 +115,10 @@ from core.v1.services.data_design.flow_write_repair import (
     bind_generated_write,
     verified_write_contract,
 )
+from core.v1.services.data_design.group_receipts import record_review
 from core.v1.services.data_design.mapping_batches import (
     can_plan_entities,
+    compact_mapping_eligible,
     generate_mapping,
     prepare_plan,
 )
@@ -192,7 +202,12 @@ from core.v1.services.data_design.source_reconciliation import (
     reconcile_database_references,
     validate_catalog_inventory,
 )
-from core.v1.services.data_design.specs import MODEL_SPEC, SPECS, DataDesignSpec
+from core.v1.services.data_design.specs import (
+    MAPPING_SPEC,
+    MODEL_SPEC,
+    SPECS,
+    DataDesignSpec,
+)
 from core.v1.services.data_design.tabular_evidence import (
     mapped_samples,
     prepare_workbooks,
@@ -344,6 +359,7 @@ def _mapping_review(
 def _mapping_review_options(
     options: dict, owners: set[str], rows: dict[str, set[int]]
 ) -> dict:
+    """Limit the mapping reviewer to the affected owners and verified row positions."""
     return {
         **options,
         "required_coverage_ids": owners,
@@ -913,9 +929,11 @@ def _mapping_repair(
         return None
     repair = MappingRepair.from_validation(result.output, exc, catalog, requirement_ids)
     logger.info(
-        "Mapping validation attempt=%d section=%s fields=%d requirements=%s scoped=%s",
+        "Mapping validation attempt=%d section=%s rules=%s fields=%d "
+        "requirements=%s scoped=%s",
         attempt + 1,
         exc.section,
+        sorted(exc.rules),
         len(exc.fields),
         sorted(exc.requirements),
         repair is not None,
@@ -1384,6 +1402,7 @@ async def _revise_design(
                 target = request.revision_binding[1]
 
                 def unaffected(model: EntityRelationshipDesign) -> tuple[list, list]:
+                    """Retain checks independent of the branches under repair."""
                     return (
                         [e for e in model.entities if e.entity_id != target],
                         [
@@ -1502,8 +1521,10 @@ class _DesignUsage(ProviderMeter):
         """Start tracking elapsed time and usage for one design draft."""
         self.provider = provider
         self.started = perf_counter()
-        self.calls = self.inputs = self.outputs = 0
-        self.cached: int | None = None
+        self.calls = 0
+        self.inputs: int | None = 0
+        self.outputs: int | None = 0
+        self.cached: int | None = 0
         self.explicit = False
 
     @property
@@ -1524,10 +1545,9 @@ class _DesignUsage(ProviderMeter):
     def record(self, result: AIResult) -> None:
         """Accumulate token counts and retain any explicit cache hit."""
         self.calls += 1
-        self.inputs += result.input_token_count or 0
-        self.outputs += result.output_token_count or 0
-        if result.cached_input_token_count is not None:
-            self.cached = (self.cached or 0) + result.cached_input_token_count
+        self.inputs = reported_total((self.inputs, result.input_token_count))
+        self.outputs = reported_total((self.outputs, result.output_token_count))
+        self.cached = reported_total((self.cached, result.cached_input_token_count))
         self.explicit |= bool(result.explicit_cache_used)
 
     async def aclose(self) -> None:
@@ -1549,6 +1569,7 @@ class _FlowReviewRecovery:
     """Keep the last renderable graph separate from any unvalidated repair."""
 
     def __init__(self, *, recovered: bool) -> None:
+        """Initialize the recovery state before inspecting a resumed workflow review."""
         self.recovered = recovered
         self.draft: tuple[ReviewDraft, RenderedDataDesign] | None = None
         self.usage: _DesignUsage | None = None
@@ -1628,6 +1649,7 @@ class _DesignInputs:
         scenario_ids: set[str] | None,
     ) -> None:
         """Prepare stage-specific evidence once, retaining the originals for repairs."""
+        self.group_history: list[dict] | None = None
         self.step = step = spec.step
         self.spec = spec
         self.evidence = evidence
@@ -1731,6 +1753,109 @@ class _DesignInputs:
         )
         self.request = request
 
+    async def prepare_mapping_binding(
+        self, provider: AIProvider, storage: ArtifactStorage | None
+    ) -> None:
+        """Bind the prior mapping verdict to its approved input contract."""
+        step, request, evidence = self.step, self.request, self.evidence
+        prior, requirement_ids = self.prior, self.requirement_ids
+        if step is DataDesignStep.MAPPING and storage is not None:
+            self.mapping_review_binding = mapping_review_binding(
+                request, evidence, provider, requirement_ids
+            )
+            if (
+                isinstance(prior, MappingFeasibilityDesign)
+                and evidence.prior_reviewed
+                and (self.owner_target or evidence.catalog_answers)
+            ):
+                self.prior_mapping_verified = await verified_mapping(
+                    storage, evidence.prior, self.mapping_review_binding
+                )
+            if self.prior_mapping_verified and self.owner_target:
+                self.selected_mapping = selected_mapping_scope(
+                    prior,
+                    self.owner_target,
+                    self.review_request,
+                    self.approved_catalog,
+                    requirement_ids,
+                )
+
+    async def start_draft(
+        self,
+        provider: AIProvider,
+        request: AIRequest,
+        storage: ArtifactStorage | None,
+        blocked_checkpoint: str | None,
+        resume: AIResult | None,
+        saved: dict | None,
+        progress: ProgressReporter | None,
+    ) -> tuple[
+        AIRequest, BaseModel | None, AIResult | None, dict | None, FlowRepairBudget
+    ]:
+        """Prepare the eligible saved draft, local revision or fresh generation."""
+        spec, step, prior = self.spec, self.step, self.prior
+        evidence, requirement_ids = self.evidence, self.requirement_ids
+        stage, split_flow = _progress_stage(step), self.split_flow
+        revision_base = None
+        flow_budget = FlowRepairBudget()
+        if prior is not None and resume is None:
+            if (
+                split_flow
+                and self.owner_target
+                and self.owner_target in self.requested_paths
+            ):
+                flow_budget.read_only = owner_route_locks(prior, self.owner_target)
+            request, revision_base, resume = _start_revision(
+                request,
+                evidence,
+                prior,
+                requirement_ids,
+                split_flow,
+                flow_budget.read_only,
+            )
+            if self.selected_mapping:
+                selected_request = self.selected_mapping[0]
+                request = replace(
+                    request,
+                    sources=selected_request.sources,
+                    messages=(
+                        *selected_request.messages,
+                        *request.messages[len(evidence.generation_messages) :],
+                    ),
+                )
+        elif step is DataDesignStep.MODEL and (blocked_checkpoint or resume):
+            request, revision_base = await _resume_blocked_model(
+                request, evidence, storage, spec, blocked_checkpoint, resume
+            )
+            if revision_base is not None:
+                # Replaying the same verdict cannot resolve a mapping blocker.
+                # Patch the draft and run all structural and independent checks.
+                resume = saved = None
+        elif (
+            step is DataDesignStep.MODEL
+            and storage is not None
+            and resume is None
+            and prior is None
+            and not evidence.review_messages
+            and not request.recovery
+        ):
+            resume = await read_draft(
+                storage, _model_key(provider, self, request), request
+            )
+            if resume is not None:
+                from core.v1.services.telemetry.observations import (
+                    record_preparation_reuse,
+                )
+
+                record_preparation_reuse("data_model")
+                report_progress(
+                    progress,
+                    stage=stage,
+                    step="drafting",
+                    message="Checking the ER draft prepared during data flow review",
+                )
+        return request, revision_base, resume, saved, flow_budget
+
     def initial_request(self) -> AIRequest:
         """Compact only the first draft, leaving all review evidence intact."""
         request = self.request
@@ -1741,12 +1866,16 @@ class _DesignInputs:
             and not self.evidence.review_messages
         ):
             if self.step is DataDesignStep.SOURCES:
-                return catalog_draft_request(request)
+                return scoped_evidence_request(
+                    request,
+                    catalog_draft_request(request),
+                    self.requirement_ids,
+                    reason="stage_projection",
+                )
             initial_sources = draft_sources(
                 self.generation_sources,
                 set(self.spec.input_kinds),
                 originals=self.generation_sources,
-                require_context_citation=True,
             )
             if self.step in {DataDesignStep.FLOW, DataDesignStep.MODEL}:
                 initial_sources = mapped_samples(initial_sources, self.original_sources)
@@ -1757,7 +1886,9 @@ class _DesignInputs:
             )
         if initial_sources != request.sources:
             request = replace(request, sources=initial_sources)
-        return request
+        return scoped_evidence_request(
+            self.request, request, self.requirement_ids, reason="stage_projection"
+        )
 
     async def generate(
         self,
@@ -2050,7 +2181,13 @@ class _DesignInputs:
                     for s in active_review.sources
                 ),
             )
-        pending_review = reviewer(
+        if (
+            reviewer in (review_model, review_mapping)
+            and self.group_history is not None
+        ):
+            options["group_history"] = self.group_history
+        pending_review = partial(
+            reviewer,
             provider,
             # Each new group on the revised graph needs a first review.
             # Patches and identical requests still count as retries.
@@ -2078,7 +2215,7 @@ class _DesignInputs:
             # so the revised catalog can patch the original plan.
             review_result, _ = await gather_ordered(
                 (
-                    pending_review,
+                    pending_review(),
                     prepare_plan(
                         provider,
                         self.review_request,
@@ -2089,19 +2226,40 @@ class _DesignInputs:
                 )
             )
         elif (
-            self.split_flow
-            and storage is not None
-            # Reserve the shared slots for mandatory checks on large graphs.
-            and len(self.scenario_ids or ()) <= 32
-            and not resumed
+            self.step is DataDesignStep.SOURCES
             and attempt == 0
             and not recovery
+            and not resumed
             and validation_error is None
             and self.evidence.output_artifact_id is not None
             and self.evidence.prior is None
             and not self.evidence.review_messages
             and not output.unresolved_questions
-            and gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY >= 4
+            and _simple_catalog(output, self.requirement_ids)
+            and compact_mapping_eligible(output)
+            and pending_preparations.get() is not None
+            and provider.concurrency_limit >= 4
+            and agent_run_config.AIAE_AGENT_TOKEN_LIMIT is None
+            and self.evidence.system_version_id
+            not in agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS
+        ):
+            review_result = await _review_with_mapping(
+                pending_review(), provider, self, output
+            )
+        elif (
+            self.split_flow
+            and storage is not None
+            and not resumed
+            # An in-run repair may finish a new graph. A resumed recovery or
+            # a user revision has a different drafting contract.
+            and not self.request.recovery
+            and (not recovery or attempt > 0)
+            and validation_error is None
+            and self.evidence.output_artifact_id is not None
+            and self.evidence.prior is None
+            and not self.evidence.review_messages
+            and not output.unresolved_questions
+            and provider.concurrency_limit >= 4
             and agent_run_config.AIAE_AGENT_TOKEN_LIMIT is None
             and self.evidence.system_version_id
             not in agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS
@@ -2110,7 +2268,14 @@ class _DesignInputs:
                 pending_review, provider, self, output, storage
             )
         else:
-            review_result = await pending_review
+            review_result = await pending_review()
+        if reviewer not in (review_mapping, review_model, review_flow):
+            record_review(
+                self.group_history,
+                active_review,
+                review_result,
+                set(options.get("required_coverage_ids") or ()),
+            )
         return review_result
 
 
@@ -2121,7 +2286,7 @@ def _design_request(
     source_inventory: AISource | None,
 ) -> AIRequest:
     """Build the stage request with the governed inputs and review context."""
-    return AIRequest(
+    request = AIRequest(
         system_instruction=load_agent_prompt(spec.prompt),
         messages=(
             AIMessage(
@@ -2159,12 +2324,139 @@ def _design_request(
             else gemini_config.GEMINI_THINKING_LEVEL
         ),
     )
+    return bind_evidence_selection(
+        request,
+        request.sources,
+        decisions=evidence.decision_messages,
+        version=evidence.system_version_id,
+    )
+
+
+def _mapping_key(
+    provider: AIProvider, inputs: _DesignInputs, request: AIRequest
+) -> str:
+    """Bind the draft to complete source bytes before the catalog is published."""
+    raw = inputs.evidence.raw_context
+    return request_digest(
+        replace(request, evidence_selection=None),
+        provider,
+        version=str(inputs.evidence.system_version_id),
+        requirements=sorted(inputs.requirement_ids),
+        approved_sources=[source_identity(s) for s in inputs.original_sources],
+        original_uploads=[source_identity(s) for s in raw.sources] if raw else [],
+        inputs=[
+            (str(item.object_id), item.checksum_sha256)
+            for item in inputs.evidence.inputs
+            if item.source.category != "data_source_catalog"
+        ],
+    )
+
+
+async def _review_with_mapping(
+    review: Awaitable[AIResult],
+    provider: _DesignUsage,
+    inputs: _DesignInputs,
+    output: DataSourceCatalog,
+) -> AIResult:
+    """Start only the compact writer. The worker owns it until the mapping node."""
+    pending = pending_preparations.get()
+    evidence = inputs.evidence
+    if not pending or pending.mapping is not None or not evidence.output_artifact_id:
+        return await review
+    catalog = AISource(
+        evidence.output_artifact_id,
+        inputs.spec.filename,
+        inputs.spec.kind,
+        "application/json",
+        output.model_dump_json(indent=2),
+    )
+    raw = inputs.original_sources[len(evidence.inputs) :]
+    request = _design_request(MAPPING_SPEC, evidence, raw, None)
+    approved = (catalog, *request.sources)
+    request = bind_evidence_selection(
+        replace(request, sources=approved, evidence_selection=None),
+        approved,
+        decisions=evidence.decision_messages,
+        version=evidence.system_version_id,
+    )
+    mapping = _DesignInputs(
+        request, MAPPING_SPEC, evidence, inputs.requirement_ids, None
+    )
+    initial = mapping.initial_request()
+    key = _mapping_key(provider, mapping, initial)
+
+    async def draft() -> AIResult:
+        """Generate privately. Mapping owns usage, rendering and independent checks."""
+        with preparation_scope.set("prepare_data_mapping"):
+            return await generate_mapping(
+                provider.provider,
+                initial,
+                mapping.requirement_ids,
+                None,
+                lambda candidate: DataDesignGenerationService._render(
+                    MAPPING_SPEC, candidate, evidence, mapping.requirement_ids
+                ),
+                mapping.evidence_sources,
+                initial_draft=True,
+            )
+
+    task = asyncio.create_task(draft(), name="prepare_data_mapping")
+    try:
+        result = await review
+    except BaseException:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        raise
+    pending.mapping = key, task
+    return result
+
+
+async def _take_mapping(
+    provider: _DesignUsage,
+    inputs: _DesignInputs,
+    request: AIRequest,
+    resume: AIResult | None,
+    revision_base: BaseModel | None,
+) -> AIResult | None:
+    """Only an exact first draft can replace the normal compact writer."""
+    pending = pending_preparations.get()
+    if inputs.step is not DataDesignStep.MAPPING or not pending or not pending.mapping:
+        return resume
+    key, task = pending.mapping
+    pending.mapping = None
+    evidence = inputs.evidence
+    if (
+        resume is not None
+        or revision_base is not None
+        or evidence.prior is not None
+        or evidence.previous_mapping is not None
+        or evidence.review_messages
+        or request.recovery
+        or request.revision_binding
+        or key != _mapping_key(provider, inputs, request)
+    ):
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return resume
+    (draft,) = await asyncio.gather(task, return_exceptions=True)
+    if isinstance(draft, BaseException):
+        logger.warning("Mapping preparation deferred: %s", type(draft).__name__)
+        return None
+    from core.v1.services.telemetry.observations import record_preparation_reuse
+
+    provider.record(draft)
+    record_preparation_reuse("data_mapping")
+    return draft
 
 
 def _model_key(provider: AIProvider, inputs: _DesignInputs, request: AIRequest) -> str:
     """Bind a provisional model to the complete evidence and exact draft prompt."""
+    # Publication creates an object identity for the provisional flow. Match its
+    # pre- and post-approval drafts by the full versioned input bytes instead.
+    # The foreground ER stage still validates and reviews this private candidate.
+    draft = model_draft_request(request, inputs.approved_mapping)
     digest = request_digest(
-        model_draft_request(request, inputs.approved_mapping),
+        replace(draft, evidence_selection=None),
         provider,
         version=str(inputs.evidence.system_version_id),
         requirements=sorted(inputs.requirement_ids),
@@ -2178,7 +2470,7 @@ async def _prepare_model(
     inputs: _DesignInputs,
     output: DataFlowDesign,
     storage: ArtifactStorage,
-) -> None:
+) -> tuple[str, EntityRelationshipDesign] | None:
     """Prepare one private ER candidate. The model stage owns all validation."""
     evidence = inputs.evidence
     flow_id = evidence.output_artifact_id
@@ -2195,7 +2487,12 @@ async def _prepare_model(
     approved = tuple(by_kind[kind] for kind in MODEL_SPEC.input_kinds)
     raw = inputs.original_sources[len(evidence.inputs) :]
     request = _design_request(MODEL_SPEC, evidence, raw, None)
-    request = replace(request, sources=(*approved, *raw))
+    request = bind_evidence_selection(
+        replace(request, sources=(*approved, *raw), evidence_selection=None),
+        (*approved, *raw),
+        decisions=evidence.decision_messages,
+        version=evidence.system_version_id,
+    )
     model = _DesignInputs(request, MODEL_SPEC, evidence, inputs.requirement_ids, None)
     initial = model.initial_request()
     key = _model_key(provider, model, initial)
@@ -2207,25 +2504,37 @@ async def _prepare_model(
         result = await generate_design(provider, initial, model.approved_mapping)
     # Expand aliases while their originating prompt is still available.
     result = model.bind_model(result, initial, checkpoint=False)
-    await save_draft(storage, key, result.output)
+    return key, result.output
 
 
 async def _review_with_model(
-    review: Awaitable[AIResult],
+    review: Callable[..., Awaitable[AIResult]],
     provider: _DesignUsage,
     inputs: _DesignInputs,
     output: DataFlowDesign,
     storage: ArtifactStorage,
 ) -> AIResult:
-    """Drain optional work before returning control to the flow owner."""
-    task = asyncio.create_task(_prepare_model(provider, inputs, output, storage))
+    """Keep the result private until all mandatory flow reviews succeed."""
+    task = None
+    outcome = None
+
+    def start() -> None:
+        """Launch a single private ER draft after reserving the review slots."""
+        nonlocal task
+        task = asyncio.create_task(_prepare_model(provider, inputs, output, storage))
+
     try:
-        return await review
+        result = await review(on_spare_slot=start)
     finally:
-        task.cancel()
-        (outcome,) = await asyncio.gather(task, return_exceptions=True)
-        if isinstance(outcome, Exception):
-            logger.warning("ER preparation deferred: %s", type(outcome).__name__)
+        if task is not None:
+            task.cancel()
+            (outcome,) = await asyncio.gather(task, return_exceptions=True)
+    if isinstance(outcome, Exception):
+        logger.warning("ER preparation deferred: %s", type(outcome).__name__)
+    elif isinstance(outcome, tuple):
+        with suppress(DomainError, OSError):
+            await save_draft(storage, *outcome)
+    return result
 
 
 class DataDesignGenerationService:
@@ -2277,8 +2586,8 @@ class DataDesignGenerationService:
             ),
         )
         claim = session.info.get("agent_run_claim")
-        if step is DataDesignStep.FLOW:
-            # Bind passing reviews and draft citations to the published revision.
+        if step in {DataDesignStep.SOURCES, DataDesignStep.FLOW}:
+            # Reserve the identity that a private downstream draft may cite.
             evidence = replace(evidence, output_artifact_id=uuid4())
         if (
             claim
@@ -2435,6 +2744,7 @@ class DataDesignGenerationService:
             def historical_checkpoint(
                 original: DataDesignEvidence, origin: UUID
             ) -> str:
+                """Resolve the checkpoint against its original evidence."""
                 request = _design_request(MODEL_SPEC, original, raw_sources, None)
                 return _review_checkpoint_key(
                     provider,
@@ -2478,17 +2788,12 @@ class DataDesignGenerationService:
             review_origin or correlation_id,
             step,
         )
-        preparation = None
-        if step is DataDesignStep.SOURCES and raw_context is not None:
-            from core.v1.services.planning.generation import prepare_source_outcomes
-
-            side_meter = _DesignUsage(provider)
-            preparation = prepare_source_outcomes(side_meter, evidence, storage)
         flow_recovery = (
             _FlowReviewRecovery(recovered=bool(claim and claim[2] > 1))
             if step is DataDesignStep.FLOW
             else None
         )
+        group_history = []
         try:
             result, rendered = await DataDesignGenerationService._draft(
                 provider,
@@ -2505,6 +2810,7 @@ class DataDesignGenerationService:
                 approved_write=approved_write,
                 flow_recovery=flow_recovery,
                 review_checkpoint=review_checkpoint,
+                group_history=group_history,
                 blocked_checkpoint=blocked_model_key(
                     request, str(evidence.system_version_id), blocked_model_reference
                 )
@@ -2526,13 +2832,6 @@ class DataDesignGenerationService:
             if recovered is None:
                 await fail_provider(session, handle, exc)
             result, rendered = recovered
-        finally:
-            if preparation is not None:
-                preparation.cancel()
-                await asyncio.gather(preparation, return_exceptions=True)
-        if preparation is not None:
-            side_meter.record(result)
-            result = side_meter.total(result)
         try:
             report_progress(
                 progress,
@@ -2563,6 +2862,7 @@ class DataDesignGenerationService:
                 correlation_id,
                 result,
                 key_contract=key_contract,
+                group_history=group_history,
             )
         except SaveInterrupted:
             await fail_staging(session, handle)
@@ -2608,6 +2908,7 @@ class DataDesignGenerationService:
         storage: ArtifactStorage | None = None,
         correlation_id: UUID | None = None,
         review_checkpoint: str | None = None,
+        group_history: list[dict] | None = None,
         blocked_checkpoint: str | None = None,
         allow_question_draft: bool = False,
         approved_write: VerifiedERWrite | None = None,
@@ -2635,6 +2936,7 @@ class DataDesignGenerationService:
             else []
         )
         inputs = _DesignInputs(request, spec, evidence, requirement_ids, scenario_ids)
+        inputs.group_history = group_history
         request = inputs.request
         split_flow = inputs.split_flow
         prior = inputs.prior
@@ -2652,26 +2954,7 @@ class DataDesignGenerationService:
         resume, saved, route_corrections = await _resume_draft(
             storage, review_checkpoint, spec, split_flow
         )
-        if step is DataDesignStep.MAPPING and storage is not None:
-            inputs.mapping_review_binding = mapping_review_binding(
-                request, evidence, provider, requirement_ids
-            )
-            if (
-                isinstance(prior, MappingFeasibilityDesign)
-                and evidence.prior_reviewed
-                and (inputs.owner_target or evidence.catalog_answers)
-            ):
-                inputs.prior_mapping_verified = await verified_mapping(
-                    storage, evidence.prior, inputs.mapping_review_binding
-                )
-            if inputs.prior_mapping_verified and inputs.owner_target:
-                inputs.selected_mapping = selected_mapping_scope(
-                    prior,
-                    inputs.owner_target,
-                    inputs.review_request,
-                    inputs.approved_catalog,
-                    requirement_ids,
-                )
+        await inputs.prepare_mapping_binding(provider, storage)
         provider = _DesignUsage(provider)
         request = inputs.initial_request()
         model_repair = None
@@ -2679,59 +2962,9 @@ class DataDesignGenerationService:
         model_scope = None
         prior_conflicts: dict[str, str] = {}
         repair = None
-        revision_base = None
-        flow_budget = FlowRepairBudget()
-        if prior is not None and resume is None:
-            if (
-                split_flow
-                and inputs.owner_target
-                and inputs.owner_target in inputs.requested_paths
-            ):
-                flow_budget.read_only = owner_route_locks(prior, inputs.owner_target)
-            request, revision_base, resume = _start_revision(
-                request,
-                evidence,
-                prior,
-                requirement_ids,
-                split_flow,
-                flow_budget.read_only,
-            )
-            if inputs.selected_mapping:
-                selected_request = inputs.selected_mapping[0]
-                request = replace(
-                    request,
-                    sources=selected_request.sources,
-                    messages=(
-                        *selected_request.messages,
-                        *request.messages[len(evidence.generation_messages) :],
-                    ),
-                )
-        elif step is DataDesignStep.MODEL and (blocked_checkpoint or resume):
-            request, revision_base = await _resume_blocked_model(
-                request, evidence, storage, spec, blocked_checkpoint, resume
-            )
-            if revision_base is not None:
-                # Replaying the same verdict cannot resolve a mapping blocker.
-                # Patch the draft and run all structural and independent checks.
-                resume = saved = None
-        elif (
-            step is DataDesignStep.MODEL
-            and storage is not None
-            and resume is None
-            and prior is None
-            and not evidence.review_messages
-            and not request.recovery
-        ):
-            resume = await read_draft(
-                storage, _model_key(provider, inputs, request), request
-            )
-            if resume is not None:
-                report_progress(
-                    progress,
-                    stage=stage,
-                    step="drafting",
-                    message="Checking the ER draft prepared during data flow review",
-                )
+        request, revision_base, resume, saved, flow_budget = await inputs.start_draft(
+            provider, request, storage, blocked_checkpoint, resume, saved, progress
+        )
         revision_feedback = ""
         retried_patch = False
         rejected = set()
@@ -2746,6 +2979,7 @@ class DataDesignGenerationService:
         # A pre-review route correction still belongs to this first graph.
         # It can overlap the independent graph checks with view selection.
         overlap_checks = False
+        resume = await _take_mapping(provider, inputs, request, resume, revision_base)
         for attempt in range(_MAX_ATTEMPTS + 1):
             resumed = resume is not None
             repairing_catalog = catalog_repair is not None
@@ -2794,6 +3028,7 @@ class DataDesignGenerationService:
                         repair=repair,
                         storage=storage,
                         checkpoint_scope=review_checkpoint,
+                        group_history=group_history,
                     )
                 elif (
                     split_flow
@@ -2807,6 +3042,7 @@ class DataDesignGenerationService:
                         storage,
                         review_checkpoint,
                         originals=inputs.original_sources,
+                        group_history=group_history,
                         approved_sources=inputs.evidence_sources,
                         inventory=inputs.mapping_inventory,
                     )
@@ -3167,6 +3403,12 @@ class DataDesignGenerationService:
                     )
                 return provider.total(result), rendered
             except ProviderUnavailableError as exc:
+                if isinstance(exc, MappingValidationError) and exc.rules:
+                    from core.v1.services.telemetry.observations import (
+                        record_mapping_validation,
+                    )
+
+                    record_mapping_validation(exc.rules)
                 if result is not None and exc.error_code == "provider_invalid_response":
                     exc.rejected_candidate_hash = hashlib.sha256(
                         result.output.model_dump_json().encode()
@@ -3545,7 +3787,16 @@ class DataDesignGenerationService:
                 inputs["data_source_catalog"], output, evidence
             )
             return DataDesignRenderer.mapping(
-                output, source_fields, requirement_ids, ready_sources, unknown_fields
+                output,
+                source_fields,
+                requirement_ids,
+                ready_sources,
+                unknown_fields,
+                {
+                    (src["source_id"], f["name"]): f["data_type"]
+                    for src in catalog_sources
+                    for f in src["fields"]
+                },
             )
         mapping = inputs["data_mapping_feasibility"]
         if has_writes:

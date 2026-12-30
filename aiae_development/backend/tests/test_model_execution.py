@@ -64,8 +64,8 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(settings, "AIAE_MODEL_TIMEOUT_SECONDS", 600))
 
     async def test_progress_estimate_does_not_cancel_productive_stream(self):
-        async def send(request):
-            async with stream_watch(request) as progress:
+        async def send(_request):
+            async with stream_watch() as progress:
                 progress()
                 await asyncio.sleep(0.035)
                 progress()
@@ -83,8 +83,8 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.alternate.generate.assert_not_called()
 
     async def test_actual_hard_timeout_is_terminal_even_if_progress_continues(self):
-        async def send(request):
-            async with stream_watch(request) as progress:
+        async def send(_request):
+            async with stream_watch() as progress:
                 while True:
                     progress()
                     await asyncio.sleep(0.001)
@@ -110,9 +110,9 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         clock = loop.time
         offset = 0
 
-        async def send(request):
+        async def send(_request):
             nonlocal offset
-            async with stream_watch(request) as progress:
+            async with stream_watch() as progress:
                 for advance in (46, 20):
                     offset += advance
                     await asyncio.sleep(0.001)
@@ -137,8 +137,8 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.journal.rows[0]["first_response_limit_ms"], 120000)
 
     async def test_idle_only_retries_failed_member_with_fresh_budget_and_route(self):
-        async def stall(request):
-            async with stream_watch(request) as progress:
+        async def stall(_request):
+            async with stream_watch() as progress:
                 progress()
                 await asyncio.Event().wait()
 
@@ -179,7 +179,7 @@ class ModelExecutionTests(unittest.IsolatedAsyncioTestCase):
         )
 
         async def silent(_request):
-            async with stream_watch(_request):
+            async with stream_watch():
                 await asyncio.Event().wait()
 
         self.primary.generate.side_effect = silent

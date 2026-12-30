@@ -493,6 +493,7 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
 
     async def test_first_worker_attempt_measurement(self):
         empty = await self.reliability()
+        self.assertIsNone(empty["time_to_first_verified_build_ms"])
         self.assertIsNone(empty["first_worker_attempt_pass_rate"])
         await self.submit()
         self.assertEqual((await self.reliability())["in_progress"], 1)
@@ -710,6 +711,7 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
         self.output.checks[0].exit_code = 1
         await self.worker.run_once()
         self.assertEqual([a.run_id for a in await self.alerts()], [failed.id])
+        self.assertIsNone((await self.reliability())["time_to_first_verified_build_ms"])
         revision = await self.submit(
             ReviseBuildAction(
                 action="revise_build",
@@ -734,6 +736,21 @@ class BuildJobRecoveryTests(BuildLifecycleCase):
 
         result = await self.reliability()
         self.assertEqual(result["commands"], 2)
+        first_pass = await self.session.scalar(
+            select(AgentRunEvent.created_at)
+            .where(
+                AgentRunEvent.run_id == revision.id,
+                AgentRunEvent.event_type.in_(
+                    ("build_completed", "waiting_for_build_approval")
+                ),
+            )
+            .order_by(AgentRunEvent.created_at)
+            .limit(1)
+        )
+        self.assertEqual(
+            result["time_to_first_verified_build_ms"],
+            round((first_pass - failed.created_at).total_seconds() * 1000),
+        )
         self.assertEqual(result["first_worker_attempt_pass_rate"], 0.0)
         self.assertEqual(result["automatic_recovery_rate"], 1.0)
         self.assertEqual(result["engineering_intervention_rate"], 0.5)

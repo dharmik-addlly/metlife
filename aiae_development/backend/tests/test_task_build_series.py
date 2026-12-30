@@ -48,7 +48,7 @@ from tests.build_fixture import build_evidence
 from tests.test_build import project, reviewed_outcome, verification
 from tests.test_build_resilience import check
 from utils.v1.enum import ArtifactClassification, ArtifactStorageStatus
-from utils.v1.errors import BuildChecksFailedError, ConflictError
+from utils.v1.errors import BuildChecksFailedError, BuildDecisionRequired, ConflictError
 
 
 class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
@@ -249,18 +249,27 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(3):
             await self._run_siblings(saved_retries=False)
 
-    async def _run_siblings(self, *, saved_retries):
+    async def test_business_decision_holds_dependants_while_sibling_is_delivered(self):
+        async with asyncio.timeout(3):
+            await self._run_siblings(saved_retries=False, decision_hold=True)
+
+    async def _run_siblings(self, *, saved_retries, decision_hold=False):
+        task_numbers = range(1, 6 if decision_hold else 4)
         evidence = build_evidence(
-            requirements={f"REQ-{n:03}": f"Feature {n}" for n in (1, 2, 3)},
-            cases={f"TC-{n:03}": f"REQ-{n:03}: Feature {n}" for n in (1, 2, 3)},
+            requirements={f"REQ-{n:03}": f"Feature {n}" for n in task_numbers},
+            cases={f"TC-{n:03}": f"REQ-{n:03}: Feature {n}" for n in task_numbers},
         )
         plan = PlanningBundle.model_validate_json(
             evidence.additional[-1].source.content
         )
-        first, left, right = plan.plan.tasks
+        first, left, right, *dependants = plan.plan.tasks
         for n, task in enumerate(plan.plan.tasks, 1):
             task.test_ids = [f"TC-{n:03}"]
             task.depends_on = [] if task == first else [first.task_id]
+        dependency = right
+        for child in dependants:
+            child.depends_on = [dependency.task_id]
+            dependency = child
         ids = {t.test_ids[0] for t in plan.plan.tasks}
         assigned = verification()
         assigned.cases = [
@@ -355,6 +364,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
 
         leader, follower = (left, right) if saved_retries else (right, left)
         published = asyncio.Event()
+        decision_recorded = asyncio.Event()
         started = []
         rechecked = []
         all_started = asyncio.Event()
@@ -372,7 +382,11 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                 if len(started) == 2:
                     all_started.set()
                 await asyncio.wait_for(all_started.wait(), 2)
-                if not saved_retries and name == follower.task_id:
+                if decision_hold and name == leader.task_id:
+                    raise BuildDecisionRequired("Choose a workflow", "scope", ["DEC-1"])
+                if decision_hold:
+                    await decision_recorded.wait()
+                elif not saved_retries and name == follower.task_id:
                     await published.wait()
                 prior = saved[name]
             else:
@@ -423,8 +437,15 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             bound.base_sha = str(len(delivered)) * 40
             return {"status": "merged", "merge_sha": bound.base_sha}
 
+        async def record_failure(session, handle, error):
+            decision_recorded.set()
+            return error
+
         path = "core.v1.services.build.task_generation."
         with (
+            patch(
+                path + "record_provider_failure", side_effect=record_failure
+            ) as record,
             patch(path + "source_contract", return_value=(plan, ids)),
             patch(
                 path + "GitHubConfig",
@@ -443,7 +464,7 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
             patch(path + "deliver_build", side_effect=deliver),
             patch(path + "retire_workspace"),
         ):
-            result = await draft_task_series(
+            pending = draft_task_series(
                 session,
                 None,
                 uuid4(),
@@ -454,6 +475,21 @@ class TaskSeriesTests(unittest.IsolatedAsyncioTestCase):
                 evidence,
                 BuildConfig(_env_file=None),
             )
+            if decision_hold:
+                with self.assertRaises(BuildDecisionRequired) as raised:
+                    await pending
+                self.assertEqual(raised.exception.decision_ids, ["DEC-1"])
+                gap = raised.exception.build_gaps
+                self.assertEqual(
+                    gap["checked_tasks"], [first.task_id, follower.task_id]
+                )
+                self.assertEqual(gap["blocked_tasks"], [t.task_id for t in dependants])
+                self.assertEqual(gap["failed_tasks"], [leader.task_id])
+                self.assertEqual(delivered, [follower.task_id])
+                self.assertCountEqual(started, [left.task_id, right.task_id])
+                record.assert_awaited_once()
+                return
+            result = await pending
         self.assertCountEqual(started, [left.task_id, right.task_id])
         self.assertEqual(rechecked, [follower.task_id])
         self.assertEqual(delivered, [leader.task_id, follower.task_id])

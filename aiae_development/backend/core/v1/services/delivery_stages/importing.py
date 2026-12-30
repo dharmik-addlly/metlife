@@ -23,10 +23,18 @@ from openpyxl.utils.exceptions import InvalidFileException
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.schemas import (
     MAX_DATASET_ROWS_PER_TABLE,
+    CaseFixture,
     SyntheticDataset,
     SyntheticTable,
 )
-from core.v1.services.delivery_stages.validation import valid_type, validate_dataset
+from core.v1.services.delivery_stages.validation import (
+    approved_fixture_totals,
+    valid_type,
+    validate_dataset,
+    validate_fixture_coverage,
+)
+from core.v1.services.requirements.case_baseline import case_sections, deferred_tests
+from utils.v1.errors import ProviderUnavailableError
 
 
 def typed_cell(value: object, declaration: str) -> object:
@@ -235,6 +243,80 @@ def import_report(
     return dataset, validate_dataset(dataset, model)
 
 
+def check_uploaded_cases(
+    dataset: SyntheticDataset,
+    model: EntityRelationshipDesign,
+    baseline: str,
+    report: dict,
+) -> dict:
+    """Measure approved case coverage over the original uploaded rows."""
+    if not report["ok"]:
+        return report
+    try:
+        cases = case_sections(baseline)
+        if not cases:
+            raise ValueError("The approved test baseline has no recognized case IDs.")
+        deferred = deferred_tests(baseline)
+        active = {key: section for key, section in cases.items() if key not in deferred}
+        entries = []
+        supplied_deferrals = set()
+        for entry in dataset.scenario_coverage:
+            if isinstance(entry, CaseFixture):
+                if entry.test_id in deferred:
+                    if (
+                        entry.test_id in supplied_deferrals
+                        or entry.disposition != "blocked"
+                        or entry.rows
+                        or entry.execution_input
+                        or entry.count_checks
+                        or entry.read_scope
+                    ):
+                        raise ValueError(
+                            f"{entry.test_id} needs one approved deferral."
+                        )
+                    supplied_deferrals.add(entry.test_id)
+                    continue
+                if entry.disposition == "blocked":
+                    raise ValueError(
+                        f"Supply the approved setup for runnable case {entry.test_id}."
+                    )
+            entries.append(entry)
+        checked = dataset.model_copy(update={"scenario_coverage": entries})
+        totals = approved_fixture_totals(
+            active, {e.entity_id: e.name for e in model.entities}
+        )
+        validate_fixture_coverage(
+            checked, active, approved_totals=totals, uploaded=True
+        )
+        dataset.scenario_coverage = [
+            *entries,
+            *(
+                CaseFixture(test_id=key, rows=[], disposition="blocked", reason=reason)
+                for key, reason in sorted(deferred.items())
+            ),
+        ]
+    except (ProviderUnavailableError, ValueError) as error:
+        detail = (
+            error.detail if isinstance(error, ProviderUnavailableError) else str(error)
+        )
+        return {
+            **report,
+            "ok": False,
+            "coverage_verified": False,
+            "errors": [
+                {
+                    "table": None,
+                    "row": None,
+                    "field": "scenario_coverage",
+                    "message": detail
+                    + " Supply scenario_coverage in the dataset JSON or attach "
+                    "scenario-coverage.json with the tables.",
+                }
+            ],
+        }
+    return {**report, "coverage_verified": True, "covered_case_ids": sorted(cases)}
+
+
 def parse_datasets(
     files: tuple[tuple[str, bytes], ...], model: EntityRelationshipDesign
 ) -> SyntheticDataset:
@@ -243,12 +325,32 @@ def parse_datasets(
         raise ValueError("Combined dataset upload exceeds 20 MB.")
     digest = hashlib.sha256()
     tables = []
+    coverage = []
+    manifest_seen = False
     aliases = {entity.name: entity.entity_id for entity in model.entities}
     for name, data in files:
         identity = name.rsplit(".", 1)[0]
         identity = aliases.get(identity, identity)
-        parsed = parse_dataset(data, name, model, identity)
-        tables.extend(parsed.tables)
+        if name.casefold() == "scenario-coverage.json":
+            if manifest_seen:
+                raise ValueError("Supply one scenario-coverage.json per dataset.")
+            manifest_seen = True
+            payload = json.loads(data)
+            if (
+                not isinstance(payload, dict)
+                or set(payload) != {"scenario_coverage"}
+                or not isinstance(payload["scenario_coverage"], list)
+            ):
+                raise ValueError(
+                    "scenario-coverage.json must contain a scenario_coverage list."
+                )
+            coverage.extend(
+                CaseFixture.model_validate(row) for row in payload["scenario_coverage"]
+            )
+        else:
+            parsed = parse_dataset(data, name, model, identity)
+            tables.extend(parsed.tables)
+            coverage.extend(parsed.scenario_coverage)
         digest.update(len(name.encode()).to_bytes(8, "big") + name.encode())
         digest.update(len(data).to_bytes(8, "big") + data)
     if len({table.entity_id for table in tables}) != len(tables):
@@ -258,6 +360,6 @@ def parse_datasets(
         origin="uploaded",
         source_sha256=digest.hexdigest(),
         tables=tables,
-        scenario_coverage=[],
+        scenario_coverage=coverage,
         limitations=["Review scenario coverage against the approved cases."],
     )

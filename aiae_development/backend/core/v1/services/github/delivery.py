@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -34,7 +35,7 @@ from core.v1.services.lifecycle.evidence_queries import require_approved_artifac
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
-from model.database.v1 import Execution, GitHubDelivery
+from model.database.v1 import Artifact, Execution, GitHubDelivery
 from utils.v1.enum import LifecycleStage
 from utils.v1.errors import ConflictError, DomainError
 
@@ -47,41 +48,28 @@ async def approved_build(
     storage: ArtifactStorage,
     *,
     write: bool = True,
+    verified_cache: Path | None = None,
 ) -> BuildBundle:
     """Reuse current-version locks and input-fingerprint gates before any write."""
     bundle = await BuildReader.bundle(
-        session, principal, system_id, artifact_id, storage
+        session,
+        principal,
+        system_id,
+        artifact_id,
+        storage,
+        verified_cache=verified_cache,
     )
-    scope = await access(session, principal, system_id, write=write)
-    version_id = scope.system.working_version_id
-    await session.commit()
-    await SystemVersionLockService.lock_exact(session, system_id, version_id)
-    scope = await access(session, principal, system_id, write=write, lock=True)
-    await session.refresh(scope.system)
-    latest = await latest_artifact(session, system_id, version_id, "build_candidate")
-    approval_error = "Only the newest passing, fully approved build may be delivered."
-    if (
-        scope.system.working_version_id != version_id
-        or latest is None
-        or latest.id != artifact_id
-        or scope.system.current_stage != LifecycleStage.TEST
-        or bundle.status != "checks_passed"
-        or bundle.task_execution is not None
-        or not bundle.checks[-1].passed
-        or bundle.checks[-1].project_sha256 != files_hash(bundle.project.files)
-        or bundle.checks[-1].verification_sha256
-        != files_hash(bundle.verification.files)
-        or bundle.checks[-1].executed_test_ids is not None
-        and set(bundle.checks[-1].executed_test_ids)
-        != {case.test_id for case in bundle.verification.cases}
-    ):
-        raise ConflictError(approval_error)
+    latest = await lock_current_build(
+        session, principal, system_id, artifact_id, write=write
+    )
+    version_id = latest.introduced_in_version_id
+    require_passing_build(bundle)
     try:
         approvals = await require_approved_artifacts(
             session, system_id, version_id, [latest]
         )
     except ConflictError as error:
-        raise ConflictError(approval_error) from error
+        raise ConflictError(_APPROVAL_ERROR) from error
     execution = await session.scalar(
         select(Execution).where(
             Execution.system_id == system_id,
@@ -94,6 +82,50 @@ async def approved_build(
         session, latest, approvals[latest.id], UUID(execution.thread_id)
     )
     return bundle
+
+
+_APPROVAL_ERROR = "Only the newest passing, fully approved build may be delivered."
+
+
+async def lock_current_build(
+    session: AsyncSession,
+    principal: CurrentPrincipal,
+    system_id: UUID,
+    artifact_id: UUID,
+    *,
+    write: bool,
+) -> Artifact:
+    """Check access and pin the latest build under version and project locks."""
+    scope = await access(session, principal, system_id, write=write)
+    version_id = scope.system.working_version_id
+    await session.commit()
+    await SystemVersionLockService.lock_exact(session, system_id, version_id)
+    scope = await access(session, principal, system_id, write=write, lock=True)
+    latest = await latest_artifact(session, system_id, version_id, "build_candidate")
+    if (
+        scope.system.working_version_id != version_id
+        or latest is None
+        or latest.id != artifact_id
+        or scope.system.current_stage != LifecycleStage.TEST
+    ):
+        raise ConflictError(_APPROVAL_ERROR)
+    return latest
+
+
+def require_passing_build(bundle: BuildBundle) -> None:
+    """Check source, suite and native execution before delivery."""
+    if (
+        bundle.status != "checks_passed"
+        or bundle.task_execution is not None
+        or not bundle.checks[-1].passed
+        or bundle.checks[-1].project_sha256 != files_hash(bundle.project.files)
+        or bundle.checks[-1].verification_sha256
+        != files_hash(bundle.verification.files)
+        or bundle.checks[-1].executed_test_ids is not None
+        and set(bundle.checks[-1].executed_test_ids)
+        != {case.test_id for case in bundle.verification.cases}
+    ):
+        raise ConflictError(_APPROVAL_ERROR)
 
 
 async def deliver_build(

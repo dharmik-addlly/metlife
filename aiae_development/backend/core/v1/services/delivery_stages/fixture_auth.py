@@ -4,6 +4,8 @@ Bind account setup to the rows loaded by each test case and keep invalid
 sign-in attempts separate from the credentials used to seed those rows.
 """
 
+import hashlib
+import json
 import re
 import secrets
 from collections import defaultdict
@@ -12,6 +14,8 @@ from collections.abc import Iterator
 from pwdlib.exceptions import HashVerificationError
 from pwdlib.hashers.argon2 import Argon2Hasher
 
+from core.v1.services.agents.prompts import render_prompt
+from core.v1.services.agents.runtime.contracts import AIMessage
 from core.v1.services.delivery_stages.fixture_repair import row_consumers
 from core.v1.services.delivery_stages.schemas import (
     CaseFixture,
@@ -83,7 +87,7 @@ def _accounts(table: SyntheticTable) -> tuple[int, int] | None:
 
 
 def _prepare_reference_account(
-    table: SyntheticTable, row: list, has_login: bool
+    table: SyntheticTable, row: list, has_login: bool, cached: str | None = None
 ) -> bool:
     """Give historical actors a verifier without a usable sign-in credential."""
     verifiers = set(table.columns) & {"password_hash", "password_verifier"}
@@ -97,7 +101,7 @@ def _prepare_reference_account(
         or table.columns[position] not in verifiers
     ):
         return False
-    row[position] = _HASHER.hash(secrets.token_urlsafe(32))
+    row[position] = cached or _HASHER.hash(secrets.token_urlsafe(32))
     return True
 
 
@@ -141,6 +145,18 @@ def seed_account_cases(cases: dict[str, str]) -> dict[str, list[str]]:
         for key, text in cases.items()
         if (pairs := _approved_credentials(text)[1])
     }
+
+
+def seed_account_message(cases: dict[str, str]) -> AIMessage:
+    """Supply approved account identifiers for just these test cases."""
+    return AIMessage(
+        "user",
+        render_prompt(
+            "synthetic_test_data/fixture_messages",
+            "seed_accounts",
+            accounts=json.dumps(seed_account_cases(cases), ensure_ascii=False),
+        ),
+    )
 
 
 def build_snapshot_cases(dataset: SyntheticDataset, cases: dict[str, str]) -> set[str]:
@@ -190,10 +206,26 @@ def prepare_fixture_auth(
     cases: dict[str, str],
     *,
     runtime_accounts: set[tuple[str, int]] = frozenset(),
+    preview: bool = False,
+    verifiers: dict[tuple[str, int, str], str] | None = None,
 ) -> None:
-    """Keep uploaded data and credentials with other application formats intact."""
+    """Bind approved credentials to loaded rows and recheck all accounts at the end.
+
+    For private isolated previews the caller may retain derived verifiers by
+    original row digest for this draft only. Never retain the source password.
+    """
     if dataset.origin != "generated":
         return
+    selected = None
+    if preview:
+        # A private preview can inspect only the rows its isolated cases load.
+        # The final pass still checks every account, including unclaimed rows.
+        selected = {
+            (ref.entity_id, ref.row)
+            for case in dataset.scenario_coverage
+            if isinstance(case, CaseFixture)
+            for ref in case.rows
+        }
     tables = {table.entity_id: table for table in dataset.tables}
     passwords = defaultdict(set)
     for case in dataset.scenario_coverage:
@@ -206,14 +238,35 @@ def prepare_fixture_auth(
         columns = _accounts(table)
         for number, row in enumerate(table.rows, 1):
             key = (table.entity_id, number)
+            if selected is not None and key not in selected:
+                continue
             values = passwords.get(key, set())
-            if _REFERENCE_ONLY in row and not _prepare_reference_account(
-                table, row, bool(values)
+            cached = identity = None
+            if verifiers is not None and (
+                _REFERENCE_ONLY in row
+                or "@seed-password" in row
+                or (
+                    values
+                    and columns
+                    and len(row) == len(table.columns)
+                    and isinstance(row[columns[1]], str)
+                    and row[columns[1]].startswith("$argon2id$")
+                )
             ):
-                issues[
-                    "Use @reference-only only in the verifier of a supporting "
-                    "account that never signs in."
-                ].append(key)
+                digest = hashlib.sha256(
+                    json.dumps([table.columns, row]).encode()
+                ).hexdigest()
+                identity = (*key, digest)
+                cached = verifiers.get(identity)
+            if _REFERENCE_ONLY in row:
+                index = row.index(_REFERENCE_ONLY)
+                if not _prepare_reference_account(table, row, bool(values), cached):
+                    issues[
+                        "Use @reference-only only in the verifier of a supporting "
+                        "account that never signs in."
+                    ].append(key)
+                elif identity is not None:
+                    verifiers[identity] = row[index]
                 continue
             if "@seed-password" in row and (
                 not columns
@@ -249,7 +302,9 @@ def prepare_fixture_auth(
                 and isinstance(value, str)
                 and (value == "@seed-password" or value.startswith("$argon2id$"))
             ):
-                row[verifier] = _verifier(next(iter(values)), value)
+                row[verifier] = _verifier(next(iter(values)), cached or value)
+                if identity is not None:
+                    verifiers[identity] = row[verifier]
     if issues:
         # The revision protocol scopes only when every line has known owners.
         # An orphan row needs the complete catalog and baseline.

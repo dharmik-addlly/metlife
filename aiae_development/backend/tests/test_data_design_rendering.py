@@ -120,6 +120,7 @@ class DataDesignRenderingTests(unittest.TestCase):
             )
 
         self.assertIn("still needs additional data", exc.exception.detail)
+        self.assertEqual(exc.exception.rules, {"unresolved_data"})
 
     def test_mapping_repair_accepts_exact_review_field_pointer(self):
         draft = mapping_result().output
@@ -324,6 +325,23 @@ class DataDesignRenderingTests(unittest.TestCase):
                 output, {"SRC-001": {"consent_status"}}, {"REQ-001"}
             )
 
+    def test_mapping_rejects_duplicate_bindings_and_incompatible_direct_copy(self):
+        draft = mapping_result().output
+        row = draft.mappings[0]
+        args = {row.source_id: {row.source_field}}, set(row.requirement_ids)
+        draft.mappings.append(row.model_copy(update={"mapping_id": "MAP-002"}))
+        with self.assertRaises(ProviderUnavailableError) as duplicate:
+            DataDesignRenderer.mapping(draft, *args)
+        self.assertIn("duplicates MAP-001", duplicate.exception.detail)
+        draft.mappings.pop()
+        draft.target_entities[0].fields[0].data_type = "boolean"
+        row.transformation = "Copy unchanged."
+        with self.assertRaises(ProviderUnavailableError) as incompatible:
+            DataDesignRenderer.mapping(
+                draft, *args, source_types={(row.source_id, row.source_field): "date"}
+            )
+        self.assertIn("explicit conversion", incompatible.exception.detail)
+
     def test_mapping_rejects_unknown_source_field(self) -> None:
         """Do not allow a mapping to name a field absent from its source catalog."""
         output = mapping_result().output.model_copy(deep=True)
@@ -424,6 +442,7 @@ class DataDesignRenderingTests(unittest.TestCase):
             )
         self.assertIn("REQ-001", failure.exception.detail)
         self.assertIn("REQ-002", failure.exception.detail)
+        self.assertEqual(failure.exception.rules, {"partial_without_mapping"})
 
     def test_workflow_views_require_approved_scenarios_and_connected_branches(self):
         output = flow_result().output

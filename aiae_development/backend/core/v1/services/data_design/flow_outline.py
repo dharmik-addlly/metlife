@@ -1,4 +1,8 @@
-"""Canonical workflow plans and a compact provider response for large plans."""
+"""Canonical workflow plans and a compact provider response for large plans.
+
+Validate the step inventory, planned writes, shared routes and scenario assignments
+before drafting sections.
+"""
 
 from typing import Annotated, Literal
 
@@ -102,22 +106,26 @@ CaseReference = Annotated[
 
 
 class _Edge(DataFlowTransition):
+    """Serialize an outgoing transition with its abbreviated destination key."""
     to_step_id: StepNumber = Field(alias="to")
     condition: str = Field(alias="when", min_length=1, max_length=500)
 
 
 class _Step(PlannedStep):
+    """Serialize the planned node identity and outgoing transitions."""
     step_id: StepNumber = Field(alias="id")
     requirement_ids: list[str] = Field(alias="owners")
     transitions: list[_Edge] = Field(alias="edges")
 
 
 class _Section(FlowSection):
+    """Assign planned steps and scenarios to a compact drafting section."""
     step_ids: list[StepNumber] = Field(alias="steps", min_length=1)
     scenario_ids: list[CaseReference] = Field(alias="cases")
 
 
 class _Guard(WriteGuard):
+    """Encode the step that needs an authorized record write."""
     decision_step_id: StepNumber = Field(alias="decision")
     allowed_condition: str = Field(alias="allow")
     other_allowed_conditions: list[str] = Field(alias="also", default_factory=list)
@@ -125,25 +133,30 @@ class _Guard(WriteGuard):
 
 
 class _Creation(PlannedCreation):
+    """Identify planned record creation and its required guards."""
     step_id: StepNumber = Field(alias="step")
     entity_id: str = Field(alias="entity", pattern=r"^ENT-[0-9]{3}$")
 
 
 class _Authority(AuthorityCheck):
+    """Represent a scenario authority check using compact scenario references."""
     scenario_id: CaseReference = Field(alias="case")
 
 
 class _Branch(DataFlowBranchReference):
+    """Reference a directed branch using the compact step encoding."""
     from_step_id: StepNumber = Field(alias="step")
     condition: str = Field(alias="when", min_length=1, max_length=500)
 
 
 class _View(FlowViewTarget):
+    """Describe a requested diagram view using indexed steps and branches."""
     required_step_ids: list[StepNumber] = Field(alias="steps", min_length=1)
     required_branches: list[_Branch] = Field(alias="branches", default_factory=list)
 
 
 class _Exclusion(DataFlowScenarioExclusion):
+    """Tie an external scenario exclusion to its compact scenario reference."""
     scenario_id: CaseReference = Field(alias="case")
 
 

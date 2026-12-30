@@ -16,13 +16,19 @@ from core.v1.services.agents.prompts import (
 from core.v1.services.agents.runtime.build_profile import public_profile
 from core.v1.services.agents.runtime.contracts import AIRequest
 from core.v1.services.agents.runtime.evidence_scope import compact_context_citations
+from core.v1.services.build.request_scope import targeted_requests
 from core.v1.services.build.verification_integrity import baseline_case_links
 from core.v1.services.data_design.evidence import compact_flow_sources
+from core.v1.services.prototype.schemas import PrototypePlan
 from core.v1.services.requirements.baseline_contract import (
     executable_cases,
     scope_scenarios,
 )
 from core.v1.services.requirements.case_baseline import case_sections
+from core.v1.services.requirements.case_design import (
+    case_design_sources,
+    owner_scenarios,
+)
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
 
@@ -68,9 +74,6 @@ def runtime_instruction(profile: BuildRuntimeProfile | None) -> str:
     return f"{runtime}\n\n{native_acceptance_instruction(profile)}"
 
 
-_VISUAL_REFERENCE_LIMIT = 12_000
-
-
 class _PrototypeStyles(HTMLParser):
     """Read stylesheet text while ignoring HTML, scripts and HTML comments."""
 
@@ -105,11 +108,7 @@ def prototype_context(
         content = source.content
         if source.category == "html_prototype":
             document = json.loads(content)
-            plan = {
-                key: value
-                for key, value in document["plan"].items()
-                if key != "criterion_coverage"
-            }
+            plan = document["plan"]
             context: dict[str, object] = {"plan": plan}
             if include_visual_reference and plan.get("screens"):
                 styles = document.get("visual_reference_css", "")
@@ -118,9 +117,10 @@ def prototype_context(
                     parser = _PrototypeStyles()
                     parser.feed(html)
                     parser.close()
-                    styles = "\n".join(parser.styles).strip()
+                    if parser.styles:
+                        styles = "\n".join(parser.styles)
                 if styles:
-                    context["visual_reference_css"] = styles[:_VISUAL_REFERENCE_LIMIT]
+                    context["visual_reference_css"] = styles
             content = json.dumps(context, ensure_ascii=False, separators=(",", ":"))
         sources.append(replace(source, content=content))
     return replace(request, sources=tuple(sources))
@@ -144,21 +144,50 @@ def _selected_fixtures(content: str, selected: set[str]) -> str:
         dataset.get("scenario_coverage"), list
     ):
         return content
-    tables = {table["entity_id"]: table for table in dataset.get("tables", [])}
+    entries = dataset["scenario_coverage"]
+    if any(
+        not isinstance(entry, dict) or not isinstance(entry.get("test_id"), str)
+        for entry in entries
+    ):
+        return content
+    keys = [entry["test_id"] for entry in entries]
+    if len(set(keys)) != len(keys) or not selected <= set(keys):
+        return content
+    raw_tables = dataset.get("tables", [])
+    if not isinstance(raw_tables, list) or any(
+        not isinstance(table, dict)
+        or not isinstance(table.get("entity_id"), str)
+        or not isinstance(table.get("columns"), list)
+        or not isinstance(table.get("rows"), list)
+        for table in raw_tables
+    ):
+        return content
+    tables = {table["entity_id"]: table for table in raw_tables}
+    if len(tables) != len(raw_tables):
+        return content
     coverage = []
     referenced: dict[str, set[int]] = {}
     for case in dataset["scenario_coverage"]:
-        if isinstance(case, str):
-            coverage.append(case)  # Legacy narrative coverage has no stable case key.
-            continue
         if case["test_id"] not in selected:
             continue
-        for reference in case.get("rows", []):
-            table = tables[reference["entity_id"]]
+        rows = case.get("rows", [])
+        if not isinstance(rows, list):
+            return content
+        for reference in rows:
+            if (
+                not isinstance(reference, dict)
+                or not isinstance(reference.get("entity_id"), str)
+                or type(reference.get("row")) is not int
+            ):
+                return content
+            table = tables.get(reference["entity_id"])
+            if table is None:
+                return content
             number = reference["row"]
             if not 1 <= number <= len(table["rows"]):
                 raise ValueError("Approved fixture row reference is outside its table.")
-            if len(table["columns"]) != len(table["rows"][number - 1]):
+            cells = table["rows"][number - 1]
+            if not isinstance(cells, list) or len(table["columns"]) != len(cells):
                 raise ValueError("Approved fixture row does not match its columns.")
             referenced.setdefault(reference["entity_id"], set()).add(number)
         coverage.append(case)
@@ -176,9 +205,13 @@ def _selected_fixtures(content: str, selected: set[str]) -> str:
         )
         for entity, table in tables.items():
             keep = referenced.get(entity, set())
+            rows = (
+                table["rows"][: max(keep, default=0)]
+                if targeted_requests.get()
+                else table["rows"]
+            )
             table["rows"] = [
-                row if index in keep else None
-                for index, row in enumerate(table["rows"], 1)
+                row if index in keep else None for index, row in enumerate(rows, 1)
             ]
     return json.dumps(
         {**dataset, "scenario_coverage": coverage},
@@ -196,7 +229,83 @@ def _case_scope(request: AIRequest, selected: set[str]) -> AIRequest:
     if not selected <= links.keys():
         return request
     owners = set().union(*(links[key] for key in selected))
-    return replace(request, sources=scope_scenarios(request.sources, owners))
+    designs = case_design_sources(
+        request.sources,
+        owners,
+        required_scenarios=owner_scenarios(request.sources, owners),
+    )
+    if targeted_requests.get():
+        designs = tuple(
+            replace(s, content=_screen_scope(s.content, owners, selected))
+            if s.category == "html_prototype" and isinstance(s.content, str)
+            else s
+            for s in designs
+        )
+    return replace(request, sources=scope_scenarios(designs, owners))
+
+
+def _screen_scope(content: str, owners: set[str], selected: set[str]) -> str:
+    """Narrow independent screens with complete reviewed ownership and links."""
+    try:
+        document = json.loads(content)
+        plan = PrototypePlan.model_validate(document["plan"])
+    except TypeError, KeyError, ValueError:
+        return content
+    covered = {r.requirement_id for r in plan.coverage}
+    if not plan.independent_screens or not owners <= covered:
+        return content
+    focus = {
+        s.screen_id for s in plan.screens if owners.intersection(s.requirement_ids)
+    }
+    known = {s.screen_id for s in plan.screens}
+    if len(known) != len(plan.screens):
+        return content
+    for row in plan.coverage:
+        if (
+            row.requirement_id in owners
+            and row.disposition == "screens"
+            and (not row.screen_ids or not set(row.screen_ids) <= focus)
+        ):
+            return content
+    for check in plan.browser_checks:
+        if (
+            not check.test_ids
+            or not check.screen_ids
+            or selected.intersection(check.test_ids)
+        ):
+            if not check.screen_ids:
+                return content
+            focus.update(check.screen_ids)
+    while True:
+        needed = {
+            i.target_screen_id
+            for s in plan.screens
+            if s.screen_id in focus
+            for i in s.interactions
+            if i.target_screen_id and not i.shared_navigation
+        }
+        needed.update(
+            key
+            for journey in plan.journeys
+            if focus.intersection(journey.screen_ids)
+            for key in journey.screen_ids
+        )
+        if not (focus | needed) <= known:
+            return content
+        if needed <= focus:
+            break
+        focus.update(needed)
+    for screen in document["plan"]["screens"]:
+        if (
+            screen["screen_id"] not in focus
+            and not screen["open_decisions"]
+            and "denied" not in screen["states"]
+        ):
+            screen.pop("fields")
+            screen["interactions"] = [
+                i for i in screen["interactions"] if i.get("shared_navigation")
+            ]
+    return json.dumps(document, ensure_ascii=False, separators=(",", ":"))
 
 
 def source_gate_context(request: AIRequest) -> AIRequest:
@@ -241,7 +350,7 @@ def verification_context(
     request = prototype_context(
         request, include_visual_reference=include_visual_reference
     )
-    excluded = {"implementation_plan", "data_mapping_feasibility", "data_flow_design"}
+    excluded = {"implementation_plan"}
     request = replace(
         request,
         sources=tuple(s for s in request.sources if s.category not in excluded),
@@ -321,11 +430,7 @@ def repair_context(
     current = coding_context(request, repair_cases=repair_cases)
     sources = []
     for source in current.sources:
-        if source.category in {
-            "repository_baseline",
-            "data_flow_design",
-            "data_mapping_feasibility",
-        }:
+        if source.category == "repository_baseline":
             continue
         sources.append(source)
     return pack_build_sources(

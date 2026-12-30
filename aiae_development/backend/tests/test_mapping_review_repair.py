@@ -38,6 +38,7 @@ from core.v1.services.data_design.mapping_repair import (
     mapping_scope,
 )
 from core.v1.services.data_design.mapping_review import (
+    _binding_consumers,
     can_review_groups,
     local_mapping_edit,
     record_mapping_review,
@@ -404,6 +405,37 @@ class ReviewRepairTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mapping_group_sources(*args, original=stale), (original,))
         catalog.unresolved_questions.append("Which record is valid?")
         self.assertEqual(mapping_group_sources(*args, original=raw), (original,))
+
+    def test_selected_binding_tracks_transitive_join_consumers_and_ambiguous_joins(
+        self,
+    ):
+        mapping = mapping_result().output
+        root = mapping.mappings[0]
+        dependent = root.model_copy(
+            update={"mapping_id": "MAP-002", "target_field": "joined"}
+        )
+        indirect = root.model_copy(
+            update={
+                "mapping_id": "MAP-003",
+                "source_field": "variant",
+                "target_field": "bucket",
+                "transformation": "Use MAP-002.",
+            }
+        )
+        unrelated = root.model_copy(
+            update={
+                "mapping_id": "MAP-004",
+                "source_field": "other",
+                "target_field": "other",
+            }
+        )
+        mapping.mappings = [root, dependent, indirect, unrelated]
+        self.assertEqual(
+            _binding_consumers(mapping, root.mapping_id),
+            {"MAP-001", "MAP-002", "MAP-003"},
+        )
+        indirect.transformation = "Lookup the corresponding consumer."
+        self.assertIsNone(_binding_consumers(mapping, root.mapping_id))
 
     def test_mixed_groups_require_disjoint_owners_and_retain_shared_evidence(self):
         catalog = data_sources_result().output

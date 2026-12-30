@@ -24,6 +24,7 @@
 /* ---------------------------------------------------------------- tokens: light */
 :root {
   color-scheme: light;
+  --dock-pane-width: 420px;
 
   /* Brand (accent only — never a text colour, never a button fill) */
   --ml-blue: #0090da;
@@ -1316,7 +1317,7 @@ html,
 /* Details and chat share one dock below global navigation. Hidden content stays
    mounted so switching panes preserves drafts, selections and scroll. */
 body[data-docked-drawer] {
-  --drawer-pane-width: min(420px, var(--drawer-requested-width), calc(100vw - var(--drawer-sidebar-width, 264px) - 360px));
+  --drawer-pane-width: min(var(--dock-pane-width), var(--drawer-requested-width));
   --drawer-reserved-width: var(--drawer-pane-width);
 }
 
@@ -1403,16 +1404,16 @@ body[data-drawer-closing="true"] {
    on wider screens. On phones the details cover the canvas until dismissed. */
 .diagram-fullscreen > .workspace-drawer {
   top: 0;
-  width: min(420px, 100%);
+  width: min(var(--dock-pane-width), 100%);
 }
 
 @media (min-width: 768px) {
   .diagram-fullscreen:has(> .workspace-drawer[data-side="right"]:not([hidden])) > .diagram-workspace-canvas {
-    margin-right: 420px;
+    margin-right: var(--dock-pane-width);
   }
 
   .diagram-fullscreen:has(> .workspace-drawer[data-side="left"]:not([hidden])) > .diagram-workspace-canvas {
-    margin-left: 420px;
+    margin-left: var(--dock-pane-width);
   }
 }
 
@@ -1437,6 +1438,47 @@ body[data-drawer-closing="true"] {
   line-height: 20px;
 }
 
+.workspace-drawer .drawer-body .document-markdown {
+  line-height: 1.65;
+}
+
+.workspace-drawer .drawer-body .document-markdown h1 {
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 650;
+}
+
+.workspace-drawer .drawer-body .document-markdown h2 {
+  margin-top: 1.5rem;
+  font-weight: 600;
+}
+
+.document-markdown :is(h3, h4, h5, h6) {
+  font-weight: 600;
+}
+
+.document-markdown :is(ul, ol) {
+  padding-inline-start: 1.4rem;
+}
+
+.document-markdown ul { list-style: disc; }
+.document-markdown ol { list-style: decimal; }
+.document-markdown li + li { margin-top: 0.25rem; }
+
+.document-markdown blockquote {
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 0.75rem;
+}
+
+.document-markdown :is(code, pre) {
+  background: var(--n-50);
+  border-radius: 0.25rem;
+}
+
+.document-markdown code { padding: 0.1rem 0.25rem; }
+.document-markdown pre { overflow-x: auto; padding: 0.75rem; }
+.document-markdown pre code { padding: 0; }
+
 .workspace-drawer[data-side="left"] {
   right: auto;
   left: 0;
@@ -1457,11 +1499,11 @@ body[data-drawer-closing="true"] {
 
 @media (min-width: 1024px) {
   .conversation-panel {
-    width: 420px;
+    width: var(--dock-pane-width);
   }
 
   .chat-layout:has(.conversation-panel:not([data-closing])) .chat-content {
-    margin-right: 420px;
+    margin-right: var(--dock-pane-width);
   }
 
   .workspace-drawer {
@@ -1500,11 +1542,11 @@ body[data-drawer-closing="true"] {
   }
 }
 
-/* Keep the selected item readable while discussing it in these review stages. */
+/* Keep the review and conversation panes the same width. */
 @media (min-width: 1280px) {
   body[data-dock-split="true"] {
-    --review-dock-width: min(960px, calc(100vw - var(--drawer-sidebar-width, 264px) - 120px));
-    --review-column-width: calc(var(--review-dock-width) / 2);
+    --review-column-width: var(--dock-pane-width);
+    --review-dock-width: calc(var(--review-column-width) * 2);
   }
 
   body[data-dock-split="true"] > .workspace-drawer[data-side="right"] {

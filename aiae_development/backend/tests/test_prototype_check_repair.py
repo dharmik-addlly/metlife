@@ -1,28 +1,43 @@
 """Only repair a reviewed plan when stronger browser assertions suffice."""
 
+import json
 import unittest
+from unittest.mock import AsyncMock
 
+from core.v1.services.agents.runtime.contracts import AIRequest
 from core.v1.services.agents.runtime.quality_review_models import (
     ArtifactQualityReview,
     DecisionCheck,
     ReviewFinding,
 )
+from core.v1.services.agents.runtime.structured_response import (
+    StructuredResponseError,
+    parse_response,
+)
 from core.v1.services.prototype.application_revision import (
+    BrowserCheckCorrection,
     InvalidApplicationRevisionError,
+    PrototypePlanRevision,
+    generate_plan_revision,
+    plan_revision_request,
 )
 from core.v1.services.prototype.check_repair import (
     apply_check_revision,
     plan_check_targets,
 )
+from core.v1.services.prototype.draft_cache import reviewed_draft
 from core.v1.services.prototype.schemas import (
     PrototypeBrowserCheck,
     PrototypeBrowserStep,
+    PrototypePlan,
 )
+from core.v1.services.prototype.validation import invalid
+from tests.agent_stream_results import _agent_result
 from tests.prototype_fixture import prototype_plan
 from tests.test_prototype_drafting import plan_patch
 
 
-class PrototypeCheckRepairTests(unittest.TestCase):
+class PrototypeCheckRepairTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.plan = prototype_plan()
         self.check = PrototypeBrowserCheck(
@@ -66,6 +81,119 @@ class PrototypeCheckRepairTests(unittest.TestCase):
             decision_checks=[],
             findings=[self.finding],
         )
+
+    def rejected_patch(self, *, mixed=False, stale=False):
+        """Build the same second-row failure as the recorded screen-plan run."""
+        first = self.check.model_copy(
+            update={"steps": [*self.check.steps, self.assertion]}
+        )
+        patch = plan_patch(
+            self.plan, update_checks=[first, self.other], title="Updated"
+        )
+        raw = patch.model_dump()
+        raw["update_checks"][1]["steps"].append(
+            {"action": "click", "selector": "#unconfirmed"}
+        )
+        if mixed:
+            raw["update_checks"][0]["steps"] = []
+        if stale:
+            raw["plan_sha256"] = "f" * 64
+        with self.assertRaises(StructuredResponseError) as rejected:
+            parse_response(json.dumps(raw), PrototypePlanRevision)
+        error = rejected.exception
+        error.input_token_count = 32
+        error.output_token_count = 11
+        error.cached_input_token_count = 5
+        return error, patch
+
+    async def test_invalid_check_repairs_only_the_rejected_row_and_keeps_valid_edits(
+        self,
+    ):
+        error, patch = self.rejected_patch()
+        fixed = self.other.model_copy(
+            update={"steps": [*self.other.steps, self.assertion]}
+        )
+        provider = AsyncMock()
+        provider.generate.side_effect = [
+            error,
+            _agent_result(
+                BrowserCheckCorrection(
+                    patch_sha256=error.diagnostics["response_sha256"], check=fixed
+                ),
+                "fix",
+            ),
+        ]
+        request = AIRequest("Plan", (), (), PrototypePlan, "model", "v1", "low")
+        usage = []
+
+        def validate(candidate):
+            if candidate.title != "Updated":
+                invalid("Correct the checks and title.")
+            self.assertEqual(candidate.browser_checks, [patch.update_checks[0], fixed])
+
+        result = await reviewed_draft(
+            provider,
+            request,
+            validate,
+            None,
+            usage,
+            None,
+            max_attempts=2,
+            initial_candidate=self.plan,
+        )
+        self.assertEqual(result.title, "Updated")
+        self.assertEqual(provider.generate.await_count, 2)
+        targeted = provider.generate.await_args.args[0]
+        self.assertIs(targeted.response_schema, BrowserCheckCorrection)
+        self.assertEqual(targeted.sources, ())
+        data = json.loads(targeted.messages[0].text)
+        self.assertEqual(data["location"], "update_checks[1]")
+        self.assertIn(
+            "Exercise a control and finish by asserting the result.",
+            data["validation"][0],
+        )
+        self.assertNotIn(self.check.title, targeted.messages[0].text)
+        self.assertEqual(usage[0].input_token_count, 44)
+        self.assertEqual(usage[0].output_token_count, 19)
+
+    async def test_stale_or_mixed_errors_cannot_supply_a_partial_patch(self):
+        request = plan_revision_request(
+            AIRequest("Plan", (), (), PrototypePlan, "model", "v1", "low"),
+            self.plan,
+            ["Change the checks."],
+        )
+        for options in ({"mixed": True}, {"stale": True}):
+            error, _ = self.rejected_patch(**options)
+            provider = AsyncMock()
+            provider.generate.side_effect = error
+            with self.assertRaises(StructuredResponseError):
+                await generate_plan_revision(provider, request, self.plan)
+            provider.generate.assert_awaited_once()
+
+    async def test_reject_a_changed_title_or_hash_in_the_replacement(self):
+        request = plan_revision_request(
+            AIRequest("Plan", (), (), PrototypePlan, "model", "v1", "low"),
+            self.plan,
+            ["Correct the checks."],
+        )
+        for stale in (True, False):
+            error, _ = self.rejected_patch()
+            provider = AsyncMock()
+            provider.generate.side_effect = [
+                error,
+                _agent_result(
+                    BrowserCheckCorrection(
+                        patch_sha256="f" * 64
+                        if stale
+                        else error.diagnostics["response_sha256"],
+                        check=self.other if stale else self.check,
+                    ),
+                    "wrong",
+                ),
+            ]
+            with self.assertRaises(InvalidApplicationRevisionError):
+                await generate_plan_revision(provider, request, self.plan)
+            self.assertEqual(provider.generate.await_count, 2)
 
     def test_indexed_and_packed_rows_identify_unique_titles(self):
         self.assertEqual(plan_check_targets(self.plan, self.review), self.targets)

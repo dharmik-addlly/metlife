@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { acceptanceRepairHistory, buildActivity, buildRunStatus, buildTaskPercent, buildTaskProgress, buildTaskTimings, logSeverity, pausedTaskStage, reviewForCheck, taskPresentation, taskStageDurations, technicalBuildReason } from "../src/Components/System/Build/buildPresentation.js";
+import { acceptanceRepairHistory, buildActivity, buildPauseDetail, buildPauseEvidence, buildRunStatus, buildTaskPercent, buildTaskProgress, buildTaskTimings, logSeverity, pausedBuildTasks, pausedTaskStage, reviewForCheck, taskPresentation, taskStageDurations, technicalBuildReason } from "../src/Components/System/Build/buildPresentation.js";
 
 test("only this run's current attempt identifies the paused stage, with a public reason", () => {
   const run = { id: "new", message: "private repair details", error_code: "provider_unavailable" };
@@ -22,6 +22,37 @@ test("measure each repair separately and exclude interrupted waiting time", () =
   assert.equal(elapsed.get(logs[0]), 2000);
   assert.equal(elapsed.get(logs[3]), 1000);
   assert.equal(elapsed.has(logs[4]), false);
+});
+
+test("the pause selects only current evidence and includes interrupted tasks", () => {
+  const run = { id: "new" };
+  const tasks = [
+    { task_id: "TASK-001", status: "stopped", logs: [{ run_id: "old", artifact_id: "stale" }] },
+    { task_id: "TASK-002", status: "needs_attention", logs: [
+      { run_id: run.id, sequence: 3, artifact_id: "first" },
+      { run_id: run.id, sequence: 8, earlier_attempt: true, artifact_id: "prior" },
+    ] },
+    { task_id: "TASK-003", status: "stopped", logs: [{ run_id: run.id, sequence: 7, artifact_id: "latest" }] },
+  ];
+  const blocked = pausedBuildTasks(run, tasks);
+  assert.deepEqual(blocked.map(({ task_id }) => task_id), ["TASK-002", "TASK-003"]);
+  assert.deepEqual(buildPauseEvidence(run, blocked), { taskId: "TASK-003", artifactId: "latest", sequence: 7 });
+});
+
+test("build pause details use the current developer check and matching code review", () => {
+  const check = { project_sha256: "source", attempt: 1, purpose: "baseline",
+    runtime_id: "server", tests_run: 4, exit_code: 0, failures: 0, errors: 0,
+    skipped: 0, timed_out: false };
+  const value = { status: "checks_failed", task_execution: { task_id: "TASK-001" },
+    checks: [check], reviews: [{ ...check, assessment: { verdict: "needs_attention", summary: "Missing record isolation." } }] };
+  assert.match(buildPauseDetail(value, "TASK-001"), /Developer checks passed.*Missing record isolation/);
+  assert.equal(buildPauseDetail(value, "TASK-002"), null);
+  assert.equal(buildPauseDetail({ ...value, status: "checks_passed" }), null);
+  const failed = { ...check, attempt: 2, failures: 1, failed_test_names: ["test_isolation"] };
+  const diagnosis = { explanation: "A second user can edit the original record." };
+  const detail = buildPauseDetail({ ...value, checks: [check, failed, { ...check, purpose: "negative_control" }], diagnoses: [diagnosis] });
+  assert.match(detail, /test_isolation.*second user/);
+  assert.doesNotMatch(detail, /Missing record isolation/);
 });
 
 test("task timings retain measured work and pair delivery with its own run", () => {

@@ -11,6 +11,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from threading import Lock
 from time import perf_counter
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -18,6 +19,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.build_config import BuildConfig
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
@@ -32,15 +34,18 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    reported_total,
     single_revision_target,
 )
 from core.v1.services.agents.runtime.decision_evidence import question_key
+from core.v1.services.agents.runtime.evidence_scope import bind_evidence_selection
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.context.source_context_builder import SourceContext
 from core.v1.services.context.source_extractors import label_untrusted_text
+from core.v1.services.data_design.prompt_scope import design_writer_context
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.architecture_profile import (
-    acceptance_environment,
+    architecture_environment,
     planned_profile,
     profile_instructions,
     record_architecture_profile,
@@ -53,7 +58,7 @@ from core.v1.services.delivery_stages.architecture_review import (
 )
 from core.v1.services.delivery_stages.fixture_auth import (
     prepare_fixture_auth,
-    seed_account_cases,
+    seed_account_message,
 )
 from core.v1.services.delivery_stages.fixture_links import fixture_link_warnings
 from core.v1.services.delivery_stages.fixture_repair import (
@@ -61,16 +66,21 @@ from core.v1.services.delivery_stages.fixture_repair import (
     fixture_errors,
     include_isolated_fixture_parents,
     normalize_fixture_blanks,
+    predictable_fixture,
     reconcile_isolated_fixture_counts,
     restore_explicit_fixture_inputs,
     selected_fixture,
     validate_owner_fixture,
 )
-from core.v1.services.delivery_stages.fixture_review import REVIEW_BATCH_SIZE
+from core.v1.services.delivery_stages.fixture_review import (
+    REVIEW_BATCH_SIZE,
+    EarlyFixtureReviews,
+)
 from core.v1.services.delivery_stages.fixture_sources import (
     approved_csv_snapshots,
     restore_csv_snapshots,
 )
+from core.v1.services.delivery_stages.importing import check_uploaded_cases
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
     CaseFixture,
@@ -79,6 +89,10 @@ from core.v1.services.delivery_stages.schemas import (
     expand_requirement_reference,
 )
 from core.v1.services.delivery_stages.specs import SPECS
+from core.v1.services.delivery_stages.storage_summary import (
+    has_storage_constraints,
+    storage_summary,
+)
 from core.v1.services.delivery_stages.validation import (
     approved_fixture_totals,
     validate_architecture,
@@ -117,7 +131,7 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.requirements import RequirementsArtifactResponse
 from utils.v1.enum import ArtifactClassification
-from utils.v1.errors import ProviderUnavailableError
+from utils.v1.errors import ConflictError, ProviderUnavailableError
 
 PROMPT_VERSIONS = {
     "architecture": "architecture-v27",
@@ -211,7 +225,9 @@ class DeliveryStageService:
             model_name="uploaded-data"
             if uploaded is not None
             else gemini_config.GEMINI_MODEL,
-            prompt_version=PROMPT_VERSIONS[stage],
+            prompt_version=PROMPT_VERSIONS[stage]
+            if uploaded is None
+            else "upload-case-coverage-v1",
             correlation_id=correlation_id,
         )
         usage: list[AIResult] = []
@@ -226,8 +242,20 @@ class DeliveryStageService:
                     design.content
                 )
                 report = await run_in_threadpool(validate_dataset, uploaded, data_model)
+                cases = next(
+                    item.source
+                    for item in evidence.additional
+                    if item.source.category == "test_case_baseline"
+                )
+                report = await run_in_threadpool(
+                    check_uploaded_cases,
+                    uploaded,
+                    data_model,
+                    str(cases.content),
+                    report,
+                )
                 if not report["ok"]:
-                    invalid(str(report["errors"][:30]))
+                    raise ConflictError(report["errors"][0]["message"])
                 output = uploaded
             else:
                 if provider is None:
@@ -271,8 +299,11 @@ class DeliveryStageService:
                 model="uploaded-data"
                 if uploaded is not None
                 else gemini_config.GEMINI_MODEL,
-                input_token_count=sum(r.input_token_count or 0 for r in usage),
-                output_token_count=sum(r.output_token_count or 0 for r in usage),
+                input_token_count=reported_total(r.input_token_count for r in usage),
+                output_token_count=reported_total(r.output_token_count for r in usage),
+                cached_input_token_count=reported_total(
+                    r.cached_input_token_count for r in usage
+                ),
                 # Concurrent checks share elapsed time but each consumes tokens.
                 latency_ms=int((perf_counter() - started) * 1000),
                 response_hash=hashlib.sha256(content.encode()).hexdigest(),
@@ -364,7 +395,7 @@ def _draft_request(
     """Keep the model inputs identical during preparation and publication."""
     spec = SPECS[stage]
     is_architecture = stage == "architecture"
-    return AIRequest(
+    request = AIRequest(
         system_instruction=instruction,
         messages=(
             AIMessage(
@@ -386,6 +417,14 @@ def _draft_request(
         prompt_version=PROMPT_VERSIONS[stage],
         thinking_level="high" if is_architecture else "low",
     )
+    # Synthetic data consumes the approved ER, tests and requirements. Prototype
+    # approval releases the work, but the prototype is not a fixture input.
+    return bind_evidence_selection(
+        request,
+        request.sources,
+        decisions=getattr(evidence, "decision_messages", ()),
+        version=getattr(evidence, "system_version_id", None),
+    )
 
 
 def _approved_fixture_seed(
@@ -402,6 +441,16 @@ def _approved_fixture_seed(
         and source.display_name.lower().endswith(".json")
         and isinstance(source.content, str)
     ]
+    if (
+        not documents
+        and (literal := predictable_fixture(model, cases, totals)) is not None
+        and validate_dataset(literal, model)["ok"]
+    ):
+        try:
+            validate_fixture_coverage(literal, cases, approved_totals=totals)
+        except ProviderUnavailableError:
+            return None
+        return literal
     if len(samples) != 1 or not cases:
         return None
     text = str(samples[0].content)
@@ -530,26 +579,15 @@ async def draft_dataset(
             dataset_review,
             sources=(fixture_baseline, *dataset_review.sources[1:]),
         )
-    if any(
+    has_credentials = any(
         field.name in {"password_hash", "password_verifier"}
         for entity in data_model.entities
         for field in entity.fields
-    ):
+    )
+    if has_credentials:
         request = replace(
             request,
-            messages=(
-                *request.messages,
-                AIMessage(
-                    "user",
-                    render_prompt(
-                        "synthetic_test_data/fixture_messages",
-                        "seed_accounts",
-                        accounts=json.dumps(
-                            seed_account_cases(expected_cases), ensure_ascii=False
-                        ),
-                    ),
-                ),
-            ),
+            messages=(*request.messages, seed_account_message(expected_cases)),
         )
     fixture_schema = replace(
         design,
@@ -606,29 +644,38 @@ async def draft_dataset(
         )
 
     fixture_review_sources: tuple[AISource, ...] = ()
+    # Preview and final checks may run in different worker threads. Share just
+    # the generated verifier for an identical source row within this draft.
+    auth_lock = Lock()
+    verifiers: dict[tuple[str, int, str], str] = {}
 
-    def validate(output: SyntheticDataset) -> None:
+    def validate(
+        output: SyntheticDataset, cases: dict[str, str], *, preview: bool = False
+    ) -> tuple[AISource, ...]:
         """Validate all rows and cross-case links even on a reviewed cache hit."""
-        nonlocal fixture_review_sources
         restore_csv_snapshots(output, snapshots)
         normalize_fixture_blanks(output, data_model)
-        restore_explicit_fixture_inputs(output, expected_cases)
-        reconcile_isolated_fixture_counts(output, expected_cases, database_totals)
+        restore_explicit_fixture_inputs(output, cases)
+        reconcile_isolated_fixture_counts(output, cases, database_totals)
         include_isolated_fixture_parents(output, data_model)
-        prepare_fixture_auth(output, expected_cases)
+        if has_credentials:
+            with auth_lock:
+                prepare_fixture_auth(
+                    output, cases, preview=preview, verifiers=verifiers
+                )
+        else:
+            prepare_fixture_auth(output, cases)
         report = validate_dataset(output, data_model)
         if not report["ok"]:
             invalid(fixture_errors(report["errors"]))
-        validate_fixture_coverage(
-            output, expected_cases, approved_totals=database_totals
-        )
+        validate_fixture_coverage(output, cases, approved_totals=database_totals)
         if owner_base is not None and target:
             validate_owner_fixture(owner_base, output, target)
-        fixture_review_sources = (fixture_schema,)
+        sources = (fixture_schema,)
         warnings = fixture_link_warnings(output, data_model)
         if warnings:
             report = json.dumps({"count": len(warnings), "warnings": warnings})
-            fixture_review_sources += (
+            sources += (
                 AISource(
                     artifact_id=uuid5(NAMESPACE_URL, report),
                     display_name="fixture-link-evidence.json",
@@ -638,9 +685,21 @@ async def draft_dataset(
                 ),
             )
 
+        return sources
+
     async def validate_fixtures(candidate: SyntheticDataset) -> None:
         """Run password hashing and row checks off the event loop."""
-        await run_in_threadpool(validate, candidate)
+        nonlocal fixture_review_sources
+        fixture_review_sources = await run_in_threadpool(
+            validate, candidate, expected_cases
+        )
+
+    async def validate_preview(candidate: SyntheticDataset) -> tuple[AISource, ...]:
+        """Run the same checks on an isolated copy, without publishing its evidence."""
+        cases = {
+            c.test_id: expected_cases[c.test_id] for c in candidate.scenario_coverage
+        }
+        return await run_in_threadpool(validate, candidate, cases, preview=True)
 
     initial = None
     if not evidence.prior and not evidence.review_messages and not deferred_cases:
@@ -651,28 +710,46 @@ async def draft_dataset(
             expected_cases,
             database_totals,
         )
-    output = await reviewed_draft(
-        provider,
-        request,
-        validate_fixtures,
-        "",
-        usage,
-        progress,
-        storage,
-        stage="synthetic_data",
-        initial_candidate=initial,
-        review_messages=evidence.review_messages,
-        review_request=dataset_review,
-        original_documents=documents,
-        review_sources=lambda: fixture_review_sources,
-        required_coverage_ids=set(expected_cases),
-        recheck_rejected=lambda detail: (
-            "needs a stored row or a concrete execution input." in detail
-            or "Missing fixture dispositions for " in detail
-        ),
-        reserve_review_repair=True,
-        fixture_model=data_model,
-    )
+    early = None
+    if (
+        len(expected_cases) > REVIEW_BATCH_SIZE
+        and not evidence.prior
+        and not evidence.review_messages
+        and not snapshots
+        and agent_run_config.AIAE_AGENT_TOKEN_LIMIT is None
+        and evidence.system_version_id
+        not in agent_run_config.AIAE_SMALL_BUDGET_VERSION_IDS
+    ):
+        early = EarlyFixtureReviews(
+            provider, dataset_review, storage, usage, validate_preview
+        )
+    try:
+        output = await reviewed_draft(
+            provider,
+            request,
+            validate_fixtures,
+            "",
+            usage,
+            progress,
+            storage,
+            stage="synthetic_data",
+            initial_candidate=initial,
+            review_messages=evidence.review_messages,
+            review_request=dataset_review,
+            original_documents=documents,
+            review_sources=lambda: fixture_review_sources,
+            required_coverage_ids=set(expected_cases),
+            recheck_rejected=lambda detail: (
+                "needs a stored row or a concrete execution input." in detail
+                or "Missing fixture dispositions for " in detail
+            ),
+            reserve_review_repair=True,
+            fixture_model=data_model,
+            early_fixtures=early,
+        )
+    finally:
+        if early:
+            await early.aclose()
     if not isinstance(output, SyntheticDataset):
         invalid("The reviewed artifact must be a synthetic dataset.")
     if deferred_cases:
@@ -742,16 +819,16 @@ async def _draft_architecture(
     """Review architecture against approved inputs and original documents."""
     profiles = BuildConfig().AIAE_BUILD_PROFILES
     profile = planned_profile(profiles)
-    instruction = load_agent_prompt(SPECS["architecture"].prompt)
-    acceptance_context = acceptance_environment(
-        profiles, pinned_id=profile.id if profile else None
-    )
-    instruction = "\n\n".join(
-        (instruction, profile_instructions(profile), acceptance_context)
-    )
     approved_inputs = (
         evidence.source,
         *(item.source for item in evidence.additional),
+    )
+    instruction = load_agent_prompt(SPECS["architecture"].prompt)
+    acceptance_context = architecture_environment(profile)
+    if acceptance_context and not has_storage_constraints(approved_inputs):
+        acceptance_context = ""
+    instruction = "\n\n".join(
+        filter(None, (instruction, profile_instructions(profile), acceptance_context))
     )
     architecture_sources = (*approved_inputs, *documents)
     requirement_ids = set(
@@ -801,6 +878,13 @@ async def _draft_architecture(
         messages=(*evidence.generation_messages, *question_messages),
         prompt_version="architecture-review-v25",
     )
+    if evidence.prior is None:
+        draft_sources = design_writer_context(
+            approved_inputs, request.sources, stage="architecture"
+        )
+        request = replace(
+            request, sources=storage_summary(approved_inputs, draft_sources)
+        )
     claims = ArchitectureClaimHistory(evidence, question_messages=question_messages)
     output = await reviewed_draft(
         provider,

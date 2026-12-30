@@ -1,4 +1,8 @@
-"""Carry verified ER key evidence with a Flow revision's creation audit event."""
+"""Carry verified ER key evidence with a Flow revision's creation audit event.
+
+Bind the original writer, entity keys and exact field versions before reusing a prior
+ER decision.
+"""
 
 import hashlib
 import json

@@ -122,6 +122,7 @@ class ContextAgentState(TypedDict, total=False):
     replaces_context_package_id: str | None
     refresh_base_artifact_id: str | None
     refresh_source_artifact_id: str | None
+    refresh_replaced_source_id: str | None
     refresh_feedback_id: str | None
     context_package_direct: bool
     requirement_baseline_artifact_id: str
@@ -145,6 +146,7 @@ class ContextAgentState(TypedDict, total=False):
     review_artifact_id: str | None
     review_section_kind: str | None
     chat_message_id: str
+    updated_display_artifact_id: str
     last_execution_id: str
     error_code: str
 

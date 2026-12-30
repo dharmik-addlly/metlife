@@ -1,12 +1,13 @@
 """Read real final regression outcomes and preview approved handover artifacts."""
 
 import base64
+import logging
 import mimetypes
 from pathlib import PurePosixPath
+from time import perf_counter
 from typing import Annotated
 from urllib.parse import quote
 from uuid import UUID
-from zipfile import ZipFile
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse, Response
@@ -19,6 +20,8 @@ from core.v1.services.build import (
     BusinessUATPreparationRequired,
     FinalTestReader,
     FinalTestReport,
+    handover_entry,
+    handover_manifest,
     handover_package,
     prepare_handover_uat,
     spreadsheet_preview,
@@ -27,7 +30,6 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.auth import CurrentPrincipal
 from utils.v1.connections import get_db
-from utils.v1.errors import ConflictError, NotFoundError
 
 router = APIRouter()
 Principal = Annotated[CurrentPrincipal, Depends(get_current_principal)]
@@ -84,53 +86,50 @@ async def preview_handover(
     download: bool = False,
 ) -> dict | Response:
     """Preview archive contents under the download approval boundary."""
-    try:
-        package = await handover_package(
-            session, principal, system_id, artifact_id, storage
-        )
-    except BusinessUATPreparationRequired:
-        if path is not None:
-            raise
-        return {"preparation_required": True}
-    with ZipFile(package) as archive:
-        if path is None:
-            return {
-                "files": [
-                    {"path": item.filename, "bytes": item.file_size}
-                    for item in archive.infolist()
-                ]
-            }
-        if path not in archive.namelist():
-            raise NotFoundError("Handover entry not found.")
-        entry = archive.getinfo(path)
-        if download:
-            filename = quote(PurePosixPath(path).name)
-            return Response(
-                archive.read(entry),
-                media_type=mimetypes.guess_type(path)[0] or "application/octet-stream",
-                headers={
-                    "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
-                    "X-Content-Type-Options": "nosniff",
-                },
-            )
-        if entry.file_size > 2_000_000:
-            raise ConflictError(
-                "Download the archive to inspect files larger than 2 MB."
-            )
-        raw = archive.read(entry)
-        sheets = await run_in_threadpool(spreadsheet_preview, path, raw)
-        if sheets is not None:
-            return {"path": path, "encoding": "table", "sheets": sheets}
+    started = perf_counter()
+    if path is None:
         try:
-            return {"path": path, "encoding": "utf-8", "content": raw.decode("utf-8")}
-        except UnicodeDecodeError:
-            return {
-                "path": path,
-                "encoding": "base64",
-                "media_type": mimetypes.guess_type(path)[0]
-                or "application/octet-stream",
-                "content": base64.b64encode(raw).decode("ascii"),
-            }
+            manifest = await handover_manifest(
+                session, principal, system_id, artifact_id, storage
+            )
+        except BusinessUATPreparationRequired:
+            return {"preparation_required": True}
+        return {
+            "files": [
+                {"path": name, "bytes": entry["bytes"]}
+                for name, entry in manifest.entries.items()
+            ]
+        }
+    raw = await handover_entry(
+        session, principal, system_id, artifact_id, storage, path, download=download
+    )
+    if download:
+        filename = quote(PurePosixPath(path).name)
+        return Response(
+            raw,
+            media_type=mimetypes.guess_type(path)[0] or "application/octet-stream",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+    sheets = await run_in_threadpool(spreadsheet_preview, path, raw)
+    logging.getLogger(__name__).info(
+        "Handover entry preview bytes=%d elapsed_ms=%d",
+        len(raw),
+        (perf_counter() - started) * 1000,
+    )
+    if sheets is not None:
+        return {"path": path, "encoding": "table", "sheets": sheets}
+    try:
+        return {"path": path, "encoding": "utf-8", "content": raw.decode("utf-8")}
+    except UnicodeDecodeError:
+        return {
+            "path": path,
+            "encoding": "base64",
+            "media_type": mimetypes.guess_type(path)[0] or "application/octet-stream",
+            "content": base64.b64encode(raw).decode("ascii"),
+        }
 
 
 @router.post("/{system_id}/builds/{artifact_id}/handover/prepare-uat", status_code=204)

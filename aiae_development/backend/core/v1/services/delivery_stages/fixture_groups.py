@@ -44,11 +44,13 @@ from core.v1.services.delivery_stages.fixture_repair import (
     fixture_errors,
     fixture_review_targets,
     fixture_revision_request,
+    named_record_message,
     normalize_fixture_blanks,
     numbered_catalog,
 )
 from core.v1.services.delivery_stages.fixture_review import (
     REVIEW_BATCH_SIZE,
+    EarlyFixtureReviews,
     _balanced_groups,
 )
 from core.v1.services.delivery_stages.schemas import CaseFixture, SyntheticDataset
@@ -192,6 +194,10 @@ async def draft_catalog_groups(
         weight += size
     requests = []
     evidence = _table_evidence(request.sources, model, groups)
+    baseline = next(
+        (s for s in request.sources if s.category == "test_case_baseline"), None
+    )
+    sections = case_sections(str(baseline.content)) if baseline else {}
     for group, sources in zip(groups, evidence, strict=True):
         cases = {k for key in group for k in owners[key].test_ids}
         instruction = render_prompt(
@@ -204,12 +210,15 @@ async def draft_catalog_groups(
             sources = _repair_sources(
                 replace(request, sources=sources), cases, isolated=True
             )
+        messages = (
+            _named_records(request, sections, cases) if cases else request.messages
+        )
         requests.append(
             replace(
                 request,
                 prompt_version=request.prompt_version + "-tables",
                 sources=sources,
-                messages=(*request.messages, AIMessage("user", instruction)),
+                messages=(*messages, AIMessage("user", instruction)),
             )
         )
     assignments = dict(zip(requests, groups, strict=True))
@@ -281,6 +290,26 @@ def _setup_evidence(source: AISource) -> AISource:
     return replace(source, content=compact, media_type="application/json")
 
 
+def _named_records(
+    request: AIRequest, sections: dict[str, str], assigned: set[str]
+) -> tuple[AIMessage, ...]:
+    """Replace only the host-generated inventory, preserving owner messages."""
+    # Credential validation loads the prototype package and this writer.
+    from core.v1.services.delivery_stages.fixture_auth import seed_account_message
+
+    if not assigned <= sections.keys():
+        return request.messages
+    local = {key: value for key, value in sections.items() if key in assigned}
+    messages = list(request.messages)
+    for render in (named_record_message, seed_account_message):
+        inventory = render(sections)
+        if inventory and inventory in messages:
+            scoped = render(local)
+            index = len(messages) - 1 - messages[::-1].index(inventory)
+            messages[index : index + 1] = [scoped] if scoped else []
+    return tuple(messages)
+
+
 async def draft_case_setups(
     provider: AIProvider,
     request: AIRequest,
@@ -290,6 +319,8 @@ async def draft_case_setups(
     usage: list[AIResult],
     storage: ArtifactStorage | None,
     scope: str,
+    *,
+    early: EarlyFixtureReviews | None = None,
 ) -> SyntheticDataset:
     """Freeze a validated catalog and merge case assignments in baseline order."""
     # The delivery validator loads the prototype package, which imports these writers.
@@ -333,7 +364,7 @@ async def draft_case_setups(
             for name, owners in shared.items()
             if not assigned.isdisjoint(owners) and not assigned.issuperset(owners)
         }
-        messages = request.messages
+        messages = _named_records(request, cases, assigned)
         if overlaps:
             note = render_prompt(
                 "synthetic_test_data/fixture_messages",
@@ -371,6 +402,8 @@ async def draft_case_setups(
             c.test_id for c in entries
         } != set(req.fixture_case_ids):
             raise InvalidFixtureRevisionError("Supply each assigned case exactly once.")
+        if early is not None and not setups:
+            early.start(dataset, req.fixture_case_ids, entries, len(requests))
 
     results = await repair_groups(
         provider,

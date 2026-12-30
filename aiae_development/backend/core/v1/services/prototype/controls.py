@@ -8,12 +8,64 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from core.v1.services.prototype.schemas import PrototypeApplication
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+from core.v1.services.prototype.schemas import PrototypeApplication, PrototypePlan
 
 _SCRIPT_NAMES = ("table", "errors", "decision", "intake", "runtime")
 _SLOT = re.compile(
     r"<!--\s*aiae:(" + "|".join((*_SCRIPT_NAMES, "layout", "shell")) + r")\s*-->"
 )
+
+
+def application_instruction(plan: PrototypePlan, prior_html: str = "") -> str:
+    """Select helper documentation from the reviewed screens and existing UI."""
+    instruction = load_agent_prompt(AgentPromptName.PROTOTYPE_APPLICATION)
+    controls = {"runtime"}
+    if prior_html:
+        controls.update(_SLOT.findall(compact_controls(prior_html)))
+    for screen in plan.screens:
+        if screen.fields or "invalid" in screen.states:
+            controls.add("errors")
+        if "empty" in screen.states:
+            controls.add("table")
+        actions = " ".join(
+            [screen.title, screen.purpose]
+            + [f"{action.label} {action.behavior}" for action in screen.interactions]
+        )
+        if re.search(
+            r"\b(table|grid|rows?|lists?|records?|queues?|reports?)\b", actions, re.I
+        ):
+            controls.add("table")
+        if re.search(
+            r"\b(confirm\w*|delet\w*|remov\w*|reject\w*|approv\w*|destructive|dialog)\b",
+            actions,
+            re.I,
+        ):
+            controls.add("decision")
+        if re.search(
+            r"\b(intake|import\w*|submi\w*|duplicat\w*|conflict\w*|withdraw\w*|repeat\w*)\b",
+            actions,
+            re.I,
+        ):
+            controls.add("intake")
+    # The shared behavior and safety rules are outside the optional API reference.
+    start, _, rest = instruction.partition("## Optional native controls")
+    reference, _, end = rest.partition("## Before returning")
+    if not reference or not end:
+        return instruction
+    blocks = re.split(r"(?m)(?=^- `<!--aiae:)", reference)
+    selected = [blocks[0]]
+    for block in blocks[1:]:
+        slot = _SLOT.search(block)
+        if not slot or slot[1] in controls:
+            selected.append(block)
+    return (
+        start
+        + "## Optional native controls"
+        + "".join(selected)
+        + "## Before returning"
+        + end
+    )
 
 
 @lru_cache(maxsize=len(_SCRIPT_NAMES) + 1)

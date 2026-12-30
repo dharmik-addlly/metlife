@@ -7,11 +7,16 @@ from uuid import UUID
 from sqlalchemy import select
 
 from core.v1.services.agents.jobs.service import AgentRunService
-from core.v1.services.planning.schemas import TaskPlan, TaskPlanRevision
-from model.database.v1 import AgentRun, Approval, WorkItem, WorkItemDependency
+from core.v1.services.planning.schemas import (
+    TaskPlan,
+    TaskPlanRevision,
+    TestPrerequisites,
+)
+from model.database.v1 import AgentRun, Approval, Message, WorkItem, WorkItemDependency
 from tests.agent_stream_fakes import parse_sse
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.planning_fixture import PlanningLifecycleCase
+from utils.v1.constant import PROJECT_CONVERSATION_VIEW_KEY
 from utils.v1.enum import LifecycleStage
 
 
@@ -64,6 +69,33 @@ class PlanningLifecycleTests(PlanningLifecycleCase):
         await self.session.refresh(self.system)
         self.assertEqual(self.system.current_stage, LifecycleStage.BUILD)
 
+    async def test_plan_task_lookup_answers_without_starting_a_revision(self):
+        _, artifact_id = await self.start_planning()
+        self.provider = LifecycleProvider([])
+        for question, expected in (
+            ("where is task2?", "Enforce backend permission checks"),
+            ("where is task 3 i cnt see in implementation plan", "TASK-003 is absent"),
+        ):
+            response = await self.client.post(
+                f"/systems/{self.system.id}/agent-stream",
+                json={
+                    "action": "chat",
+                    "view_key": PROJECT_CONVERSATION_VIEW_KEY,
+                    "stage_key": "planning",
+                    "section_kind": "implementation_plan",
+                    "review_artifact_id": artifact_id,
+                    "message": question,
+                },
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            event = self._event_data(response, "chat_completed")
+            reply = await self.session.get(Message, UUID(event["chat_message_id"]))
+            self.assertIn(expected, reply.body)
+            self.assertIn("Version 1", reply.body)
+            self.assertIsNone(reply.change_run_id)
+            self.assertIsNone(reply.stage_change)
+        self.assertFalse(self.provider.requests)
+
     async def test_plan_revision_preserves_history_and_rejects_old_decisions(self):
         _, artifact_id = await self.start_planning()
         changes = await self._stream(
@@ -97,6 +129,7 @@ class PlanningLifecycleTests(PlanningLifecycleCase):
         schemas = [r.response_schema for r in self.provider.requests]
         self.assertEqual(schemas.count(TaskPlanRevision), 1)
         self.assertNotIn(TaskPlan, schemas)
+        self.assertNotIn(TestPrerequisites, schemas)
         rows = (
             await self.client.get(f"/systems/{self.system.id}/implementation-plans")
         ).json()
@@ -122,7 +155,6 @@ class PlanningLifecycleTests(PlanningLifecycleCase):
 
         from core.v1.services.planning.schemas import (
             TestPrerequisite,
-            TestPrerequisites,
         )
 
         audit = TestPrerequisites(

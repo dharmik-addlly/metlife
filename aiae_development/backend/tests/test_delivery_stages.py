@@ -51,9 +51,11 @@ from core.v1.services.delivery_stages.fixture_repair import (
     fixture_revision_request,
     include_isolated_fixture_parents,
     normalize_fixture_blanks,
+    predictable_fixture,
     reconcile_isolated_fixture_counts,
 )
 from core.v1.services.delivery_stages.fixture_review import (
+    EarlyFixtureReviews,
     FixtureRejection,
     _boundary_inputs,
     review_fixture_batches,
@@ -73,6 +75,7 @@ from core.v1.services.delivery_stages.schemas import (
     SyntheticTable,
 )
 from core.v1.services.delivery_stages.validation import (
+    approved_fixture_totals,
     valid_type,
     validate_architecture,
     validate_dataset,
@@ -91,6 +94,46 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class DeliveryStageTests(unittest.TestCase):
+    def test_predictable_empty_setup_uses_only_the_approved_literals(self):
+        model = er_model()
+        body = (
+            "## TC-001 · Enter code\n- **Preconditions:**\n- The database is empty."
+            "\n- **Steps:**\n1. Enter 'sample-22' in code."
+            "\n- **Expected result:** Saved."
+        )
+        seed = predictable_fixture(model, {"TC-001": body}, {})
+        self.assertTrue(validate_dataset(seed, model)["ok"])
+        validate_fixture_coverage(seed, {"TC-001": body})
+        self.assertEqual(
+            seed.scenario_coverage[0].execution_input, "Enter 'sample-22' in code."
+        )
+        self.assertEqual(seed.scenario_coverage[0].seed_mode, "isolated")
+        self.assertTrue(all(not table.rows for table in seed.tables))
+        self.assertIsNone(
+            predictable_fixture(
+                model, {"TC-001": body.replace("is empty.", "has users.")}, {}
+            )
+        )
+
+    def test_unambiguous_counts_share_an_exact_catalog_with_isolated_seeds(self):
+        model = er_model()
+        users = model.entities[0].model_copy(
+            update={"fields": [model.entities[0].fields[0]]}
+        )
+        model = model.model_copy(update={"entities": [users], "relationships": []})
+        texts = {
+            f"TC-{n:03d}": f"## TC-{n:03d} · Count\n- **Preconditions:**\n"
+            f"- A total of {n} users exist in the database.\n"
+            "- **Steps:**\n1. List users."
+            for n in [2, 3]
+        }
+        totals = approved_fixture_totals(texts, {users.entity_id: users.name})
+        seed = predictable_fixture(model, texts, totals)
+        self.assertEqual(seed.tables[0].rows, [[1], [2], [3]])
+        self.assertEqual([len(case.rows) for case in seed.scenario_coverage], [2, 3])
+        validate_fixture_coverage(seed, texts, approved_totals=totals)
+        self.assertTrue(validate_dataset(seed, model)["ok"])
+
     def test_fixture_batch_scopes_only_verified_unassigned_fields(self):
         model = er_model()
         source = AISource(
@@ -194,6 +237,55 @@ class DeliveryStageTests(unittest.TestCase):
         data.tables[0].rows[0][1] = "@reference-only"
         with self.assertRaises(ProviderUnavailableError):
             prepare_fixture_auth(data, {})
+
+    def test_preview_only_derives_selected_verifiers_and_final_checks_all_accounts(
+        self,
+    ):
+        """The last pass must still detect a missing login prerequisite."""
+        from core.v1.services.delivery_stages.fixture_auth import _HASHER
+
+        data = dataset()
+        table = data.tables[0]
+        table.columns = ["email", "password_hash"]
+        table.rows = [
+            ["first@example.test", "@seed-password"],
+            ["second@example.test", "@seed-password"],
+            ["history@example.test", "@reference-only"],
+        ]
+        data.scenario_coverage = [
+            CaseFixture(
+                test_id=f"TC-{i:03}",
+                seed_mode="isolated",
+                rows=[FixtureRow(entity_id=table.entity_id, row=i)],
+            )
+            for i in range(1, 4)
+        ]
+        cases = {
+            f"TC-{i:03}": f"## TC-{i:03}\n- **Preconditions:**\n"
+            f"- An account exists for {email} with password 'Seed{i}!'.\n"
+            "- **Steps:**\n1. Sign in."
+            for i, email in enumerate(("first@example.test", "second@example.test"), 1)
+        }
+        preview = data.model_copy(deep=True)
+        preview.scenario_coverage.pop(1)
+        verifiers = {}
+        with patch.object(_HASHER, "hash", wraps=_HASHER.hash) as generated:
+            prepare_fixture_auth(preview, cases, preview=True, verifiers=verifiers)
+            self.assertEqual(generated.call_count, 2)
+            self.assertEqual(preview.tables[0].rows[1][1], "@seed-password")
+            completed = data.model_copy(deep=True)
+            prepare_fixture_auth(completed, cases, verifiers=verifiers)
+            self.assertEqual(generated.call_count, 3)
+            self.assertEqual(completed.tables[0].rows[0], preview.tables[0].rows[0])
+            self.assertEqual(completed.tables[0].rows[2], preview.tables[0].rows[2])
+            self.assertNotIn("Seed1!", str(verifiers))
+            self.assertNotIn("first@example.test", str(verifiers))
+            with self.assertRaises(ProviderUnavailableError):
+                prepare_fixture_auth(
+                    data.model_copy(deep=True),
+                    {"TC-001": cases["TC-001"]},
+                    verifiers=verifiers,
+                )
 
     def test_reference_account_cannot_replace_approved_sign_in(self):
         data = dataset()
@@ -782,7 +874,10 @@ class DeliveryStageTests(unittest.TestCase):
         import csv
         from io import StringIO
 
-        from core.v1.services.delivery_stages.importing import parse_datasets
+        from core.v1.services.delivery_stages.importing import (
+            check_uploaded_cases,
+            parse_datasets,
+        )
 
         source = dataset()
         files = []
@@ -795,6 +890,21 @@ class DeliveryStageTests(unittest.TestCase):
         uploaded = parse_datasets(tuple(files), er_model())
         self.assertTrue(validate_dataset(uploaded, er_model())["ok"])
         self.assertEqual(uploaded.tables[1].rows, source.tables[1].rows)
+        manifest = json.dumps(
+            {"scenario_coverage": [c.model_dump() for c in source.scenario_coverage]}
+        ).encode()
+        covered = parse_datasets(
+            (*files, ("scenario-coverage.json", manifest)), er_model()
+        )
+        self.assertNotEqual(covered.source_sha256, uploaded.source_sha256)
+        report = check_uploaded_cases(
+            covered,
+            er_model(),
+            "## TC-001 · Enter contact",
+            validate_dataset(covered, er_model()),
+        )
+        self.assertTrue(report["coverage_verified"])
+        self.assertEqual(report["covered_case_ids"], ["TC-001"])
         with self.assertRaises(ValueError):
             parse_datasets((files[0], files[0]), er_model())
 
@@ -1233,6 +1343,174 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
             self.storage,
             [],
             None,
+        )
+
+    async def test_setup_reviews_overlap_and_only_reuse_identical_normalized_cases(
+        self,
+    ):
+        """Pause one writer until its sibling's review has received the exact rows."""
+        from core.v1.services.delivery_stages.service import draft_dataset
+        from core.v1.services.lifecycle.evidence_service import (
+            ApprovedEvidence,
+            PriorEvidence,
+        )
+        from utils.v1.enum import ArtifactClassification
+
+        ids = self.ids[:43]
+        for i, row in enumerate(self.data.tables[1].rows, 1):
+            row[2] = f"item_{i}"
+        baseline = replace(
+            self.source,
+            content="".join(
+                f"## {key}\n- **Preconditions:**\n- Products exist: item_{i}.\n"
+                "- **Steps:**\n1. Open the product.\n"
+                for i, key in enumerate(ids, 1)
+            ),
+        )
+        model = er_model()
+        user_fields = model.entities[0].fields
+        user_fields.append(
+            user_fields[-1].model_copy(
+                update={
+                    "name": "password_hash",
+                    "unique": False,
+                }
+            )
+        )
+        self.data.tables[0].columns.append("password_hash")
+        for row in self.data.tables[0].rows:
+            row.append("@reference-only")
+        er = replace(
+            self.source,
+            artifact_id=uuid4(),
+            category="entity_relationship_design",
+            content=model.model_dump_json(),
+        )
+        source = replace(
+            self.source,
+            artifact_id=uuid4(),
+            category="requirement_baseline",
+            content="## REQ-001 · Products",
+        )
+        category = ArtifactClassification.INTERNAL
+        evidence = ApprovedEvidence(
+            uuid4(),
+            source.artifact_id,
+            uuid4(),
+            "baseline",
+            category,
+            "initial",
+            source,
+            (),
+            None,
+            additional=tuple(
+                PriorEvidence(s.artifact_id, uuid4(), "source", category, s)
+                for s in (er, baseline)
+            ),
+        )
+        catalog = FixtureCatalogDraft.model_validate(
+            self.data.model_dump(exclude={"scenario_coverage"})
+        )
+        reviewed = asyncio.Event()
+        requests = []
+
+        async def send(req):
+            if req.response_schema is FixtureCatalogDraft:
+                return _agent_result(catalog, "catalog")
+            self.assertIs(req.response_schema, FixtureSetups)
+            names = next(
+                json.loads(m.text.splitlines()[-1])
+                for m in req.messages
+                if m.text.splitlines()[-1].startswith('{"TC-')
+            )
+            self.assertEqual(set(names), set(req.fixture_case_ids))
+            if "TC-043" in req.fixture_case_ids:
+                await asyncio.wait_for(reviewed.wait(), 2)
+            return _agent_result(
+                FixtureSetups(
+                    scenario_coverage=[
+                        c
+                        for c in self.data.scenario_coverage
+                        if c.test_id in req.fixture_case_ids
+                    ]
+                ),
+                "setups",
+            )
+
+        async def review(provider, request, candidate, **options):
+            requests.append(request.fixture_case_ids)
+            if "TC-001" in request.fixture_case_ids:
+                self.assertEqual(len(candidate.scenario_coverage["TC-001"].rows), 2)
+                reviewed.set()
+            return _agent_result({}, "review")
+
+        self.provider.generate.side_effect = send
+        with patch(
+            "core.v1.services.delivery_stages.fixture_review.review_artifact", review
+        ):
+            result = await draft_dataset(evidence, self.provider, self.storage, (), [])
+        self.assertEqual([c.test_id for c in result.scenario_coverage], ids)
+        self.assertEqual(len(requests), 3)
+        self.assertEqual(sum(not group for group in requests), 1)
+        self.assertCountEqual([case for group in requests for case in group], ids)
+
+    async def test_changed_row_requires_a_new_review_after_overlap(self):
+        """A changed cell invalidates its provisional review even with equal row IDs."""
+
+        async def validate(candidate):
+            validate_fixture_coverage(candidate, set(self.ids[:16]))
+            return ()
+
+        early = EarlyFixtureReviews(
+            self.provider, self.request, self.storage, [], validate
+        )
+        self.addAsyncCleanup(early.aclose)
+        ids = tuple(self.ids[:16])
+        early.start(self.data, ids, self.data.scenario_coverage[:16], 3)
+        await early.jobs[ids]
+        self.data.tables[1].rows[0][2] = "Corrected product"
+        await review_fixture_batches(
+            self.provider,
+            self.request,
+            self.data,
+            set(self.ids),
+            self.storage,
+            [],
+            None,
+            early=early,
+        )
+        self.assertEqual(len(self.batches), 4)
+        self.assertEqual(
+            sum("TC-001" in batch["scenario_coverage"] for batch in self.batches), 2
+        )
+
+    async def test_failed_preview_or_single_slot_keeps_the_full_review(self):
+        async def fail(candidate):
+            raise ProviderUnavailableError("provider_timeout")
+
+        early = EarlyFixtureReviews(self.provider, self.request, self.storage, [], fail)
+        self.addAsyncCleanup(early.aclose)
+        ids = tuple(self.ids[:16])
+        self.provider.concurrency_limit = 1
+        early.start(self.data, ids, self.data.scenario_coverage[:16], 3)
+        self.assertFalse(early.jobs)
+        self.provider.concurrency_limit = 3
+        early.start(self.data, ids, self.data.scenario_coverage[:16], 3)
+        self.assertIsNone(await early.jobs[ids])
+        await review_fixture_batches(
+            self.provider,
+            self.request,
+            self.data,
+            set(self.ids),
+            self.storage,
+            [],
+            None,
+            early=early,
+        )
+        self.assertEqual(len(self.batches), 3)
+        self.assertCountEqual(
+            [key for batch in self.batches for key in batch["scenario_coverage"]],
+            self.ids,
         )
 
     async def test_missing_named_catalog_rows_are_added_before_review(self):
@@ -2889,6 +3167,20 @@ class FixtureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(seed.tables[1].rows), 1)
         self.assertEqual(seed.materialize(), dataset)
         self.assertNotIn("series", dataset.model_dump())
+        dates = {
+            **original["series"][0],
+            "first": 1,
+            "count": 3,
+            "date_start": "2028-02-28",
+            "template": ["{integer}", 1, "{date}"],
+        }
+        dated = FixtureSeedDraft.model_validate_json(
+            json.dumps({**original, "series": [dates]})
+        )
+        self.assertEqual(
+            [row[-1] for row in dated.materialize().tables[1].rows[1:]],
+            ["2028-02-28", "2028-02-29", "2028-03-01"],
+        )
         for update in (
             {"count": 500},
             {"entity_id": "unknown"},

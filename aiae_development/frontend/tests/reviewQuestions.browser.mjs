@@ -47,7 +47,7 @@ test("Data flow change requests upload, remove and send only the chosen files", 
         working_version_id: "working", current_user_roles: ["data_owner"],
         review_gate_roles: { data_flow: ["data_owner"], context: canUpload ? ["data_owner"] : [] } });
       if (api === base + "/lifecycle") return json({ artifacts, runs: [], current_stage: "data_design" });
-      if (api.endsWith("/artifacts/data_flow_design/content")) return json({ start_step_id: "STEP-001",
+      if (api.endsWith("/data-flows/data_flow_design/review")) return json({ start_step_id: "STEP-001",
         scenario_paths: [{ scenario_id: "REQ-001-SC-01", trigger_step_id: "STEP-001", result_step_ids: ["STEP-001"] }],
         steps: [{ step_id: "STEP-001", name: "Save the record", kind: "outcome", transitions: [] }] });
       if (api === base + "/artifacts" && request.method() === "POST") {

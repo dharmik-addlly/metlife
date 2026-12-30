@@ -227,9 +227,13 @@ def _unused_imports(project: BuildProject, result: BuildCheck) -> ProjectRepair 
 
 
 def reject_repeated_source_failure(
-    source_sha256: str, current: BuildCheck, history: Iterable[BuildCheck]
+    source_sha256: str,
+    current: BuildCheck,
+    history: Iterable[BuildCheck],
+    *,
+    active_case_ids: set[str] | None = None,
 ) -> None:
-    """Reject a patch that restores bytes rejected by the same source gates."""
+    """Reject previously failing bytes under the same runner and frozen suite."""
     if not (current.executor_sha256 and current.runtime_sha256 and current.image_id):
         return
     for check in history:
@@ -240,7 +244,24 @@ def reject_repeated_source_failure(
             and check.runtime_sha256 == current.runtime_sha256
             and check.image_id == current.image_id
             and check.verification_sha256 == current.verification_sha256
-            and source_gate_failure(check)
+            and (
+                source_gate_failure(check)
+                or (
+                    not check.timed_out
+                    and check.exit_code == 1
+                    and check.failures
+                    and not check.skipped
+                    and check.test_reports
+                    and check.executed_test_ids
+                    and set(check.executed_test_ids)
+                    == (
+                        active_case_ids
+                        if active_case_ids is not None
+                        else set(current.executed_test_ids or ())
+                    )
+                    and check.failed_test_names
+                )
+            )
         ):
             raise ValueError(
                 "This patch restores the exact source of a failed quality check "

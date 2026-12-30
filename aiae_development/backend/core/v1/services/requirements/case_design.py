@@ -5,6 +5,7 @@ and recovery data. The original artifacts remain available for full review.
 """
 
 import json
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from functools import cache
@@ -20,6 +21,7 @@ from core.v1.services.data_design.schemas import (
 )
 from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 from core.v1.services.lifecycle.evidence_index import ProjectReferences
+from core.v1.services.requirements.baseline_contract import scenario_conditions
 
 
 def _linked_rows[T](
@@ -46,7 +48,10 @@ def _linked_rows[T](
 
 
 def _flow_scope(
-    graph: DataFlowDesign, owners: set[str], project: ProjectReferences | None
+    graph: DataFlowDesign,
+    owners: set[str],
+    project: ProjectReferences | None,
+    required_scenarios: set[str] | None,
 ) -> tuple[DataFlowDesign, set[str]]:
     """Keep assigned paths, shared rules and their immediate boundary conditions."""
     paths = _linked_rows(
@@ -59,6 +64,13 @@ def _flow_scope(
     )
     if {p.scenario_id.partition("-SC-")[0] for p in paths} != owners:
         raise ValueError("Missing scenario paths")
+    if required_scenarios:
+        dispositions = [p.scenario_id for p in paths] + [
+            e.scenario_id for e in graph.non_flow_scenarios
+        ]
+        counts = Counter(dispositions)
+        if any(counts[key] != 1 for key in required_scenarios):
+            raise ValueError("Missing or ambiguous scenario disposition")
     steps = {
         key
         for path in paths
@@ -74,18 +86,6 @@ def _flow_scope(
     }
     if graph.start_step_id:
         selected.add(graph.start_step_id)
-    bindings = {
-        key
-        for s in graph.steps
-        if s.step_id in selected
-        for key in (*s.input_ids, *s.output_ids)
-    }
-    bindings.update(
-        write.entity_id
-        for s in graph.steps
-        if s.step_id in selected
-        for write in s.record_writes
-    )
     known = {s.step_id for s in graph.steps}
     if any(t.to_step_id not in known for s in graph.steps for t in s.transitions):
         raise ValueError("Unknown transition")
@@ -101,6 +101,18 @@ def _flow_scope(
         if any(t.to_step_id in selected for t in s.transitions)
     }
     visible = selected | boundary
+    bindings = {
+        key
+        for s in graph.steps
+        if s.step_id in visible
+        for key in (*s.input_ids, *s.output_ids)
+    }
+    bindings.update(
+        write.entity_id
+        for s in graph.steps
+        if s.step_id in visible
+        for write in s.record_writes
+    )
     subset = [
         s
         if s.step_id in selected
@@ -254,10 +266,22 @@ def _architecture_scope(
     )
 
 
+def owner_scenarios(sources: tuple[AISource, ...], owners: set[str]) -> set[str]:
+    """Read scenario assignments from approved acceptance rows."""
+    return {
+        key
+        for source in sources
+        if source.category == "requirement_baseline" and isinstance(source.content, str)
+        for key, *_ in scenario_conditions(source.content)
+        if key.partition("-SC-")[0] in owners
+    }
+
+
 def case_design_sources(
     sources: tuple[AISource, ...],
     owners: set[str],
     *,
+    required_scenarios: set[str] | None = None,
     observe: bool = False,
     read: Callable = _read_design,
 ) -> tuple[AISource, ...]:
@@ -299,7 +323,10 @@ def case_design_sources(
     reason = "flow_scope"
     try:
         graph, bindings = _flow_scope(
-            read(DataFlowDesign, data["data_flow_design"]), owners, project
+            read(DataFlowDesign, data["data_flow_design"]),
+            owners,
+            project,
+            required_scenarios,
         )
         reason = "mapping_scope"
         mapping, entities = _mapping_scope(
@@ -313,6 +340,18 @@ def case_design_sources(
             read(EntityRelationshipDesign, data["entity_relationship_design"]),
             entities,
         )
+        fields = {
+            (entity.entity_id, f.name)
+            for entity in model.entities
+            for f in entity.fields
+        }
+        if any(
+            (write.entity_id, name) not in fields
+            for step in graph.steps
+            for write in step.record_writes
+            for name in write.fields
+        ):
+            return restore("unmapped_write")
     except KeyError, ValueError, RecursionError:
         return restore(reason)
 

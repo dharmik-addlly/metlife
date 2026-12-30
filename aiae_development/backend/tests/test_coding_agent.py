@@ -46,6 +46,7 @@ from core.v1.services.build.validation import files_hash
 from model.api.v1.build_runtime import RuntimeCommand
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.build_fixture import build_evidence
+from tests.delivery_stage_results import architecture
 from tests.native_build_fixture import native_profile
 from tests.test_build import project
 from utils.v1.errors import ConflictError
@@ -897,6 +898,33 @@ class CodingAgentTests(unittest.IsolatedAsyncioTestCase):
                     page["text"] if section != "coverage" else json.loads(page["text"]),
                     expected,
                 )
+
+    def test_task_architecture_exposes_neighbor_and_retains_full_evidence(self):
+        design = architecture()
+        design.coverage[0].node_ids = ["api"]
+        view = design.views[0]
+        view.nodes[0].evidence = ["source evidence " * 300]
+        original = design.model_dump_json()
+        source = replace(
+            self.request.sources[0], category="architecture_design", content=original
+        )
+        saved = {}
+        scoped = _coding_source(
+            source, saved, scoped_task=True, requirements=frozenset({"REQ-001"})
+        )
+        packet = json.loads(scoped.content)
+        self.assertLess(len(scoped.content), len(original))
+        current = packet["task_interfaces"][0]
+        self.assertEqual({node["node_id"] for node in current["nodes"]}, {"api", "db"})
+        self.assertEqual(current["controls"], view.controls)
+        self.assertEqual(current["edges"][0]["protocol"], "SQL")
+        self.assertEqual(
+            saved[str(source.artifact_id)]["views"], json.loads(original)["views"]
+        )
+        ambiguous = _coding_source(
+            source, {}, scoped_task=True, requirements=frozenset({"REQ-999"})
+        )
+        self.assertNotIn("task_interfaces", json.loads(ambiguous.content))
 
     def test_scoped_coding_keeps_stack_and_can_fetch_full_views(self):
         architecture = {

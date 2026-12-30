@@ -285,6 +285,25 @@ def _usage(provider: ProviderName, usage: dict, metrics: dict) -> tuple:
     return incoming, outgoing, cached
 
 
+async def _observe_send(request: httpx.Request) -> None:
+    """Record only the number and body size of outbound model requests."""
+    metrics = request_metrics.get()
+    if metrics is None:
+        return
+    metrics["generation_http_attempts"] = (
+        int(metrics.get("generation_http_attempts", 0)) + 1
+    )
+    size = request.headers.get("content-length", "")
+    if size.isdecimal():
+        metrics["generation_http_body_bytes"] = int(
+            metrics.get("generation_http_body_bytes", 0)
+        ) + int(size)
+    else:
+        metrics["generation_unknown_body_sizes"] = (
+            int(metrics.get("generation_unknown_body_sizes", 0)) + 1
+        )
+
+
 class TextProvider:
     """One credential and one fixed TLS destination per opt-in provider."""
 
@@ -301,6 +320,7 @@ class TextProvider:
             headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01"}
         self._http = httpx.AsyncClient(
             headers=headers,
+            event_hooks={"request": [_observe_send]},
             follow_redirects=False,
             timeout=httpx.Timeout(connect_seconds(), read=None),
         )
@@ -309,18 +329,17 @@ class TextProvider:
         """Check termination, validate locally and preserve reported usage."""
         if not supports_text(request):
             raise ProviderUnavailableError("provider_invalid_request")
+        assembling = perf_counter()
         payload = _payload(self.provider, request)
         metrics = request_metrics.get()
         if metrics is None:
             metrics = {}
         usage = {}
         started = perf_counter()
+        metrics["provider_assembly_us"] = round((started - assembling) * 1_000_000)
         try:
-            metrics["generation_http_attempts"] = (
-                metrics.get("generation_http_attempts", 0) + 1
-            )
             async with (
-                stream_watch(request) as progress,
+                stream_watch() as progress,
                 self._http.stream("POST", self._url, json=payload) as response,
             ):
                 _check_status(response, metrics)
@@ -340,6 +359,7 @@ class TextProvider:
                 (perf_counter() - started) * 1000
             )
 
+        validation_started = perf_counter()
         try:
             if reason != "success":
                 raise StructuredResponseError(
@@ -356,6 +376,10 @@ class TextProvider:
             exc.output_token_count = outgoing
             exc.cached_input_token_count = cached
             raise
+        finally:
+            metrics["validation_ms"] = round(
+                (perf_counter() - validation_started) * 1000
+            )
         serialized = json.dumps(
             output.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
         )

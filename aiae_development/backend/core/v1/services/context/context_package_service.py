@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from itertools import batched
@@ -33,19 +34,28 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     ProviderMeter,
+    reported_total,
     request_digest,
 )
-from core.v1.services.agents.runtime.evidence_scope import compact_context_text
+from core.v1.services.agents.runtime.evidence_scope import (
+    compact_context_text,
+    source_context_selection,
+)
 from core.v1.services.agents.runtime.preparation import ContextPreview, preview_context
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
+    COVERAGE_ID,
     InvalidReviewResponseError,
     QualityReviewError,
+    candidate_pointer,
     check_source_inventory,
     merge_group_reviews,
     review_artifact,
 )
-from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.agents.runtime.quality_review_models import (
+    ArtifactQualityReview,
+    CoverageCheck,
+)
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageStatementOutput,
@@ -61,7 +71,9 @@ from core.v1.services.context.context_evidence import (
 from core.v1.services.context.context_records import (
     ContextRecord,
     OwnerReview,
-    revision_record,
+    matching_record,
+    read_context_record,
+    replacement_anchors,
     save_context_record,
 )
 from core.v1.services.context.early_draft import early_drafts
@@ -82,6 +94,7 @@ from core.v1.services.context.package_review import (
     PatchReview,
     RepairScope,
     grant_retention_checks,
+    unchanged_inventory_proofs,
 )
 from core.v1.services.context.package_revision import (
     CASE_REPAIR_BATCH_SIZE,
@@ -148,12 +161,14 @@ from model.database.v1 import (
     Approval,
     ApprovalInput,
     Artifact,
+    ArtifactObject,
     AuditEvent,
     Conversation,
     Execution,
     Message,
     System,
 )
+from utils.v1.async_cleanup import finish_before_cancel
 from utils.v1.constant import EVENT_CONTEXT_PACKAGE_CREATED
 from utils.v1.enum import (
     ApprovalStatus,
@@ -181,8 +196,9 @@ class _ContextUsage(ProviderMeter):
         """Track one package attempt without retaining any intermediate output."""
         self.provider = provider
         self.started = perf_counter()
-        self.inputs = self.outputs = 0
-        self.cached: int | None = None
+        self.inputs: int | None = 0
+        self.outputs: int | None = 0
+        self.cached: int | None = 0
         self.explicit = False
         self.review: ArtifactQualityReview | None = None
         self.owner_review: OwnerReview | None = None
@@ -200,10 +216,9 @@ class _ContextUsage(ProviderMeter):
 
     def record(self, response: AIResult | StructuredResponseError) -> None:
         """Add reported counts including those on malformed responses."""
-        self.inputs += response.input_token_count or 0
-        self.outputs += response.output_token_count or 0
-        if response.cached_input_token_count is not None:
-            self.cached = (self.cached or 0) + response.cached_input_token_count
+        self.inputs = reported_total((self.inputs, response.input_token_count))
+        self.outputs = reported_total((self.outputs, response.output_token_count))
+        self.cached = reported_total((self.cached, response.cached_input_token_count))
 
     async def aclose(self) -> None:
         """Leave the shared provider open for the caller."""
@@ -393,6 +408,30 @@ def _revision_request(
     return request, base
 
 
+def draft_with_cases(request: AIRequest, cases: dict[str, str]) -> AIRequest:
+    """Use the same acceptance obligations during clarification and generation."""
+    draft_request = request
+    if cases:
+        draft_request = replace(
+            request,
+            messages=(
+                *request.messages,
+                AIMessage(
+                    role="user",
+                    text=render_prompt(
+                        "context/package_revision_messages",
+                        "acceptance_case_inventory",
+                        identifiers=", ".join(cases),
+                    ),
+                ),
+            ),
+        )
+    require_message_budget(
+        draft_request.messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES
+    )
+    return draft_request
+
+
 def _initial_result_tables(
     request: AIRequest, prior_markdown: str | None, feedback_id: UUID | None
 ) -> dict[tuple[str, str], ContextPackageOutput] | None:
@@ -478,6 +517,164 @@ async def _audit_edits(
     return audit if patch.verified(audit.output) else None
 
 
+async def _append_missing_cases(
+    provider: AIProvider,
+    request: AIRequest,
+    package: ContextPackageOutput,
+    cases: dict[str, str],
+    missing: list[str],
+    render: Callable[[AIResult], str],
+    save_draft: Callable[[AIResult], Awaitable[None]],
+) -> AIResult:
+    """Expand independent missing cases, then merge and checkpoint in source order."""
+    result = None
+    # Missing cases are append-only. Give each writer the same heading
+    # index and evidence, then merge verified additions in one place.
+    headings = ContextPackageOutput(
+        sections=[
+            section.model_copy(update={"statements": []})
+            for section in package.sections
+        ]
+    )
+
+    limit = asyncio.Semaphore(min(3, gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY))
+
+    failure: Exception | None = None
+
+    async def append_cases(
+        ids: tuple[str, ...],
+        base: ContextPackageOutput = headings,
+        slots: asyncio.Semaphore = limit,
+        inventory: dict[str, str] = cases,
+    ) -> AIResult | None:
+        """Draft the missing acceptance cases assigned to this batch."""
+        nonlocal failure
+
+        def validate_cases(candidate: AIResult) -> None:
+            """Verify the additions preserve the rest of the package."""
+            validate_case_append(
+                base, ContextPackageService._context_output(candidate), ids
+            )
+            render(candidate)
+
+        async with slots:
+            if failure is not None:
+                return None
+            try:
+                return await revise_package(
+                    provider,
+                    request,
+                    base,
+                    render_prompt(
+                        "context/package_revision_messages",
+                        "missing_acceptance_cases",
+                        rows="\n".join(f"{key}: {inventory[key]}" for key in ids),
+                    ),
+                    validate_cases,
+                )
+            except Exception as error:
+                failure = failure or error
+                return None
+
+    groups = list(batched(missing, CASE_REPAIR_BATCH_SIZE, strict=False))
+    # Start the next independent batch when any slot opens. Only the
+    # ordered consumer mutates the package and saves checkpoints.
+    tasks = [asyncio.create_task(append_cases(ids)) for ids in groups]
+    try:
+        for ids, task in zip(groups, tasks, strict=True):
+            result = await task
+            if result is None:
+                continue
+            additions = PackageRevision(
+                edits=[
+                    StatementEdit(
+                        heading=section.heading,
+                        old_text=None,
+                        statement=item,
+                    )
+                    for section in result.output.sections
+                    for item in section.statements
+                ]
+            )
+            merged = apply_revision(package, additions)
+            validate_case_append(package, merged, ids)
+            result = replace(
+                result,
+                output=merged,
+                response_hash=hashlib.sha256(
+                    merged.model_dump_json().encode()
+                ).hexdigest(),
+            )
+            render(result)
+            package = merged
+            await save_draft(result)
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    if failure is not None:
+        raise failure
+    assert result is not None
+    return result
+
+
+def _exact_permission(
+    package: ContextPackageOutput, evidence: PermissionEvidence, request: AIRequest
+) -> tuple[str, str] | None:
+    """A complete single-declaration policy can share the independent coverage audit."""
+    from core.v1.services.context.source_extractors import label_untrusted_text
+
+    if (
+        len(package.sections) != 1
+        or len(package.sections[0].statements) != 1
+        or package.source_inventory
+        or evidence.answers
+        or evidence.records
+        or request.messages
+        or evidence.sources.sources_skipped
+        or len(request.sources) != 1
+        or request.sources != evidence.sources.sources
+    ):
+        return None
+    row = package.sections[0].statements[0]
+    source = request.sources[0]
+    if (
+        row.classification != "supported"
+        or isinstance(source, PreparedSource)
+        or row.source_references != [str(source.artifact_id)]
+    ):
+        return None
+    grant = row.permission
+    if (
+        grant is None
+        or not re.fullmatch(r"[A-Za-z]+", grant.role)
+        or not re.fullmatch(r"[A-Za-z]+", grant.action)
+        or not re.fullmatch(r"all [A-Za-z]+", grant.scope, re.IGNORECASE)
+    ):
+        return None
+    # Match a complete source declaration. A trailing exception, further role,
+    # authority statement or a partial digest keeps the separate access check.
+    exact = {row.text}
+    if grant.rule_id is None:
+        exact.add(f"{grant.role} may {grant.action} {grant.scope}.")
+    if not any(source.content in (line, label_untrusted_text(line)) for line in exact):
+        return None
+    return "/sections/0/statements/0/text", row.text
+
+
+def _package_review_instruction(bound_grant: tuple[str, str] | None) -> str:
+    """Focus only a one-statement, one-source authority comparison."""
+    stage = (
+        render_prompt(
+            "context/context_package_service_messages", "sole_authority_review"
+        )
+        if bound_grant
+        else load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE_REVIEW)
+    )
+    return load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT) + "\n\n" + stage
+
+
 async def _audit_coverage(
     provider: AIProvider,
     request: AIRequest,
@@ -488,8 +685,10 @@ async def _audit_coverage(
     *,
     has_cases: bool,
     parallel_grants: bool = False,
+    bound_grant: tuple[str, str] | None = None,
     cached_only: bool = False,
     change: ContextChange | None = None,
+    retained: dict[str, CoverageCheck] | None = None,
 ) -> AIResult:
     """A validated local repair may close its own findings. Otherwise recheck all."""
     if patch is not None:
@@ -512,13 +711,17 @@ async def _audit_coverage(
                 ),
             ),
         )
-    instruction = (
-        load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
-        + "\n\n"
-        + load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE_REVIEW)
-    )
+    instruction = _package_review_instruction(bound_grant)
     retention = grant_retention_checks(findings, package)
     required = set(retention)
+    if bound_grant:
+        required.add("DIRECT-GRANT-1")
+        instruction += "\n" + render_prompt(
+            "context/context_package_service_messages",
+            "verify_direct_grant",
+            declaration=bound_grant[1],
+            location=bound_grant[0],
+        )
     if retention:
         instruction += "\n\n" + render_prompt(
             "context/context_package_service_messages",
@@ -545,6 +748,15 @@ async def _audit_coverage(
         coverage_request = replace(request, messages=(*request.messages, check))
         require_message_budget(
             coverage_request.messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES
+        )
+    if retained and change is not None:
+        # Keep every source and the complete candidate in view. The reviewer
+        # must challenge the prior checks against the new owner instruction.
+        instruction += "\n" + render_prompt(
+            "context/context_package_service_messages",
+            "review_retained_inventory",
+            identifiers=json.dumps(sorted(retained)),
+            changed=json.dumps(change.changed_paths),
         )
     options = dict(
         include_generation_contract=False,
@@ -577,12 +789,42 @@ async def _audit_coverage(
         review_instruction=instruction,
         thinking_level=_review_level(coverage_request, package, has_cases=has_cases),
         allow_standard_passage_review=(
-            standard and patch is None and request.thinking_level == "low"
+            standard
+            and patch is None
+            and (
+                request.thinking_level == "low"
+                or (
+                    request.thinking_level == "medium"
+                    and not request.messages
+                    and change is None
+                    and not findings
+                    and not request.recovery
+                    and not request.revision_binding
+                    and all(
+                        row.classification == "supported" and not row.permission
+                        for section in package.sections
+                        for row in section.statements
+                    )
+                )
+            )
         ),
         required_coverage_ids=required or None,
+        retained_inventory=retained,
         **options,
     )
-    return await coverage
+    result = await coverage
+    if retained and change is not None:
+        checked_paths = {
+            row.candidate_location
+            for row in result.output.coverage
+            if row.status == "covered" and row.candidate_quote
+        }
+        if not set(change.changed_paths) <= checked_paths:
+            # A missing edit proof cannot pass on the strength of a prior verdict.
+            raise InvalidReviewResponseError(
+                diagnostics={"category": "incomplete_revision_coverage"}
+            )
+    return result
 
 
 def _restricted_revision(
@@ -618,10 +860,9 @@ def _offer_preview(
     reviewed: bool,
 ) -> None:
     """Offer a private plan once the applicable evidence checks have passed."""
-    hold_writers = bool(cases and answers)
     # A new permission question can replace a decision-bearing table even on
     # the first pass. Only start its private plan after the evidence gate.
-    defer = hold_writers
+    defer = bool(cases and answers)
     if preview is None or defer != reviewed:
         return
     # A changed section cannot contribute a private story. The
@@ -634,7 +875,7 @@ def _offer_preview(
     preview.offer(
         render(review_result),
         stories=stories,
-        hold_writers=hold_writers,
+        hold_writers=True,
     )
 
 
@@ -651,6 +892,8 @@ async def _audit_package(
     change: ContextChange | None = None,
     permission_evidence: PermissionEvidence | None = None,
     grant_retry: GrantRetry | None = None,
+    retained: dict[str, CoverageCheck] | None = None,
+    prior_review: ArtifactQualityReview | None = None,
 ) -> AIResult:
     """Every grant needs independent proof, even on a local repair or resume."""
     grants = any(
@@ -664,6 +907,18 @@ async def _audit_package(
         check_source_inventory(
             package, "", inventory_rows(request.sources, package.source_inventory)
         )
+    bound_grant = None
+    if (
+        gemini_config.GEMINI_CONSOLIDATE_PROVEN_REVIEWS
+        and grants
+        and permission_evidence is not None
+        and not findings
+        and patch is None
+        and change is None
+        and not request.recovery
+        and not request.revision_binding
+    ):
+        bound_grant = _exact_permission(package, permission_evidence, request)
     parallel = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY >= 2
     coverage = _audit_coverage(
         provider,
@@ -673,12 +928,36 @@ async def _audit_package(
         patch,
         storage,
         has_cases=has_cases,
-        parallel_grants=grants and parallel,
+        parallel_grants=grants and parallel and bound_grant is None,
+        bound_grant=bound_grant,
         cached_only=cached_only,
         change=change,
+        retained=retained,
     )
     if not grants:
         return await coverage
+    if bound_grant:
+        result = await coverage
+        if any(
+            (subject := COVERAGE_ID.match(check.evidence))
+            and subject[1] == "DIRECT-GRANT-1"
+            and check.status == "covered"
+            and (
+                candidate_pointer(check.candidate_location, "ContextPackageOutput"),
+                check.candidate_quote,
+            )
+            == bound_grant
+            for check in result.output.coverage
+        ):
+            return result
+
+        # Preserve the completed meaning review while requesting the missing
+        # authority proof through the ordinary grant-review route.
+        async def completed() -> AIResult:
+            """Reuse the independently verified package verdict."""
+            return result
+
+        coverage = completed()
 
     assert permission_evidence is not None
 
@@ -690,6 +969,8 @@ async def _audit_package(
             package,
             evidence=permission_evidence,
             retry=grant_retry,
+            prior_review=prior_review,
+            retained_ids=set(retained) if retained else None,
             storage=storage,
             cached_only=cached_only,
             full_coverage=patch is None
@@ -757,7 +1038,7 @@ def _prior_audit_inputs(
     return replace(request, messages=tuple(messages)), change
 
 
-async def _audit_visual_revision(
+async def _audit_owner_revision(
     provider: AIProvider,
     request: AIRequest,
     evidence: PermissionEvidence,
@@ -768,12 +1049,12 @@ async def _audit_visual_revision(
     record: ContextRecord,
     storage: ArtifactStorage,
 ) -> AIResult | None:
-    """Reuse unchanged checks only after replaying the exact completed full verdict."""
+    """Verify prior evidence before limiting this owner revision's checks."""
     note = next((item for item in evidence.records if item.id == feedback_id), None)
     if not note or not record.review or not record.review.coverage:
         return None
     edits = change.visual_edits(before, after, note.body, str(note.id))
-    if not edits:
+    if not edits and not before.source_inventory:
         return None
     old_evidence = replace(
         evidence, records=tuple(r for r in evidence.records if r.id != feedback_id)
@@ -784,36 +1065,74 @@ async def _audit_visual_revision(
     if inputs is None:
         return None
     original, previous_change = inputs
-    try:
-        previous = await _audit_package(
-            provider,
-            original,
-            before,
-            [],
-            None,
-            storage,
-            has_cases=bool(acceptance_cases(original.sources, before.source_inventory)),
-            cached_only=True,
-            permission_evidence=old_evidence,
-            change=previous_change,
+    # The reviewed working record is already tied to the exact Markdown,
+    # source versions and extraction contract by read_context_record/matching_record.
+    # For an initial inventory with no owner history, verify those bindings
+    # directly. A later revision or a presentation-only edit needs cache replay.
+    if not edits and not original.messages and previous_change is None:
+        previous_review = record.review
+        _validate_traceability(original, before)
+        check_source_inventory(
+            before, "", inventory_rows(original.sources, before.source_inventory)
         )
-        if previous_change is not None:
-            previous_change.require_proof(previous.output)
-    except (
-        InvalidReviewResponseError,
-        QualityReviewError,
-        PermissionClarificationRequired,
-    ):
-        return None
-    if previous.output != record.review:
-        return None
+    else:
+        try:
+            previous = await _audit_package(
+                provider,
+                original,
+                before,
+                [],
+                None,
+                storage,
+                has_cases=bool(
+                    acceptance_cases(original.sources, before.source_inventory)
+                ),
+                cached_only=True,
+                permission_evidence=old_evidence,
+                change=previous_change,
+            )
+            if previous_change is not None:
+                previous_change.require_proof(previous.output)
+        except (
+            InvalidReviewResponseError,
+            QualityReviewError,
+            PermissionClarificationRequired,
+        ):
+            return None
+        if previous.output != record.review:
+            return None
+        previous_review = previous.output
     check_source_inventory(
         after, "", inventory_rows(request.sources, after.source_inventory)
     )
+    if not edits:
+        retained = unchanged_inventory_proofs(before, after, previous_review, note.body)
+        if not retained:
+            return None
+        try:
+            return await _audit_package(
+                provider,
+                request,
+                after,
+                [],
+                None,
+                storage,
+                has_cases=bool(
+                    acceptance_cases(request.sources, after.source_inventory)
+                ),
+                permission_evidence=evidence,
+                change=change,
+                retained=retained,
+                prior_review=previous_review,
+            )
+        except InvalidReviewResponseError as exc:
+            if exc.diagnostics.get("category") != "incomplete_revision_coverage":
+                raise
+            return None
     for check in edits.values():
         check["previous_evidence"] = "\n".join(
             row.evidence
-            for row in previous.output.coverage
+            for row in previous_review.coverage
             if row.candidate_location == check["path"]
         )
     edits["CONTEXT-CHANGE"] = {"path": "/sections/", "request": note.body}
@@ -897,6 +1216,7 @@ class ContextPackageService:
         replaces_package_id: UUID | None = None,
         refresh_base_id: UUID | None = None,
         refresh_source_id: UUID | None = None,
+        replaced_source_id: UUID | None = None,
         progress: ProgressReporter | None = None,
         documents: PreparedDocuments | None = None,
         permission_scope: Literal["repair", "clarify", "defer"] = "repair",
@@ -947,7 +1267,12 @@ class ContextPackageService:
                             .where(
                                 Approval.subject_id == prior[0].id,
                                 ApprovalInput.input_role.in_(
-                                    ("context_refresh_base", "context_refresh_upload")
+                                    (
+                                        "context_refresh_base",
+                                        "context_refresh_upload",
+                                        "context_replaced_source",
+                                        "context_removed_source",
+                                    )
                                 ),
                             )
                         )
@@ -1076,6 +1401,11 @@ class ContextPackageService:
                 progress_stage="context_package",
                 session=session,
                 documents=documents,
+                replacements=(
+                    {refresh_source_id: replaced_source_id}
+                    if refresh_source_id and replaced_source_id
+                    else None
+                ),
             )
             if not revising_context:
                 preview = await preview_context(
@@ -1096,6 +1426,7 @@ class ContextPackageService:
                 feedback_id=feedback_id,
                 prior_markdown=prior_markdown,
                 prior_artifact_id=prior_object.artifact_id if prior_object else None,
+                replaced_source_id=replaced_source_id if refresh_source_id else None,
                 allow_unchanged=refresh_base_id is not None,
                 storage=storage,
                 checkpoint_scope=(
@@ -1133,6 +1464,7 @@ class ContextPackageService:
             refresh_base_id is not None
             and prior_markdown is not None
             and refresh_source_id is None
+            and replaced_source_id is None
             and markdown.split("\n## Source register", 1)[0]
             == prior_markdown.split("\n## Source register", 1)[0]
         ):
@@ -1144,11 +1476,11 @@ class ContextPackageService:
             )
             if base.id != refresh_base_id:
                 await session.rollback()
-                await ContextPackageService._fail_execution(
+                await ExecutionService.fail(
                     session,
                     handle,
-                    "stale_input",
-                    "The approved Context changed while refreshing.",
+                    error_code="stale_input",
+                    result_summary="The approved Context changed while refreshing.",
                 )
                 raise ConflictError("The approved Context changed while refreshing.")
             approved_execution = await session.scalar(
@@ -1197,11 +1529,11 @@ class ContextPackageService:
             try:
                 await ExecutionService.commit_result(session, handle, saved_message.id)
             except BaseException as error:
-                await ContextPackageService._fail_execution(
+                await ExecutionService.fail(
                     session,
                     handle,
-                    "persistence_failed",
-                    "Context refresh could not be saved.",
+                    error_code="persistence_failed",
+                    result_summary="Context refresh could not be saved.",
                 )
                 check_save_failure(error, committing=True)
                 raise
@@ -1224,7 +1556,7 @@ class ContextPackageService:
         except BaseException:
             if preview:
                 preview.finish()
-            await ContextPackageService._fail_execution(
+            await ExecutionService.fail(
                 session,
                 handle,
                 error_code="persistence_failed",
@@ -1350,6 +1682,7 @@ class ContextPackageService:
                 gate_key="context",
                 subject_type="context_package",
                 subject_id=artifact.id,
+                subject_hash=staged.stored_object.checksum_sha256,
                 required_role_key=RoleKey.DATA_OWNER,
                 approver_id=None,
                 evidence_artifact_id=artifact.id,
@@ -1389,6 +1722,34 @@ class ContextPackageService:
                         source.object_id,
                         source.checksum_sha256,
                         "context_refresh_upload",
+                    )
+                )
+            if replaced_source_id is not None:
+                old = await session.scalar(
+                    select(ArtifactObject)
+                    .join(Artifact, Artifact.id == ArtifactObject.artifact_id)
+                    .where(
+                        Artifact.id == replaced_source_id,
+                        Artifact.system_id == system_id,
+                        Artifact.introduced_in_version_id
+                        == conversation.system_version_id,
+                        Artifact.kind == "source_document",
+                    )
+                    .order_by(
+                        ArtifactObject.created_at.desc(), ArtifactObject.id.desc()
+                    )
+                    .limit(1)
+                )
+                if old is None:
+                    raise ConflictError("The source version to replace is unavailable.")
+                evidence_inputs.append(
+                    (
+                        replaced_source_id,
+                        old.id,
+                        old.checksum_sha256,
+                        "context_replaced_source"
+                        if refresh_source_id
+                        else "context_removed_source",
                     )
                 )
             session.add_all(
@@ -1589,7 +1950,7 @@ class ContextPackageService:
             for record in ContextPackageService._context_notes(grounding, answers)
         )
         require_message_budget(messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES)
-        return AIRequest(
+        request = AIRequest(
             system_instruction=load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE),
             messages=tuple(messages),
             sources=sources.sources,
@@ -1598,6 +1959,7 @@ class ContextPackageService:
             prompt_version=gemini_config.GEMINI_CONTEXT_PACKAGE_PROMPT_VERSION,
             thinking_level=gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
         )
+        return source_context_selection(request, sources, reason="stage_projection")
 
     @staticmethod
     def _context_notes(
@@ -1687,6 +2049,7 @@ class ContextPackageService:
         feedback_id: UUID | None = None,
         prior_markdown: str | None = None,
         prior_artifact_id: UUID | None = None,
+        replaced_source_id: UUID | None = None,
         allow_unchanged: bool = False,
         storage: ArtifactStorage | None = None,
         checkpoint_scope: tuple[UUID | bool | None, ...] | str | None = None,
@@ -1703,31 +2066,24 @@ class ContextPackageService:
         tables = _initial_result_tables(request, prior_markdown, feedback_id)
         request, base = _revision_request(request, prior_markdown)
         record = None
+        replacement_view = None
         if base and storage is not None and prior_artifact_id and prior_markdown:
-            record = await revision_record(
-                storage, prior_artifact_id, prior_markdown, prepared_sources
+            previous = await read_context_record(
+                storage, prior_artifact_id, prior_markdown
             )
+            record = matching_record(previous, prepared_sources)
             if record:
                 base.source_inventory = record.inventory
-        draft_request = request
-        if cases:
-            draft_request = replace(
-                request,
-                messages=(
-                    *request.messages,
-                    AIMessage(
-                        role="user",
-                        text=render_prompt(
-                            "context/package_revision_messages",
-                            "acceptance_case_inventory",
-                            identifiers=", ".join(cases),
-                        ),
-                    ),
-                ),
-            )
-        require_message_budget(
-            draft_request.messages, gemini_config.GEMINI_MAX_GROUNDING_BYTES
-        )
+            elif (
+                previous
+                and replaced_source_id is not None
+                and not feedback_id
+                and not ContextPackageService._context_notes(grounding, answers)
+            ):
+                replacement_view = replacement_anchors(
+                    previous, base, prepared_sources, replaced_source_id, answers
+                )
+        draft_request = draft_with_cases(request, cases)
         notes = ContextPackageService._context_notes(grounding, answers)
         # Keep the question paired with its answer during evidence validation.
         notes += tuple(record for record in grounding if record.answered_question)
@@ -1869,7 +2225,7 @@ class ContextPackageService:
                 notes,
                 save_draft,
             )
-        if review_result is None and preview and tables is not None:
+        if review_result is None and preview and tables is not None and answers:
             try:
                 review_result = await ContextPackageService._apply_answers(
                     provider,
@@ -1898,8 +2254,35 @@ class ContextPackageService:
                     else "",
                 ),
                 render,
+                visible=replacement_view,
                 allow_unchanged=allow_unchanged,
             )
+        if (
+            review_result is None
+            and preview
+            and tables is not None
+            and not request.messages
+            and (pool := early_drafts.get())
+        ):
+            early = await pool.take(
+                preview.key, prepared_sources, {}, expected=draft_request
+            )
+            if early is not None:
+                try:
+                    early = ContextPackageService._expand_draft_references(
+                        early, authoritative_sources, (), ()
+                    )
+                    render(early)
+                except ValueError, ProviderUnavailableError:
+                    # A rejected provisional result has no authority to publish.
+                    pass
+                else:
+                    from core.v1.services.telemetry.observations import (
+                        record_preparation_reuse,
+                    )
+
+                    record_preparation_reuse("context_package")
+                    review_result = early
         validated_draft = None
         if review_result is None:
             (
@@ -1966,97 +2349,10 @@ class ContextPackageService:
                     message="Adding individually traceable acceptance cases",
                 )
                 patch_review = None
-                # Missing cases are append-only. Give each writer the same heading
-                # index and evidence, then merge verified additions in one place.
-                headings = ContextPackageOutput(
-                    sections=[
-                        section.model_copy(update={"statements": []})
-                        for section in package.sections
-                    ]
+                review_result = await _append_missing_cases(
+                    provider, request, package, cases, missing, render, save_draft
                 )
-
-                limit = asyncio.Semaphore(
-                    min(3, gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY)
-                )
-
-                failure: Exception | None = None
-
-                async def append_cases(
-                    ids: tuple[str, ...],
-                    base: ContextPackageOutput = headings,
-                    slots: asyncio.Semaphore = limit,
-                    inventory: dict[str, str] = cases,
-                ) -> AIResult | None:
-                    """Draft the missing acceptance cases assigned to this batch."""
-                    nonlocal failure
-
-                    def validate_cases(candidate: AIResult) -> None:
-                        """Verify the additions preserve the rest of the package."""
-                        validate_case_append(
-                            base, ContextPackageService._context_output(candidate), ids
-                        )
-                        render(candidate)
-
-                    async with slots:
-                        if failure is not None:
-                            return None
-                        try:
-                            return await revise_package(
-                                provider,
-                                request,
-                                base,
-                                render_prompt(
-                                    "context/package_revision_messages",
-                                    "missing_acceptance_cases",
-                                    rows="\n".join(
-                                        f"{key}: {inventory[key]}" for key in ids
-                                    ),
-                                ),
-                                validate_cases,
-                            )
-                        except Exception as error:
-                            failure = failure or error
-                            return None
-
-                groups = list(batched(missing, CASE_REPAIR_BATCH_SIZE, strict=False))
-                # Start the next independent batch when any slot opens. Only the
-                # ordered consumer mutates the package and saves checkpoints.
-                tasks = [asyncio.create_task(append_cases(ids)) for ids in groups]
-                try:
-                    for ids, task in zip(groups, tasks, strict=True):
-                        result = await task
-                        if result is None:
-                            continue
-                        additions = PackageRevision(
-                            edits=[
-                                StatementEdit(
-                                    heading=section.heading,
-                                    old_text=None,
-                                    statement=item,
-                                )
-                                for section in result.output.sections
-                                for item in section.statements
-                            ]
-                        )
-                        merged = apply_revision(package, additions)
-                        validate_case_append(package, merged, ids)
-                        review_result = replace(
-                            result,
-                            output=merged,
-                            response_hash=hashlib.sha256(
-                                merged.model_dump_json().encode()
-                            ).hexdigest(),
-                        )
-                        render(review_result)
-                        package = merged
-                        await save_draft(review_result)
-                finally:
-                    for task in tasks:
-                        if not task.done():
-                            task.cancel()
-                    await asyncio.gather(*tasks, return_exceptions=True)
-                if failure is not None:
-                    raise failure
+                package = ContextPackageService._context_output(review_result)
                 report_progress(
                     progress,
                     stage="context_package",
@@ -2096,7 +2392,7 @@ class ContextPackageService:
                     and patch_review is None
                 )
                 if clean_owner_change and record and storage is not None:
-                    audit = await _audit_visual_revision(
+                    audit = await _audit_owner_revision(
                         provider,
                         request,
                         permission_evidence,
@@ -2120,12 +2416,14 @@ class ContextPackageService:
                         permission_evidence=permission_evidence,
                         grant_retry=grant_retry,
                     )
-                    if clean_owner_change:
-                        owner_review = OwnerReview(
-                            feedback_id=feedback_id,
-                            changed_paths=change.changed_paths,
-                            removed=change.removed,
-                        )
+                if clean_owner_change and not any(
+                    row.evidence.startswith("EDIT") for row in audit.output.coverage
+                ):
+                    owner_review = OwnerReview(
+                        feedback_id=feedback_id,
+                        changed_paths=change.changed_paths,
+                        removed=change.removed,
+                    )
                 if change is not None:
                     change.require_proof(audit.output)
                 if isinstance(getattr(audit, "output", None), ArtifactQualityReview):
@@ -2673,11 +2971,12 @@ class ContextPackageService:
             if isinstance(exc, ProviderUnavailableError)
             else "provider_unavailable"
         )
-        await ContextPackageService._fail_execution(
+        await ExecutionService.fail(
             session,
             handle,
-            code,
-            validation_summary(exc) or "Context Package generation failed.",
+            error_code=code,
+            result_summary=validation_summary(exc)
+            or "Context Package generation failed.",
         )
         if isinstance(exc, asyncio.CancelledError):
             raise exc
@@ -2702,31 +3001,14 @@ class ContextPackageService:
         except BaseException:
             logger.exception("Context Package rollback failed.")
         try:
-            await asyncio.shield(
+            await finish_before_cancel(
                 GeneratedArtifactService.discard(session, storage, staged)
             )
         except BaseException:
             logger.exception("Context Package staged-object cleanup failed.")
         try:
-            await ContextPackageService._fail_execution(
-                session, handle, error_code, summary
+            await ExecutionService.fail(
+                session, handle, error_code=error_code, result_summary=summary
             )
         except BaseException:
             logger.exception("Context Package execution terminalization failed.")
-
-    @staticmethod
-    async def _fail_execution(
-        session: AsyncSession,
-        handle: ExecutionHandle,
-        error_code: str,
-        summary: str,
-    ) -> None:
-        """Persist execution failure even when the request is cancelled."""
-        await asyncio.shield(
-            ExecutionService.fail(
-                session,
-                handle,
-                error_code=error_code,
-                result_summary=summary,
-            )
-        )

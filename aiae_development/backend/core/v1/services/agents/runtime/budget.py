@@ -80,19 +80,33 @@ def _schema_size(schema: type[BaseModel]) -> int:
     return len(json.dumps(schema.model_json_schema()).encode())
 
 
-def request_payload_bytes(request: AIRequest) -> int:
-    """Size the assembled payload including schema, framing and source labels."""
-    size = len(request.system_instruction.encode()) + 256
-    size += _schema_size(request.response_schema)
-    size += sum(len(m.text.encode()) + 64 for m in request.messages)
+def payload_components(
+    request: AIRequest, schema: dict | None = None
+) -> dict[str, int]:
+    """Account for the complete logical request, including estimated framing."""
+    framing = 256 + 64 * len(request.messages)
+    evidence = 0
     for source in request.sources:
-        size += 128 + sum(
+        framing += 128 + sum(
             len(value.encode())
             for value in (source.display_name, source.media_type, source.category)
         )
         content = source.content
-        size += len(content if isinstance(content, bytes) else content.encode())
-    return size
+        evidence += len(content if isinstance(content, bytes) else content.encode())
+    return {
+        "instruction_bytes": len(request.system_instruction.encode()),
+        "message_bytes": sum(len(m.text.encode()) for m in request.messages),
+        "source_bytes": evidence,
+        "schema_bytes": _schema_size(request.response_schema)
+        if schema is None
+        else len(json.dumps(schema).encode()),
+        "framing_bytes": framing,
+    }
+
+
+def request_payload_bytes(request: AIRequest) -> int:
+    """Size the assembled payload including schema, framing and source labels."""
+    return sum(payload_components(request).values())
 
 
 def input_allowance(request: AIRequest) -> int:

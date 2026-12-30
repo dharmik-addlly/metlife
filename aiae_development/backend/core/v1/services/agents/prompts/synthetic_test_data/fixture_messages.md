@@ -221,8 +221,9 @@ table's explicit rows in series order. Supply one template cell per column.
 Numbers begin at first and increase by one. The exact string "{{integer}}" gives
 a numeric value. In text, "{{n}}" gives digits padded to width with leading zeros.
 Use the same sequence on linked tables when their keys must agree. Reference
-the resulting one-based row positions. Keep dates, boundary values and special
-cases explicit unless the substitution produces the exact required value.
+the resulting one-based row positions. When a case specifies a regular date sequence,
+use the exact cell "{{date}}" with ISO date_start and signed date_step_days.
+Keep boundary values and special cases explicit unless the series produces their exact values.
 Use no series for unrelated or exceptional records. No formulas or scripts.
 <!-- /prompt -->
 

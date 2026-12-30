@@ -12,6 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.runtime.contracts import AIResult
+from core.v1.services.lifecycle.case_plan_hold import case_approval_blocked
+from core.v1.services.lifecycle.deliverable import PENDING_TEST_DECISIONS
 from model.database.v1 import Approval
 from utils.v1.errors import ConflictError
 
@@ -40,7 +42,7 @@ async def has_pending_review_questions(
     scope_text: str,
 ) -> bool:
     """Check for an active, question-blocked approval of this exact artifact."""
-    return bool(
+    pending = bool(
         await session.scalar(
             select(Approval.id)
             .where(
@@ -55,6 +57,10 @@ async def has_pending_review_questions(
             .limit(1)
         )
     )
+
+    if pending and scope_text == PENDING_TEST_DECISIONS:
+        return await case_approval_blocked(session, system_id, artifact_id)
+    return pending
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

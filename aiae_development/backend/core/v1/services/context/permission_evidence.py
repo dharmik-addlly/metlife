@@ -532,6 +532,8 @@ def _correction(
     grants: Grants,
     retained: list[PermissionDecision],
     feedback: str,
+    *,
+    owner_revision: bool = False,
 ) -> AIRequest:
     """Keep the original IDs and competing evidence throughout recovery."""
     done = {d.grant_id for d in retained}
@@ -543,7 +545,10 @@ def _correction(
         for section in candidate["sections"]:
             for row in section["statements"]:
                 if row.get("grant_id") in done:
-                    row.pop("grant_id")
+                    if owner_revision:
+                        row["previous_grant_id"] = row.pop("grant_id")
+                    else:
+                        row.pop("grant_id")
                     row.pop("classification")
         content = json.dumps(candidate, ensure_ascii=False, separators=(",", ":"))
         sources = (
@@ -561,6 +566,14 @@ def _correction(
             "access_review_retry",
             issue=feedback,
             targets=", ".join(key for key in grants if key not in done),
+        )
+        + (
+            "\n"
+            + render_prompt(
+                "context/context_package_service_messages", "access_revision_retry"
+            )
+            if owner_revision
+            else ""
         ),
     )
     messages = (*access.messages, correction)
@@ -684,6 +697,44 @@ def _verified_subset(
     return []
 
 
+def _prior_grants(
+    grants: Grants,
+    evidence: PermissionEvidence,
+    prior: ArtifactQualityReview,
+    retained_ids: set[str],
+) -> list[PermissionDecision]:
+    """Rebind only unchanged grants with independently verified, exact citations."""
+    verified = []
+    for key, (path, row) in grants.items():
+        if not row.permission or row.permission.rule_id not in retained_ids:
+            continue
+        proofs = [
+            proof
+            for proof in prior.coverage
+            if proof.candidate_location == path
+            and proof.status == "covered"
+            and proof.candidate_quote == row.text
+            and proof.evidence.startswith(key + " [")
+        ]
+        if len(proofs) != 1:
+            continue
+        proof = proofs[0]
+        with suppress(InvalidReviewResponseError, ValidationError, ValueError):
+            decision = PermissionDecision(
+                grant_id=key,
+                status="supported",
+                authority=row.permission,
+                evidence=json.loads(proof.evidence.partition(" ")[2]),
+                reason=proof.explanation,
+            )
+            _verify(
+                PermissionReview(decisions=[decision]), {key: grants[key]}, evidence
+            )
+            verified.append(decision)
+    # Always send a fresh authority check when the owner changes the context.
+    return verified if len(verified) < len(grants) else []
+
+
 async def review_permissions(
     provider: AIProvider,
     request: AIRequest,
@@ -694,6 +745,8 @@ async def review_permissions(
     cached_only: bool = False,
     full_coverage: bool = False,
     retry: GrantRetry | None = None,
+    prior_review: ArtifactQualityReview | None = None,
+    retained_ids: set[str] | None = None,
 ) -> AIResult:
     """Check every grant against all sources and rebind proof to its current path.
 
@@ -794,9 +847,23 @@ async def review_permissions(
         first_attempt = 1 if retained else 0
         if not retained and retry is not None and full_coverage:
             retained = retry.take(request, evidence, package)
+        if not retained and full_coverage and prior_review and retained_ids:
+            retained = _prior_grants(grants, evidence, prior_review, retained_ids)
+            if retained:
+                feedback = (
+                    "The other grants have verified citations. Recheck their scope "
+                    "against the new note and all changes. If a prior grant is "
+                    "affected, report it too, using its original grant ID."
+                )
         for attempt in range(first_attempt, 3):
             call = (
-                _correction(access, grants, retained, feedback)
+                _correction(
+                    access,
+                    grants,
+                    retained,
+                    feedback,
+                    owner_revision=prior_review is not None,
+                )
                 if attempt or retained
                 else access
             )
@@ -808,6 +875,9 @@ async def review_permissions(
                     raise InvalidReviewResponseError()
                 output = result.output.bind(grants, passages, source_ids)
                 if retained or pending:
+                    # A new authority verdict supersedes the earlier proof.
+                    replaced = {d.grant_id for d in output.decisions}
+                    retained = [d for d in retained if d.grant_id not in replaced]
                     # Correcting a grant citation cannot erase an independent
                     # authority gap already tied to this exact source snapshot.
                     submitted = {gap.question for gap in output.unassigned_actions}

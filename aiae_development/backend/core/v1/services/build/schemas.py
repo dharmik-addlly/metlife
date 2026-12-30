@@ -306,6 +306,9 @@ class ModelCall(BuildModel):
         default=None, exclude_if=lambda value: value is None
     )
     error_code: str | None = None
+    request_trace: dict[str, int | str] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
 
 
 class GenerationFeedback(BuildModel):

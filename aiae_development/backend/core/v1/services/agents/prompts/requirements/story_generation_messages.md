@@ -972,6 +972,8 @@ permit two exclusive outcomes, even if the examples themselves are correct.
 <!-- Purpose: Retain complete coverage alongside the independent counterexample review. -->
 <!-- prompt: review_parallel_pointers -->
 An independent reviewer is testing cross-story counterexamples concurrently.
+Shared source_references_for_all_requirements applies to each story.
+Omitted detail status and scenario coverage_status mean specified.
 In partial reviews, null stories are intentionally outside the projection.
 Check only requested IDs and retain the supplied story indices.
 Your task is complete coverage. Check every clause against the entire

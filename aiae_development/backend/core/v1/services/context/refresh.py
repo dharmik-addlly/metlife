@@ -9,6 +9,8 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from core.v1.services.context.source_context_builder import SourceContextBuilder
 from core.v1.services.conversation.scope_service import ConversationScopeService
@@ -43,6 +45,8 @@ async def prepare_refresh(
     principal: CurrentPrincipal,
     system_id: UUID,
     request: RefreshContextAction,
+    *,
+    allow_unused_removal: bool = False,
 ) -> ContextRefresh:
     """Keep formal answers in their existing thread and select exact source objects."""
     from core.v1.services.lifecycle.decision_records import add_feedback
@@ -128,7 +132,31 @@ async def prepare_refresh(
             else []
         )
 
-    if request.source_artifact_id is not None:
+    if request.removes_artifact_id is not None:
+        require_section_editor(scope, principal, "context_package")
+        target = await session.get(Artifact, request.removes_artifact_id)
+        if (
+            target is None
+            or target.system_id != system_id
+            or target.introduced_in_version_id != version_id
+            or target.kind != "source_document"
+            or target.ingestion_method != "upload"
+        ):
+            raise NotFoundError("The document is unavailable in this project version.")
+        if target.origin_message_id is not None:
+            raise ConflictError("This document is attached to a conversation.")
+        if target.id not in chosen:
+            if allow_unused_removal:
+                return ContextRefresh(conversation_id, base.id, chosen, unchanged=True)
+            raise ConflictError(
+                "The document is outside the approved Context selection."
+            )
+        chosen = [key for key in chosen if key != target.id]
+        if not chosen:
+            raise ConflictError(
+                "Add a replacement before removing the last Context source."
+            )
+    elif request.source_artifact_id is not None:
         upload = await session.get(Artifact, request.source_artifact_id)
         if (
             upload is None
@@ -146,9 +174,22 @@ async def prepare_refresh(
             raise AuthorizationError(
                 "Use your own upload to start this Context refresh."
             )
-        if upload.id in chosen or await duplicate_source(session, upload, chosen):
+        previous = request.replaces_artifact_id
+        if previous is not None:
+            if previous not in chosen:
+                raise ConflictError(
+                    "The source to replace is outside the current approved selection."
+                )
+            same = await duplicate_source(session, upload, [previous])
+            if same:
+                return ContextRefresh(conversation_id, base.id, chosen, unchanged=True)
+            chosen = list(
+                dict.fromkeys(upload.id if key == previous else key for key in chosen)
+            )
+        elif upload.id in chosen or await duplicate_source(session, upload, chosen):
             return ContextRefresh(conversation_id, base.id, chosen, unchanged=True)
-        chosen = [*chosen, upload.id]
+        else:
+            chosen = [*chosen, upload.id]
     else:
         require_section_editor(scope, principal, "context_package")
         feedback = await session.get(ArtifactChangeRequest, request.feedback_id)
@@ -183,25 +224,29 @@ async def duplicate_source(
     session: AsyncSession, upload: Artifact, chosen: list[UUID]
 ) -> bool:
     """Skip byte-identical uploads already covered by the same evidence policy."""
-    current_hash = (
-        select(ArtifactObject.checksum_sha256)
-        .where(ArtifactObject.artifact_id == upload.id)
-        .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
-        .limit(1)
-        .scalar_subquery()
-    )
+
+    def latest_hash(
+        artifact_id: UUID | InstrumentedAttribute[UUID],
+    ) -> ScalarSelect[str]:
+        """Find the newest stored object checksum for the supplied artifact."""
+        return (
+            select(ArtifactObject.checksum_sha256)
+            .where(ArtifactObject.artifact_id == artifact_id)
+            .order_by(ArtifactObject.created_at.desc(), ArtifactObject.id.desc())
+            .limit(1)
+            .correlate(Artifact)
+            .scalar_subquery()
+        )
+
     return bool(
         await session.scalar(
             select(Artifact.id)
-            .join(
-                ArtifactObject,
-                ArtifactObject.artifact_id == Artifact.id,
-            )
             .where(
                 Artifact.id.in_(chosen),
                 Artifact.source_category_id == upload.source_category_id,
                 Artifact.classification == upload.classification,
-                ArtifactObject.checksum_sha256 == current_hash,
+                Artifact.file_extension == upload.file_extension,
+                latest_hash(Artifact.id) == latest_hash(upload.id),
             )
             .limit(1)
         )

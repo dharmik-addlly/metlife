@@ -14,6 +14,7 @@ from openpyxl import load_workbook
 
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
+from core.v1.services.build.acceptance_reporting import regression_cases_passed
 from core.v1.services.build.business_uat import UATCaseScope, UATScope
 from core.v1.services.build.handover import (
     acceptance_results,
@@ -66,6 +67,9 @@ class HandoverTests(unittest.TestCase):
         self.assertEqual(deferred["Automated result"], "not_run")
         self.assertEqual(deferred["Notes"], "Governance approves the policy.")
         self.assertEqual(acceptance_results(bundle)[1]["automated_result"], "not_run")
+        self.assertTrue(
+            regression_cases_passed(bundle, acceptance_results(bundle), merged=False)
+        )
         with self.assertRaisesRegex(ConflictError, "approved test holds"):
             case_csv(
                 bundle,
@@ -172,6 +176,20 @@ class HandoverTests(unittest.TestCase):
         )
         self.assertEqual(
             acceptance_results(bundle, delivery)[1]["automated_result"], "passed"
+        )
+        bundle.checks[-1].test_reports = {
+            "acceptance/test.xml": '<testsuite><testcase name="test_home"/></testsuite>'
+        }
+        rows = acceptance_results(bundle, delivery)
+        self.assertTrue(regression_cases_passed(bundle, rows[::-1], merged=True))
+        self.assertFalse(regression_cases_passed(bundle, rows[:1], merged=True))
+        self.assertFalse(regression_cases_passed(bundle, [*rows, rows[0]], merged=True))
+        self.assertFalse(
+            regression_cases_passed(bundle, acceptance_results(bundle), merged=True)
+        )
+        suite.platform_cases[0].capability = "delivery.handover"
+        self.assertTrue(
+            regression_cases_passed(bundle, acceptance_results(bundle), merged=True)
         )
 
     def test_native_failure_and_missing_case_do_not_become_uat_passes(self):

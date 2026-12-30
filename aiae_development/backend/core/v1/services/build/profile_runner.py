@@ -4,6 +4,7 @@ Only dependency setup may use its configured network. Before checks the host det
 that network; the same isolated project environment retains its installed packages.
 """
 
+import ast
 import asyncio
 import base64
 import hashlib
@@ -73,6 +74,61 @@ def parallel_acceptance(names: list[str], durations: dict[str, float]) -> bool:
     return min(sum(known.get(name, default) for name in lane) for lane in lanes) >= 5
 
 
+def _requires_shared_runner(suite: VerificationSuite) -> bool:
+    """Honor ordered pytest cases and shared fixture lifetimes in frozen suites."""
+    for file in suite.files:
+        if not file.path.endswith(".py"):
+            continue
+        try:
+            tree = ast.parse(file.content)
+        except SyntaxError:
+            return True
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Attribute)
+                and node.attr
+                in {
+                    "dependency",
+                    "order",
+                    "run",
+                    "incremental",
+                }
+                and isinstance(node.value, ast.Attribute)
+                and node.value.attr == "mark"
+            ):
+                return True
+            if (
+                isinstance(node, ast.Call)
+                and any(
+                    keyword.arg == "scope"
+                    and (
+                        not isinstance(keyword.value, ast.Constant)
+                        or keyword.value.value != "function"
+                    )
+                    for keyword in node.keywords
+                )
+                and (
+                    (
+                        isinstance(node.func, ast.Attribute)
+                        and node.func.attr == "fixture"
+                    )
+                    or (isinstance(node.func, ast.Name) and node.func.id == "fixture")
+                )
+            ):
+                return True
+            if isinstance(
+                node, (ast.FunctionDef, ast.AsyncFunctionDef)
+            ) and node.name in {
+                "setUpClass",
+                "setUpModule",
+                "setup_module",
+                "setup_class",
+                "pytest_collection_modifyitems",
+            }:
+                return True
+    return False
+
+
 class ProfileBuildRunner:
     """Run trusted profile commands without prescribing the application language."""
 
@@ -132,8 +188,16 @@ class ProfileBuildRunner:
             }
         # Each verifier needs its own server, database, clock and reset controls.
         # Small runs and fault probes are cheaper in one container.
-        split = (
+        shared_runner = (
             isolated
+            and self.profile.id == "react-fastapi"
+            and _requires_shared_runner(selected)
+        )
+        if shared_runner:
+            priority_cases = ()
+        split = (
+            not shared_runner
+            and isolated
             and self.profile.id == "react-fastapi"
             and self.profile.build_cpus >= 2
             and self.profile.acceptance_reports == ["acceptance.xml"]

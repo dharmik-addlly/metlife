@@ -1,4 +1,8 @@
-"""Recover a previously verified ER creation field for subsequent flow revisions."""
+"""Recover a previously verified ER creation field for subsequent flow revisions.
+
+Check the stored artifact identities, field contract and writer history before
+carrying forward a generated key.
+"""
 
 import hashlib
 import json

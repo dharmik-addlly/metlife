@@ -172,9 +172,7 @@ def _expand_entity(
                     rationale=choice.rationale or field.business_meaning,
                 )
             )
-    if any(choice.same_decision_for for choice in item.fields) and (
-        len(fields) != len(approved) or {f.name for f in fields} != approved.keys()
-    ):
+    if len(fields) != len(approved) or {f.name for f in fields} != approved.keys():
         raise ModelValidationError(
             f"{key}: name each mapped field exactly once across all decisions.",
             {key},
@@ -257,6 +255,22 @@ def _model_sources(
     return tuple(scoped if s is baselines[0] else s for s in sources)
 
 
+def _mapped_field_decisions(mapping: MappingFeasibilityDesign) -> bool:
+    """Inherit small contracts too when every approved field has a confirmed binding."""
+    targets = [(e.entity_id, f.name) for e in mapping.target_entities for f in e.fields]
+    if not targets or any(not e.fields for e in mapping.target_entities):
+        return False
+    if len(targets) > 32:
+        return True
+    return (
+        not mapping.unresolved_questions
+        and len(set(targets)) == len(targets)
+        and all(row.status == "confirmed" for row in mapping.mappings)
+        and set(targets)
+        == {(r.target_entity_id, r.target_field) for r in mapping.mappings}
+    )
+
+
 def model_draft_request(
     request: AIRequest, mapping: MappingFeasibilityDesign | None
 ) -> AIRequest:
@@ -266,8 +280,7 @@ def model_draft_request(
     if (
         mapping is not None
         and not request.recovery
-        and sum(len(t.fields) for t in mapping.target_entities) > 32
-        and all(t.fields for t in mapping.target_entities)
+        and _mapped_field_decisions(mapping)
     ):
         request = replace(
             request,

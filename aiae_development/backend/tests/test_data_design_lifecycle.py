@@ -27,6 +27,12 @@ from core.v1.services.agents.runtime.schemas import (
     TestCaseBaselineOutput,
 )
 from core.v1.services.data_design.catalog_repair import CatalogRevision
+from core.v1.services.data_design.display_labels import (
+    FlowLabelEdit,
+    design_checks,
+    flow_for_display,
+    rename_flow_label,
+)
 from core.v1.services.data_design.generation import _apply_design_revision
 from core.v1.services.data_design.revisions import MappingRevision
 from core.v1.services.data_design.schemas import (
@@ -100,6 +106,7 @@ from tests.delivery_stage_results import azure_architecture
 from tests.requirements_lifecycle_fixture import RequirementsLifecycleCase
 from utils.v1.connections import database
 from utils.v1.constant import (
+    EVENT_DATA_DESIGN_ARTIFACT_CREATED,
     EVENT_DATA_DESIGN_DECISION_RECORDED,
     PROJECT_CONVERSATION_VIEW_KEY,
 )
@@ -113,7 +120,7 @@ from utils.v1.enum import (
     LifecycleStage,
     RoleKey,
 )
-from utils.v1.errors import ConflictError, ProviderUnavailableError
+from utils.v1.errors import ConflictError, NotFoundError, ProviderUnavailableError
 
 
 def data_sources_result():
@@ -338,6 +345,156 @@ def model_result():
 
 class DataDesignLifecycleTests(RequirementsLifecycleCase):
     """Exercise the actual agent graph, persistence and role based decisions."""
+
+    async def test_published_mapping_exposes_its_bound_field_references(self):
+        thread = await self._complete_requirements()
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        started = await self._stream(
+            {"action": "start_data_design", "conversation_id": str(thread)}
+        )
+        key = UUID(
+            self._event_data(started, "data_mapping_completed")[
+                "data_design_artifact_id"
+            ]
+        )
+        args = self.session, self.principal, self.system.id, key, self.storage
+        event = await self.session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.subject_id == key,
+                AuditEvent.event_type == EVENT_DATA_DESIGN_ARTIFACT_CREATED,
+            )
+        )
+        recorded = event.details["field_references"]
+        self.assertTrue(
+            recorded["mappings"]["MAP-001"]["transformation_id"].startswith("TRF-")
+        )
+        with patch.object(
+            ArtifactEvidenceService,
+            "read_verified",
+            side_effect=AssertionError("unexpected storage read"),
+        ):
+            self.assertEqual((await design_checks(*args))["field_references"], recorded)
+        with self.assertRaises(NotFoundError):
+            await design_checks(
+                self.session, self.principal, uuid4(), key, self.storage
+            )
+
+    async def test_legacy_mapping_resolves_references_from_its_pinned_catalog(self):
+        thread = await self._complete_requirements()
+        self.provider = LifecycleProvider([data_sources_result(), mapping_result()])
+        with patch(
+            "core.v1.services.data_design.persistence._reference_details",
+            return_value={},
+        ):
+            started = await self._stream(
+                {"action": "start_data_design", "conversation_id": str(thread)}
+            )
+        key = UUID(
+            self._event_data(started, "data_mapping_completed")[
+                "data_design_artifact_id"
+            ]
+        )
+        projection = await design_checks(
+            self.session, self.principal, self.system.id, key, self.storage
+        )
+        expected = (
+            mapping_result()
+            .output.field_references(data_sources_result().output)
+            .model_dump()
+        )
+        self.assertEqual(projection["field_references"], expected)
+        self.assertFalse(expected["unresolved_contracts"])
+
+    async def test_flow_caption_uses_same_signed_version_and_zero_jobs(self):
+        thread = await self._complete_requirements()
+        flow = flow_result(self.requirement_baseline_id)
+        self.provider = LifecycleProvider(
+            [data_sources_result(), mapping_result(), flow]
+        )
+        started = await self._stream(
+            {"action": "start_data_design", "conversation_id": str(thread)}
+        )
+        mapping_id = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        checks = await design_checks(
+            self.session, self.principal, self.system.id, UUID(mapping_id), self.storage
+        )
+        self.assertTrue(
+            any(g["check"] == "independent_review" for g in checks["groups"])
+        )
+        reached = await self._decide_data(thread, "mapping", mapping_id)
+        flow_id = UUID(
+            self._event_data(reached, "data_flow_completed")["data_design_artifact_id"]
+        )
+        args = self.session, self.principal, self.system.id, flow_id
+        baseline = await flow_for_display(*args, self.storage)
+        step = baseline["steps"][0]
+        edit = FlowLabelEdit(
+            key=step["step_id"], expected=step["name"], label="Search results"
+        )
+        runs = select(AgentRun.id).where(AgentRun.system_id == self.system.id)
+        before = set(await self.session.scalars(runs))
+        for _ in range(2):
+            await rename_flow_label(*args, edit, uuid4(), self.storage)
+        stale = edit.model_copy(update={"label": "Stale caption"})
+        with self.assertRaisesRegex(ConflictError, "changed"):
+            await rename_flow_label(*args, stale, uuid4(), self.storage)
+        display = await flow_for_display(*args, self.storage)
+        self.assertEqual(
+            display.pop("display_labels"), {step["step_id"]: "Search results"}
+        )
+        self.assertEqual(baseline.pop("display_labels"), {})
+        self.assertEqual(display, baseline)
+        self.assertEqual(set(await self.session.scalars(runs)), before)
+        events = await self.session.scalars(
+            select(AuditEvent.id).where(
+                AuditEvent.subject_id == flow_id,
+                AuditEvent.event_type == "data_flow_label_changed",
+            )
+        )
+        self.assertEqual(len(events.all()), 1)
+        self.provider = LifecycleProvider([])
+        chat = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "chat",
+                "view_key": "project-conversation:data_flow_design",
+                "section_kind": "data_flow_design",
+                "stage_key": "data_design",
+                "message": (
+                    'Rename "Search results" to "Consent review" '
+                    "without modifying any existing business logic "
+                    "or workflow connections."
+                ),
+            },
+        )
+        self.assertEqual(chat.status_code, 200, chat.text)
+        self.assertEqual(
+            self._event_data(chat, "chat_completed")["updated_display_artifact_id"],
+            str(flow_id),
+        )
+        self.assertFalse(self.provider.requests)
+        display = await flow_for_display(*args, self.storage)
+        self.assertEqual(display["display_labels"][step["step_id"]], "Consent review")
+        chat = await self.client.post(
+            f"/systems/{self.system.id}/agent-stream",
+            json={
+                "action": "chat",
+                "view_key": "project-conversation:data_flow_design",
+                "section_kind": "data_flow_design",
+                "stage_key": "data_design",
+                "message": "Rename Consent review to Check permission",
+            },
+        )
+        self.assertEqual(chat.status_code, 200, chat.text)
+        self.assertFalse(self.provider.requests)
+        display = await flow_for_display(*args, self.storage)
+        self.assertEqual(
+            display.pop("display_labels")[step["step_id"]], "Check permission"
+        )
+        self.assertEqual(display, baseline)
+        self.assertEqual(set(await self.session.scalars(runs)), before)
 
     async def test_unresolved_flow_preserves_latest_draft_and_rechecks_revision(self):
         thread = await self._complete_requirements()

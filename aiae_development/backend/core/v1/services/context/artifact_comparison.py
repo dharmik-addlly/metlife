@@ -15,7 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.v1.services.context.chat_changes import is_redraw_request
 from core.v1.services.context.package_revision import saved_package
 from core.v1.services.context.source_references import markdown_reference
+from core.v1.services.lifecycle.evidence_queries import latest_artifact_object
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.planning.schemas import PlanningBundle
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.database.v1 import Approval, Artifact, ArtifactObject
 from utils.v1.enum import ApprovalStatus, ArtifactScanStatus, ArtifactStorageStatus
@@ -98,6 +100,69 @@ _IDENTITIES = (
     "name",
     "title",
 )
+
+
+def task_lookup(message: str) -> str | None:
+    """Resolve an explicit task reference by its ID, independent of row order."""
+    if not re.match(
+        r"^\s*(?:where\b|what happened to\b|why (?:is|can|was)\b|"
+        r"(?:i )?(?:can['’]?t|cannot|cnt) (?:see|find)\b|(?:show|find|locate)\b)",
+        message,
+        re.I,
+    ):
+        return None
+    ids = re.findall(r"\btask[-\s]*([0-9]{1,9})\b", message, re.I)
+    if len(ids) != 1:
+        return None
+    return f"TASK-{int(ids[0]):03d}"
+
+
+async def locate_plan_task(
+    session: AsyncSession,
+    storage: ArtifactStorage,
+    system_id: UUID,
+    version_id: UUID,
+    artifact_id: UUID,
+    task_id: str,
+) -> str:
+    """Answer from the exact visible plan, including gaps in its task IDs."""
+    record = await latest_artifact_object(
+        session, system_id, version_id, "implementation_plan"
+    )
+    if (
+        not record
+        or record[0].id != artifact_id
+        or record[0].scan_status != ArtifactScanStatus.CLEAN
+        or record[1].storage_status != ArtifactStorageStatus.AVAILABLE
+    ):
+        return "Open the latest Implementation plan to check this task."
+    artifact, stored = record
+    revision = artifact.artifact_revision
+    source = markdown_reference(
+        f"Implementation plan · Version {revision} | {artifact_id}"
+    )
+    await session.commit()
+    raw = await ArtifactEvidenceService.read_verified(storage, stored)
+    plan = PlanningBundle.model_validate_json(raw).plan
+    tasks = {task.task_id: task for task in plan.tasks}
+    if task := tasks.get(task_id):
+        row = list(tasks).index(task_id) + 1
+        answer = f"{task_id} is on row {row}, **{_short(task.title, 240)}**."
+    else:
+        answer = f"{task_id} is absent from this version."
+        number = int(task_id[5:])
+        if 1 <= number <= len(plan.tasks):
+            row_task = plan.tasks[number - 1]
+            title = _short(row_task.title, 240)
+            answer += f" Row {number} is {row_task.task_id}, **{title}**."
+        requirement = f"REQ-{task_id[5:]}"
+        for coverage in plan.coverage:
+            if coverage.requirement_id == requirement:
+                answer += (
+                    f"\n\n{requirement} is covered by {', '.join(coverage.task_ids)}."
+                )
+                break
+    return f"{answer}\n\n{source}"
 
 
 def comparison_request(

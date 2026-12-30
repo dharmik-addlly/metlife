@@ -15,7 +15,7 @@ from uuid import UUID
 
 from core.v1.services.data_design.schemas import EntityRelationshipDesign
 from core.v1.services.delivery_stages.architecture_profile import (
-    workspace_architecture_policy,
+    default_azure_services,
 )
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
@@ -220,17 +220,8 @@ def _deployment_issues(
         for item in output.technology_stack
         if item.layer == "azure"
     }
-    _, _, services = workspace_architecture_policy().partition(
-        "\n### Default Azure services\n"
-    )
-    baseline = services.partition("\n### ")[0].strip()
-    if not baseline:
-        raise RuntimeError(
-            "The architecture prompt is missing its default Azure services."
-        )
     missing = []
-    for entry in baseline.splitlines():
-        name = entry.removeprefix("- ")
+    for name in default_azure_services():
         item = stack.get(name.casefold())
         nodes = [
             node
@@ -712,13 +703,19 @@ def validate_fixture_coverage(
     tests: set[str] | Mapping[str, str],
     *,
     approved_totals: Mapping[str, Sequence[FixtureCount]] | None = None,
+    uploaded: bool = False,
 ) -> None:
-    """Bind each generated disposition to the approved cases and actual rows."""
+    """Bind each disposition to the approved cases and actual rows."""
     tables = {table.entity_id: table for table in output.tables}
     errors = []
     seen = set()
     mock_setups = defaultdict(lambda: defaultdict(list))
-    if output.origin != "generated" or output.source_sha256 is not None:
+    if uploaded:
+        if output.origin != "uploaded" or not re.fullmatch(
+            r"[0-9a-f]{64}", output.source_sha256 or ""
+        ):
+            invalid("Uploaded fixtures need their original source checksum.")
+    elif output.origin != "generated" or output.source_sha256 is not None:
         invalid("Generated fixtures must not claim an upload or upload checksum.")
     for item in output.scenario_coverage:
         if not isinstance(item, CaseFixture):

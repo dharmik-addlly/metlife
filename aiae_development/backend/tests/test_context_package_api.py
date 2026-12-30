@@ -51,8 +51,6 @@ from model.database.v1 import (
     Execution,
     ExecutionOperation,
     Message,
-    Notification,
-    NotificationOutbox,
     SourceCategory,
     System,
     SystemVersion,
@@ -62,6 +60,7 @@ from model.database.v1 import (
 from tests.agent_stream_results import LifecycleProvider, _agent_result
 from tests.foundation_fakes import (
     FoundationDatabaseTestCase,
+    clear_workspace_notifications,
     enable_database_maintenance,
 )
 from utils.v1.enum import (
@@ -549,6 +548,29 @@ class ContextPackageTests(
         )
         self.assertEqual(packages, 1)
         self.assertIsNotNone(await self.session.get(Artifact, first.artifact_id))
+
+    async def test_staging_failure_records_original_context_error(self) -> None:
+        with (
+            patch.object(
+                GeneratedArtifactService,
+                "stage_markdown",
+                side_effect=OSError("storage offline"),
+            ),
+            self.assertRaisesRegex(OSError, "storage offline"),
+        ):
+            await self._generate_package()
+        run = await self.session.scalar(
+            select(Execution)
+            .where(
+                Execution.system_id == self.system_id,
+                Execution.run_type == "context_package",
+            )
+            .order_by(Execution.started_at.desc())
+        )
+        self.assertEqual((run.status, run.error_code), ("failed", "persistence_failed"))
+        self.assertEqual(
+            run.result_summary, "Context Package artifact could not be staged."
+        )
 
     async def test_database_failure_removes_staged_package_bytes(self) -> None:
         with (
@@ -1151,6 +1173,7 @@ class ContextDecisionConcurrencyTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         async with AsyncSession(self.engine) as session:
             await enable_database_maintenance(session)
+            await clear_workspace_notifications(session, self.workspace_id)
             await session.execute(
                 delete(AuditEvent).where(AuditEvent.workspace_id == self.workspace_id)
             )
@@ -1194,17 +1217,6 @@ class ContextDecisionConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             )
             await session.execute(
                 delete(SystemVersion).where(SystemVersion.system_id == self.system_id)
-            )
-            await session.execute(
-                delete(Notification).where(
-                    Notification.workspace_id == self.workspace_id
-                )
-            )
-            await session.execute(
-                delete(NotificationOutbox).where(
-                    (NotificationOutbox.system_id == self.system_id)
-                    | (NotificationOutbox.workspace_id == self.workspace_id)
-                )
             )
             await session.execute(delete(System).where(System.id == self.system_id))
             await session.execute(

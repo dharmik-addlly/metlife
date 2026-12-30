@@ -3,18 +3,68 @@
 import json
 import unittest
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from core.v1.services.build.acceptance_reporting import automated_coverage
 from core.v1.services.build.business_uat import UATCaseScope, UATScope
-from core.v1.services.build.handover import acceptance_results, uat_csv
+from core.v1.services.build.handover import (
+    _cached_workbook,
+    acceptance_results,
+    uat_csv,
+)
 from core.v1.services.build.handover_validation import qualify_handover_entries
+from core.v1.services.build.package_manifest import PackageManifest
 from core.v1.services.build.reader import BuildReader
 from core.v1.services.build.schemas import BuildBundle, PlatformVerificationCase
 from core.v1.services.build.validation import files_hash
 from tests.test_build import project, verification
 from tests.test_build_resilience import check
 from utils.v1.errors import ConflictError
+
+
+class HandoverArchiveCacheTests(unittest.IsolatedAsyncioTestCase):
+    def test_export_cache_recovers_corruption_and_separates_schema_changes(self):
+        with (
+            TemporaryDirectory() as temp,
+            patch(
+                "core.v1.services.build.handover.dataset_workbook",
+                side_effect=[b"one", b"recovered", b"renamed"],
+            ) as generate,
+        ):
+            root = Path(temp)
+            self.assertEqual(_cached_workbook(root, "dataset", {}), b"one")
+            self.assertEqual(_cached_workbook(root, "dataset", {}), b"one")
+            [saved] = (root / "exports").iterdir()
+            saved.write_bytes(saved.read_bytes()[:-1] + b"x")
+            self.assertEqual(_cached_workbook(root, "dataset", {}), b"recovered")
+            self.assertEqual(
+                _cached_workbook(root, "dataset", {"id": "label"}), b"renamed"
+            )
+            self.assertEqual(generate.call_count, 3)
+
+    async def test_verified_download_reuses_entries_and_rebuilds_a_changed_zip(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "approved.json"
+            item = ("project/start", b"checked", True)
+            first = PackageManifest.publish(path, [item], {})
+            archive = await first.archive(None)
+            saved = archive.read_bytes()
+            manifest = PackageManifest.load(path, {})
+            with patch.object(manifest, "read", side_effect=AssertionError("rebuilt")):
+                self.assertEqual(await manifest.archive(None), archive)
+            archive.write_bytes(b"bad zip".ljust(len(saved)))
+            self.assertEqual((await manifest.archive(None)).read_bytes(), saved)
+            with ZipFile(archive) as recovered:
+                self.assertEqual(recovered.read(item[0]), item[1])
+                self.assertEqual(
+                    recovered.getinfo(item[0]).external_attr >> 16, 0o100755
+                )
+            other = path.with_name("unrelated.json")
+            other.write_bytes(path.read_bytes())
+            self.assertIsNone(PackageManifest.load(other, {}))
 
 
 class HandoverValidationTests(unittest.TestCase):
@@ -94,7 +144,12 @@ class HandoverValidationTests(unittest.TestCase):
         ]
         with ZipFile(BytesIO(BuildReader.qa_zip(self.bundle))) as qa:
             files += [
-                ("qa/" + name, qa.read(name).decode(), False) for name in qa.namelist()
+                (
+                    "qa/" + entry.filename,
+                    qa.read(entry).decode(),
+                    bool(entry.external_attr >> 16 & 0o111),
+                )
+                for entry in qa.infolist()
             ]
         uat = uat_csv(self.bundle, self.baseline, scope=self.scope)
         if uat_pass:
@@ -147,6 +202,18 @@ class HandoverValidationTests(unittest.TestCase):
             automated_coverage(self.bundle, cases)["unverified_requirement_ids"],
             ["REQ-002"],
         )
+
+    def test_archive_integrity_without_delivery_specific_cases(self):
+        self.bundle.verification.platform_cases.clear()
+        self.scope.cases = self.scope.cases[:1]
+        self.baseline = self.baseline.split("## TC-002")[0]
+        self.delivery["status"] = "unconfigured"
+        self.archive()
+        with self.assertRaisesRegex(ConflictError, "tested bundle"):
+            self.archive(tampered=True)
+        self.bundle.checks[-1].verification_sha256 = "0" * 64
+        with self.assertRaisesRegex(ConflictError, "tested source"):
+            self.archive()
 
     def test_handover_rejects_a_changed_requirement_link(self):
         suite = self.bundle.verification

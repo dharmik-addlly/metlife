@@ -30,6 +30,7 @@ from core.v1.services.agents.runtime.quality_review import (
     QualityReviewError,
     candidate_contract_id,
 )
+from core.v1.services.agents.runtime.request_policy import sanitized_request_trace
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.build.checkpoint import save_snapshot
 from core.v1.services.build.schemas import (
@@ -497,6 +498,7 @@ class BuildProvider(ProviderMeter):
                     if usage
                     else None,
                     error_code=error_code,
+                    request_trace=sanitized_request_trace(request),
                 )
             )
             self.save_trace()

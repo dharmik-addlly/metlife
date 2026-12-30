@@ -361,7 +361,7 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         )
         item = draft.views[0].nodes[0]
         scoped = _claim_sources(original, draft, [item], global_check=True)
-        self.assertNotIn("Repeated example.", scoped[0].content)
+        self.assertIn("Repeated example.", scoped[0].content)
         for term in ("Keep identity.", "No exports.", "Keep direct.", "Keep linked."):
             self.assertIn(term, scoped[0].content)
         graph["scenario_paths"]["rows"][1][1] = ["UNKNOWN"]

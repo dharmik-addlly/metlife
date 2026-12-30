@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from functools import cached_property, partial
@@ -33,6 +33,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     AISource,
     _schema_contract,
+    reported_total,
     request_digest,
     source_identity,
 )
@@ -1329,6 +1330,7 @@ def _case_signatures(
 def _passing_flow_key(
     scope: str, graph: DataFlowDesign, artifact_id: UUID | None = None
 ) -> str:
+    """Key the passing verdict to this exact flow and its review scope."""
     digest = hashlib.sha256(graph.model_dump_json().encode()).hexdigest()
     if artifact_id is not None:
         scope = f"{scope}/{artifact_id}"
@@ -1700,7 +1702,9 @@ class _ScenarioBatch:
     guidance: dict
     size: int
 
-    async def check(self, provider, storage, options):
+    async def check(
+        self, provider: AIProvider, storage: ArtifactStorage | None, options: dict
+    ) -> AIResult | QualityReviewError:
         """Keep findings in excerpt coordinates until the reviewed graph is bound."""
         try:
             return await review_artifact(
@@ -1730,27 +1734,31 @@ class _ScenarioScope:
 
     @cached_property
     def separate_questions(self) -> bool:
-        # Only the independent global checks can own a cross-scenario question.
+        """Determine whether global checks own cross-scenario questions."""
         return self.split_checks and not any(
             v.scenario_ids for v in self.graph.workflows or ()
         )
 
     @cached_property
     def candidate(self) -> DataFlowDesign:
+        """Project the current flow into the scenario reviewer’s assigned scope."""
         if self.separate_questions:
             return self.graph.model_copy(update={"unresolved_questions": []})
         return self.graph
 
     @cached_property
     def instructions(self) -> str:
+        """Return the review instructions for the current scope and write contract."""
         return _scenario_instructions(_write_contract(), self.separate_questions)
 
     @cached_property
     def permissions(self) -> tuple[AISource, ...]:
+        """Include the relevant approved grants, qualifiers and denials."""
         return _permission_sections(self.request.sources)
 
     @property
     def pack_tables(self) -> bool:
+        """Determine whether this flow needs a compact representation for review."""
         return self.split_checks or len(self.graph.steps) > _BATCH_SIZE
 
 
@@ -1759,11 +1767,11 @@ def _scenario_plan(
     pending: list[str],
     paths: tuple[_Route, ...] | None,
     *,
-    retrying=False,
-    local_retry=False,
-    previously_passed=frozenset(),
-    interrupted=False,
-):
+    retrying: bool = False,
+    local_retry: bool = False,
+    previously_passed: Collection[str] = frozenset(),
+    interrupted: bool = False,
+) -> tuple[list[_ScenarioBatch], Callable[[set[str], str], _ScenarioBatch]]:
     """Plan the same review batches before and after named view selection."""
     graph = scope.graph
     baseline = scope.baseline.content
@@ -1814,8 +1822,17 @@ def _scenario_plan(
         )
 
     def batch(
-        keys, excerpt, pointers, source, fields, size, use_routine, *, child=False
-    ):
+        keys: set[str],
+        excerpt: DataFlowDesign,
+        pointers: dict[str, str],
+        source: AISource,
+        fields: ReviewFieldIndex,
+        size: int,
+        use_routine: bool,
+        *,
+        child: bool = False,
+    ) -> _ScenarioBatch:
+        """Assemble a verified review group with its assigned reasoning budget."""
         guidance = dict(
             review_instruction=scope.instructions + shared_route_focus(excerpt),
             split_on_truncation=len(keys) > _BATCH_SIZE
@@ -1837,7 +1854,8 @@ def _scenario_plan(
             size,
         )
 
-    def split_batch(keys, text):
+    def split_batch(keys: set[str], text: str) -> _ScenarioBatch:
+        """Retain the original evidence contract when dividing an oversized batch."""
         return batch(keys, *scenario_inputs(keys, text), 0, False, child=True)
 
     jobs = []
@@ -2065,28 +2083,37 @@ class FlowChecks:
         selector_capacity: asyncio.Semaphore,
         review_evidence: DataDesignEvidence | None,
     ) -> None:
-        """Start the largest eligible batch if selection still has spare capacity."""
+        """Start eligible batches in spare selector slots, largest first."""
         checkpoint, _ = _scenario_checkpoint(
             scope, provider, required_ids, review_evidence
+        )
+        width = min(
+            gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY,
+            getattr(
+                provider,
+                "concurrency_limit",
+                gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY,
+            ),
         )
         if (
             await read_json(storage, checkpoint, 5_000_000)
             or selector_capacity.locked()
-            or getattr(provider, "concurrency_limit", 4) < 4
+            or width < 4
         ):
             # Leave saved verdicts and capacity-constrained work to final review.
             return
         batches, _ = _scenario_plan(scope, headings, None)
-        if not batches:
-            return
-        batch = max(batches, key=lambda b: b.size)
-
-        async def check():
-            async with selector_capacity:
-                return await batch.check(provider, storage, scope.options)
-
         self.scenario_scope = checkpoint
-        self.scenarios[frozenset(batch.keys)] = (batch, asyncio.create_task(check()))
+        # Reserve two graph checks and at least one selector. Never queue extra
+        # speculative work ahead of other selectors or a split selection.
+        for batch in sorted(batches, key=lambda b: b.size, reverse=True)[: width - 3]:
+            if selector_capacity.locked():
+                break
+            await selector_capacity.acquire()
+            task = asyncio.create_task(batch.check(provider, storage, scope.options))
+            # A cancellation before the task starts must also return its permit.
+            task.add_done_callback(lambda _: selector_capacity.release())
+            self.scenarios[frozenset(batch.keys)] = (batch, task)
 
     async def bind_scenarios(
         self, batches: list[_ScenarioBatch], checkpoint: str | None
@@ -2147,6 +2174,16 @@ class FlowChecks:
         self.request = None
 
 
+def _start_if_spare(
+    provider: AIProvider, checks: int, start: Callable[[], None]
+) -> None:
+    """Reserve a slot for every mandatory check after reconciling retained batches."""
+    width = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+    capacity = min(width, getattr(provider, "concurrency_limit", width))
+    if capacity >= 4 and 0 < checks < capacity:
+        start()
+
+
 async def review_flow(
     provider: AIProvider,
     request: AIRequest,
@@ -2163,6 +2200,7 @@ async def review_flow(
     review_evidence: DataDesignEvidence | None = None,
     reviewed_parent: DataFlowDesign | None = None,
     selected_scenario: str | None = None,
+    on_spare_slot: Callable[[], None] | None = None,
     **options: bool,
 ) -> AIResult:
     """Require a full evidence pass before accepting any draft."""
@@ -2584,6 +2622,8 @@ async def review_flow(
         # Count in-flight jobs as occupied slots even if the size order changed.
         order.sort(key=lambda i: frozenset(groups[i]) not in early_checks.scenarios)
     checks.extend(partial(check_scenarios, batches[i]) for i in order)
+    if on_spare_slot:
+        _start_if_spare(provider, len(checks), on_spare_slot)
     previous = [retained] if retained is not None else []
     snapshot = {
         "shared_id": shared_id,
@@ -2708,8 +2748,10 @@ async def review_flow(
     return replace(
         final,
         output=merged,
-        input_token_count=sum(r.input_token_count or 0 for r in results),
-        output_token_count=sum(r.output_token_count or 0 for r in results),
-        cached_input_token_count=sum(r.cached_input_token_count or 0 for r in results),
+        input_token_count=reported_total(r.input_token_count for r in results),
+        output_token_count=reported_total(r.output_token_count for r in results),
+        cached_input_token_count=reported_total(
+            r.cached_input_token_count for r in results
+        ),
         latency_ms=round((perf_counter() - started) * 1000),
     )

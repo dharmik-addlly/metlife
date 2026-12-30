@@ -47,6 +47,22 @@ class ArtifactObjectResponse(SourceResponse):
     created_at: datetime
 
 
+class PreviewSheet(SourceResponse):
+    """Bounded display cells, keeping the position of every blank."""
+
+    name: str
+    columns: list[str]
+    rows: list[list[str]]
+    truncated: bool
+
+
+class ArtifactPreview(SourceResponse):
+    """Inert document text and optional worksheet data for the Files panel."""
+
+    text: str
+    sheets: list[PreviewSheet] | None = None
+
+
 class ArtifactResponse(SourceResponse):
     """Return artifact data through the API."""
 
@@ -66,4 +82,14 @@ class ArtifactResponse(SourceResponse):
     classification: ArtifactClassification
     uploaded_at: datetime
     current_object: ArtifactObjectResponse
+    context_refresh_run_id: UUID | None = None
+    superseded: bool = False
+    is_attachment: bool = False
+    removal_pending: bool = False
+
+
+class DocumentRemovalResponse(SourceResponse):
+    """Identify the retired upload or the Context review required to retire it."""
+
+    artifact_id: UUID
     context_refresh_run_id: UUID | None = None

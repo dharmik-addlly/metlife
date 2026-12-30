@@ -10,6 +10,7 @@ import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from datetime import date, timedelta
 
 from pydantic import Field, ValidationError
 from pydantic.json_schema import SkipJsonSchema
@@ -190,6 +191,88 @@ def restore_explicit_fixture_inputs(
             dataset.scenario_coverage.append(
                 CaseFixture(test_id=test_id, rows=[], execution_input=execution_input)
             )
+
+
+def predictable_fixture(
+    model: EntityRelationshipDesign,
+    cases: dict[str, str],
+    totals: dict[str, list[FixtureCount]],
+) -> SyntheticDataset | None:
+    """Materialize empty setups and plain integer-key populations without a writer."""
+    if not cases:
+        return None
+    tables = {
+        entity.entity_id: SyntheticTable(
+            entity_id=entity.entity_id,
+            columns=[field.name for field in entity.fields],
+            rows=[],
+            record_count_rationale="Approved isolated case prerequisites.",
+        )
+        for entity in model.entities
+    }
+    key_only = {
+        entity.entity_id
+        for entity in model.entities
+        if len(entity.fields) == 1
+        and entity.fields[0].primary_key
+        and entity.fields[0].data_type.casefold() in {"int", "integer"}
+        and not entity.unique_rules
+    }
+    structured = []
+    for test_id, body in cases.items():
+        _, start, tail = body.partition("- **Preconditions:**\n")
+        lines = [
+            line.removeprefix("- ").strip()
+            for line in tail.partition("\n- **")[0].splitlines()
+            if line.strip()
+        ]
+        if not start or not lines:
+            return None
+        checks = totals.get(test_id, [])
+        counts = {c.entity_id: c.expected for c in checks}
+        if len(checks) != len(counts) or any(
+            c.filters or c.expected > MAX_DATASET_ROWS_PER_TABLE for c in checks
+        ):
+            return None
+        # Mixed or implicit setup can imply permissions, relationships or eligibility;
+        # send it to the fixture writer and the independent reviewer.
+        empty = len(lines) == 1 and re.fullmatch(
+            r"(?:The )?(?:database|data store) (?:is|starts) (?:empty|unpopulated)\.?",
+            lines[0],
+            re.I,
+        )
+        if not empty and (
+            not counts
+            or set(lines) != {c.evidence_quote for c in checks}
+            or not counts.keys() <= key_only
+            or model.relationships
+        ):
+            return None
+        rows = []
+        for entity_id, total in counts.items():
+            table = tables[entity_id]
+            table.rows.extend([[i] for i in range(len(table.rows) + 1, total + 1)])
+            rows.extend(
+                FixtureRow(entity_id=entity_id, row=i) for i in range(1, total + 1)
+            )
+        execution_input = _explicit_input(body)
+        if not rows and not execution_input:
+            return None
+        structured.append(
+            CaseFixture(
+                test_id=test_id,
+                seed_mode="isolated",
+                rows=rows,
+                execution_input=execution_input,
+                count_checks=checks,
+            )
+        )
+    return SyntheticDataset(
+        title="Approved test fixtures",
+        tables=list(tables.values()),
+        scenario_coverage=structured,
+        limitations=[],
+    )
 
 
 def _explicit_input(case_text: str) -> str | None:
@@ -395,18 +478,33 @@ class FixtureSeries(StructuredOutput):
     count: int = Field(ge=2, le=MAX_DATASET_ROWS_PER_TABLE)
     width: int = Field(default=1, ge=1, le=12)
     template: list[FixtureValue] = Field(min_length=1)
+    date_start: date | None = Field(default=None, exclude_if=lambda v: v is None)
+    date_step_days: int = Field(default=1, ge=-366, le=366)
 
     def row(self, number: int) -> list[FixtureValue]:
-        """Substitute only two literal tokens. Never evaluate template expressions."""
+        """Expand numeric IDs and explicit date series using literal tokens."""
         text = str(number).zfill(self.width)
-        return [
-            number
-            if value == "{integer}"
-            else value.replace("{n}", text)
-            if isinstance(value, str)
-            else value
-            for value in self.template
-        ]
+        result = []
+        for value in self.template:
+            if value == "{integer}":
+                result.append(number)
+            elif value == "{date}":
+                if self.date_start is None:
+                    raise InvalidFixtureRevisionError(
+                        "Supply date_start for a date series."
+                    )
+                try:
+                    offset = timedelta(days=(number - self.first) * self.date_step_days)
+                    result.append((self.date_start + offset).isoformat())
+                except OverflowError:
+                    raise InvalidFixtureRevisionError(
+                        "Fixture date exceeds the ISO calendar."
+                    ) from None
+            elif isinstance(value, str):
+                result.append(value.replace("{n}", text))
+            else:
+                result.append(value)
+        return result
 
 
 class FixtureSeedDraft(SyntheticDataset):
@@ -456,36 +554,41 @@ class FixtureCatalogDraft(FixtureSeedDraft):
     )
 
 
+def named_record_message(cases: Mapping[str, str]) -> AIMessage | None:
+    """Render the exact prerequisite inventory for the cases in one request."""
+    from core.v1.services.delivery_stages.validation import named_preconditions
+
+    named = {
+        key: sorted(names)
+        for key, text in cases.items()
+        if (names := named_preconditions(text))
+    }
+    if not named:
+        return None
+    return AIMessage(
+        "user",
+        render_prompt(
+            "synthetic_test_data/fixture_messages",
+            "named_records",
+            records=json.dumps(named, ensure_ascii=False),
+        ),
+    )
+
+
 def fixture_generation_request(
     request: AIRequest, *, allow_series: bool = False
 ) -> AIRequest:
     """Use executable inputs and compact ER definitions for drafting."""
-    from core.v1.services.delivery_stages.validation import named_preconditions
-
     for source in request.sources:
         if source.category != "test_case_baseline" or not isinstance(
             source.content, str
         ):
             continue
-        named = {
-            key: sorted(names)
-            for key, text in case_sections(source.content).items()
-            if (names := named_preconditions(text))
-        }
-        if named:
+        message = named_record_message(case_sections(source.content))
+        if message:
             request = replace(
                 request,
-                messages=(
-                    *request.messages,
-                    AIMessage(
-                        "user",
-                        render_prompt(
-                            "synthetic_test_data/fixture_messages",
-                            "named_records",
-                            records=json.dumps(named, ensure_ascii=False),
-                        ),
-                    ),
-                ),
+                messages=(*request.messages, message),
             )
     if allow_series:
         request = replace(

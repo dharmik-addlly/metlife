@@ -92,7 +92,11 @@ class ScreenReviewSourceTests(unittest.TestCase):
             "step 1 (click at #review): timeout"
         )
         repair = _application_repair(request, app, [finding], finding)
-        selected = json.loads(repair.sources[0].content)["browser_checks"]
+        packet = json.loads(repair.sources[0].content)
+        selected = packet["browser_checks"]
+        self.assertEqual([s["screen_id"] for s in packet["screens"]], ["SCR-001"])
+        self.assertEqual(packet["shared_navigation"][0]["screen_id"], "SCR-002")
+        self.assertNotIn("interactions", packet["shared_navigation"][0])
         self.assertEqual([item["check_number"] for item in selected], [1])
         self.assertIn("<!-- omitted SCR-002 -->", repair.messages[-1].text)
         self.assertIn("prototypePreview", repair.messages[-1].text)

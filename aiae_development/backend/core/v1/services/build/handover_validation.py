@@ -31,6 +31,8 @@ def qualify_handover_entries(
     scope: UATScope,
     delivery: dict,
     files: list[tuple[str, str | bytes, bool]],
+    *,
+    final_rows: list[dict] | None = None,
 ) -> list[tuple[str, str | bytes, bool]]:
     """Validate the exact entry bytes that will be written to the ZIP once."""
     cases = [
@@ -38,10 +40,8 @@ def qualify_handover_entries(
         for c in bundle.verification.platform_cases
         if c.capability == "delivery.handover"
     ]
-    if not cases:
-        return files
     sha = files_hash(bundle.project.files)
-    if (
+    if cases and (
         delivery.get("status") != "merged"
         or delivery.get("source_sha256") != sha
         or not all(
@@ -66,17 +66,27 @@ def qualify_handover_entries(
             raise ConflictError("Missing handover evidence: " + path)
         return _text(indexed[path][0]) or ""
 
-    for file in bundle.project.files:
-        content, executable = indexed.get("project/" + file.path, (None, False))
-        if _text(content) != file.content or executable != file.executable:
-            raise ConflictError("Handover source differs from tested source.")
+    for prefix, expected_files in (
+        ("project/", bundle.project.files),
+        ("qa/verification/", bundle.verification.files),
+    ):
+        if {path for path in indexed if path.startswith(prefix)} != {
+            prefix + file.path for file in expected_files
+        }:
+            raise ConflictError("Handover files differ from the tested bundle.")
+        for file in expected_files:
+            content, executable = indexed[prefix + file.path]
+            if _text(content) != file.content or executable != file.executable:
+                raise ConflictError("Handover files differ from the tested bundle.")
     qa = json.loads(required("qa/build-evidence.json"))
     if (
-        not bundle.checks[-1].passed
+        not bundle.checks
+        or not bundle.checks[-1].passed
         or bundle.checks[-1].project_sha256 != sha
-        or qa["checks"][-1]["project_sha256"] != sha
-        or qa["checks"][-1]["verification_sha256"]
+        or bundle.checks[-1].verification_sha256
         != files_hash(bundle.verification.files)
+        or not qa.get("checks")
+        or qa["checks"][-1] != bundle.checks[-1].model_dump(mode="json")
     ):
         raise ConflictError("Handover QA is not bound to the tested source.")
     expected_links = case_requirement_links(baseline)
@@ -90,6 +100,12 @@ def qualify_handover_entries(
     }
     if len(actual_links) != len(cases_in_evidence) or actual_links != expected_links:
         raise ConflictError("Handover QA case links differ from the approved baseline.")
+    if final_rows is not None:
+        links = {row["test_id"]: set(row["requirement_ids"]) for row in final_rows}
+        if len(links) != len(final_rows) or links != expected_links:
+            raise ConflictError(
+                "Final regression cases differ from the approved baseline."
+            )
     uat = list(csv.DictReader(StringIO(required("uat-sheet.csv"))))
     expected = {c.test_id for c in scope.cases if c.audience == "business"}
     if (
@@ -98,6 +114,8 @@ def qualify_handover_entries(
         or any(row["Business UAT"] != "not_run" for row in uat)
     ):
         raise ConflictError("Handover UAT must contain only unexecuted business cases.")
+    if not cases:
+        return files
     qualified = delivery | {
         "case_results": delivery.get("case_results", {})
         | {
@@ -111,6 +129,14 @@ def qualify_handover_entries(
         }
     }
     results = acceptance_results(bundle, qualified)
+    if final_rows is not None:
+        # Only archive qualification can add evidence after final regression.
+        qualified_cases = {case.test_id for case in cases}
+        qualified_rows = {row["test_id"]: row for row in results}
+        results = [
+            qualified_rows[row["test_id"]] if row["test_id"] in qualified_cases else row
+            for row in final_rows
+        ]
     summary = json.loads(required("handover-summary.json"))
     summary.update(
         acceptance_cases=results,
@@ -130,7 +156,7 @@ def qualify_handover_entries(
     replacements = {
         "handover-summary.json": json.dumps(summary, indent=2).encode(),
         "qa/automated-test-results.csv": case_csv(
-            bundle, baseline, qualified, scope=None
+            bundle, baseline, qualified, scope=None, final_rows=results
         ).encode(),
     }
     return [

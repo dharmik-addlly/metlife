@@ -7,12 +7,17 @@ mutant. Only an actual mapped assertion failure demonstrates fault sensitivity.
 import ast
 import hashlib
 import json
+import re
+import textwrap
 from collections import Counter
 from dataclasses import replace
 from difflib import unified_diff
 from functools import partial
 from pathlib import Path, PurePosixPath
+from xml.etree.ElementTree import ParseError
 
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
 from pydantic import Field
 
 from config.v1.metiq_config import gemini_config
@@ -43,6 +48,7 @@ from core.v1.services.build.schemas import (
 )
 from core.v1.services.build.validation import executor_identity, files_hash
 from core.v1.services.build.verification_integrity import verification_case_citations
+from core.v1.services.requirements.baseline_contract import scenario_conditions
 from core.v1.services.requirements.case_baseline import case_sections
 from model.api.v1.build_runtime import BuildRuntimeProfile
 from utils.v1.errors import ConflictError
@@ -172,6 +178,195 @@ def control_diagnosis(
         )[:3000],
         affected_paths=sorted({"verification/" + path for path, _ in cited.values()}),
     )
+
+
+def _setup_expects_email(body: str, actual: str) -> bool:
+    """Read only literal expected fields from a named, frozen acceptance case."""
+    for node in ast.walk(ast.parse(textwrap.dedent(body))):
+        if (
+            not isinstance(node, ast.Call)
+            or not isinstance(node.func, ast.Name)
+            or node.func.id != "assert_http_setup"
+        ):
+            continue
+        for arg in node.keywords:
+            if arg.arg != "expected_fields" or not isinstance(arg.value, ast.Dict):
+                continue
+            for field, value in zip(arg.value.keys, arg.value.values, strict=True):
+                if (
+                    isinstance(field, ast.Constant)
+                    and field.value == "email"
+                    and isinstance(value, ast.Constant)
+                    and value.value == actual
+                ):
+                    return True
+    return False
+
+
+def _approved_email_example(
+    request: AIRequest, suite: VerificationSuite, case_ids: set[str], actual: str
+) -> bool:
+    """Require agreement between the approved outcome and its frozen HTTP setup."""
+    sources = {s.category: str(s.content) for s in request.sources}
+    outcomes = {
+        key: then
+        for key, _, _, then in scenario_conditions(
+            sources.get("requirement_baseline", "")
+        )
+    }
+    try:
+        sections = case_sections(sources.get("test_case_baseline", ""))
+        citations = verification_case_citations(suite, case_ids)
+        for key, (_, body) in citations.items():
+            section = sections.get(key, "")
+            links = re.search(r"(?m)^- \*\*Scenarios:\*\* (.+)$", section)
+            if not links or actual not in section:
+                continue
+            if not any(
+                re.search(
+                    r"\bemail " + re.escape(actual) + r"(?![\w@.-])",
+                    outcomes.get(ref, ""),
+                )
+                for ref in links[1].split(", ")
+            ):
+                continue
+            if _setup_expects_email(body, actual):
+                return True
+    except ValueError, SyntaxError, RecursionError:
+        return False
+    return False
+
+
+def _reported_developer_test(
+    check: BuildCheck, diagnosis: BuildDiagnosis
+) -> str | None:
+    """Bind a trusted assertion to the original JUnit report and test name."""
+    missing = (
+        "Native evidence rejected: Missing native acceptance report: acceptance.xml; "
+        "Native reports did not execute every frozen acceptance case."
+    )
+    if check.errors and missing not in check.log.splitlines():
+        return None
+    try:
+        report = fromstring(check.test_reports["developer/backend.xml"])
+    except ParseError, DefusedXmlException, ValueError:
+        return None
+    failures = [
+        (case.get("name"), failure.text)
+        for case in report.iter("testcase")
+        for failure in case
+        if failure.tag in {"failure", "error"}
+    ]
+    if len(failures) != 1:
+        return None
+    name, text = failures[0]
+    if text and text.strip().endswith(diagnosis.evidence):
+        return name
+    return None
+
+
+def reconcile_developer_example(
+    project: BuildProject,
+    suite: VerificationSuite,
+    check: BuildCheck,
+    diagnosis: BuildDiagnosis,
+    request: AIRequest,
+    profile: BuildRuntimeProfile,
+    case_ids: set[str],
+    protected_paths: frozenset[str],
+) -> BuildProject | None:
+    """Correct only a generated test's contradictory casing of an approved example."""
+    if (
+        profile.id != "react-fastapi"
+        or check.purpose != "baseline"
+        or check.timed_out
+        or check.exit_code != 1
+        or check.failures != 1
+        or check.skipped
+        or check.errors > 1
+        or check.executed_test_ids
+        or check.failed_test_names
+        or check.project_sha256 != files_hash(project.files)
+        or check.verification_sha256 != files_hash(suite.files)
+        or "developer/backend.xml" not in check.test_reports
+        or any(not path.startswith("developer/") for path in check.test_reports)
+        or diagnosis.category != "application"
+        or len(diagnosis.affected_paths) != 1
+    ):
+        return None
+    test_name = _reported_developer_test(check, diagnosis)
+    if not test_name:
+        return None
+    [path] = diagnosis.affected_paths
+    if path in protected_paths or not any(
+        PurePosixPath(path).match(pattern) for pattern in profile.developer_test_globs
+    ):
+        return None
+    location = re.search(
+        re.escape(path) + r":(\d+): AssertionError\Z", diagnosis.evidence
+    )
+    mismatch = re.search(
+        r"(?m)^E +AssertionError: assert '([\w.+-]+@[\w.-]+)' == '([\w.+-]+@[\w.-]+)'$",
+        diagnosis.evidence,
+    )
+    if not location or not mismatch:
+        return None
+    actual, expected = mismatch.groups()
+    if (
+        actual == expected
+        or actual.lower() != expected
+        or not _approved_email_example(request, suite, case_ids, actual)
+    ):
+        return None
+    file = next((f for f in project.files if f.path == path), None)
+    if not file or not any(path in task.paths for task in project.tasks):
+        return None
+    try:
+        functions = ast.parse(file.content).body
+    except SyntaxError, RecursionError:
+        return None
+    for fn in functions:
+        if not isinstance(fn, ast.FunctionDef) or fn.name != test_name:
+            continue
+        if not fn.lineno <= int(location[1]) <= fn.end_lineno:
+            continue
+        edits = []
+        matched = False
+        assertions = {node.test for node in fn.body if isinstance(node, ast.Assert)}
+        for node in ast.walk(fn):
+            if (
+                not isinstance(node, ast.Compare)
+                or len(node.ops) != 1
+                or not isinstance(node.ops[0], ast.Eq)
+            ):
+                continue
+            left, right = node.left, node.comparators[0]
+            if not isinstance(right, ast.Constant) or right.value != expected:
+                continue
+            if (
+                isinstance(left, ast.Subscript)
+                and isinstance(left.slice, ast.Constant)
+                and left.slice.value == "email"
+            ):
+                matched |= node in assertions and node.lineno == int(location[1])
+            elif not isinstance(left, ast.Attribute) or left.attr != "email":
+                continue
+            old = ast.get_source_segment(file.content, node)
+            if not old or old.count(expected) != 1 or file.content.count(old) != 1:
+                return None
+            edits.append(
+                FileEdit(
+                    path=path, old_text=old, new_text=old.replace(expected, actual)
+                )
+            )
+        if matched and any(
+            isinstance(node, ast.Constant) and node.value == actual
+            for node in ast.walk(fn)
+        ):
+            return apply_repair(
+                project, ProjectRepair(edits=edits), protected_paths=protected_paths
+            )
+    return None
 
 
 def strengthen_developer_test(

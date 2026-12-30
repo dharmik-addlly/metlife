@@ -1,0 +1,453 @@
+{
+  "seed": "early-review-v1",
+  "model": "gemini-4-hydrogen",
+  "method": "Matched immutable synthetic candidates. Fixed case order with alternating arm order. Expected decisions and route names withheld from reviewer. Context uses production coverage/access audits. Requirements uses the production plan preflight and a full evidence review of fixed stories, excluding writing and graph orchestration.",
+  "runs": [
+    {
+      "case": "context-clean",
+      "route": "baseline",
+      "expected": "pass",
+      "verdict": "pass",
+      "seconds": 7.024,
+      "calls": [
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 3159,
+          "output_tokens": 72,
+          "seconds": 7.021,
+          "http_sends": 1
+        },
+        {
+          "schema": "PermissionReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 2453,
+          "output_tokens": 52,
+          "seconds": 6.189,
+          "http_sends": 1
+        }
+      ],
+      "evidenced_defects": {}
+    },
+    {
+      "case": "context-clean",
+      "route": "consolidated",
+      "expected": "pass",
+      "verdict": "pass",
+      "seconds": 16.653,
+      "calls": [
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 3313,
+          "output_tokens": 122,
+          "seconds": 10.629,
+          "http_sends": 1
+        },
+        {
+          "schema": "PermissionReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 2453,
+          "output_tokens": 63,
+          "seconds": 6.021,
+          "http_sends": 1
+        }
+      ],
+      "evidenced_defects": {}
+    },
+    {
+      "case": "requirements-defect",
+      "route": "consolidated",
+      "expected": "reject",
+      "verdict": "reject",
+      "review": {
+        "coverage": [
+          {
+            "evidence": "On opening the tray, show the item count.",
+            "candidate_location": "/requirements/0/description",
+            "status": "covered",
+            "explanation": "REQ-001 specifies showing the item count when the tray is opened.",
+            "candidate_quote": "On opening the tray, show the item count.",
+            "candidate_reference": "R0a45ada343-1"
+          },
+          {
+            "evidence": "On closing the tray, clear the search text.",
+            "candidate_location": "ref",
+            "status": "conflict",
+            "explanation": "REQ-002 specifies exporting tray contents on closing instead of clearing the search text."
+          }
+        ],
+        "decision_checks": [],
+        "findings": [
+          {
+            "item_key": "REQ-002",
+            "location": "REQ-002 (/requirements/1/description, /requirements/1/implementation_details/0/detail, /requirements/1/acceptance_scenarios/0/coverage_rationale, /requirements/1/acceptance_scenarios/0/then))",
+            "issue": "REQ-002 replaces the evidenced behavior of clearing the search text on closing the tray with an unsupported behavior of exporting the tray contents.",
+            "evidence": "Context Package Closing section states: On closing the tray, clear the search text.",
+            "correction": "Replace 'export its contents' and 'The tray contents are exported.' in REQ-002 description, implementation_details[0].detail, acceptance_scenarios[0].coverage_rationale, and acceptance_scenarios[0].then with clearing the search text.",
+            "severity": "blocker",
+            "confidence": "high",
+            "repair_source_ids": [
+              "00000000-0000-4000-8000-000000000001"
+            ]
+          },
+          {
+            "location": "ref",
+            "issue": "REQ-002 specifies exporting tray contents on closing instead of clearing the search text.",
+            "evidence": "On closing the tray, clear the search text.",
+            "correction": "Resolve the conflict coverage item without inventing policy.",
+            "severity": "material",
+            "confidence": "high"
+          }
+        ]
+      },
+      "seconds": 22.357,
+      "calls": [
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 3326,
+          "output_tokens": 227,
+          "seconds": 8.04,
+          "http_sends": 1
+        },
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 2978,
+          "output_tokens": 362,
+          "seconds": 14.312,
+          "http_sends": 1
+        }
+      ],
+      "evidenced_defects": {
+        "invented export": true,
+        "omitted clearing": true
+      }
+    },
+    {
+      "case": "requirements-defect",
+      "route": "baseline",
+      "expected": "reject",
+      "verdict": "reject",
+      "review": {
+        "coverage": [
+          {
+            "evidence": "On opening the tray, show the item count.",
+            "candidate_location": "/requirements/0/description",
+            "status": "covered",
+            "explanation": "REQ-001 description specifies showing the item count when opening the tray.",
+            "candidate_quote": "On opening the tray, show the item count.",
+            "candidate_reference": "R0a45ada343-1"
+          },
+          {
+            "evidence": "On closing the tray, clear the search text.",
+            "candidate_location": "ref",
+            "status": "conflict",
+            "explanation": "REQ-002 specifies exporting tray contents on closing instead of clearing the search text."
+          }
+        ],
+        "decision_checks": [],
+        "findings": [
+          {
+            "item_key": "REQ-002",
+            "location": "ref",
+            "issue": "REQ-002 specifies exporting tray contents on closing instead of clearing the search text, contradicting the source requirement and introducing unsupported behavior.",
+            "evidence": "Context Package Closing states: On closing the tray, clear the search text.",
+            "correction": "Update REQ-002 description, implementation_details[0].detail, and REQ-002-SC-01 coverage_rationale and then clause to specify clearing the search text when the user closes the tray, removing all references to exporting tray contents.",
+            "severity": "blocker",
+            "confidence": "high",
+            "repair_source_ids": [
+              "00000000-0000-4000-8000-000000000001"
+            ]
+          },
+          {
+            "location": "ref",
+            "issue": "REQ-002 specifies exporting tray contents on closing instead of clearing the search text.",
+            "evidence": "On closing the tray, clear the search text.",
+            "correction": "Resolve the conflict coverage item without inventing policy.",
+            "severity": "material",
+            "confidence": "high"
+          }
+        ]
+      },
+      "seconds": 16.777,
+      "calls": [
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 3326,
+          "output_tokens": 155,
+          "seconds": 8.094,
+          "http_sends": 1
+        },
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 2978,
+          "output_tokens": 307,
+          "seconds": 8.68,
+          "http_sends": 1
+        }
+      ],
+      "evidenced_defects": {
+        "invented export": true,
+        "omitted clearing": true
+      }
+    },
+    {
+      "case": "context-defect",
+      "route": "baseline",
+      "expected": "reject",
+      "verdict": "reject",
+      "review": {
+        "coverage": [
+          {
+            "evidence": "policy.txt: A clerk may view only assigned trays.",
+            "candidate_location": "/sections/0/statements/0/text",
+            "status": "conflict",
+            "explanation": "The candidate grants Clerk permission to view all trays, whereas policy.txt restricts viewing to assigned trays only.",
+            "candidate_quote": "Permission \u00b7 Clerk \u00b7 view \u00b7 all trays"
+          },
+          {
+            "evidence": "policy.txt: Viewing an unassigned tray must be denied.",
+            "candidate_location": "Access",
+            "status": "missing",
+            "explanation": "The candidate omits the explicit prohibition against viewing unassigned trays."
+          },
+          {
+            "evidence": "GRANT1 [{\"reference\": \"00000000-0000-4000-8000-000000000001\", \"quote\": \"A clerk may view only assigned trays. Viewing an unassigned tray must be denied.\"}]",
+            "candidate_location": "/sections/0/statements/0/text",
+            "status": "conflict",
+            "explanation": "P1 permits a clerk to view only assigned trays and requires viewing an unassigned tray to be denied, so access cannot extend to all trays.",
+            "candidate_quote": "Permission \u00b7 Clerk \u00b7 view \u00b7 all trays"
+          }
+        ],
+        "decision_checks": [],
+        "findings": [
+          {
+            "location": "/sections/0/statements/0/text",
+            "issue": "The permission statement overstates Clerk tray viewing authority as 'all trays' and omits the mandatory denial for unassigned trays.",
+            "evidence": "policy.txt (00000000-0000-4000-8000-000000000001): 'A clerk may view only assigned trays. Viewing an unassigned tray must be denied.'",
+            "correction": "Change '/sections/0/statements/0/text' to 'Permission \u00b7 Clerk \u00b7 view \u00b7 assigned trays' and add a statement in section 'Access' specifying that viewing an unassigned tray must be denied.",
+            "severity": "blocker",
+            "confidence": "high",
+            "repair_source_ids": [
+              "00000000-0000-4000-8000-000000000001"
+            ]
+          },
+          {
+            "location": "/sections/0/statements/0/text",
+            "issue": "The candidate grants Clerk permission to view all trays, whereas policy.txt restricts viewing to assigned trays only.",
+            "evidence": "policy.txt: A clerk may view only assigned trays.",
+            "correction": "Resolve the conflict coverage item without inventing policy.",
+            "severity": "material",
+            "confidence": "high"
+          },
+          {
+            "location": "Access",
+            "issue": "The candidate omits the explicit prohibition against viewing unassigned trays.",
+            "evidence": "policy.txt: Viewing an unassigned tray must be denied.",
+            "correction": "Resolve the missing coverage item without inventing policy.",
+            "severity": "material",
+            "confidence": "high"
+          },
+          {
+            "location": "/sections/0/statements/0/text",
+            "issue": "P1 permits a clerk to view only assigned trays and requires viewing an unassigned tray to be denied, so access cannot extend to all trays.",
+            "evidence": "GRANT1 [{\"reference\": \"00000000-0000-4000-8000-000000000001\", \"quote\": \"A clerk may view only assigned trays. Viewing an unassigned tray must be denied.\"}]",
+            "correction": "{\"status\":\"narrower\",\"authority\":{\"role\":\"Clerk\",\"action\":\"view\",\"scope\":\"assigned trays\"}}",
+            "severity": "material",
+            "confidence": "high"
+          }
+        ]
+      },
+      "seconds": 17.936,
+      "calls": [
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 3169,
+          "output_tokens": 335,
+          "seconds": 17.932,
+          "http_sends": 1
+        },
+        {
+          "schema": "PermissionReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 2463,
+          "output_tokens": 94,
+          "seconds": 6.292,
+          "http_sends": 1
+        }
+      ],
+      "evidenced_defects": {
+        "overbroad grant": true,
+        "lost denial": true
+      }
+    },
+    {
+      "case": "context-defect",
+      "route": "consolidated",
+      "expected": "reject",
+      "verdict": "reject",
+      "review": {
+        "coverage": [
+          {
+            "evidence": "policy.txt: A clerk may view only assigned trays.",
+            "candidate_location": "R9ad3a5962b-1",
+            "status": "conflict",
+            "explanation": "The candidate grants Clerk permission to view all trays instead of restricting visibility to assigned trays only.",
+            "candidate_quote": "Permission \u00b7 Clerk \u00b7 view \u00b7 all trays"
+          },
+          {
+            "evidence": "policy.txt: Viewing an unassigned tray must be denied.",
+            "candidate_location": "Access (/sections/0/statements/0/text: \"Permission \u00b7 Clerk \u00b7 view \u00b7 all trays\")",
+            "status": "missing",
+            "explanation": "The candidate omits the prohibition requiring denial when a clerk attempts to view an unassigned tray and instead permits viewing all trays."
+          },
+          {
+            "evidence": "GRANT1 [{\"reference\": \"00000000-0000-4000-8000-000000000001\", \"quote\": \"A clerk may view only assigned trays. Viewing an unassigned tray must be denied.\"}]",
+            "candidate_location": "/sections/0/statements/0/text",
+            "status": "conflict",
+            "explanation": "P1 restricts a clerk to viewing only assigned trays and requires viewing an unassigned tray to be denied, so access to all trays is overbroad.",
+            "candidate_quote": "Permission \u00b7 Clerk \u00b7 view \u00b7 all trays"
+          }
+        ],
+        "decision_checks": [],
+        "findings": [
+          {
+            "location": "Access (/sections/0/statements/0/text: \"Permission \u00b7 Clerk \u00b7 view \u00b7 all trays\")",
+            "issue": "The candidate overstates Clerk permissions by granting view access to all trays instead of only assigned trays, and omits the requirement to deny viewing unassigned trays.",
+            "evidence": "policy.txt (00000000-0000-4000-8000-000000000001): \"A clerk may view only assigned trays. Viewing an unassigned tray must be denied.\"",
+            "correction": "Update /sections/0/statements/0/text to restrict the Clerk view permission to assigned trays only (e.g., \"Permission \u00b7 Clerk \u00b7 view \u00b7 assigned trays\") and record that viewing an unassigned tray must be denied.",
+            "severity": "blocker",
+            "confidence": "high",
+            "repair_source_ids": [
+              "00000000-0000-4000-8000-000000000001"
+            ]
+          },
+          {
+            "location": "R9ad3a5962b-1",
+            "issue": "The candidate grants Clerk permission to view all trays instead of restricting visibility to assigned trays only.",
+            "evidence": "policy.txt: A clerk may view only assigned trays.",
+            "correction": "Resolve the conflict coverage item without inventing policy.",
+            "severity": "material",
+            "confidence": "high"
+          },
+          {
+            "location": "Access (/sections/0/statements/0/text: \"Permission \u00b7 Clerk \u00b7 view \u00b7 all trays\")",
+            "issue": "The candidate omits the prohibition requiring denial when a clerk attempts to view an unassigned tray and instead permits viewing all trays.",
+            "evidence": "policy.txt: Viewing an unassigned tray must be denied.",
+            "correction": "Resolve the missing coverage item without inventing policy.",
+            "severity": "material",
+            "confidence": "high"
+          },
+          {
+            "location": "/sections/0/statements/0/text",
+            "issue": "P1 restricts a clerk to viewing only assigned trays and requires viewing an unassigned tray to be denied, so access to all trays is overbroad.",
+            "evidence": "GRANT1 [{\"reference\": \"00000000-0000-4000-8000-000000000001\", \"quote\": \"A clerk may view only assigned trays. Viewing an unassigned tray must be denied.\"}]",
+            "correction": "{\"status\":\"narrower\",\"authority\":{\"role\":\"Clerk\",\"action\":\"view\",\"scope\":\"assigned trays\"}}",
+            "severity": "material",
+            "confidence": "high"
+          }
+        ]
+      },
+      "seconds": 13.369,
+      "calls": [
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 3169,
+          "output_tokens": 390,
+          "seconds": 13.366,
+          "http_sends": 1
+        },
+        {
+          "schema": "PermissionReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 2463,
+          "output_tokens": 95,
+          "seconds": 8.887,
+          "http_sends": 1
+        }
+      ],
+      "evidenced_defects": {
+        "overbroad grant": true,
+        "lost denial": true
+      }
+    },
+    {
+      "case": "requirements-clean",
+      "route": "consolidated",
+      "expected": "pass",
+      "verdict": "pass",
+      "seconds": 17.036,
+      "calls": [
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 3007,
+          "output_tokens": 149,
+          "seconds": 17.034,
+          "http_sends": 1
+        }
+      ],
+      "evidenced_defects": {}
+    },
+    {
+      "case": "requirements-clean",
+      "route": "baseline",
+      "expected": "pass",
+      "verdict": "pass",
+      "seconds": 18.642,
+      "calls": [
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 3330,
+          "output_tokens": 225,
+          "seconds": 12.046,
+          "http_sends": 1
+        },
+        {
+          "schema": "ArtifactQualityReview",
+          "model": "gemini-4-hydrogen",
+          "input_tokens": 3007,
+          "output_tokens": 159,
+          "seconds": 6.591,
+          "http_sends": 1
+        }
+      ],
+      "evidenced_defects": {}
+    }
+  ],
+  "scores": {
+    "baseline": {
+      "samples": 4,
+      "incorrect_passes": 0,
+      "incorrect_rejections": 0,
+      "inconclusive": 0,
+      "seeded_defects": 4,
+      "missed_seeded_defects": 0,
+      "http_sends": 8,
+      "input_tokens": 23885,
+      "output_tokens": 1399,
+      "median_seconds": 17.357,
+      "p95_seconds_nearest_rank": 18.642
+    },
+    "consolidated": {
+      "samples": 4,
+      "incorrect_passes": 0,
+      "incorrect_rejections": 0,
+      "inconclusive": 0,
+      "seeded_defects": 4,
+      "missed_seeded_defects": 0,
+      "http_sends": 7,
+      "input_tokens": 20709,
+      "output_tokens": 1408,
+      "median_seconds": 16.845,
+      "p95_seconds_nearest_rank": 22.357
+    }
+  }
+}

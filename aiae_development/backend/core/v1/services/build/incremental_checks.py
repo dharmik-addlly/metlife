@@ -12,6 +12,7 @@ from core.v1.services.build.coding_contracts import CodingTurn
 from core.v1.services.build.coding_workspace import CodingWorkspace
 from core.v1.services.build.schemas import BuildProject, VerificationSuite
 from core.v1.services.build.validation import files_hash
+from core.v1.services.telemetry.observations import record_build_reuse
 from model.api.v1.build_runtime import BuildRuntimeProfile
 
 
@@ -131,6 +132,7 @@ class DeveloperChecks:
         source = files_hash(project.files)
         key = source, tuple(indices)
         if turn.decision == "continue" and key in self.batches:
+            record_build_reuse("developer_checks", test_execution=True)
             return {"previous_passing_check": self.batches[key]}
         fingerprints = {
             root: files_hash([f for f in project.files if not f.path.startswith(root)])
@@ -147,6 +149,8 @@ class DeveloperChecks:
         self.deferred.update(dict.fromkeys(reused, source))
         observed = {"reused_lint_steps": reused} if reused else {}
         if not selected:
+            if reused:
+                record_build_reuse("developer_checks", test_execution=True)
             return observed
         check = await workspace.execute(project, selected, timeout)
         observed["execution"] = check

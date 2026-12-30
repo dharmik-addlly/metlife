@@ -18,7 +18,10 @@ from core.v1.services.agents.runtime.quality_review import (
     candidate_pointer,
     source_need_inventory,
 )
-from core.v1.services.agents.runtime.quality_review_models import ScopedRepairReview
+from core.v1.services.agents.runtime.quality_review_models import (
+    CoverageCheck,
+    ScopedRepairReview,
+)
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageStatementOutput,
@@ -254,6 +257,92 @@ class ContextChange:
             f"EDIT{n}": {"path": path, "previous": old.text if old else ""}
             for n, (path, old, _) in enumerate(edits, 1)
         }
+
+
+def unchanged_inventory_proofs(
+    before: ContextPackageOutput,
+    after: ContextPackageOutput,
+    previous: ArtifactQualityReview,
+    note: str,
+) -> dict[str, CoverageCheck]:
+    """Carry only exact, uniquely owned proofs outside the edited rule set."""
+    if (
+        not before.source_inventory
+        or before.source_inventory != after.source_inventory
+        or previous.findings
+        or previous.decision_checks
+        or len(before.sections) != len(after.sections)
+    ):
+        return {}
+    inventory = {item.identifier: item.quote for item in before.source_inventory}
+    if len(inventory) != len(before.source_inventory):
+        return {}
+    if not all(re.fullmatch(r"[A-Z][A-Z0-9_-]*[0-9]", key) for key in inventory):
+        return {}
+    covered = {
+        match[1]
+        for proof in previous.coverage
+        if proof.status == "covered" and (match := COVERAGE_ID.match(proof.evidence))
+    }
+    if not inventory.keys() <= covered or any(
+        proof.status != "covered" for proof in previous.coverage
+    ):
+        return {}
+    old_paths = owning_paths(before, inventory)
+    new_paths = owning_paths(after, inventory)
+    if old_paths.keys() != inventory.keys() or new_paths.keys() != inventory.keys():
+        return {}
+    affected = set(_IDENTIFIER.findall(note))
+    unchanged = {}
+    for i, (old, new) in enumerate(zip(before.sections, after.sections, strict=True)):
+        if old.heading != new.heading or len(new.statements) < len(old.statements):
+            return {}
+        for j, row in enumerate(new.statements):
+            path = f"/sections/{i}/statements/{j}/text"
+            prior = old.statements[j] if j < len(old.statements) else None
+            if prior == row:
+                unchanged[path] = row
+                continue
+            for item in (prior, row):
+                if item is not None:
+                    affected.update(_IDENTIFIER.findall(item.text))
+                    if item.permission:
+                        if not item.permission.rule_id:
+                            return {}
+                        affected.add(item.permission.rule_id)
+    # A changed rule also invalidates every example that cites it and
+    # any downstream rule or case which depends on that example.
+    if not affected.intersection(inventory):
+        return {}
+    pending = set(affected)
+    while pending:
+        current = pending
+        pending = {
+            key
+            for key, text in inventory.items()
+            if key not in affected and current.intersection(_IDENTIFIER.findall(text))
+        }
+        affected.update(pending)
+    verified = {}
+    for proof in previous.coverage:
+        match = COVERAGE_ID.match(proof.evidence)
+        if not match or match[1] not in inventory or match[1] in affected:
+            continue
+        key = match[1]
+        path = proof.candidate_location
+        row = unchanged.get(path)
+        if (
+            key in verified
+            or row is None
+            or old_paths[key] != new_paths[key]
+            or path not in old_paths[key]
+            or proof.status != "covered"
+            or not proof.candidate_quote
+            or proof.candidate_quote not in row.text
+        ):
+            return {}
+        verified[key] = proof
+    return verified
 
 
 @dataclass(frozen=True)

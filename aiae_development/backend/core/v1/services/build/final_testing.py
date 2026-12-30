@@ -22,14 +22,18 @@ from core.v1.integrations.github.client import GitHubClient
 from core.v1.services.agents.runtime.contracts import AIResult
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.build.acceptance_reporting import (
-    acceptance_results,
+    acceptance_evidence,
     automated_coverage,
+    regression_cases_passed,
+)
+from core.v1.services.build.native_contract import (
+    acceptance_durations,
 )
 from core.v1.services.build.runner import DockerBuildRunner
 from core.v1.services.build.schemas import BuildBundle, BuildCheck, BuildModel
 from core.v1.services.build.validation import files_hash
 from core.v1.services.conversation.scope_service import ConversationScopeService
-from core.v1.services.github.delivery import delivery_status
+from core.v1.services.github.delivery import delivery_status, require_passing_build
 from core.v1.services.github.source_snapshot import (
     bound_source,
     require_development_head,
@@ -68,6 +72,9 @@ class FinalTestReport(BuildModel):
     passed_cases: int
     failed_cases: int
     not_run_cases: int
+    unexpected_tests: list[str] = Field(
+        default_factory=list, exclude_if=lambda rows: not rows
+    )
     skipped_cases: int = 0
     automated_pass_rate: float | None
     business_accuracy: float | None = None
@@ -85,6 +92,39 @@ def require_matching_runtime(check: BuildCheck, pinned: BuildCheck) -> None:
         raise ConflictError("Final regression differs from the approved build runtime.")
 
 
+def require_build_inputs(
+    bundle: BuildBundle, expected: dict[str, tuple[UUID, UUID, str]]
+) -> None:
+    """Require one exact input per approved dependency before execution and delivery."""
+    actual = {
+        item.kind: (item.artifact_id, item.object_id, item.checksum_sha256)
+        for item in bundle.inputs
+    }
+    if len(actual) != len(bundle.inputs) or actual.keys() != expected.keys():
+        raise ConflictError("The approved build has an incomplete input manifest.")
+    if actual != expected:
+        raise ConflictError("An approved build input is unavailable or changed.")
+
+
+def require_passing_regression(report: FinalTestReport, bundle: BuildBundle) -> None:
+    """Check saved native evidence even for reports predating unexpected-test flags."""
+    expected = {case.test_name for case in bundle.verification.cases}
+    actual, observed = acceptance_evidence(
+        bundle.model_copy(update={"checks": [report.check]})
+    )
+    if (
+        not report.passed
+        or not report.check.passed
+        or report.unexpected_tests
+        or observed != expected
+        or not regression_cases_passed(bundle, actual, merged=False)
+        or not regression_cases_passed(
+            bundle, report.cases, merged=report.source_kind == "merged-development"
+        )
+    ):
+        raise ConflictError("Run the complete frozen regression before QA approval.")
+
+
 async def _recover_run(
     session: AsyncSession,
     system_id: UUID,
@@ -94,7 +134,7 @@ async def _recover_run(
     build_id: UUID,
     sha: str,
     tests_sha: str,
-    pinned: BuildCheck,
+    bundle: BuildBundle,
     source_kind: str,
     merge_sha: str | None,
 ) -> RequirementsArtifactResponse | None:
@@ -133,7 +173,9 @@ async def _recover_run(
         merge_sha,
     ):
         return None
-    require_matching_runtime(report.check, pinned)
+    require_matching_runtime(report.check, bundle.checks[-1])
+    if report.passed:
+        require_passing_regression(report, bundle)
     message = await session.get(Message, UUID(execution.checkpoint_id))
     if message is None or message.conversation_id != conversation_id:
         return None
@@ -201,12 +243,27 @@ class FinalTestingService:
             storage,
             artifact_kind="requirement_baseline",
             output_kind="final_test_report",
+            frozen_regression=True,
+            include_decisions=False,
             supplemental_kinds=deliverable_inputs("final_test_report"),
         )
         row = next(
             i for i in evidence.additional if i.source.category == "build_candidate"
         )
         bundle = BuildBundle.model_validate_json(row.source.content)
+        require_passing_build(bundle)
+        require_build_inputs(
+            bundle,
+            {
+                item.source.category: (
+                    item.artifact_id,
+                    item.object_id,
+                    item.checksum_sha256,
+                )
+                for item in (evidence, *evidence.additional)
+                if item.source.category != "build_candidate"
+            },
+        )
         settings, git_settings = BuildConfig(), GitHubConfig()
         if not settings.AIAE_BUILD_ENABLED:
             raise ConflictError("Application testing is disabled on this worker.")
@@ -241,7 +298,7 @@ class FinalTestingService:
             row.artifact_id,
             sha,
             tests_sha,
-            bundle.checks[-1],
+            bundle,
             source_kind,
             merge_sha,
         )
@@ -292,8 +349,15 @@ class FinalTestingService:
                 dir=settings.AIAE_BUILD_ROOT,
                 ignore_cleanup_errors=True,
             ) as scratch:
+                durations = {}
+                for previous in bundle.checks:
+                    durations.update(acceptance_durations(previous.test_reports))
                 check = await runner.check(
-                    bundle.project, bundle.verification, Path(scratch), 0
+                    bundle.project,
+                    bundle.verification,
+                    Path(scratch),
+                    0,
+                    **({"case_durations": durations} if durations else {}),
                 )
             if check.project_sha256 != sha or check.verification_sha256 != tests_sha:
                 raise ConflictError(
@@ -311,12 +375,14 @@ class FinalTestingService:
                     await require_development_head(
                         GitHubClient(git_settings, http), bound, merge_sha
                     )
-            cases = acceptance_results(
+            cases, observed = acceptance_evidence(
                 bundle.model_copy(update={"checks": [check]}), delivery
             )
             passed = sum(c["automated_result"] == "passed" for c in cases)
             failed = sum(c["automated_result"] == "failed" for c in cases)
             skipped = sum(c["automated_result"] == "skipped" for c in cases)
+            expected_names = {case.test_name for case in bundle.verification.cases}
+            unexpected = sorted(observed - expected_names)
             report = FinalTestReport(
                 build_artifact_id=row.artifact_id,
                 source_sha256=sha,
@@ -324,10 +390,11 @@ class FinalTestingService:
                 merge_sha=merge_sha,
                 check=check,
                 cases=cases,
+                unexpected_tests=unexpected,
                 passed=check.passed
-                and all(
-                    c["automated_result"] == "passed"
-                    for c in cases[: len(bundle.verification.cases)]
+                and not unexpected
+                and regression_cases_passed(
+                    bundle, cases, merged=merge_sha is not None
                 ),
                 latency_ms=int((perf_counter() - started) * 1000),
                 passed_cases=passed,

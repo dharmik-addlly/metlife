@@ -21,6 +21,9 @@ export function setStreamHealth(systemId, runId, source, open) {
   if (open && current?.source === source) return;
   if (open) connected.set(systemId, { runId, source });
   else connected.delete(systemId);
+  if (open && current && current.runId !== runId) {
+    for (const notify of listeners) notify(current.runId);
+  }
   for (const notify of listeners) notify(runId);
 }
 

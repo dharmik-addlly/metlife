@@ -7,7 +7,7 @@ import LifecycleActions from "../Lifecycle/LifecycleActions";
 import BoundedTable from "../Lifecycle/BoundedTable";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircleIcon, ClockIcon, CodeBracketIcon, ExclamationCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
-import { acceptanceRepairHistory, buildActivity, isTechnicalBuildPause, buildRunStatus, buildTaskProgress, buildTaskTimings, checkOutcome, duration, latestBaseline, logSeverity, pausedTaskStage, reviewForCheck, taskPresentation, taskStageDurations } from "./buildPresentation";
+import { acceptanceRepairHistory, buildActivity, buildPauseDetail, buildPauseEvidence, isTechnicalBuildPause, buildRunStatus, buildTaskProgress, buildTaskTimings, checkOutcome, duration, latestBaseline, logSeverity, pausedBuildTasks, pausedTaskStage, reviewForCheck, taskPresentation, taskStageDurations } from "./buildPresentation";
 import "./LiveBuildTasks.css";
 import { useGetBuildTaskActivityQuery, useGetBuildTaskEvidenceQuery } from "../../../features/context/contextApi";
 import Drawer from "../../../util/Drawer";
@@ -174,22 +174,27 @@ function BuildTaskDetail({ systemId, task, artifactId = task.artifact_id, onClos
   </Drawer>;
 }
 
-function SourceBrowser({ systemId, source, onClose }) {
+function SourceBrowser({ systemId, source, onClose, repositoryAccess }) {
   const snapshot = useGetBuildTaskEvidenceQuery({ systemId, artifactId: source.artifactId }, {
     skip: !source.artifactId,
   });
   const project = source.project ?? snapshot.currentData?.project;
   const taskFiles = project?.tasks?.find((task) => task.task_id === source.taskId)?.paths;
   const files = (project?.files ?? [])
-    .filter((file) => !taskFiles || taskFiles.includes(file.path))
+    .filter((file) => !source.taskId || taskFiles?.includes(file.path))
     .map((file) => {
       const split = file.path.lastIndexOf("/") + 1;
       return { id: file.path, dir: file.path.slice(0, split), name: file.path.slice(split), after: file.content };
     });
-  if (files.length) return <CodeReview files={files} onClose={onClose} returnFocus={source.trigger} />;
+  if (files.length || source.repositoryOnly) {
+    return <CodeReview systemId={repositoryAccess ? systemId : undefined} files={files}
+      onClose={onClose} returnFocus={source.trigger} />;
+  }
   return <Drawer title="Build source" onClose={onClose}>
     {snapshot.isError || project ? <p className="hint" role={snapshot.isError ? "alert" : "status"}>
-      {snapshot.isError ? "Could not load the saved source." : "This snapshot has no text files to preview."}
+      {snapshot.isError ? "Could not load the saved source."
+        : source.taskId ? `This snapshot has no source files linked to ${source.taskId}.`
+          : "This snapshot has no text files to preview."}
     </p> : <LoaderStatus title="Opening code editor…" subtitle="Loading the saved source files." />}
   </Drawer>;
 }
@@ -244,8 +249,8 @@ function BuildActivityTimeline({ events, onViewTasks, onInspect }) {
 }
 
 function buildAttention(tasks, run, running, technicalPause, mayInspectBuild) {
-  const blocked = tasks.filter((task) => task.status === "needs_attention" && (!technicalPause ||
-    task.logs.some((log) => log.run_id === run.id && !log.earlier_attempt)));
+  const blocked = technicalPause ? pausedBuildTasks(run, tasks)
+    : tasks.filter((task) => task.status === "needs_attention");
   const attention = !running && (technicalPause
     ? blocked.length === 1 && blocked[0]
     : blocked[0] ?? tasks.find((task) => task.status === "stopped"));
@@ -253,7 +258,19 @@ function buildAttention(tasks, run, running, technicalPause, mayInspectBuild) {
   return { blocked, attention, showAttention };
 }
 
-function BuildFailureNotice({ run, failureMessage, mayInspectBuild, onActivity, blocked = [], attention }) {
+function PausedBuildDetail({ systemId, run, blocked, candidate }) {
+  const failure = buildPauseEvidence(run, blocked);
+  const { currentData } = useGetBuildTaskEvidenceQuery(
+    { systemId, artifactId: failure?.artifactId },
+    { skip: !failure?.artifactId }
+  );
+  const value = failure ? currentData : candidate;
+  const detail = buildPauseDetail(value, failure?.taskId ?? blocked[0]?.task_id);
+  return detail && <p className="whitespace-pre-line text-ink-2">{detail}</p>;
+}
+
+function BuildFailureNotice({ systemId, run, failureMessage, mayInspectBuild, onActivity,
+  blocked = [], attention, candidate, canRetry }) {
   if (!failureMessage) return null;
   if (!isTechnicalBuildPause(run)) {
     return attention ? null : <p role="alert" className="card mt-4 px-4 py-3 text-ui text-danger-700 [overflow-wrap:anywhere]">{failureMessage}</p>;
@@ -263,9 +280,11 @@ function BuildFailureNotice({ run, failureMessage, mayInspectBuild, onActivity, 
     {blocked.length > 0 && <ul className="max-h-28 overflow-y-auto">
       {blocked.map((task) => <li key={task.task_id}>{[task.task_id, task.title, pausedTaskStage(run, task)].filter(Boolean).join(" · ")}</li>)}
     </ul>}
-    <p>No project decision is needed. {mayInspectBuild
-      ? "Review the build activity and resolve the issue before retrying."
-      : "Share the run ID with a workspace administrator so they can investigate."}</p>
+    {mayInspectBuild && run.error_code === "build_checks_failed" && onActivity &&
+      <PausedBuildDetail systemId={systemId} run={run} blocked={blocked} candidate={candidate} />}
+    <p>No project decision is needed. AIAE attempts automatic repairs when possible. {canRetry
+      ? "Retry Build continues from the saved work."
+      : "A workspace administrator can review the build activity and retry from saved work."}</p>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       {onActivity && <button type="button" className="link" onClick={onActivity}>View build activity</button>}
       <span className="text-xs text-ink-3">Run ID <code>{run.id}</code></span>
@@ -273,7 +292,7 @@ function BuildFailureNotice({ run, failureMessage, mayInspectBuild, onActivity, 
   </div>;
 }
 
-export default function LiveBuildTasks({ systemId, run, candidate, showActivity = false, onViewChange, failureMessage, retryAction, mayInspectBuild }) {
+export default function LiveBuildTasks({ systemId, run, candidate, showActivity = false, onViewChange, failureMessage, retryAction, mayInspectBuild, repositoryAccess }) {
   const [detail, setDetail] = useState(null);
   const showTask = (id, artifactId) => setDetail({ id, artifactId });
   const [source, setSource] = useState(null);
@@ -293,7 +312,8 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   useEffect(() => {
     if (runId && !running) void refetch();
   }, [refetch, runId, runStatus, running]);
-  const noticeProps = { run, failureMessage, mayInspectBuild, onActivity: showActivity ? null : () => onViewChange("activity") };
+  const noticeProps = { systemId, run, failureMessage, mayInspectBuild, candidate, canRetry: Boolean(retryAction),
+    onActivity: showActivity ? null : () => onViewChange("activity") };
   if (!activity.currentData) {
     return <><BuildFailureNotice {...noticeProps} /><div className="mb-4 flex min-w-0 flex-wrap items-center justify-between gap-3"><h3 className="type-section-title">Implementation tasks</h3><div className="flex min-w-0 flex-wrap items-center gap-2"><LifecycleActions />{retryAction}</div></div>{activity.isError ? <p role="alert" className="card p-5 text-sm">
       Could not load task activity. <button type="button" className="link" onClick={activity.refetch}>Retry</button>
@@ -313,8 +333,8 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
   });
   const progress = buildTaskProgress(tasks);
   const selected = tasks.find((task) => task.task_id === detail?.id);
-  const latestSnapshot = tasks.findLast((task) => task.artifact_id)?.artifact_id;
-  const hasSource = Boolean(candidate?.project?.files?.length || latestSnapshot);
+  const latestSnapshot = activity.currentData.latest_snapshot_id;
+  const hasSource = Boolean(currentCandidate?.project?.files?.length || latestSnapshot);
   const { blocked, attention, showAttention } = buildAttention(tasks, run, running, technicalPause, mayInspectBuild);
   const attentionState = attention && taskPresentation(attention, results.get(attention.task_id));
   const allComplete = progress.total > 0 && progress.completed === progress.total;
@@ -342,7 +362,8 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
                   : "did not complete."}</p>
             {failureMessage && !technicalPause && <p role="alert" className="text-ui text-danger-700 [overflow-wrap:anywhere]">{failureMessage}</p>}
           </div>
-          <button type="button" className="link shrink-0 text-ui" onClick={() => showTask(attention.task_id)}>View task details</button>
+          <button type="button" className="link shrink-0 text-ui"
+            onClick={() => showTask(attention.task_id, technicalPause ? buildPauseEvidence(run, [attention])?.artifactId : undefined)}>View task details</button>
         </div>}
         <div className="build-workspace__actions">
           <span role="status"><StatusIndicator {...buildStatus} /></span>
@@ -351,12 +372,12 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
           <div className="flex flex-wrap items-center justify-end gap-2">
           <LifecycleActions />
           {retryAction}
-          <button type="button" className="btn btn--secondary" disabled={!hasSource}
-            title={!hasSource ? "Source becomes available after Build saves its first snapshot." : undefined}
-            onClick={(event) => setSource(candidate?.project
-              ? { project: candidate.project, trigger: event.currentTarget }
-              : { artifactId: latestSnapshot, trigger: event.currentTarget })}>
-            <CodeBracketIcon className="h-4 w-4" aria-hidden="true" /> Browse all code
+          <button type="button" className="btn btn--secondary" disabled={!hasSource && !repositoryAccess}
+            title={!hasSource && !repositoryAccess ? "Source becomes available after Build saves its first snapshot." : undefined}
+            onClick={(event) => setSource(currentCandidate?.project?.files?.length
+              ? { project: currentCandidate.project, trigger: event.currentTarget }
+              : { artifactId: latestSnapshot, repositoryOnly: !hasSource, trigger: event.currentTarget })}>
+            <CodeBracketIcon className="h-4 w-4" aria-hidden="true" /> {hasSource || !repositoryAccess ? "Browse all code" : "Browse branches"}
           </button>
           </div>
         </div>
@@ -371,7 +392,7 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
         </ul>
       </section>}
       {activity.isError && <p className="hint px-5 pb-4" role="status">Live updates are unavailable. Showing the last saved activity.</p>}
-      {tasks.length ? <BoundedTable noun="tasks"><NumberedTable className="build-task-table" aria-label="Implementation tasks and delivery status">
+      {tasks.length ? <BoundedTable noun="tasks" fillViewport><NumberedTable className="build-task-table" aria-label="Implementation tasks and delivery status">
         <thead><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Checks</th><th scope="col">Delivery</th><th scope="col">Actions</th></tr></thead>
         <tbody>{tasks.map((task) => {
           const presentation = taskPresentation(task, results.get(task.task_id));
@@ -413,6 +434,6 @@ export default function LiveBuildTasks({ systemId, run, candidate, showActivity 
       <BuildActivityTimeline events={events} onInspect={mayInspectBuild ? showTask : undefined} onViewTasks={() => onViewChange("tasks")} />
     </div>}
     {selected && <BuildTaskDetail key={selected.task_id} systemId={systemId} task={selected} artifactId={detail.artifactId} onClose={() => setDetail(null)} />}
-    {source && <SourceBrowser systemId={systemId} source={source} onClose={() => setSource(null)} />}
+    {source && <SourceBrowser systemId={systemId} repositoryAccess={repositoryAccess} source={source} onClose={() => setSource(null)} />}
   </section>;
 }

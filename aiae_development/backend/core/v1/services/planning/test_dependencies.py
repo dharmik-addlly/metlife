@@ -39,6 +39,8 @@ from core.v1.services.prototype.schemas import PrototypeScreenSpec
 from core.v1.services.prototype.validation import invalid
 from core.v1.services.requirements.baseline_contract import (
     executable_cases,
+    pack_review_scenarios,
+    scenario_conditions,
     scope_scenarios,
 )
 from core.v1.services.requirements.case_baseline import case_requirement_links
@@ -524,25 +526,13 @@ def _local_outcome_changes(
     affected = {
         case.test_id
         for case in cases
-        if case.status == "unmapped"
-        or owners.intersection(links[case.test_id])
+        if owners.intersection(links[case.test_id])
         or any(
             changed.intersection(old[key] | new.get(key, set()))
             for key in case.required_task_ids
         )
     }
-    # Keep cases that refer to each other in the same audit, in either direction.
-    sections = case_sections(baseline)
-    while True:
-        size = len(affected)
-        for key, body in sections.items():
-            group = {key, *re.findall(r"\bTC-\d{3,}\b", body)}
-            if not group <= links.keys():
-                return None
-            if group & affected:
-                affected.update(group)
-        if len(affected) == size:
-            return affected
+    return affected
 
 
 def affected_test_dependencies(
@@ -553,24 +543,43 @@ def affected_test_dependencies(
     controls: set[str] | None = None,
     baseline: str = "",
 ) -> set[str] | None:
-    """Recheck setup owners and gaps, or tests on changed dependency paths."""
+    """Recheck changed owners, dependency paths, gaps and linked tests together."""
     if controls and (edited := _added_test_controls(previous, current, controls)):
-        return {
+        affected = {
             case.test_id
             for case in cases
-            if case.status == "unmapped"
-            or case.test_id in controls
-            or edited.intersection(case.required_task_ids)
+            if case.test_id in controls or edited.intersection(case.required_task_ids)
         }
-    if test_audit_outcomes(previous, include_dependencies=False) != test_audit_outcomes(
-        current, include_dependencies=False
-    ):
-        return _local_outcome_changes(previous, current, cases, baseline)
-    before, after = _task_scopes(previous), _task_scopes(current)
-    touched = {key for key in before if before[key] != after[key]}
-    return {
-        case.test_id for case in cases if touched.intersection(case.required_task_ids)
-    }
+    elif test_audit_outcomes(
+        previous, include_dependencies=False
+    ) != test_audit_outcomes(current, include_dependencies=False):
+        affected = _local_outcome_changes(previous, current, cases, baseline)
+        if affected is None:
+            return None
+    else:
+        before, after = _task_scopes(previous), _task_scopes(current)
+        touched = {key for key in before if before[key] != after[key]}
+        affected = {
+            case.test_id
+            for case in cases
+            if touched.intersection(case.required_task_ids)
+        }
+    affected.update(case.test_id for case in cases if case.status == "unmapped")
+    if not baseline or not affected:
+        return affected
+
+    # Follow references in either direction before selecting a partial audit.
+    sections = case_sections(baseline)
+    while True:
+        size = len(affected)
+        for key, body in sections.items():
+            group = {key, *re.findall(r"\bTC-\d{3,}\b", body)}
+            if not group <= sections.keys():
+                return None
+            if group & affected:
+                affected.update(group)
+        if len(affected) == size:
+            return affected
 
 
 def _audit_batches(sections: dict[str, str], width: int) -> list[tuple[str, ...]]:
@@ -609,8 +618,131 @@ def _audit_batches(sections: dict[str, str], width: int) -> list[tuple[str, ...]
     return [tuple(k for k in sections if k in group) for group in groups]
 
 
+def _compact_case_headers(source: AISource) -> AISource:
+    """Store the repeated header labels once while keeping exact executable clauses."""
+    if not isinstance(source.content, str):
+        return source
+    header = re.compile(
+        r"(?m)^- \*\*Requirements:\*\* (REQ-\d{3,})\n"
+        r"- \*\*Scenarios:\*\* (REQ-\d{3,}-SC-\d{2,}(?:, REQ-\d{3,}-SC-\d{2,})*)\n"
+        r"- \*\*Category:\*\* ([a-z_]+)\n"
+        r"- \*\*Mandatory:\*\* (Yes|No)\n"
+        r"- \*\*Audience:\*\* (technical|business)\n"
+    )
+    sections = case_sections(source.content)
+    if not sections or any(len(header.findall(row)) != 1 for row in sections.values()):
+        return source
+    text = header.sub(
+        lambda row: json.dumps(row.groups(), separators=(",", ":")) + "\n",
+        source.content,
+    )
+    return replace(source, content=text)
+
+
+def _audit_references(request: AIRequest, sections: dict[str, str]) -> AIRequest | None:
+    """Link only exact, unambiguous task outcomes to the supplied requirement text."""
+    rules = [s for s in request.sources if s.category == "requirement_baseline"]
+    outcomes = [
+        s for s in request.sources if s.category == "implementation_task_outcomes"
+    ]
+    if len(rules) != 1 or len(outcomes) != 1 or not isinstance(rules[0].content, str):
+        return None
+    source = rules[0].content
+    if not source.startswith("# Requirement Story Baseline\n"):
+        return None
+    stories = re.split(r"(?m)(?=^## REQ-\d{3,} · )", source)[1:]
+    owners = {part.split(" · ", 1)[0][3:] for part in stories}
+    if len(owners) != len(stories):
+        return None
+    rows = list(scenario_conditions(source))
+    scenarios = {key for key, *_ in rows}
+    if (
+        not scenarios
+        or len(scenarios) != len(rows)
+        or scenarios != set(re.findall(r"(?m)^### (REQ-\d{3,}-SC-\d{2,}) · ", source))
+    ):
+        return None
+    assigned = set()
+    for body in sections.values():
+        owner = re.findall(r"(?m)^- \*\*Requirements:\*\* (REQ-\d{3,})$", body)
+        links = re.findall(r"(?m)^- \*\*Scenarios:\*\* ([^\n]+)$", body)
+        if len(owner) != 1 or owner[0] not in owners or len(links) != 1:
+            return None
+        ids = links[0].split(", ")
+        if any(
+            key not in scenarios or not key.startswith(owner[0] + "-SC-") for key in ids
+        ):
+            return None
+        assigned.update(ids)
+    if assigned != scenarios:
+        return None
+    try:
+        tasks = json.loads(outcomes[0].content)
+    except ValueError, TypeError, RecursionError:
+        return None
+    if not isinstance(tasks, list) or not tasks:
+        return None
+    references = {
+        f"{key} · Given {given} When {when} Then {then}": {"s": key}
+        for key, given, when, then in rows
+    }
+    for part in stories:
+        owner = part.split(" · ", 1)[0][3:]
+        fields = re.findall(
+            r"(?m)^- \*\*(Description|[^\n]* \(specified\)):\*\* (.+)$",
+            part.split("### Acceptance scenarios", 1)[0],
+        )
+        for index, (_, value) in enumerate(fields, 1):
+            if len(value) < 64 or source.count(value) != 1:
+                continue
+            references[value] = {"r": owner, "n": index}
+    linked = False
+    for task in tasks:
+        if not isinstance(task, dict) or not isinstance(
+            task.get("acceptance_criteria"), list
+        ):
+            return None
+        criteria = task["acceptance_criteria"]
+        if not all(isinstance(item, str) for item in criteria):
+            return None
+        linked |= any(item in references for item in criteria)
+        task["acceptance_criteria"] = [references.get(item, item) for item in criteria]
+    content = json.dumps(tasks, ensure_ascii=False, separators=(",", ":"))
+    if not linked:
+        return None
+    instruction = (
+        "A case header array lists Requirements, Scenarios, Category, Mandatory "
+        "and Audience in that order. For task acceptance_criteria, s means "
+        "the exact scenario ID "
+        "and its complete Given, When and Then in the supplied requirement. "
+        "r and n mean the requirement ID and exact text of the numbered entry "
+        "in that requirement, counting the Description first and each specified "
+        "implementation detail in order, starting at 1. Other criteria are literal."
+    )
+    return replace(
+        request,
+        system_instruction=request.system_instruction + "\n\n" + instruction,
+        sources=tuple(
+            pack_review_scenarios(s)
+            if s is rules[0]
+            else replace(s, content=content, cacheable=False)
+            if s is outcomes[0]
+            else _compact_case_headers(s)
+            if s.category == "test_case_baseline"
+            else s
+            for s in request.sources
+        ),
+    )
+
+
 def _audit_parts(
-    request: AIRequest, text: str, sections: dict[str, str], review_with_plan: bool
+    request: AIRequest,
+    text: str,
+    sections: dict[str, str],
+    review_with_plan: bool,
+    *,
+    capacity: int | None = None,
+    all_sections: dict[str, str] | None = None,
 ) -> list[tuple[AIRequest, str]]:
     """Compare actual scoped inputs before serializing a large prerequisite audit.
 
@@ -619,6 +751,8 @@ def _audit_parts(
     Allow up to 20% above one complete input or the existing total, if higher.
     """
     slots = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+    if capacity is not None:
+        slots = min(slots, capacity)
     shared = sum(
         len(s.content.encode()) if isinstance(s.content, str) else len(s.content)
         for s in request.sources
@@ -635,26 +769,29 @@ def _audit_parts(
         width = min(width, slots)
     prefix = text[: len(text) - sum(map(len, sections.values()))]
 
-    def partition(limit: int) -> list[tuple[AIRequest, str]]:
+    def partition(limit: int, base: AIRequest = request) -> list[tuple[AIRequest, str]]:
         """Keep transitive test links and all shared controls together."""
         groups = _audit_batches(sections, limit)
         if len(groups) == 1:
-            return [(request, text)]
+            return [(base, text)]
+        wire = next(s for s in base.sources if s.category == "test_case_baseline")
+        visible = case_sections(str(wire.content))
         parts = []
         for keys in groups:
             body = prefix + "".join(sections[key] for key in keys)
+            packed = prefix + "".join(visible[key] for key in keys)
             sources = tuple(
-                replace(s, content=body) if s.category == "test_case_baseline" else s
-                for s in request.sources
+                replace(s, content=packed) if s.category == "test_case_baseline" else s
+                for s in base.sources
             )
-            if all(
+            if base is request and all(
                 re.search(r"(?m)^- \*\*Requirements:\*\* REQ-\d{3,}", sections[k])
                 for k in keys
             ):
                 sources = scope_scenarios(
                     sources, set(re.findall(r"\bREQ-\d{3,}\b", body))
                 )
-            parts.append((replace(request, sources=sources), body))
+            parts.append((replace(base, sources=sources), body))
         return parts
 
     widest = min(slots, ceil(len(sections) / AUDIT_BATCH_SIZE))
@@ -668,23 +805,40 @@ def _audit_parts(
         widest = min(widest, 4)
         width = max(width, min(widest, ceil(len(sections) / (4 * AUDIT_BATCH_SIZE))))
     parts = partition(width)
-    if not review_with_plan or widest <= width:
+    if not review_with_plan:
         return parts
 
-    fixed = (
-        len(request.system_instruction.encode())
-        + sum(len(m.text.encode()) for m in request.messages)
-        + len(json.dumps(request.response_schema.model_json_schema()).encode())
-    )
+    schema = len(json.dumps(request.response_schema.model_json_schema()).encode())
 
     def size(part: AIRequest) -> int:
         """Count UTF-8 bytes including the instructions repeated in each call."""
+        fixed = (
+            len(part.system_instruction.encode())
+            + sum(len(m.text.encode()) for m in part.messages)
+            + schema
+        )
         return fixed + sum(
             len(s.content.encode()) if isinstance(s.content, str) else len(s.content)
             for s in part.sources
         )
 
     before = [size(part) for part, _ in parts]
+    if structured and len(sections) < 64 and shared > text_size:
+        compact = _audit_references(request, all_sections or sections)
+        if compact is not None and size(compact) < size(request):
+            # Count repeated instructions and the schema, not just the test text.
+            # Keep the whole approved evidence set behind every reference.
+            if widest >= 2:
+                expanded = partition(2, compact)
+                after = [size(part) for part, _ in expanded]
+                if (
+                    sum(after) <= size(request) * 1.2
+                    and max(after) <= size(request) * 0.8
+                ):
+                    return expanded
+            return [(compact, text)]
+    if widest <= width:
+        return parts
     budget = max(sum(before), size(request) * 1.2)
     for limit in range(widest, width, -1):
         expanded = partition(limit)
@@ -725,6 +879,19 @@ async def audit_test_dependencies(
                 for key, body in sections.items()
             ]
         )
+    # A scoped retry can split a prerequisite chain in either direction.
+    # When linkage escapes the supplied IDs, re-audit the full inventory.
+    if (
+        case_ids is not None
+        and case_ids != sections.keys()
+        and not refresh_feedback
+        and any(
+            group & case_ids and not group <= case_ids
+            for key, body in sections.items()
+            if (group := {key, *re.findall(r"\bTC-\d{3,}\b", body)})
+        )
+    ):
+        case_ids = None
     if case_ids is not None and case_ids != sections.keys():
         text = "\n".join(body for key, body in sections.items() if key in case_ids)
         baseline = replace(baseline, content=text)
@@ -817,18 +984,28 @@ async def audit_test_dependencies(
             storage,
             stage="planning",
             max_attempts=3,
-            required_coverage_ids=None if review_with_plan else case_ids,
+            required_coverage_ids=None
+            if review_with_plan or case_ids is None
+            else set(approved),
             initial_candidate=seed,
             refresh_feedback=refresh_feedback,
         )
 
-    if case_ids is not None or refresh_feedback or len(sections) <= AUDIT_BATCH_SIZE:
+    if refresh_feedback or len(case_ids or sections) <= AUDIT_BATCH_SIZE:
         return await audit(audit_request, text, usage)
     # Size batches from the actual executable text, excluding the duplicate UAT copy.
     body = str(executable_cases(baseline).content)
-    parts = _audit_parts(audit_request, body, case_sections(body), review_with_plan)
+    capacity = getattr(provider, "concurrency_limit", None)
+    parts = _audit_parts(
+        audit_request,
+        body,
+        case_sections(body),
+        review_with_plan,
+        capacity=capacity if isinstance(capacity, int) and capacity > 0 else None,
+        all_sections=sections,
+    )
     if len(parts) == 1:
-        return await audit(audit_request, text, usage)
+        return await audit(parts[0][0], text, usage)
     costs = [[] for _ in parts]
 
     async def inspect_part(

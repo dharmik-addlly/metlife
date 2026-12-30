@@ -31,6 +31,7 @@ from core.v1.services.data_design.evidence import (
     scope_flow_baseline,
 )
 from core.v1.services.data_design.flow_scope import pack_request_routes
+from core.v1.services.data_design.group_receipts import record_review
 from core.v1.services.data_design.mapping_repair import mapping_scope
 from core.v1.services.data_design.prompt_scope import scope_context
 from core.v1.services.data_design.schemas import (
@@ -115,6 +116,7 @@ async def review_model(
     *,
     mapping: MappingFeasibilityDesign,
     flow: DataFlowDesign | None = None,
+    group_history: list[dict] | None = None,
     **options: str | bool | set[str] | ArtifactStorage | None,
 ) -> AIResult:
     """Keep the complete graph review independent from the local entity verdicts."""
@@ -260,7 +262,16 @@ async def review_model(
                 )
             )
         try:
-            return await review_artifact(provider, scoped, candidate, **settings)
+            result = await review_artifact(provider, scoped, candidate, **settings)
+            record_review(
+                group_history,
+                scoped,
+                result,
+                {output.entities[i].entity_id for i in indices}
+                if indices is not None
+                else required,
+            )
+            return result
         except QualityReviewError as error:
             return error
 

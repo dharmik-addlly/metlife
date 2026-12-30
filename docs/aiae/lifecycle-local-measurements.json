@@ -1,0 +1,302 @@
+{
+  "date": "2026-12-30",
+  "build_recovery": {
+    "scope": "A synthetic workspace and its saved pre-review checkpoint in separate temporary directories. The trials use the native Docker runner and a local model fixture. Times exclude copying the checkpoint.",
+    "pairs": [
+      {
+        "clean": {
+          "elapsed_s": 5.7982,
+          "mock_dispatches": [
+            "BuildRuntimeSelection",
+            "VerificationSuite",
+            "ArtifactQualityReview",
+            "BuildProject",
+            "CodeReviewAssessment"
+          ],
+          "actual_native_checks": [
+            5.5763
+          ],
+          "input_project": "3eb09879548e17799673d8e79b31703c51bc8da3e9f4b4710a0344325012e06a",
+          "input_verifier": "0b27d8d1c354a9852c3f58fbb420cbbf1a71558f2443d0e9f3d50193583299d3",
+          "image": "sha256:6e5a4fa309730b82e644d084eb6db520a77cf306d620c44f9c8fb3bd0b83e4a4",
+          "cases": [
+            "TC-001"
+          ],
+          "tests_run": 2,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "reuse_milestones": []
+        },
+        "recovered": {
+          "elapsed_s": 0.0711,
+          "mock_dispatches": [
+            "CodeReviewAssessment"
+          ],
+          "actual_native_checks": [],
+          "input_project": "3eb09879548e17799673d8e79b31703c51bc8da3e9f4b4710a0344325012e06a",
+          "input_verifier": "0b27d8d1c354a9852c3f58fbb420cbbf1a71558f2443d0e9f3d50193583299d3",
+          "image": "sha256:6e5a4fa309730b82e644d084eb6db520a77cf306d620c44f9c8fb3bd0b83e4a4",
+          "cases": [
+            "TC-001"
+          ],
+          "tests_run": 2,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "reuse_milestones": [
+            "model_dispatch_reused",
+            "test_execution_reused"
+          ]
+        },
+        "exact_receipt_and_review": true
+      },
+      {
+        "clean": {
+          "elapsed_s": 5.5094,
+          "mock_dispatches": [
+            "BuildRuntimeSelection",
+            "VerificationSuite",
+            "ArtifactQualityReview",
+            "BuildProject",
+            "CodeReviewAssessment"
+          ],
+          "actual_native_checks": [
+            5.4268
+          ],
+          "input_project": "3eb09879548e17799673d8e79b31703c51bc8da3e9f4b4710a0344325012e06a",
+          "input_verifier": "0b27d8d1c354a9852c3f58fbb420cbbf1a71558f2443d0e9f3d50193583299d3",
+          "image": "sha256:6e5a4fa309730b82e644d084eb6db520a77cf306d620c44f9c8fb3bd0b83e4a4",
+          "cases": [
+            "TC-001"
+          ],
+          "tests_run": 2,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "reuse_milestones": []
+        },
+        "recovered": {
+          "elapsed_s": 0.0642,
+          "mock_dispatches": [
+            "CodeReviewAssessment"
+          ],
+          "actual_native_checks": [],
+          "input_project": "3eb09879548e17799673d8e79b31703c51bc8da3e9f4b4710a0344325012e06a",
+          "input_verifier": "0b27d8d1c354a9852c3f58fbb420cbbf1a71558f2443d0e9f3d50193583299d3",
+          "image": "sha256:6e5a4fa309730b82e644d084eb6db520a77cf306d620c44f9c8fb3bd0b83e4a4",
+          "cases": [
+            "TC-001"
+          ],
+          "tests_run": 2,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "reuse_milestones": [
+            "model_dispatch_reused",
+            "test_execution_reused"
+          ]
+        },
+        "exact_receipt_and_review": true
+      },
+      {
+        "clean": {
+          "elapsed_s": 5.327,
+          "mock_dispatches": [
+            "BuildRuntimeSelection",
+            "VerificationSuite",
+            "ArtifactQualityReview",
+            "BuildProject",
+            "CodeReviewAssessment"
+          ],
+          "actual_native_checks": [
+            5.2562
+          ],
+          "input_project": "3eb09879548e17799673d8e79b31703c51bc8da3e9f4b4710a0344325012e06a",
+          "input_verifier": "0b27d8d1c354a9852c3f58fbb420cbbf1a71558f2443d0e9f3d50193583299d3",
+          "image": "sha256:6e5a4fa309730b82e644d084eb6db520a77cf306d620c44f9c8fb3bd0b83e4a4",
+          "cases": [
+            "TC-001"
+          ],
+          "tests_run": 2,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "reuse_milestones": []
+        },
+        "recovered": {
+          "elapsed_s": 0.0512,
+          "mock_dispatches": [
+            "CodeReviewAssessment"
+          ],
+          "actual_native_checks": [],
+          "input_project": "3eb09879548e17799673d8e79b31703c51bc8da3e9f4b4710a0344325012e06a",
+          "input_verifier": "0b27d8d1c354a9852c3f58fbb420cbbf1a71558f2443d0e9f3d50193583299d3",
+          "image": "sha256:6e5a4fa309730b82e644d084eb6db520a77cf306d620c44f9c8fb3bd0b83e4a4",
+          "cases": [
+            "TC-001"
+          ],
+          "tests_run": 2,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0,
+          "reuse_milestones": [
+            "model_dispatch_reused",
+            "test_execution_reused"
+          ]
+        },
+        "exact_receipt_and_review": true
+      }
+    ],
+    "summary": {
+      "clean_median_s": 5.5094,
+      "recovered_median_s": 0.0642
+    }
+  },
+  "handover_component": {
+    "pairs": 20,
+    "entries": 49,
+    "bytes_per_pair": 1572898,
+    "units": "milliseconds",
+    "results": {
+      "archive_first": {
+        "median": 28.55,
+        "p95": 30.152
+      },
+      "manifest_first": {
+        "median": 16.615,
+        "p95": 22.683
+      },
+      "first_zip": {
+        "median": 43.33,
+        "p95": 51.856
+      },
+      "cached_zip": {
+        "median": 1.255,
+        "p95": 1.328
+      }
+    }
+  },
+  "handover_http": {
+    "pairs": 20,
+    "units": "milliseconds",
+    "scope": "Local ASGI HTTP and PostgreSQL approval, synthetic build, in-memory source storage and cold package directories",
+    "results": {
+      "read_from_zip": {
+        "median": 114.309,
+        "p95": 146.172
+      },
+      "selected_preview": {
+        "median": 87.047,
+        "p95": 168.316
+      }
+    }
+  },
+  "handover_http_snapshot_trial": {
+    "method": "Two local runs of the same benchmark, before and after the request-scoped approval snapshot. Each run alternates the first ZIP and direct preview on separate fresh caches. Each direct preview is followed by a warm repeat. All README bytes must match. The median SQL counts come from SQLAlchemy before_cursor_execute. Machine load differed across runs.",
+    "before": {
+      "pairs": 50,
+      "units": "milliseconds",
+      "scope": "Local ASGI HTTP and PostgreSQL approval, synthetic build, in-memory source storage, asyncio debug disabled. Cold directories per arm, one repeat per direct preview.",
+      "median_sql_statements": {
+        "read_from_zip": 47.0,
+        "selected_preview": 47.0,
+        "warm_preview": 34.0
+      },
+      "results": {
+        "read_from_zip": {
+          "median": 66.065,
+          "p95": 112.989
+        },
+        "selected_preview": {
+          "median": 58.497,
+          "p95": 109.711
+        },
+        "warm_preview": {
+          "median": 27.631,
+          "p95": 44.84
+        }
+      }
+    },
+    "after": {
+      "pairs": 50,
+      "units": "milliseconds",
+      "scope": "Local ASGI HTTP and PostgreSQL approval, synthetic build, in-memory source storage, asyncio debug disabled. Cold directories per arm, one repeat per direct preview.",
+      "median_sql_statements": {
+        "read_from_zip": 31.0,
+        "selected_preview": 31.0,
+        "warm_preview": 18.0
+      },
+      "results": {
+        "read_from_zip": {
+          "median": 48.763,
+          "p95": 56.271
+        },
+        "selected_preview": {
+          "median": 40.628,
+          "p95": 55.048
+        },
+        "warm_preview": {
+          "median": 13.228,
+          "p95": 17.846
+        }
+      }
+    }
+  },
+  "implementation_plan_packet": {
+    "scope": "Pinned approved Design evidence and a synthetic fixture index. The same requirements, context and fixture index are included in both totals. Source bytes only, no provider calls.",
+    "before_bytes": {
+      "total": 455090,
+      "mapping": 38486,
+      "flow": 158604,
+      "er": 26210,
+      "architecture": 34943
+    },
+    "after_bytes": {
+      "total": 416002,
+      "mapping": 34513,
+      "flow": 129920,
+      "er": 24631,
+      "architecture": 30091
+    }
+  },
+  "verification": {
+    "discovery_groups": [
+      {
+        "modules": "test_[a-b]*.py",
+        "default_passes": 996,
+        "opt_in": 10,
+        "wall_seconds": 209.854
+      },
+      {
+        "modules": "test_[c-f]*.py",
+        "default_passes": 1084,
+        "opt_in": 17,
+        "wall_seconds": 306.977
+      },
+      {
+        "modules": "test_[g-q]*.py",
+        "default_passes": 839,
+        "opt_in": 55,
+        "wall_seconds": 129.273
+      },
+      {
+        "modules": "test_[r-z]*.py",
+        "default_passes": 675,
+        "opt_in": 13,
+        "wall_seconds": 165.505
+      }
+    ],
+    "extra_default_passes": 2,
+    "extra_opt_in_passes": 1,
+    "opt_in_passes": {
+      "browser": 48,
+      "build": 35,
+      "web": 5,
+      "database": 8
+    },
+    "total_unique_backend_passes": 3692,
+    "frontend_unit_passes": 144,
+    "frontend_browser_passes": 37
+  }
+}

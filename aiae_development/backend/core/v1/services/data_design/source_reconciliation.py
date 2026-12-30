@@ -57,6 +57,7 @@ class CatalogInventoryError(DataDesignValidationError):
     """Retain the exact repairable catalog rows for an inventory mismatch."""
 
     def __init__(self, issues: list[str], targets: set[str] | None) -> None:
+        """Attach the affected catalog entries to the validation diagnostic."""
         super().__init__("\n".join(issues))
         self.targets = targets
 

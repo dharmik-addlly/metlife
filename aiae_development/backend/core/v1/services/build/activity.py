@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from contextlib import suppress
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.jobs.build_runs import build_runs
@@ -159,9 +159,17 @@ async def _version_task_activity(
             Execution.output_artifact_id.is_not(None),
             Execution.started_at >= plan.uploaded_at,
         )
-        .order_by(Execution.started_at, Execution.id)
+        .order_by(
+            func.coalesce(Execution.completed_at, Execution.started_at),
+            Execution.started_at,
+            Execution.id,
+        )
     )
-    for task_id, artifact_id, was_merged in executions:
+    # Plan order is stable across retries. A revision of an early task may
+    # contain the newest cumulative project even when later tasks are complete.
+    snapshot_order = {}
+    for position, (task_id, artifact_id, was_merged) in enumerate(executions):
+        snapshot_order[artifact_id] = position
         task = task_rows[task_id]
         task["artifact_id"] = artifact_id
         if was_merged:
@@ -176,7 +184,17 @@ async def _version_task_activity(
             and task["artifact_id"] == task["last_merged_artifact_id"]
         ):
             task["status"] = "completed"
-    return {"tasks": list(task_rows.values()), "logs": project_logs}
+    result = {"tasks": list(task_rows.values()), "logs": project_logs}
+    if snapshot_order:
+        snapshots = (
+            task["last_merged_artifact_id"]
+            if task["revision_selected"] is False and task["last_merged_artifact_id"]
+            else task["artifact_id"]
+            for task in task_rows.values()
+            if task["artifact_id"]
+        )
+        result["latest_snapshot_id"] = max(snapshots, key=snapshot_order.__getitem__)
+    return result
 
 
 def project_task_events(

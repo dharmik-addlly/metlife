@@ -26,6 +26,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    reported_total,
 )
 from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
@@ -413,12 +414,15 @@ async def repair_draft_fields(
         result,
         output=assembled,
         response_hash=hashlib.sha256(assembled.model_dump_json().encode()).hexdigest(),
-        input_token_count=(result.input_token_count or 0)
-        + (error.input_token_count or 0),
-        output_token_count=(result.output_token_count or 0)
-        + (error.output_token_count or 0),
-        cached_input_token_count=(result.cached_input_token_count or 0)
-        + (error.cached_input_token_count or 0),
+        input_token_count=reported_total(
+            (result.input_token_count, error.input_token_count)
+        ),
+        output_token_count=reported_total(
+            (result.output_token_count, error.output_token_count)
+        ),
+        cached_input_token_count=reported_total(
+            (result.cached_input_token_count, error.cached_input_token_count)
+        ),
     )
 
 

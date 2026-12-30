@@ -1,0 +1,268 @@
+{
+  "live": {
+    "total_sends": 54,
+    "excluded_sends": 24,
+    "workloads": {
+      "brief": {
+        "pairs": 3,
+        "median_ms": [
+          2905,
+          2434
+        ],
+        "p95_ms": [
+          3713,
+          3483
+        ],
+        "paired_delta_ms": [
+          -230,
+          -471,
+          -931
+        ],
+        "latency_improved": true,
+        "control": {
+          "sends": 3,
+          "cached": null,
+          "uncached": null,
+          "input_split_unknown": 1248,
+          "missing_cache": 3,
+          "missing_usage": 0,
+          "output_reported": 130,
+          "tokens": 1835
+        },
+        "pilot": {
+          "sends": 3,
+          "cached": null,
+          "uncached": null,
+          "input_split_unknown": 1248,
+          "missing_cache": 3,
+          "missing_usage": 0,
+          "output_reported": 121,
+          "tokens": 1764
+        },
+        "verified": 6,
+        "tokens_improved": true,
+        "comparison_complete": true
+      },
+      "coding": {
+        "pairs": 3,
+        "median_ms": [
+          6960,
+          5104
+        ],
+        "p95_ms": [
+          8814,
+          6535
+        ],
+        "paired_delta_ms": [
+          -2279,
+          -1856,
+          -2241
+        ],
+        "latency_improved": true,
+        "control": {
+          "sends": 6,
+          "cached": 32599,
+          "uncached": 6155,
+          "input_split_unknown": 40215,
+          "missing_cache": 3,
+          "missing_usage": 0,
+          "output_reported": 923,
+          "tokens": 80765
+        },
+        "pilot": {
+          "sends": 3,
+          "cached": 16858,
+          "uncached": 4114,
+          "input_split_unknown": 10486,
+          "missing_cache": 1,
+          "missing_usage": 0,
+          "output_reported": 533,
+          "tokens": 33139
+        },
+        "verified": 6,
+        "tokens_improved": true,
+        "comparison_complete": true
+      },
+      "conflict": {
+        "pairs": 3,
+        "median_ms": [
+          3004,
+          3866
+        ],
+        "p95_ms": [
+          3378,
+          4291
+        ],
+        "paired_delta_ms": [
+          862,
+          1333,
+          -838
+        ],
+        "latency_improved": false,
+        "control": {
+          "sends": 3,
+          "cached": null,
+          "uncached": null,
+          "input_split_unknown": 2241,
+          "missing_cache": 3,
+          "missing_usage": 0,
+          "output_reported": 135,
+          "tokens": 3081
+        },
+        "pilot": {
+          "sends": 3,
+          "cached": null,
+          "uncached": null,
+          "input_split_unknown": 1533,
+          "missing_cache": 3,
+          "missing_usage": 0,
+          "output_reported": 142,
+          "tokens": 2216
+        },
+        "verified": 6,
+        "tokens_improved": true,
+        "comparison_complete": true
+      },
+      "exception": {
+        "pairs": 3,
+        "median_ms": [
+          2730,
+          2669
+        ],
+        "p95_ms": [
+          9230,
+          3060
+        ],
+        "paired_delta_ms": [
+          -6561,
+          330,
+          -132
+        ],
+        "latency_improved": true,
+        "control": {
+          "sends": 3,
+          "cached": null,
+          "uncached": null,
+          "input_split_unknown": 2007,
+          "missing_cache": 3,
+          "missing_usage": 0,
+          "output_reported": 140,
+          "tokens": 2542
+        },
+        "pilot": {
+          "sends": 3,
+          "cached": null,
+          "uncached": null,
+          "input_split_unknown": 1299,
+          "missing_cache": 3,
+          "missing_usage": 0,
+          "output_reported": 156,
+          "tokens": 1806
+        },
+        "verified": 6,
+        "tokens_improved": true,
+        "comparison_complete": true
+      },
+      "scan": {
+        "pairs": 3,
+        "median_ms": [
+          2545,
+          514
+        ],
+        "p95_ms": [
+          2860,
+          713
+        ],
+        "paired_delta_ms": [
+          -1697,
+          -2052,
+          -2346
+        ],
+        "latency_improved": true,
+        "control": {
+          "sends": 3,
+          "cached": null,
+          "uncached": null,
+          "input_split_unknown": 2949,
+          "missing_cache": 3,
+          "missing_usage": 0,
+          "output_reported": 123,
+          "tokens": 3298
+        },
+        "pilot": {
+          "sends": 0,
+          "cached": 0,
+          "uncached": 0,
+          "input_split_unknown": 0,
+          "missing_cache": 0,
+          "missing_usage": 0,
+          "output_reported": 0,
+          "tokens": 0
+        },
+        "verified": 6,
+        "tokens_improved": true,
+        "comparison_complete": true
+      }
+    }
+  },
+  "native": [
+    {
+      "pairs": 3,
+      "median_ms": [
+        11381,
+        12808
+      ],
+      "p95_ms": [
+        11902,
+        14065
+      ],
+      "paired_delta_ms": [
+        2163,
+        369,
+        1427
+      ],
+      "latency_improved": false,
+      "serialized_input_bytes": [
+        223941,
+        128183
+      ],
+      "logical_coding_requests": [
+        4,
+        3
+      ],
+      "final_regression_ms": [
+        5773,
+        7722
+      ]
+    },
+    {
+      "pairs": 3,
+      "median_ms": [
+        10586,
+        10786
+      ],
+      "p95_ms": [
+        10819,
+        11638
+      ],
+      "paired_delta_ms": [
+        -108,
+        440,
+        819
+      ],
+      "latency_improved": false,
+      "serialized_input_bytes": [
+        223943,
+        128183
+      ],
+      "logical_coding_requests": [
+        4,
+        3
+      ],
+      "final_regression_ms": [
+        5575,
+        5546
+      ]
+    }
+  ]
+}

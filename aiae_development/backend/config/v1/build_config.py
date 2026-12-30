@@ -24,11 +24,12 @@ class BuildConfig(BaseSettingsWrapper):
     """Keep execution policy outside generated projects and model instructions."""
 
     AIAE_BUILD_PARALLEL_TASKS: int | None = Field(default=None, ge=1)
-    AIAE_BUILD_PARALLEL_FEATURES: bool = False
+    AIAE_BUILD_PARALLEL_FEATURES: bool = True
     AIAE_BUILD_ENABLED: bool = False
     AIAE_BUILD_TASK_EXECUTION_ENABLED: bool = True
     AIAE_BUILD_TASK_DELIVERY_REQUIRED: bool = True
     AIAE_BUILD_LOCAL_SYSTEM_IDS: frozenset[UUID] = frozenset()
+    AIAE_BUILD_TARGETED_REQUEST_SYSTEM_IDS: frozenset[UUID] = frozenset()
     AIAE_BUILD_AGENT_ENABLED: bool = True
     AIAE_BUILD_AGENT_CONTEXT_TOKENS: int = Field(default=32000, ge=4096, le=500000)
     # Used only to locate checkpoints saved by workers with the old turn cap.

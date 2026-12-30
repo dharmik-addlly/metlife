@@ -1,4 +1,7 @@
-"""Keep display titles separate from the signed requirements document."""
+"""Apply authorized requirement renames to the current display and audit history.
+
+The signed artifact stays readable with its original titles and stable story IDs.
+"""
 
 from uuid import UUID
 
@@ -28,6 +31,7 @@ from utils.v1.errors import ConflictError
 async def overlay_requirement_titles(
     session: AsyncSession, artifact: Artifact, markdown: str
 ) -> str:
+    """Overlay accepted display-only edits on the exact saved baseline."""
     revision = artifact.artifact_revision
     labels = await requirement_titles(
         session, artifact.introduced_in_version_id, {revision}

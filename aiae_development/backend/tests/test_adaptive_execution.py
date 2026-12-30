@@ -127,6 +127,8 @@ class AdaptiveTests(unittest.IsolatedAsyncioTestCase):
         for keys, count in [
             (("orders", " Orders "), 1),
             (("src/A.py", "src/a.py"), 2),
+            (("file:src/api/", "src/api/routes.py"), 1),
+            (("src/api2/routes.py", "src/api/"), 2),
             (("file:src/./api.py", r"src\api.py"), 1),
             (("./scripts//run.sh", "scripts/run.sh"), 1),
         ]:

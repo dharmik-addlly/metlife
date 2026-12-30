@@ -6,10 +6,13 @@ import unittest
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from xml.etree.ElementTree import fromstring
 from zipfile import ZipFile
 
 from config.v1.build_config import BuildConfig
 from core.v1.services.build import BuildReader
+from core.v1.services.build.acceptance_reporting import acceptance_results
 from core.v1.services.build.diagnosis import DiagnosedRepair
 from core.v1.services.build.drafting import draft_build
 from core.v1.services.build.runner import DockerBuildRunner, image_identity
@@ -213,6 +216,8 @@ class BuildContainerTests(unittest.IsolatedAsyncioTestCase):
             result = await runner.check(stuck, verification(), Path(tmp), 0)
             self.assertTrue(result.timed_out)
             self.assertFalse(result.passed)
+            self.assertEqual(result.executed_test_ids, [])
+            self.assertEqual(result.test_reports, {})
 
     async def test_code_review_can_block_a_passing_test_suite(self):
         from model.api.v1.code_change import CodeReviewFinding
@@ -278,6 +283,90 @@ class Isolation(unittest.TestCase):
             )
             result = await runner.check(project(), verification(content), Path(tmp), 0)
             self.assertTrue(result.passed, result.log)
+            self.assertEqual(result.executed_test_ids, ["TC-001"])
+            rows = acceptance_results(
+                SimpleNamespace(
+                    checks=[result],
+                    verification=verification(content),
+                    deferred_cases=[],
+                )
+            )
+            self.assertEqual(rows[0]["automated_result"], "passed")
+
+    async def test_stdlib_junit_uses_observed_outcomes_and_independent_names(self):
+        tests = """import unittest
+class Acceptance(unittest.TestCase):
+ def test_home(self):
+  with self.subTest(value=1): self.assertTrue(True)
+ def test_denied(self): self.fail('wrong value' + chr(1))
+ def test_error(self): raise ValueError('missing fixture')
+ @unittest.skip('postponed')
+ def test_blocked(self): pass
+ def test_substeps(self):
+  for n in (1, 2):
+   with self.subTest(n=n): self.assertLess(n, 2)
+  with self.subTest(): self.skipTest('remaining dependency')
+ def test_partial_skip(self):
+  with self.subTest(): self.skipTest('missing dependency')
+ @unittest.expectedFailure
+ def test_expected_failure(self): self.fail('known defect')
+ @unittest.expectedFailure
+ def test_unexpected_success(self): self.assertTrue(True)
+class SetupError(unittest.TestCase):
+ @classmethod
+ def setUpClass(cls): raise RuntimeError('setup failed')
+ def test_never_started(self): self.assertTrue(True)
+"""
+        expected = {
+            "test_home": "passed",
+            "test_denied": "failed",
+            "test_error": "failed",
+            "test_blocked": "skipped",
+            "test_substeps": "failed",
+            "test_partial_skip": "skipped",
+            "test_expected_failure": "skipped",
+            "test_unexpected_success": "failed",
+            "test_never_started": "not_run",
+        }
+        suite = verification(tests)
+        suite.cases = [
+            suite.cases[0].model_copy(
+                update={"test_id": f"TC-{index:03}", "test_name": name}
+            )
+            for index, name in enumerate(expected, 1)
+        ]
+        candidate = project()
+        candidate.files[1].content = """import unittest
+class Developer(unittest.TestCase):
+ def test_home(self): self.fail('independent developer failure')
+ def test_never_started(self): self.assertTrue(True)
+"""
+        settings = BuildConfig(AIAE_BUILD_AUTO_BUILD_IMAGES=False)
+        runner = DockerBuildRunner(
+            settings, await image_identity(settings, "python:3.14-slim")
+        )
+        with TemporaryDirectory() as tmp:
+            check = await runner.check(candidate, suite, Path(tmp), 0)
+        self.assertFalse(check.passed)
+        self.assertEqual(
+            (check.tests_run, check.failures, check.errors, check.skipped),
+            (10, 4, 2, 4),
+        )
+        self.assertEqual(check.failed_test_names, ["test_denied", "test_substeps"])
+        self.assertEqual(
+            check.executed_test_ids, ["TC-001", "TC-002", "TC-003", "TC-005", "TC-008"]
+        )
+        rows = acceptance_results(
+            SimpleNamespace(checks=[check], verification=suite, deferred_cases=[])
+        )
+        self.assertEqual(
+            {r["test_name"]: r["automated_result"] for r in rows}, expected
+        )
+        self.assertIn("wrong value", rows[1]["diagnostics"][0]["message"])
+        self.assertNotIn(chr(1), rows[1]["diagnostics"][0]["message"])
+        developer = fromstring(check.test_reports["developer/unittest.xml"])
+        self.assertIsNotNone(developer.find("testcase[@name='test_home']/failure"))
+        self.assertIsNotNone(developer.find("testcase[@name='test_never_started']"))
 
     async def test_dependency_install_and_standard_failures_block_application_execution(
         self,
@@ -293,5 +382,7 @@ class Isolation(unittest.TestCase):
             result = await runner.check(candidate, verification(), Path(tmp), 0)
             self.assertFalse(result.passed)
             self.assertEqual(result.tests_run, 0)
+            self.assertEqual(result.executed_test_ids, [])
+            self.assertEqual(result.test_reports, {})
             self.assertIn("Development standards failed", result.log)
             self.assertNotIn("APP_EXECUTED", result.log)

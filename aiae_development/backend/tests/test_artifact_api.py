@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 import zipfile
 from datetime import UTC, datetime, timedelta
@@ -9,7 +10,7 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from starlette.datastructures import Headers, UploadFile
 
 from config.v1.artifact_storage_config import ArtifactStorageConfig
@@ -34,6 +35,8 @@ from model.database.v1 import (
     AuditEvent,
     Conversation,
     Message,
+    SourceCategory,
+    System,
     SystemVersion,
     User,
 )
@@ -53,7 +56,12 @@ from utils.v1.enum import (
     SystemVersionStatus,
     UserStatus,
 )
-from utils.v1.errors import AuthorizationError, BadRequestError, NotFoundError
+from utils.v1.errors import (
+    AuthorizationError,
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+)
 
 
 class ForcedArtifactCommitFailure(RuntimeError):
@@ -185,7 +193,79 @@ class ArtifactUploadServiceTests(
             for index, statement in enumerate(self.executed_sql)
             if "FOR UPDATE OF CONVERSATIONS" in statement
         )
-        self.assertLess(version_lock_index, conversation_lock_index)
+        project_lock_index = next(
+            index
+            for index, statement in enumerate(self.executed_sql)
+            if "FROM SYSTEMS" in statement and "FOR UPDATE" in statement
+        )
+        self.assertLess(version_lock_index, project_lock_index)
+        self.assertLess(project_lock_index, conversation_lock_index)
+
+    async def _assert_upload_interrupted(self, change, error):
+        original_save = self.storage.save
+
+        async def save_and_change(**kwargs):
+            saved = await original_save(**kwargs)
+            await self.session.execute(
+                change.execution_options(synchronize_session=False)
+            )
+            return saved
+
+        with (
+            patch.object(self.storage, "save", side_effect=save_and_change),
+            self.assertRaises(error),
+        ):
+            await self._upload()
+        self.assertEqual(self._stored_files(), [])
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Artifact.id).where(Artifact.system_id == self.system.id)
+            )
+        )
+
+    async def test_upload_rechecks_assignment_after_storage(self):
+        await self._assert_upload_interrupted(
+            update(AccessAssignment)
+            .where(
+                AccessAssignment.system_id == self.system.id,
+                AccessAssignment.user_id == self.principal.user_id,
+            )
+            .values(status=AssignmentStatus.REVOKED),
+            AuthorizationError,
+        )
+
+    async def test_upload_rechecks_category_after_storage(self):
+        await self._assert_upload_interrupted(
+            update(SourceCategory)
+            .where(SourceCategory.category_key == "business_requirements")
+            .values(active=False),
+            BadRequestError,
+        )
+
+    async def test_upload_rechecks_reviewers_after_storage(self):
+        await self._assert_upload_interrupted(
+            update(System)
+            .where(System.id == self.system.id)
+            .values(review_gate_approvers={"context": [str(uuid4())]}),
+            AuthorizationError,
+        )
+
+    async def test_upload_refuses_implicit_target_if_working_version_changes(self):
+        successor = SystemVersion(
+            system_id=self.system.id,
+            version_no=2,
+            based_on_id=self.system.working_version_id,
+            status=SystemVersionStatus.DRAFT,
+            created_by_id=self.principal.user_id,
+        )
+        self.session.add(successor)
+        await self.session.commit()
+        await self._assert_upload_interrupted(
+            update(System)
+            .where(System.id == self.system.id)
+            .values(working_version_id=successor.id),
+            ConflictError,
+        )
 
     async def test_attachment_rechecks_conversation_after_storage_interleaving(
         self,
@@ -346,6 +426,26 @@ class ArtifactUploadServiceTests(
         with self.assertRaisesRegex(BadRequestError, "version"):
             await self._upload(system_version_id=other_system.working_version_id)
 
+    async def test_removal_requires_own_project_and_context_editor(self):
+        uploaded = await self._upload()
+        viewer = await self._system_member_principal(RoleKey.REVIEWER)
+        with self.assertRaises(AuthorizationError):
+            await ArtifactService.remove(
+                self.session, viewer, self.system.id, uploaded.id, uuid4()
+            )
+        with self.assertRaises(NotFoundError):
+            await ArtifactService.remove(
+                self.session, self.principal, uuid4(), uploaded.id, uuid4()
+            )
+        self.assertEqual(
+            (
+                await ArtifactService.get_visible(
+                    self.session, self.principal, self.system.id, uploaded.id
+                )
+            ).id,
+            uploaded.id,
+        )
+
     async def test_upload_rejects_read_only_system_role(self) -> None:
         reviewer = await self._system_member_principal(RoleKey.REVIEWER)
 
@@ -397,6 +497,35 @@ class ArtifactUploadServiceTests(
         )
         self.assertEqual(obj.artifact_id, saved.id)
         self.assertEqual(self._stored_files()[0].read_bytes(), b"requirements")
+
+    async def test_repeated_cancellation_drains_rollback_and_discards_unowned_upload(
+        self,
+    ):
+        rollback = self.session.rollback
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def delayed_rollback():
+            started.set()
+            await release.wait()
+            await rollback()
+
+        with (
+            patch.object(self.session, "commit", side_effect=asyncio.CancelledError),
+            patch.object(self.session, "rollback", side_effect=delayed_rollback),
+        ):
+            upload = asyncio.create_task(self._upload())
+            await asyncio.wait_for(started.wait(), timeout=5)
+            upload.cancel()
+            release.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await upload
+
+        self.assertEqual(self._stored_files(), [])
+        self.assertIsNone(
+            await self.session.scalar(
+                select(Artifact.id).where(Artifact.system_id == self.system.id)
+            )
+        )
 
     async def test_unknown_commit_retains_bytes_when_rollback_fails(self) -> None:
         with (
@@ -1055,6 +1184,33 @@ class ArtifactReadRouteTests(
     async def asyncTearDown(self) -> None:
         self.temporary_directory.cleanup()
         await self.close_foundation_database()
+
+    async def test_delete_unused_document_hides_it_and_retains_its_audit(self):
+        path = f"/api/v1/systems/{self.system.id}/artifacts"
+        target = f"{path}/{self.uploaded.id}"
+        async with AsyncClient(
+            transport=ASGITransport(app=self.app), base_url="http://test"
+        ) as client:
+            response = await client.delete(target)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(
+                response.json()["data"],
+                {
+                    "artifact_id": str(self.uploaded.id),
+                    "context_refresh_run_id": None,
+                },
+            )
+            self.assertEqual((await client.get(path)).json()["data"]["total"], 0)
+            for suffix in ("", "/preview", "/content"):
+                self.assertEqual((await client.get(target + suffix)).status_code, 404)
+            self.assertEqual((await client.delete(target)).status_code, 404)
+        events = await self.session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.subject_id == self.uploaded.id,
+                AuditEvent.event_type == "artifact.removed",
+            )
+        )
+        self.assertEqual(events.one().user_id, self.principal.user_id)
 
     async def test_list_route_returns_paginated_standard_contract(self) -> None:
         async with AsyncClient(

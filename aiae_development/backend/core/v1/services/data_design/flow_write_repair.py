@@ -1,4 +1,8 @@
-"""Bind an ER creation diagnostic to the approved flow and recheck it on resume."""
+"""Bind an ER creation diagnostic to the approved flow and recheck it on resume.
+
+Resolve the failing record operation against its approved ER evidence and restrict
+the correction to that creation.
+"""
 
 import hashlib
 import json
@@ -44,6 +48,7 @@ def _binding(
     model_sha256: str,
     change: GeneratedCreationField,
 ) -> str | None:
+    """Fingerprint a creation correction against the complete approved model inputs."""
     items = list(evidence.inputs)
     if evidence.prior and evidence.prior.source.category == "data_flow_design":
         items.append(evidence.prior)

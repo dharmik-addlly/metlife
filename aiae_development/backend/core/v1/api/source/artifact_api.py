@@ -1,8 +1,4 @@
-"""Governed source-artifact endpoints.
-
-This module validates HTTP inputs, delegates work to services and converts service
-results into versioned API responses.
-"""
+"""Governed source-artifact endpoints."""
 
 from typing import Annotated
 from urllib.parse import quote
@@ -27,11 +23,9 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1 import APIResponse, ArtifactResponse, Page
 from model.api.v1.auth import CurrentPrincipal
+from model.api.v1.source import ArtifactPreview, DocumentRemovalResponse
 from utils.v1.connections import get_db
-from utils.v1.constant import (
-    DEFAULT_PAGE_LIMIT,
-    MAX_PAGE_LIMIT,
-)
+from utils.v1.constant import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT
 from utils.v1.enum import ArtifactClassification
 from utils.v1.request_context import get_request_correlation_id
 
@@ -78,11 +72,7 @@ async def download_artifact(
 ) -> StreamingResponse:
     """Download the stored content of one artifact."""
     download = await ArtifactService.get_content(
-        session,
-        principal,
-        system_id,
-        artifact_id,
-        storage,
+        session, principal, system_id, artifact_id, storage
     )
     encoded_filename = quote(download.filename, safe="")
     return StreamingResponse(
@@ -96,6 +86,7 @@ async def download_artifact(
 
 @router.get(
     "/{system_id}/artifacts/{artifact_id}/preview",
+    response_model_exclude_none=True,
 )
 async def preview_artifact(
     system_id: UUID,
@@ -103,13 +94,11 @@ async def preview_artifact(
     principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
     session: Annotated[AsyncSession, Depends(get_db)],
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
-) -> dict[str, str]:
-    """Show bounded, inert text from an uploaded project document."""
-    return {
-        "text": await ArtifactService.preview_text(
-            session, principal, system_id, artifact_id, storage
-        )
-    }
+) -> ArtifactPreview:
+    """Show bounded, inert text and worksheet cells from an uploaded document."""
+    return await ArtifactService.preview(
+        session, principal, system_id, artifact_id, storage
+    )
 
 
 @router.get(
@@ -124,15 +113,39 @@ async def get_artifact(
 ) -> APIResponse[ArtifactResponse]:
     """Return the saved details of one artifact."""
     artifact = await ArtifactService.get_visible(
-        session,
-        principal,
-        system_id,
-        artifact_id,
+        session, principal, system_id, artifact_id
     )
     return APIResponse(
         success=True,
         message="Artifact loaded.",
         data=artifact,
+        status_code=status.HTTP_200_OK,
+    )
+
+
+@router.delete(
+    "/{system_id}/artifacts/{artifact_id}",
+    response_model=APIResponse[DocumentRemovalResponse],
+)
+async def delete_artifact(
+    system_id: UUID,
+    artifact_id: UUID,
+    request: Request,
+    principal: Annotated[CurrentPrincipal, Depends(get_current_principal)],
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> APIResponse[DocumentRemovalResponse]:
+    """Remove an upload from the project, preserving the historical evidence."""
+    result = await ArtifactService.remove(
+        session, principal, system_id, artifact_id, get_request_correlation_id(request)
+    )
+    return APIResponse(
+        success=True,
+        message=(
+            "Document removal queued for Context review."
+            if result.context_refresh_run_id
+            else "Document removed from the project."
+        ),
+        data=result,
         status_code=status.HTTP_200_OK,
     )
 
@@ -152,9 +165,8 @@ async def upload_artifact(
     storage: Annotated[ArtifactStorage, Depends(get_artifact_storage)],
     system_version_id: Annotated[UUID | None, Form()] = None,
     origin_message_id: Annotated[UUID | None, Form()] = None,
-    classification: Annotated[ArtifactClassification, Form()] = (
-        ArtifactClassification.INTERNAL
-    ),
+    replaces_artifact_id: Annotated[UUID | None, Form()] = None,
+    classification: Annotated[ArtifactClassification | None, Form()] = None,
 ) -> APIResponse[ArtifactResponse]:
     """Upload a source file and link it to a system version."""
     artifact = await ArtifactService.upload(
@@ -168,6 +180,7 @@ async def upload_artifact(
         get_request_correlation_id(request),
         storage,
         origin_message_id=origin_message_id,
+        replaces_artifact_id=replaces_artifact_id,
     )
     return APIResponse(
         success=True,

@@ -1,4 +1,8 @@
-"""Complete section details and a lossless provider encoding for large flows."""
+"""Complete section details and a lossless provider encoding for large flows.
+
+Reconstruct full step and scenario details from a section response using the supplied
+source reference index.
+"""
 
 from typing import Literal
 from uuid import UUID
@@ -56,11 +60,13 @@ class IndexedCitation(StructuredOutput):
 
 
 class _Write(RecordWrite):
+    """Encode a record mutation using its original entity and operation."""
     entity_id: str = Field(alias="entity", pattern=r"^ENT-[0-9]{3}$")
     operation: Literal["create", "update", "delete"] = Field(alias="op")
 
 
 class _Step(StepDetails):
+    """Encode step details with the shared evidence reference table."""
     step_id: StepNumber = Field(alias="id")
     input_ids: list[str] = Field(alias="inputs")
     output_ids: list[str] = Field(alias="outputs")
@@ -70,17 +76,20 @@ class _Step(StepDetails):
 
 
 class _Run(ScenarioRun):
+    """Record the ordered trigger, intermediate and outcome step references."""
     trigger_step_id: StepNumber = Field(alias="start")
     required_step_ids: list[StepNumber] = Field(alias="via", default_factory=list)
     result_step_ids: list[StepNumber] = Field(alias="ends", min_length=1)
 
 
 class _Path(_Run):
+    """Associate a scenario with its primary and additional execution paths."""
     scenario_id: CaseReference = Field(alias="case")
     additional_runs: list[_Run] = Field(alias="runs", default_factory=list)
 
 
 class _Link(ScenarioLink):
+    """Associate one evidence-backed scenario with its step."""
     scenario_id: CaseReference = Field(alias="case")
     step_id: StepNumber = Field(alias="step")
 

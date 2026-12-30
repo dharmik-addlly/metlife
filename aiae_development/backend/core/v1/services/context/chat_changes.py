@@ -110,10 +110,8 @@ _REVIEW_ACTIONS = {
 }
 
 
-def requirement_rename(
-    text: str, titles: dict[str, str]
-) -> tuple[str, str, str] | None:
-    """Recognize only a standalone rename with one exact saved target."""
+def standalone_rename(text: str) -> tuple[str, str] | None:
+    """Extract a single rename without any additional change instructions."""
     match = re.fullmatch(
         r"(?:please +)?(?:rename +(?:the +)?(?:title of +)?(?:requirement +)?"
         r"(?P<name>.+?)|(?P<old>.+?)\.? +rename +this) +to +(?P<new>.+?)\.?",
@@ -136,8 +134,17 @@ def requirement_rename(
         re.I,
     ):
         return None
-    if not new:
+    return (name, new) if name and new else None
+
+
+def requirement_rename(
+    text: str, titles: dict[str, str]
+) -> tuple[str, str, str] | None:
+    """Recognize only a standalone rename with one exact saved target."""
+    change = standalone_rename(text)
+    if not change:
         return None
+    name, new = change
     keys = [
         key
         for key, title in titles.items()

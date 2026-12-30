@@ -13,6 +13,7 @@ from core.v1.services.data_design.evidence import (
     compact_review_mapping,
     flow_prompt_sources,
 )
+from core.v1.services.data_design.flow_scope import compact_section_evidence
 from core.v1.services.data_design.flow_views import (
     FlowViewRevision,
     RoutePlanRevision,
@@ -20,7 +21,11 @@ from core.v1.services.data_design.flow_views import (
 )
 from core.v1.services.data_design.generation import _revise_design
 from tests.agent_stream_results import _agent_result
-from tests.test_data_design_lifecycle import flow_result, mapping_result
+from tests.test_data_design_lifecycle import (
+    data_sources_result,
+    flow_result,
+    mapping_result,
+)
 
 
 class FlowReviewMappingTests(unittest.IsolatedAsyncioTestCase):
@@ -111,6 +116,79 @@ class FlowReviewMappingTests(unittest.IsolatedAsyncioTestCase):
                 features["columns"].append("mapping_ids")
             self.assertEqual(features, original["feature_feasibility"])
             self.assertEqual(json.loads(source.content), before)
+
+    def test_section_fields_share_only_identical_values_and_restore_every_cell(self):
+        catalog = data_sources_result().output
+        mapping = mapping_result().output
+        for obj in (catalog.sources[0], mapping.target_entities[0]):
+            first = obj.fields[0]
+            for i in range(1, 9):
+                obj.fields.append(
+                    first.model_copy(
+                        update={
+                            "name": f"field_{i}",
+                            "data_type": "date" if i == 8 else "string",
+                        }
+                    )
+                )
+        catalog.sources[0].fields[-1].source_references = ["Exception reference"]
+        mapping.target_entities[0].fields[-1].required = False
+        for category, output, table in (
+            ("data_source_catalog", catalog, "sources"),
+            ("data_mapping_feasibility", mapping, "target_entities"),
+        ):
+            # Keep both the first and last field dictionaries distinct.
+            collection = getattr(output, table)
+            id_field = "source_id" if table == "sources" else "entity_id"
+            collection.append(
+                collection[0].model_copy(
+                    deep=True,
+                    update={id_field: "SRC-002" if table == "sources" else "ENT-002"},
+                )
+            )
+            for field in collection[1].fields:
+                field.data_type = "string"
+                if table == "target_entities":
+                    field.required = True
+            source = AISource(
+                uuid4(),
+                category,
+                category,
+                "application/json",
+                output.model_dump_json(),
+            )
+            (packed,) = flow_prompt_sources(compact_flow_sources((source,)))
+            (shorter,) = compact_section_evidence((packed,))
+            self.assertLess(len(shorter.content.encode()), len(packed.content.encode()))
+            self.assertEqual(compact_section_evidence((shorter,)), (shorter,))
+            main = json.loads(shorter.content)["evidence"][table]
+            original = json.loads(packed.content)["evidence"][table]
+            index = main["columns"].index("fields")
+            for record, original_record in zip(
+                main["rows"], original["rows"], strict=True
+            ):
+                fields, before = record[index], original_record[index]
+                shared = fields.get("shared", {})
+                if record == main["rows"][0]:
+                    self.assertNotIn("data_type", shared)
+                    self.assertNotIn("required", shared)
+                    self.assertNotIn("source_references", shared)
+                else:
+                    self.assertEqual(shared["data_type"], "string")
+                self.assertEqual(
+                    [
+                        shared | dict(zip(fields["columns"], row, strict=True))
+                        for row in fields["rows"]
+                    ],
+                    [
+                        dict(zip(before["columns"], row, strict=True))
+                        for row in before["rows"]
+                    ],
+                )
+            malformed = json.loads(packed.content)
+            malformed["evidence"][table]["rows"][0][index]["rows"][0].pop()
+            invalid = replace(packed, content=json.dumps(malformed))
+            self.assertEqual(compact_section_evidence((invalid,)), (invalid,))
 
     def test_unfamiliar_or_invalid_table_is_kept_intact(self):
         source = self.mapping()

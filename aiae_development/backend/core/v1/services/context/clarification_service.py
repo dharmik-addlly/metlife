@@ -31,6 +31,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIProvider,
     AIRequest,
     AIResult,
+    reported_total,
     request_digest,
 )
 from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
@@ -48,7 +49,11 @@ from core.v1.services.context.clarification_follow_up import (
     resolved,
 )
 from core.v1.services.context.context_records import save_clarification_record
-from core.v1.services.context.early_draft import start_early_draft
+from core.v1.services.context.early_draft import (
+    early_drafts,
+    start_early_draft,
+    start_empty_batch_draft,
+)
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.large_source_evidence import (
     LargeSourceEvidence,
@@ -299,6 +304,7 @@ class ClarificationService:
             prompt_version=gemini_config.GEMINI_CLARIFICATION_PROMPT_VERSION,
             correlation_id=correlation_id,
         )
+        provisional_key = None
         try:
             if focused_questions is None:
                 report_progress(
@@ -371,11 +377,23 @@ class ClarificationService:
                     message="Checking the questions for accuracy",
                 )
                 if after_batch_id is None and not output.questions:
+                    if claim and not messages and not decisions and early_drafts.get():
+                        provisional_key = (
+                            system_id,
+                            conversation.system_version_id,
+                            conversation_id,
+                        )
+                        start_empty_batch_draft(
+                            provisional_key, correlation_id, prepared_sources
+                        )
                     try:
                         result = await ClarificationService._review_empty_batch(
                             provider, model_request, result
                         )
                         output = ClarificationService._clarification_output(result)
+                        if output.questions and provisional_key:
+                            early_drafts.get().discard(provisional_key)
+                            provisional_key = None
                     except ProviderUnavailableError:
                         if claim and result is not saved:
                             with suppress(OSError, BadRequestError):
@@ -399,6 +417,8 @@ class ClarificationService:
                     message="Checking the permission question",
                 )
         except BaseException as exc:
+            if provisional_key:
+                early_drafts.get().discard(provisional_key)
             await ClarificationService._fail_provider(session, handle, exc)
 
         committing = False
@@ -542,6 +562,8 @@ class ClarificationService:
             committing = True
             await ExecutionService.commit_result(session, handle, batch_id)
         except ConflictError:
+            if provisional_key:
+                early_drafts.get().discard(provisional_key)
             await ExecutionService.fail(
                 session,
                 handle,
@@ -552,7 +574,9 @@ class ClarificationService:
             )
             raise
         except BaseException as exc:
-            await ClarificationService._fail_execution(
+            if provisional_key:
+                early_drafts.get().discard(provisional_key)
+            await ExecutionService.fail(
                 session,
                 handle,
                 error_code="persistence_failed",
@@ -942,7 +966,11 @@ class ClarificationService:
             instructions = load_agent_prompt(AgentPromptName.CLARIFICATION)
             if _compact_initial_batch(source_context, request_messages):
                 level = gemini_config.GEMINI_CLARIFICATION_THINKING_LEVEL
-        return AIRequest(
+        from core.v1.services.agents.runtime.evidence_scope import (
+            source_context_selection,
+        )
+
+        request = AIRequest(
             system_instruction=instructions,
             messages=request_messages,
             sources=source_context.sources,
@@ -950,6 +978,9 @@ class ClarificationService:
             model=gemini_config.GEMINI_MODEL,
             prompt_version=gemini_config.GEMINI_CLARIFICATION_PROMPT_VERSION,
             thinking_level=level,
+        )
+        return source_context_selection(
+            request, source_context, reason="stage_projection"
         )
 
     @staticmethod
@@ -1052,12 +1083,15 @@ class ClarificationService:
         """Keep the final response hash and account for both calls in one execution."""
         return replace(
             review,
-            input_token_count=(initial.input_token_count or 0)
-            + (review.input_token_count or 0),
-            output_token_count=(initial.output_token_count or 0)
-            + (review.output_token_count or 0),
-            cached_input_token_count=(initial.cached_input_token_count or 0)
-            + (review.cached_input_token_count or 0),
+            input_token_count=reported_total(
+                (initial.input_token_count, review.input_token_count)
+            ),
+            output_token_count=reported_total(
+                (initial.output_token_count, review.output_token_count)
+            ),
+            cached_input_token_count=reported_total(
+                (initial.cached_input_token_count, review.cached_input_token_count)
+            ),
             explicit_cache_used=initial.explicit_cache_used
             or review.explicit_cache_used,
             latency_ms=initial.latency_ms + review.latency_ms,
@@ -1422,7 +1456,7 @@ class ClarificationService:
             if isinstance(exc, ProviderUnavailableError)
             else "provider_unavailable"
         )
-        await ClarificationService._fail_execution(
+        await ExecutionService.fail(
             session,
             handle,
             error_code=error_code,
@@ -1436,24 +1470,6 @@ class ClarificationService:
         if isinstance(exc, Exception):
             raise ProviderUnavailableError("provider_unavailable") from None
         raise exc
-
-    @staticmethod
-    async def _fail_execution(
-        session: AsyncSession,
-        handle: ExecutionHandle,
-        *,
-        error_code: str,
-        result_summary: str,
-    ) -> None:
-        """Shield failure persistence so cancellation cannot leave execution running."""
-        await asyncio.shield(
-            ExecutionService.fail(
-                session,
-                handle,
-                error_code=error_code,
-                result_summary=result_summary,
-            )
-        )
 
     @staticmethod
     def _require_open_context(

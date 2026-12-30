@@ -34,6 +34,9 @@ async def build_reliability(
         select(
             AgentRunEvent.run_id,
             func.bool_or((event == passed) | approved_candidate).label("passed"),
+            func.min(AgentRunEvent.created_at)
+            .filter((event == passed) | approved_candidate)
+            .label("verified_at"),
             func.bool_or(event == failed).label("failed"),
             func.bool_or(event == retried).label("retried"),
             func.bool_or(event.in_((decision, resumed))).label("decision"),
@@ -69,6 +72,10 @@ async def build_reliability(
             await session.execute(
                 select(
                     func.count().label("commands"),
+                    func.min(runs.c.created_at).label("first_submission"),
+                    func.min(events.c.verified_at)
+                    .filter(outcome == "passed")
+                    .label("first_verified"),
                     *(
                         count(outcome == label).label(label)
                         for label in (
@@ -95,6 +102,15 @@ async def build_reliability(
         )
         .mappings()
         .one()
+    )
+    # Wall time includes queueing, backoff, decisions, and earlier failed commands.
+    # A later revision cannot move the first verified candidate's finish line.
+    submitted = result.pop("first_submission")
+    verified = result.pop("first_verified")
+    result["time_to_first_verified_build_ms"] = (
+        round((verified - submitted).total_seconds() * 1000)
+        if submitted is not None and verified is not None and verified >= submitted
+        else None
     )
     for rate, numerator, denominator in (
         (

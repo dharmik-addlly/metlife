@@ -1,12 +1,15 @@
 """Require complete checked evidence before routing pytest failures locally."""
 
 import unittest
+from dataclasses import replace
 from unittest.mock import AsyncMock
 
+from config.v1.build_config import RUNTIME_PROFILES_DIR, BuildConfig
 from core.v1.services.build.diagnosis import diagnose_failure
 from core.v1.services.build.runtime_selection import initial_request
 from core.v1.services.build.schemas import BuildDiagnosis, ProjectFile
 from core.v1.services.build.validation import files_hash
+from core.v1.services.build.verification_strength import reconcile_developer_example
 from tests.agent_stream_results import _agent_result
 from tests.build_fixture import build_evidence
 from tests.test_build import project, verification
@@ -64,6 +67,97 @@ class DeveloperAssertions(unittest.IsolatedAsyncioTestCase):
             self.result.model_copy(update=changes),
             verification(),
         )
+
+    async def test_only_an_approved_example_can_correct_a_generated_test(self):
+        file = self.source.files[-1]
+        file.content = (
+            "def test_register():\n"
+            '    payload = {"email": "User@example.test"}\n'
+            '    assert data["email"] == "user@example.test"\n'
+            '    account = db.where(Account.email == "user@example.test")\n'
+        )
+        self.source.tasks[0].paths.append(file.path)
+        suite = verification(
+            "def test_home():\n"
+            "    assert_http_setup(response, 201, "
+            'expected_fields={"email": "User@example.test"})\n'
+        )
+        report = (
+            '<testsuite><testcase classname="backend.tests.test_access" '
+            'name="test_register">'
+            '<failure>\n&gt; assert data["email"] == "user@example.test"\n'
+            "E AssertionError: assert 'User@example.test' == 'user@example.test'\n"
+            f"{file.path}:3: AssertionError</failure></testcase></testsuite>"
+        )
+        self.result = self.result.model_copy(
+            update={
+                "project_sha256": files_hash(self.source.files),
+                "verification_sha256": files_hash(suite.files),
+                "failures": 1,
+                "test_reports": {"developer/backend.xml": report},
+            }
+        )
+        requirement = (
+            "### REQ-001-SC-01 · Registration\n\n"
+            "- **Coverage status:** approved\n"
+            "- **Coverage rationale:** Registration\n"
+            "- **Given:** An empty account store\n"
+            "- **When:** A user registers\n"
+            "- **Then:** The record contains email User@example.test, as submitted.\n"
+        )
+        case = (
+            "## TC-001 · Registration\n- **Scenarios:** REQ-001-SC-01\n"
+            "Register User@example.test.\n"
+        )
+        request = replace(
+            self.request,
+            sources=tuple(
+                replace(
+                    src,
+                    content={
+                        "requirement_baseline": requirement,
+                        "test_case_baseline": case,
+                    }.get(src.category, src.content),
+                )
+                for src in self.request.sources
+            ),
+        )
+        diagnosis = await self.assess()
+        profile = BuildConfig(
+            _env_file=None,
+            AIAE_BUILD_PROFILES_FILE=RUNTIME_PROFILES_DIR / "react-fastapi.json",
+        ).AIAE_BUILD_PROFILES[0]
+
+        def correct(
+            *,
+            frozen=suite,
+            protected=frozenset(),
+            active=frozenset({"TC-001"}),
+            approved=request,
+        ):
+            return reconcile_developer_example(
+                self.source,
+                frozen,
+                self.result,
+                diagnosis,
+                approved,
+                profile,
+                active,
+                protected,
+            )
+
+        corrected = correct()
+        self.assertEqual(
+            corrected.files[-1].content, file.content.replace("user@", "User@")
+        )
+        self.assertEqual(corrected.files[:-1], self.source.files[:-1])
+        self.assertEqual(file.content.count("user@"), 2)
+        self.assertIsNone(correct(protected=frozenset({file.path})))
+        self.assertIsNone(correct(active=set()))
+        self.assertIsNone(correct(approved=replace(request, sources=())))
+        altered = suite.model_copy(deep=True)
+        altered.files[0].content = altered.files[0].content.replace("User@", "user@")
+        self.assertIsNone(correct(frozen=altered))
 
     async def test_whole_batch_is_reported_before_acceptance_runs(self):
         blocked = (

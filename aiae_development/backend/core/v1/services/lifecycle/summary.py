@@ -4,13 +4,18 @@ The module assembles saved revisions, approver decisions and active run metadata
 for the project's lifecycle and version history views.
 """
 
+import json
 from uuid import UUID
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.jobs.build_runs import build_runs, is_build_execution
-from core.v1.services.lifecycle.deliverable import PENDING_ARCHITECTURE_DECISIONS
+from core.v1.services.lifecycle.case_plan_hold import saved_test_plan_coverage
+from core.v1.services.lifecycle.deliverable import (
+    PENDING_ARCHITECTURE_DECISIONS,
+    PENDING_TEST_DECISIONS,
+)
 from core.v1.services.lifecycle.evidence_queries import requirement_titles
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.lifecycle.review_draft import (
@@ -163,6 +168,7 @@ async def artifact_review_records(
         if approval.scope_text in {
             MODEL_QUESTIONS_PENDING,
             PENDING_ARCHITECTURE_DECISIONS,
+            PENDING_TEST_DECISIONS,
         }:
             answer_scopes[approval.subject_id] = approval.scope_text
         approvals[approval.subject_id].append(
@@ -239,6 +245,20 @@ async def artifact_review_records(
             and answer_scopes.get(artifact.id) == PENDING_ARCHITECTURE_DECISIONS
         ):
             record["requires_architecture_answers"] = True
+        if artifact.kind == "test_case_baseline":
+            coverage = None
+            summary = execution.result_summary if execution else None
+            if summary and summary.startswith('{"test_coverage":'):
+                coverage = json.loads(summary)["test_coverage"]
+            legacy_hold = answer_scopes.get(artifact.id) == PENDING_TEST_DECISIONS
+            if legacy_hold and coverage is None:
+                coverage = await saved_test_plan_coverage(
+                    session, system_id, artifact.id
+                )
+            if coverage:
+                record["test_coverage"] = coverage
+            if legacy_hold and (coverage is None or coverage["blocked"]):
+                record["test_approval_blocker"] = PENDING_TEST_DECISIONS
         if (
             artifact.kind in {"data_flow_design", "requirement_baseline"}
             and execution is not None
@@ -391,6 +411,18 @@ async def _recent_runs(
                     "deferred": run.status == "queued"
                     and current_stage in {"intake", "context"},
                     "source_artifact_id": run.request_payload.get("source_artifact_id"),
+                    "removes_artifact_id": run.request_payload.get(
+                        "removes_artifact_id"
+                    ),
+                    **(
+                        {
+                            "replaces_artifact_id": run.request_payload[
+                                "replaces_artifact_id"
+                            ]
+                        }
+                        if run.request_payload.get("replaces_artifact_id")
+                        else {}
+                    ),
                     "feedback_id": run.request_payload.get("feedback_id"),
                     "base_artifact_id": run.request_payload.get("base_artifact_id"),
                 }

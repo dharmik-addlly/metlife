@@ -304,6 +304,29 @@ def _pending_review_advisories(
     return pending, feedback
 
 
+def _verify_assessment_receipt(state: BuildCheckpoint) -> BuildCheckpoint:
+    """Require a saved passing result to match the restored files before review."""
+    if state.phase != "assessment" or not state.checks or not state.checks[-1].passed:
+        return state
+    check = state.checks[-1]
+    if (
+        state.project
+        and state.verification
+        and check.project_sha256 == files_hash(state.project.files)
+        and check.verification_sha256 == files_hash(state.verification.files)
+    ):
+        return state
+    state.reviews, advisory = _pending_review_advisories(state.reviews)
+    state.feedback += advisory
+    state.checks = []
+    state.diagnoses = []
+    state.requires_fresh_check = True
+    state.native_receipt_origin = None
+    state.pending_review_sha256 = None
+    state.phase = "checks" if state.project and state.verification else "coding"
+    return state
+
+
 def recover_checkpoint(
     current: Path,
     previous_executor: Path | None,
@@ -321,7 +344,7 @@ def recover_checkpoint(
         pass
     else:
         return (
-            current_state
+            _verify_assessment_receipt(current_state)
             if source_command_id is None
             or current_state.agent_run_id == source_command_id
             else None

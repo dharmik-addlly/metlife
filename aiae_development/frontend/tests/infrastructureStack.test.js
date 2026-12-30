@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aiNodeStatus, applicationRoute, architectureRoute, workflowLabels, runtimeBindings, azureDeploymentGroups, infrastructureLabel, infrastructureLabels, infrastructureStack, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "../src/Components/System/Lifecycle/infrastructureStack.js";
+import { aiNodeStatus, applicationRoute, architectureRoute, workflowLabels, runtimeBindings, azureDeploymentGroups, hasLocalPilot, infrastructureLabel, infrastructureLabels, infrastructureStack, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack } from "../src/Components/System/Lifecycle/infrastructureStack.js";
 
 const nodes = [
   { node_id: "front", label: "Web Frontend Client", technology: "React.js SPA" },
@@ -81,6 +81,28 @@ test("legacy views preserve saved deployment choices without inventing resources
   assert.deepEqual(rows.map((item) => item.name), ["Azure App Service", "Azure Monitor Application Insights", "Azure Key Vault", "Azure SQL Database"]);
   assert.deepEqual(rows.find((item) => /Monitor/.test(item.name)).component_ids, ["audit"]);
   assert.deepEqual(infrastructureStack({ views: [{ kind: "infrastructure", nodes }] }), []);
+});
+
+test("a post-pilot proposal needs explicit local hosting and no existing Azure services", () => {
+  const local = {
+    deployment_override: { quote: "Run the pilot locally with fictional accounts." },
+    views: [{ kind: "infrastructure", nodes: [{ label: "SQLite (local acceptance)" }] }],
+    technology_stack: [{ layer: "deployment", name: "Local pilot host" }],
+  };
+  assert.equal(hasLocalPilot(local), true);
+  assert.equal(hasLocalPilot({ ...local, deployment_override: null }), false);
+  assert.equal(hasLocalPilot({ ...local, deployment_override: { quote: "Use private hosting." } }), false);
+  assert.equal(hasLocalPilot({ ...local, technology_stack: [{ layer: "azure", name: "Azure Monitor" }] }), false);
+  assert.equal(hasLocalPilot({ ...local, views: [{ kind: "infrastructure", nodes: [{ label: "Azure Monitor" }] }] }), false);
+});
+
+test("the runtime summary names LangChain only for a recorded AI component", () => {
+  const view = { kind: "ai", nodes: [{ node_id: "agent", label: "Model inference", technology: "METIQ" }] };
+  assert.equal(runtimeAiStack(view).integration, undefined);
+  assert.equal(runtimeAiStack(view, [{ name: "langchain", component_ids: ["web"] }]).integration, undefined);
+  assert.equal(runtimeAiStack(view, [{ name: "langchain", component_ids: ["agent"] }]).integration, "LangChain");
+  assert.equal(runtimeAiStack({ ...view, nodes: [{ label: "Model inference", technology: "LangChain" }] }).integration, "LangChain");
+  assert.equal(runtimeAiStack({ ...view, not_applicable: { reason: "No runtime inference" } }), null);
 });
 
 test("the model inventory stays provider-neutral when the design leaves access open", () => {

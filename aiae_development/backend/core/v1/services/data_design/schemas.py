@@ -7,13 +7,16 @@ relationships so the frontend can visualize approved designs without parsing pro
 from __future__ import annotations
 
 import json
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from core.v1.services.agents.runtime.schemas import StructuredOutput
+
+if TYPE_CHECKING:
+    from core.v1.services.data_design.field_identity import FieldReferenceIndex
 
 
 class SourceField(StructuredOutput):
@@ -59,6 +62,12 @@ class DataSourceCatalog(StructuredOutput):
     sources: list[DataSource]
     non_data_requirements: list[NonDataRequirement] = Field(default_factory=list)
     unresolved_questions: list[str]
+
+    def field_references(self) -> FieldReferenceIndex:
+        """Return references for the exact field names in this catalog."""
+        from core.v1.services.data_design.field_identity import field_references
+
+        return field_references(self)
 
 
 class SourceNameUpdate(StructuredOutput):
@@ -171,6 +180,14 @@ class MappingFeasibilityDesign(StructuredOutput):
     unmapped_fields: list[UnmappedSourceField] = Field(default_factory=list)
     feature_feasibility: list[FeatureFeasibility] = Field(min_length=1)
     unresolved_questions: list[str]
+
+    def field_references(
+        self, catalog: DataSourceCatalog | None = None
+    ) -> FieldReferenceIndex:
+        """Resolve exact field and rule identities against the pinned source catalog."""
+        from core.v1.services.data_design.field_identity import field_references
+
+        return field_references(self, catalog)
 
 
 class DataFlowTransition(StructuredOutput):

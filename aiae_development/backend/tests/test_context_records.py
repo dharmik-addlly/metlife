@@ -14,6 +14,7 @@ from core.v1.services.context.context_evidence import GroundingRecord
 from core.v1.services.context.context_records import (
     read_clarification_record,
     read_context_record,
+    replacement_anchors,
     reuse_complete_documents,
     revision_inventory,
     save_clarification_record,
@@ -24,6 +25,7 @@ from core.v1.services.context.early_draft import (
     EarlyDrafts,
     early_drafts,
     start_early_draft,
+    start_empty_batch_draft,
 )
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
 from core.v1.services.context.source_context_builder import (
@@ -107,6 +109,39 @@ class ContextRecordTests(IsolatedAsyncioTestCase):
             f"- Source: [source 1] [rules.txt | {self.ref}]\n"
             f"- Formal answer: [source 2] [Conversation answer | {self.answer.id}]"
         )
+
+    async def test_empty_batch_draft_cannot_survive_questions_or_changed_sources(self):
+        key = uuid4(), self.context.system_version_id, uuid4()
+        started = asyncio.Event()
+
+        async def compose(brief):
+            started.set()
+            await asyncio.Event().wait()
+
+        async with asyncio.TaskGroup() as tasks:
+            pool = EarlyDrafts(tasks, compose, 2, self.storage)
+            with (
+                early_drafts.set(pool),
+                patch(
+                    "core.v1.services.context.early_draft._eligible", return_value=True
+                ),
+            ):
+                start_empty_batch_draft(key, uuid4(), self.context)
+                brief, task, _ = pool.jobs[key]
+                await asyncio.wait_for(started.wait(), 2)
+                pool.discard(key)
+                await asyncio.gather(task, return_exceptions=True)
+                self.assertTrue(task.cancelled())
+                self.assertFalse(pool.jobs)
+                start_empty_batch_draft(key, uuid4(), self.context)
+                brief, task, _ = pool.jobs[key]
+                changed = replace(self.context, state_hash="changed")
+                self.assertIsNone(
+                    await pool.take(key, changed, {}, expected=brief.request)
+                )
+                await asyncio.gather(task, return_exceptions=True)
+                self.assertTrue(task.cancelled())
+                self.assertFalse(any("early-context" in k for k in self.storage.values))
 
     async def test_answer_wait_uses_only_same_version_questions_and_files(self):
         base = replace(self.source, content=self.rule * 400)
@@ -343,7 +378,7 @@ class ContextRecordTests(IsolatedAsyncioTestCase):
             {self.question.id: self.question.question},
             starters=preview.starters,
         )
-        preview.offer.assert_called_once_with(text, stories=(), hold_writers=False)
+        preview.offer.assert_called_once_with(text, stories=(), hold_writers=True)
         review.assert_awaited_once()
         self.assertEqual(review.await_args.args[2], result.output)
         self.assertIn(self.rule, text)
@@ -582,6 +617,84 @@ class ContextRecordTests(IsolatedAsyncioTestCase):
                 await LargeSourceEvidence.prepare(self.deferred, provider, self.storage)
             extract.assert_not_called()
             provider.generate.assert_not_awaited()
+
+    async def test_replacement_rebinds_unique_rules_and_reopens_changed_sections(self):
+        from core.v1.services.context.package_revision import saved_package
+
+        ref = f"[old.md | {self.ref}]"
+        self.md = (
+            "# Context Package\n\n## Routing\n\n"
+            + f"- **Supported:** {self.rule} {ref}\n"
+            + f"\n## Retention\n\n- **Supported:** Retain 8 days. {ref}\n"
+            + f"\n## Source register\n\n- Source: {ref}"
+        )
+        record = await self.publish()
+        new = uuid4()
+        updated = replace(
+            self.context,
+            selected_artifact_ids=(new,),
+            sources=(
+                replace(
+                    self.source,
+                    artifact_id=new,
+                    content=self.rule + "\nRetain 12 days.",
+                ),
+            ),
+            object_identities=(
+                replace(self.identity, artifact_id=new, object_id=uuid4()),
+            ),
+        )
+        base = saved_package(self.md)
+        view = replacement_anchors(
+            record, base, updated, self.source.artifact_id, (self.answer,)
+        )
+        self.assertEqual(base.sections[0].statements[0].source_references, [str(new)])
+        self.assertEqual(view.sections[0].statements, [])
+        self.assertEqual(view.sections[1].statements, base.sections[1].statements)
+        self.assertIsNone(
+            replacement_anchors(record, base, updated, uuid4(), (self.answer,))
+        )
+        self.assertIsNone(
+            replacement_anchors(record, base, updated, self.source.artifact_id, ())
+        )
+
+    async def test_individual_extractions_survive_a_new_source_selection(self):
+        from core.v1.services.context.source_context_builder import SourceContextBuilder
+        from core.v1.services.context.source_extractors import extract_source
+
+        raw = b"name,code\nA,001\n"
+        identity = replace(
+            self.identity,
+            object_id=uuid4(),
+            object_key="new-sheet",
+            size_bytes=len(raw),
+            checksum_sha256=hashlib.sha256(raw).hexdigest(),
+            extension=".csv",
+        )
+        self.storage.values[identity.object_key] = raw
+        source = replace(
+            self.source,
+            display_name="input.csv",
+            media_type="text/csv",
+            category="data_sample",
+            content="",
+        )
+        with patch(
+            "core.v1.services.context.source_context_builder.extract_source",
+            wraps=extract_source,
+        ) as extract:
+            samples = {}
+            first = await SourceContextBuilder.materialize_deferred_source(
+                source, identity, self.storage, samples=samples
+            )
+            later = {}
+            second = await SourceContextBuilder.materialize_deferred_source(
+                source, identity, self.storage, samples=later
+            )
+        self.assertEqual(extract.call_count, 1)
+        self.assertEqual(first, second)
+        self.assertEqual(samples, later)
+        self.assertIn("001", second.content)
 
     async def test_digest_never_substitutes_for_original_text(self):
         prepared = PreparedSource(

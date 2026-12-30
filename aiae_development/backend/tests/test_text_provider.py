@@ -109,6 +109,8 @@ class TextProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.metrics["stream_frames"], 3)
         self.assertNotIn("private-test-key", str(self.metrics))
         (call,) = self.calls
+        self.assertEqual(self.metrics["generation_http_body_bytes"], len(call.content))
+        self.assertEqual(self.metrics["generation_http_attempts"], 1)
         self.assertEqual(str(call.url), "https://api.openai.com/v1/responses")
         self.assertEqual(call.headers["authorization"], "Bearer private-test-key")
         body = json.loads(call.content)

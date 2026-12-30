@@ -60,7 +60,10 @@ from core.v1.services.requirements.case_baseline import (
     case_requirement_links,
     case_sections,
 )
-from core.v1.services.requirements.case_design import case_design_sources
+from core.v1.services.requirements.case_design import (
+    case_design_sources,
+    owner_scenarios,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 
 GROUP_PROMPT = render_prompt(
@@ -169,7 +172,9 @@ def screen_evidence(
         }
     }
     raw = tuple(originals.get((s.artifact_id, s.category), s) for s in scoped.sources)
-    selected = case_design_sources(raw, targets)
+    selected = case_design_sources(
+        raw, targets, required_scenarios=owner_scenarios(request.sources, targets)
+    )
     sources = (
         scoped.sources
         if selected is raw

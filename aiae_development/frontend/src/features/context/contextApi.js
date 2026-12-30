@@ -65,6 +65,7 @@ export const contextApi = baseApi.injectEndpoints({
         const content = id => id ? read({ url: `${base}/artifacts/${id}/content` }) : null;
         const prototype = kind === "html_prototype";
         const document = () => {
+          if (kind === "data_flow_design") return read({ url: `${base}/data-flows/${artifactId}/review` });
           if (prototype) return read({ url: `${base}/prototypes/${artifactId}/review` });
           if (kind === "architecture_design") return read({
             url: `${base}/architectures/${artifactId}`,
@@ -85,7 +86,11 @@ export const contextApi = baseApi.injectEndpoints({
     }),
 
     getRevisionImpact: builder.query({
-      query: ({ systemId, artifactId }) => ({ url: `/systems/${systemId}/lifecycle/impact/${artifactId}`, method: "GET" }),
+      query: ({ systemId, artifactId, target }) => ({
+        url: `/systems/${systemId}/lifecycle/impact/${artifactId}`,
+        method: "GET",
+        ...(target && { params: { target } }),
+      }),
       providesTags: (_result, _error, { systemId }) => [{ type: "Lifecycle", id: systemId }],
     }),
 
@@ -152,6 +157,18 @@ export const contextApi = baseApi.injectEndpoints({
         method: "GET",
       }),
       providesTags: (_result, _error, { artifactId }) => [{ type: "Artifact", id: artifactId }],
+    }),
+
+    getDesignChecks: builder.query({
+      query: ({ systemId, artifactId }) => ({ url: `/systems/${systemId}/artifacts/${artifactId}/design-checks` }),
+    }),
+
+    editFlowLabel: builder.mutation({
+      query: ({ systemId, artifactId, key, expected, label }) => ({
+        url: `/systems/${systemId}/data-flows/${artifactId}/label`,
+        method: "PUT", data: { key, expected, label },
+      }),
+      invalidatesTags: (_result, _error, { artifactId }) => [{ type: "Artifact", id: artifactId }],
     }),
 
     reviseTestCase: builder.mutation({
@@ -275,7 +292,6 @@ export const contextApi = baseApi.injectEndpoints({
 });
 
 export const {
-  useGetLifecycleQuery,
   useGetStageDocumentQuery,
   useGetRevisionImpactQuery,
   useGetAgentRunEventsQuery,
@@ -288,6 +304,8 @@ export const {
   useGetReviewAnswersQuery,
   useGetProjectChangeRequestsQuery,
   useGetArtifactChangeRequestsQuery,
+  useGetDesignChecksQuery,
+  useEditFlowLabelMutation,
   useReviseTestCaseMutation,
   useEditPlanTaskMutation,
   useRequestArtifactChangesMutation,

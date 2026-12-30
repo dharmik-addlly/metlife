@@ -40,6 +40,7 @@ _SAFE_UPDATE_KEYS = {
     "data_design_artifact_id",
     "data_design_step",
     "chat_message_id",
+    "updated_display_artifact_id",
     "message_id",
     "error_code",
 }

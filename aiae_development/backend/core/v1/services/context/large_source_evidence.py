@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import json
 import re
+from bisect import bisect_left
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, replace
 from typing import Literal, Self
@@ -32,7 +33,10 @@ from core.v1.services.agents.runtime.schemas import (
     SourceInventoryItem,
     StructuredOutput,
 )
-from core.v1.services.context.context_records import reuse_complete_documents
+from core.v1.services.context.context_records import (
+    bind_extraction_contract,
+    reuse_complete_documents,
+)
 from core.v1.services.context.pdf_evidence import extract_pdf_text
 from core.v1.services.context.source_context_builder import (
     SourceContext,
@@ -198,6 +202,13 @@ class _Digest(StructuredOutput):
         )
 
 
+_OBLIGATION_ROW = re.compile(
+    r"^[ \t]*(?:Row \d+(?:\t|:[ \t]*))?(?:[|#*-]+[ \t]*)?"
+    r"((?:REQ|BR|FR|NFR|TC|AC)-\d+(?:-SC-\d+)?)"
+    r"(?=(?:\*\*)?[ \t]*[:|·–—]|\t| +[-·])"
+)
+
+
 def _source_obligations(
     source: AISource, facts: list[EvidenceFact]
 ) -> tuple[str, list[SourceInventoryItem], list[str]]:
@@ -215,16 +226,54 @@ def _source_obligations(
             if fact.kind and fact.identifier
         )
     )
+    # A map result can omit a named rule altogether. Seed explicit definition
+    # rows from the original selection before any model reduction. Mentions
+    # inside prose are references and do not create new obligations.
+    model_quotes = {item.quote for item in items}
+    existing = {(item.identifier, item.quote) for item in items}
+    definitions: dict[str, list[tuple[int, int]]] = {}
+    offset = 0
+    for row in source.content.splitlines(keepends=True):
+        line = row.rstrip("\r\n")
+        start = offset
+        offset += len(row)
+        definition = _OBLIGATION_ROW.match(line)
+        if not definition or not line[definition.end() :].strip(" \t:|.-"):
+            continue
+        key = definition[1]
+        quote = line[:2000]
+        definitions.setdefault(quote, []).append((start, start + len(line)))
+        if (key, quote) not in existing:
+            items.append(
+                SourceInventoryItem(
+                    source_reference=str(source.artifact_id),
+                    kind="case"
+                    if "-SC-" in key or key.startswith(("TC-", "AC-"))
+                    else "need",
+                    identifier=key,
+                    quote=quote,
+                )
+            )
+            existing.add((key, quote))
     if not items:
         return "", [], []
     text = source.content
     labels = []
     spans = []
+    newlines = [i for i, ch in enumerate(text) if ch == "\n"]
     for item in items:
-        offset = text.index(item.quote)
-        line = text.count("\n", 0, offset) + 1
-        labels.append(f"[{item.kind} {item.identifier}, line {line}]")
-        spans.append((offset, offset + len(item.quote)))
+        locations = definitions.get(item.quote)
+        if item.quote in model_quotes:
+            # The same quotation can also occur inside a conflicting prose passage.
+            ends = dict(locations or ())
+            locations = [
+                (m.start(), ends.get(m.start(), m.end()))
+                for m in re.finditer(re.escape(item.quote), text)
+            ]
+        for start, end in locations:
+            line = bisect_left(newlines, start) + 1
+            labels.append(f"[{item.kind} {item.identifier}, line {line}]")
+            spans.append((start, end))
 
     # Preserve the header, other rows and competing versions of an identified
     # row. Delimiters only expand evidence, never classify an obligation.
@@ -321,15 +370,29 @@ class LargeSourceEvidence:
         session: AsyncSession | None = None,
         on_complete_text: Callable[[PreparedDocuments], None] | None = None,
         documents: PreparedDocuments | None = None,
+        replacements: dict[UUID, UUID] | None = None,
+        narrow_api: bool = False,
     ) -> SourceContext:
         """Return small sources or a task-specific, evidence-backed context."""
+        context = bind_extraction_contract(context, config)
         documents_total = len(context.sources)
-        if not context.sources:
+        pending_sources = config.GEMINI_SECTION_CORPUS_INDEX and (
+            bool(context.sources_skipped)
+            or bool(
+                set(context.selected_artifact_ids)
+                - {s.artifact_id for s in context.sources}
+            )
+        )
+        if not context.sources and not pending_sources:
             return context
 
         # The caller has reloaded access, selection, scan state and object identities.
         # Only complete text is shared. A summary depends on the stage's purpose.
-        if purpose in {"clarification", "context_package"} and documents is None:
+        if (
+            not pending_sources
+            and purpose in {"clarification", "context_package"}
+            and documents is None
+        ):
             reused = await reuse_complete_documents(
                 storage, context, config.GEMINI_MAX_PREPARED_SOURCE_BYTES
             )
@@ -350,7 +413,9 @@ class LargeSourceEvidence:
             purpose in {"context_package", "clarification"}
             and documents is not None
             and documents.selection == context
+            and documents.selection.extraction_contract == context.extraction_contract
             and documents.byte_limit == config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+            and not pending_sources
         ):
             report_progress(
                 progress,
@@ -405,25 +470,35 @@ class LargeSourceEvidence:
                 source = replace(source, content=label_untrusted_text(extracted))
             return source
 
+        def chat_view(source: AISource) -> AISource:
+            """Project outgoing chat evidence and preserve complete indexing inputs."""
+            if narrow_api and purpose == "context_chat" and focus:
+                from core.v1.services.lifecycle.api_contract import endpoint_projection
+
+                return endpoint_projection(source, focus)
+            return source
+
         deferred = any(
             source.content == ""
             and identities.get(source.artifact_id) is not None
             and identities[source.artifact_id].object_key is not None
             for source in context.sources
         )
-        if deferred:
+        if deferred and not pending_sources:
             # Office archives include styles and media that never enter the prompt.
             # Measure extracted bytes, retaining at most one over-budget source.
             actual_size = 0
+            packed = []
             for index, source in enumerate(source_candidates):
                 source = await materialize(source, index + 1)
                 source_candidates[index] = source
-                actual_size += LargeSourceEvidence._bytes(source.content)
+                packed.append(chat_view(source))
+                actual_size += LargeSourceEvidence._bytes(packed[-1].content)
                 if actual_size > config.GEMINI_MAX_PREPARED_SOURCE_BYTES:
                     break
             else:
                 prepared_context = replace(
-                    context, sources=tuple(source_candidates), sample_profiles=samples
+                    context, sources=tuple(packed), sample_profiles=samples
                 )
                 LargeSourceEvidence._report_ready_sources(
                     prepared_context, progress, progress_stage
@@ -439,15 +514,51 @@ class LargeSourceEvidence:
                         )
                     )
                 return prepared_context
-        elif (
-            sum(
-                LargeSourceEvidence._bytes(source.content)
-                for source in source_candidates
+        elif not pending_sources:
+            packed = tuple(chat_view(source) for source in source_candidates)
+            if (
+                sum(LargeSourceEvidence._bytes(s.content) for s in packed)
+                <= config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+            ):
+                prepared_context = replace(context, sources=packed)
+                LargeSourceEvidence._report_ready_sources(
+                    prepared_context, progress, progress_stage
+                )
+                return prepared_context
+
+        if config.GEMINI_SECTION_CORPUS_INDEX:
+            from core.v1.services.context.corpus_index import prepare_corpus
+            from core.v1.services.context.corpus_sections import requested_page
+
+            async def validate_snapshot() -> None:
+                """Reject an indexed selection whose source objects changed mid-run."""
+                if session is not None:
+                    await SourceContextBuilder(config).verify_snapshot(session, context)
+
+            prepared_context = await prepare_corpus(
+                context,
+                source_candidates,
+                materialize,
+                provider,
+                storage,
+                config,
+                progress=progress,
+                stage=progress_stage,
+                replacements=replacements or {},
+                validate_snapshot=validate_snapshot,
+                preserve_workflow=preserve_workflow,
+                page=requested_page(focus) if purpose == "context_chat" else None,
             )
-            <= config.GEMINI_MAX_PREPARED_SOURCE_BYTES
-        ):
-            LargeSourceEvidence._report_ready_sources(context, progress, progress_stage)
-            return context
+            if session is not None and materialized_ids:
+                await LargeSourceEvidence._mark_extracted(session, materialized_ids)
+            return (
+                replace(
+                    prepared_context,
+                    sample_profiles={**prepared_context.sample_profiles, **samples},
+                )
+                if samples
+                else prepared_context
+            )
 
         per_source = min(
             config.GEMINI_EVIDENCE_SOURCE_BYTES,
@@ -568,6 +679,17 @@ class LargeSourceEvidence:
             f"{config.GEMINI_MODEL}:{config.GEMINI_THINKING_LEVEL}:"
             f"{config.GEMINI_EVIDENCE_CHUNK_BYTES}:{_MAP_PROMPT}:{_REDUCE_PROMPT}"
         )
+        is_pdf = (
+            source.media_type == "application/pdf"
+            or source.display_name.lower().endswith(".pdf")
+        )
+        if is_pdf or source.display_name.lower().endswith((".docx", ".xlsx")):
+            assert isinstance(source.content, str)
+            cache_settings += ":" + hashlib.sha256(source.content.encode()).hexdigest()
+            if is_pdf:
+                from core.v1.services.context.pdf_evidence import ocr_contract
+
+                cache_settings += ":" + ocr_contract(config)
         cache_suffix = hashlib.sha256(cache_settings.encode()).hexdigest()[:12]
         stem = (
             f"evidence/{source.artifact_id}/"
@@ -576,10 +698,11 @@ class LargeSourceEvidence:
         query = LargeSourceEvidence._safe_focus(focus)
         digest_settings = f"{purpose}:{query}"
         context = purpose in {"clarification", "context_package"}
-        if context:
+        retain_rules = context or purpose == "data_design"
+        if retain_rules:
             # Reuse verified map results, but rebuild older, possibly lossy
             # reductions now that overlapping facts need less space.
-            digest_settings = "compact-v1:" + digest_settings
+            digest_settings = "compact-v3:" + digest_settings
         if query:
             digest_settings = "user-focus-v2:" + digest_settings
         digest_suffix = hashlib.sha256(digest_settings.encode()).hexdigest()[:12]
@@ -759,7 +882,7 @@ class LargeSourceEvidence:
                 "reducing",
             )
         excerpt, inventory, passages = "", [], []
-        if context:
+        if retain_rules:
             excerpt, inventory, passages = _source_obligations(source, facts)
             # Overlapping excerpts can yield the same fact. Keep every
             # differing interpretation, topic or original passage.

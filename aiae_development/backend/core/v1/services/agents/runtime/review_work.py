@@ -7,7 +7,7 @@ by artifact identity and checks the exact writer inputs in its private cache.
 import asyncio
 import hashlib
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from contextvars import Context, ContextVar
 from dataclasses import dataclass
@@ -50,6 +50,8 @@ class ReviewCommand:
 
 @dataclass
 class _Job:
+    """Track one unpublished candidate and the review window that owns it."""
+
     system_id: UUID
     version_id: UUID
     stage: DraftStage
@@ -57,6 +59,7 @@ class _Job:
     task: asyncio.Task
 
     def belongs_to(self, command: ReviewCommand, stage: DraftStage) -> bool:
+        """Match the project version and stage before waiting on the draft."""
         return (
             self.system_id == command.system_id
             and self.version_id == command.version_id
@@ -65,6 +68,7 @@ class _Job:
 
 
 def _channel(command: ReviewCommand, stage: DraftStage) -> str:
+    """Derive a project-scoped PostgreSQL notification channel."""
     scope = f"{command.system_id}:{command.version_id}:{stage}".encode()
     return "aiae_review_" + hashlib.sha256(scope).hexdigest()[:32]
 
@@ -80,7 +84,7 @@ def _review_seconds() -> float:
 @asynccontextmanager
 async def _candidate_lock(
     command: ReviewCommand, stage: DraftStage, key: str, *, wait: bool
-):
+) -> AsyncIterator[bool]:
     """Serialize a candidate across workers without an idle database transaction."""
     channel = _channel(command, stage)
     digest = hashlib.sha256(f"{channel}:{key}".encode()).digest()
@@ -90,11 +94,15 @@ async def _candidate_lock(
     )
     owner = asyncio.current_task()
 
-    def revoke(_connection, _pid, _channel, target):
+    def revoke(
+        _connection: asyncpg.Connection, _pid: int, _channel: str, target: str
+    ) -> None:
+        """Cancel speculative work superseded by this exact candidate."""
         if target == key:
             owner.cancel()
 
-    def lost(_connection):
+    def lost(_connection: asyncpg.Connection) -> None:
+        """Stop the local work when its database lock disappears."""
         owner.cancel()
 
     try:
@@ -128,6 +136,7 @@ class ReviewWorkers:
         database: DatabaseManager,
         provider_factory: Callable[[], AbstractAsyncContextManager[AIProvider]],
     ) -> None:
+        """Bind background tasks to the worker group and its spare capacity."""
         self.group = group
         self.slots = slots
         self.database = database
@@ -155,6 +164,7 @@ class ReviewWorkers:
         self.job = _Job(command.system_id, command.version_id, stage, key, task)
 
         def release(done: asyncio.Task) -> None:
+            """Release the slot only if it still belongs to this completed job."""
             if self.job and self.job.task is done:
                 self.job = None
 
@@ -187,7 +197,9 @@ class ReviewWorkers:
     async def _prepare(
         self, command: ReviewCommand, stage: DraftStage, key: str, compose: ComposeDraft
     ) -> bool:
+        """Own one draft under its cross-worker lock and record its actual usage."""
         journal = WorkflowObservations()
+        prepared = False
         try:
             async with (
                 asyncio.timeout(_review_seconds()),
@@ -205,6 +217,7 @@ class ReviewWorkers:
                                 ObservedProvider(provider, journal, one_dispatch=True),
                                 self.database,
                             )
+                            prepared = True
                 return owned
         except Exception as error:
             logger.info(
@@ -212,6 +225,8 @@ class ReviewWorkers:
             )
             return False
         finally:
+            if not prepared:
+                journal.discard_preparation()
             if journal.rows:
                 for row in journal.rows:
                     row["execution_stage"] = (

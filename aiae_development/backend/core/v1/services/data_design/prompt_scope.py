@@ -5,15 +5,168 @@ global review continues to use the original evidence.
 """
 
 import re
+from collections import Counter
 from collections.abc import Set
 from dataclasses import replace
 
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.agents.runtime.evidence_scope import compact_context_text
 from core.v1.services.context.package_revision import saved_package
 
 _OWNER = re.compile(r"\bREQ-\d+\b")
 _SECTION = re.compile(r"(?m)^## (.+)$")
 _REGISTER = "## Source register\n"
+_DETAIL = re.compile(r"^- \*\*([\w ]+) \(specified\):\*\* (.+)$")
+_PROTECTED = re.compile(
+    r"\b(?:den(?:y|ied|ial)|cannot|prohibit\w*|forbid\w*|must not|only if|"
+    r"except\w*|withdraw\w*|permission\w*|conflict\w*)\b",
+    re.I,
+)
+# Only areas explicitly typed by the approved Requirements baseline can be linked
+# out of the inline packet. The complete quoted rule remains in the same request.
+_REFERENCE_AREAS = {
+    "sources": {"User Experience", "Observability"},
+    "architecture": {"User Experience"},
+    "flow": set(),
+}
+
+
+def _baseline_details(
+    baseline: str, source: AISource, areas: set[str]
+) -> dict[str, str]:
+    """Locate uniquely owned, verbatim implementation details in a bound baseline."""
+    heading = "# Requirement Story Baseline\n"
+    binding = (
+        f"- [Approved Context Package]: [{source.display_name} | {source.artifact_id}]"
+    )
+    bodies, separator, register = baseline.partition("\n## Evidence Source\n")
+    if not baseline.startswith(heading) or not separator or register.strip() != binding:
+        return {}
+    owners: set[str] = set()
+    details: dict[str, str] = {}
+    # A link's location is the ordinal under that area *within* the named story.
+    ordinal: Counter[str] = Counter()
+    owner = None
+    for line in bodies.splitlines():
+        if line.startswith("## "):
+            owner = None
+            match = re.match(r"## (REQ-\d{3,}) · ", line)
+            if match:
+                owner = match[1]
+                if owner in owners:
+                    return {}
+                owners.add(owner)
+                ordinal.clear()
+        elif owner and (match := _DETAIL.fullmatch(line)) and match[1] in areas:
+            area, quote = match.groups()
+            ordinal[area] += 1
+            details[quote] = (
+                "" if quote in details else f"{owner} {area} {ordinal[area]}"
+            )
+    return details if owners else {}
+
+
+def _draft_rule_packet(source: AISource, baseline: str, stage: str) -> str | None:
+    """Keep decisions and exceptions verbatim with their source register."""
+    text = source.content
+    if not isinstance(text, str):
+        return None
+    try:
+        package = saved_package(text)
+    except ValueError:
+        return None
+    if package is None or any(
+        row.classification != "supported"
+        for section in package.sections
+        for row in section.statements
+    ):
+        return None
+    links = _baseline_details(baseline, source, _REFERENCE_AREAS[stage])
+    # Detect a complete canonical binding even if every approved rule needs to
+    # stay inline. In that case the only optimization is grouping repeated labels.
+    if not links and stage != "flow":
+        return None
+    packed = compact_context_text(text)
+    body, marker, register = packed.partition(_REGISTER)
+    blocks = re.split(r"(?m)(?=^## )", body)
+    if len(blocks) != 1 + len(package.sections):
+        return None
+    decisions = {
+        line.rpartition(" | ")[-1].rstrip("]")
+        for line in register.splitlines()
+        if line.startswith(("- Project note:", "- Formal answer:"))
+    }
+    parts = [blocks[0].rstrip(), "Supported rules are grouped by source."]
+    if links:
+        parts[-1] += (
+            " A baseline link names the story, implementation area and numbered detail."
+        )
+    for section, block in zip(package.sections, blocks[1:], strict=True):
+        protected = {
+            row.text
+            for row in section.statements
+            if row.permission
+            or _PROTECTED.search(row.text)
+            or decisions.intersection(row.source_references)
+        }
+        lines = [
+            line for line in block.splitlines() if line.startswith("- **Supported:** ")
+        ]
+        if len(lines) != len(section.statements):
+            return None
+        parts.append(f"## {section.heading}")
+        previous = None
+        for line, row in zip(lines, section.statements, strict=True):
+            if row.text in protected:
+                parts.append(line)
+                previous = None
+                continue
+            quote, sep, citation = line.removeprefix("- **Supported:** ").partition(
+                row.text
+            )
+            if quote or not sep or not citation.strip():
+                return None
+            if citation != previous:
+                parts.append(f"Supported{citation}")
+                previous = citation
+            # A shared permission or denial can qualify the entire section.
+            # Keep all its rule text inline, including adjacent positive clauses.
+            link = None if protected else links.get(row.text)
+            parts.append(
+                "- "
+                + (
+                    "See " + link
+                    if link and len(link) + 4 < len(row.text)
+                    else row.text
+                )
+            )
+    return "\n".join(parts) + "\n\n" + marker + register
+
+
+def design_writer_context(
+    originals: tuple[AISource, ...], prepared: tuple[AISource, ...], *, stage: str
+) -> tuple[AISource, ...]:
+    """Group draft evidence after the approved Context and baseline are bound."""
+    contexts = [s for s in originals if s.category == "context_package"]
+    supplied = [s for s in prepared if s.category == "context_package"]
+    baselines = [s for s in prepared if s.category == "requirement_baseline"]
+    if (
+        len(contexts) != 1
+        or len(supplied) != 1
+        or len(baselines) != 1
+        or contexts[0].artifact_id != supplied[0].artifact_id
+        or not isinstance(baselines[0].content, str)
+        or not isinstance(supplied[0].content, str)
+        or "decision_required" in baselines[0].content
+    ):
+        return prepared
+    content = _draft_rule_packet(contexts[0], baselines[0].content, stage)
+    if not content or len(content.encode()) >= len(supplied[0].content.encode()):
+        return prepared
+    return tuple(
+        replace(s, content=content, evidence_index=None) if s is supplied[0] else s
+        for s in prepared
+    )
 
 
 def scope_context(
@@ -40,7 +193,7 @@ def scope_context(
     if any(not _OWNER.fullmatch(key) for key in owners):
         return sources
     headings = _SECTION.findall(body)
-    if not cited_only and not any(_OWNER.search(title) for title in headings):
+    if not cited_only and not owners <= set(_OWNER.findall(body)):
         return sources
     try:
         package = saved_package(text)

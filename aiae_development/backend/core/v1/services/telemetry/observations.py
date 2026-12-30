@@ -44,6 +44,7 @@ from core.v1.services.agents.runtime.model_routes import (
 from core.v1.services.agents.runtime.model_work import (
     ModelWork,
     PendingPreparations,
+    logical_request,
     pending_preparations,
     preparation_scope,
 )
@@ -59,6 +60,10 @@ from core.v1.services.agents.runtime.quality_review_models import (
     PassageReview,
     ScopedRepairReview,
     SubjectReview,
+)
+from core.v1.services.agents.runtime.request_policy import (
+    finish_profile,
+    request_profile,
 )
 from core.v1.services.agents.runtime.stage_time import stage_remaining_ms
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
@@ -99,6 +104,7 @@ def canonical_stage(value: str) -> str:
         "flow": "data_design",
         "model": "data_design",
         "data_mapping": "data_design",
+        "prepare_data_mapping": "data_design",
         "data_flow": "data_design",
         "data_model": "data_design",
         "entity_relationship": "data_design",
@@ -173,11 +179,12 @@ class WorkflowObservations:
                 self.first_frame_stalls.add(identity)
             elif row.get("status") != "running":
                 self.first_frame_stalls.discard(identity)
-            if row.get("status") == "completed":
+            if row.get("status") == "completed" or row.get("schema_defect_hash"):
                 self.interruptions.pop(identity, None)
                 self.interrupted_ms.pop(identity, None)
                 previous, count = self.repeated_defects.pop(identity, ("", 0))
-                if isinstance(defect := row.get("defect_hash"), str) and defect:
+                defect = row.get("schema_defect_hash") or row.get("defect_hash")
+                if isinstance(defect, str) and defect:
                     self.repeated_defects[identity] = (
                         defect,
                         count + 1 if defect == previous else 1,
@@ -289,10 +296,11 @@ class WorkflowObservations:
                 "stage_recovery_budget_exhausted",
                 message="The same request repeated without new input.",
             )
-        if recovery and self.repeated_defects.get((scope, digest), ("", 0))[1] >= 2:
+        if self.repeated_defects.get((scope, digest), ("", 0))[1] >= 2:
             raise ProviderUnavailableError(
                 "stage_recovery_budget_exhausted",
-                message="The same evidence review found identical defects twice.",
+                message="The same request returned identical defects twice. "
+                "Correct the reported field or evidence before retrying.",
             )
         if (recovery or (scope, digest) in self.seen_requests) and self.recovery_calls[
             scope
@@ -322,9 +330,11 @@ class WorkflowObservations:
 
     async def drain(self, pending: PendingPreparations, *, completed: bool) -> None:
         """Separate time spent joining or cancelling work from model durations."""
-        if not pending.tasks:
+        if not pending.tasks and pending.mapping is None:
             return
         active = sum(not task.done() for task in pending.tasks.values())
+        if pending.mapping and not pending.mapping[1].done():
+            active += 1
         start, at = perf_counter(), datetime.now(UTC)
         drained = False
         try:
@@ -502,6 +512,12 @@ class WorkflowObservations:
         margin = 1.75 if partitioned and len(samples) < 20 else 1.25
         return min(ceiling, max(30, ceil(tail_ms * margin / 1000)))
 
+    def discard_preparation(self) -> None:
+        """Attribute abandoned calls to the original attempt, keeping usage intact."""
+        for row in self.rows:
+            if row.get("kind") == "model_request" and row.get("background"):
+                row["speculation"] = "discarded"
+
     async def persist(
         self,
         session: AsyncSession,
@@ -571,6 +587,48 @@ def _active_node() -> str:
 
 def record_preparation_reuse(stage: str) -> None:
     """Record an accepted handoff as a milestone without charging another call."""
+    _record_event(stage, "prepared_result", "reuse", "Reused the prepared draft")
+
+
+def record_review_reuse(*, equivalent: bool) -> None:
+    """Count a validated cached verdict independently of provider prompt caching."""
+    _record_event(
+        canonical_stage(preparation_scope.get() or _active_node()),
+        "equivalent_review" if equivalent else "exact_review",
+        "model_dispatch_reused",
+        "Rechecked the saved review against the current evidence",
+    )
+
+
+def record_build_reuse(step: str, *, test_execution: bool = False) -> None:
+    """Count an actual bypass of a model dispatch or measured test execution."""
+    kind = "test_execution_reused" if test_execution else "model_dispatch_reused"
+    message = (
+        "Reused a verified check" if test_execution else "Reused verified model output"
+    )
+    _record_event("build", step, kind, message)
+
+
+def record_mapping_validation(rules: frozenset[str]) -> None:
+    """Record failed checks without sending evidence or charging a model call."""
+    _record_event(
+        "data_mapping",
+        "feasibility",
+        "local_validation",
+        "Feasibility checks found issues",
+        rules=rules,
+    )
+
+
+def _record_event(
+    stage: str,
+    step: str,
+    kind: str,
+    message: str,
+    *,
+    rules: frozenset[str] = frozenset(),
+) -> None:
+    """Persist an idempotent numeric observation without charging model tokens."""
     active = current_step.get()
     try:
         writer = active.stream_writer if active else get_stream_writer()
@@ -579,21 +637,23 @@ def record_preparation_reuse(stage: str) -> None:
     now = datetime.now(UTC).isoformat()
     row = {
         "id": str(uuid4()),
-        "kind": "reuse",
+        "kind": kind,
         "stage": stage,
-        "step": "prepared_result",
+        "step": step,
         "status": "completed",
         "started_at": now,
         "completed_at": now,
         "latency_ms": 0,
     }
+    if rules:
+        row["validation_rules"] = sorted(rules)
     writer(
         {
             "kind": "workflow_observation",
             "stage": stage,
             "step": row["step"],
             "status": "completed",
-            "message": "Reused the prepared draft",
+            "message": message,
             "observation": row,
         }
     )
@@ -608,10 +668,13 @@ class ObservedProvider:
         journal: WorkflowObservations,
         *,
         one_dispatch: bool = False,
+        capacity: int | None = None,
     ) -> None:
         """Reuse the already authorized provider; do not own its lifetime."""
         self.provider, self.journal = provider, journal
         self._capacity = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+        if capacity is not None:
+            self._capacity = min(self._capacity, max(1, capacity))
         self._remaining_dispatches = 1 if one_dispatch else None
         self._healthy = 0
         self._slots = ModelSlots(self._capacity)
@@ -626,8 +689,17 @@ class ObservedProvider:
 
     async def generate(self, request: AIRequest) -> AIResult:
         """Share structured work across callers within this node only."""
+        node = preparation_scope.get() or _active_node()
         return await self._work.run(
-            preparation_scope.get() or _active_node(), request, self._generate
+            node,
+            request,
+            self._generate,
+            on_shared=lambda: _record_event(
+                canonical_stage(node),
+                "concurrent_request",
+                "model_dispatch_reused",
+                "Reused the concurrent model result",
+            ),
         )
 
     async def generate_stream(
@@ -801,6 +873,7 @@ class ObservedProvider:
             "node": node,
             "execution_stage": canonical_stage(active.name) if active else stage,
             "consuming_stage": {
+                "prepare_data_mapping": "data_mapping",
                 "prepare_data_model": "data_model",
                 "prepare_synthetic_data": "synthetic_data",
                 "prepare_planning_outcomes": "planning",
@@ -820,12 +893,8 @@ class ObservedProvider:
             **({"retry_input_hash": retry_hash} if retry_hash else {}),
             "thinking_level": request.thinking_level,
             "source_count": len(request.sources),
-            "source_bytes": sum(
-                len(s.content.encode() if isinstance(s.content, str) else s.content)
-                for s in request.sources
-            ),
-            "message_bytes": sum(len(m.text.encode()) for m in request.messages),
-            "instruction_bytes": len(request.system_instruction.encode()),
+            "logical_request_id": logical_request.get(),
+            **request_profile(bounded, node.removesuffix("_agent")),
             "recovery_scope": scope,
             **(
                 {
@@ -859,7 +928,18 @@ class ObservedProvider:
         }
         fallbacks = [
             {
-                "reason": source.scope_fallback,
+                "reason": source.scope_fallback
+                if source.scope_fallback
+                in {
+                    "flow_scope",
+                    "mapping_scope",
+                    "entity_scope",
+                    "architecture_scope",
+                    "incomplete_design",
+                    "incompatible_design_indexes",
+                    "unmapped_write",
+                }
+                else "wider_evidence",
                 "bytes": len(
                     source.content.encode()
                     if isinstance(source.content, str)
@@ -895,6 +975,7 @@ class ObservedProvider:
                 budget_pool=charge.pool,
                 reserved_input_tokens=charge.incoming,
                 max_output_tokens=charge.outgoing,
+                output_reserve_tokens=charge.outgoing,
             )
         self.journal.rows.append(row)
         metrics: dict[str, int | str | bool] = {}
@@ -1006,6 +1087,7 @@ class ObservedProvider:
         except BaseException as exc:
             if isinstance(exc, StructuredResponseError):
                 row.update(
+                    schema_defect_hash=exc.diagnostics.get("response_sha256"),
                     validation=exc.diagnostics,
                     input_tokens=exc.input_token_count,
                     output_tokens=exc.output_token_count,
@@ -1062,7 +1144,8 @@ class ObservedProvider:
             if not dispatched:
                 # A local failure before dispatch has known zero usage. A lost
                 # reply after dispatch still retains its conservative charge.
-                row.update(input_tokens=0, output_tokens=0)
+                row.update(input_tokens=0, output_tokens=0, cached_input_tokens=0)
+            finish_profile(row)
             row.update(
                 latency_ms=int((perf_counter() - started) * 1000),
                 completed_at=datetime.now(UTC).isoformat(),

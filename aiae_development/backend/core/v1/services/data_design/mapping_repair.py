@@ -347,6 +347,32 @@ class MappingRepair:
         """Trim supplemental originals only on explicit, valid reviewer selections."""
         return repair_sources(sources, self.supplemental_ids)
 
+    def can_slice_assessment(
+        self, catalog: DataSourceCatalog, owners: set[str], required: set[str]
+    ) -> bool:
+        """Limit a feasibility retry to complete, authorized binding evidence."""
+        return (
+            bool(self.feasibility_ids)
+            and owners < required
+            and not (self.fields or self.target_fields or self.whole_assessment)
+            and not (self.recheck_shared or self.verified_ids)
+            and not (self.draft.unmapped_fields or self.draft.unresolved_questions)
+            and not (catalog.unresolved_questions or catalog.non_data_requirements)
+            and all(
+                source.origin == "application_created"
+                and source.creation_authority
+                and not source.gaps
+                and all(field.availability != "unknown" for field in source.fields)
+                for source in catalog.sources
+            )
+            and all(
+                row.status == "confirmed" and row.requirement_ids
+                for row in self.draft.mappings
+            )
+            and owners
+            <= {key for row in self.draft.mappings for key in row.requirement_ids}
+        )
+
     def target_sources(
         self,
         sources: tuple[AISource, ...],

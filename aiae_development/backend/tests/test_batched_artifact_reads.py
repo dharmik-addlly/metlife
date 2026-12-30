@@ -176,7 +176,10 @@ class BatchedArtifactReadTests(unittest.IsolatedAsyncioTestCase):
             "data_source_catalog",
         )
         artifacts = {kind: SimpleNamespace(id=uuid4(), kind=kind) for kind in kinds}
-        rows = [(artifacts[kind], SimpleNamespace(id=uuid4())) for kind in kinds]
+        rows = [
+            (artifacts[kind], SimpleNamespace(id=uuid4(), checksum_sha256="a" * 64))
+            for kind in kinds
+        ]
         approvals = [
             SimpleNamespace(
                 subject_id=artifacts[kind].id,
@@ -186,16 +189,14 @@ class BatchedArtifactReadTests(unittest.IsolatedAsyncioTestCase):
             for kind in kinds[:2]
         ]
         session = SimpleNamespace(
-            execute=AsyncMock(return_value=rows),
-            scalars=AsyncMock(return_value=approvals),
+            execute=AsyncMock(side_effect=[rows, [(a, "a" * 64) for a in approvals]]),
             scalar=AsyncMock(return_value=uuid4()),
         )
         result = await DataDesignEvidenceService._input_rows(
             session, uuid4(), uuid4(), uuid4(), kinds
         )
         self.assertEqual(set(result), set(kinds))
-        session.execute.assert_awaited_once()
-        session.scalars.assert_awaited_once()
+        self.assertEqual(session.execute.await_count, 2)
         session.scalar.assert_awaited_once()
 
 

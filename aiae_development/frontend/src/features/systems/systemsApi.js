@@ -122,6 +122,11 @@ const systemsApi = baseApi.injectEndpoints({
     }),
 
     // -------------------------------------------------------- workspace people
+    updateRoleScreens: builder.mutation({
+      query: ({ role, ...data }) => ({ url: `/workspace/role-access/${role}`, method: "PUT", data }),
+      invalidatesTags: (result, error) => result || error?.status === 409 ? ["Workspace"] : [],
+    }),
+
     getWorkspaceMembers: builder.query({
       queryFn: (arg, api, extraOptions, baseQuery) =>
         fetchAllPages(baseQuery, api, extraOptions, "/workspace/members", arg ?? {}),
@@ -195,7 +200,21 @@ const systemsApi = baseApi.injectEndpoints({
     }),
 
     getFilePreview: builder.query({
+      providesTags: (_result, _error, { artifactId }) => [{ type: "Artifact", id: artifactId }],
       query: ({ systemId, artifactId }) => ({ url: `/systems/${systemId}/artifacts/${artifactId}/preview`, method: "GET" }),
+    }),
+
+    deleteArtifact: builder.mutation({
+      query: ({ systemId, artifactId }) => ({
+        url: `/systems/${systemId}/artifacts/${artifactId}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: (result, _error, { systemId, artifactId }) => result ? [
+        { type: "Artifact", id: artifactId },
+        { type: "Artifact", id: `LIST:${systemId}` },
+        { type: "System", id: systemId },
+        { type: "Lifecycle", id: systemId },
+      ] : [],
     }),
 
     uploadArtifact: builder.mutation({
@@ -205,12 +224,14 @@ const systemsApi = baseApi.injectEndpoints({
         sourceCategoryKey,
         systemVersionId,
         originMessageId,
+        replacesArtifactId,
         classification,
       }) => {
         const form = new FormData();
         form.append("file", file);
         form.append("source_category_key", sourceCategoryKey);
         if (systemVersionId) form.append("system_version_id", systemVersionId);
+        if (replacesArtifactId) form.append("replaces_artifact_id", replacesArtifactId);
         if (originMessageId) form.append("origin_message_id", originMessageId);
         if (classification) form.append("classification", classification);
 
@@ -258,6 +279,7 @@ export const {
   useDeleteSystemMutation,
   useGetFilePreviewQuery,
   useGetRepositoryConnectionQuery,
+  useUpdateRoleScreensMutation,
   useGetWorkspaceMembersQuery,
   useAddWorkspaceMemberMutation,
   useUpdateWorkspaceMemberMutation,
@@ -265,4 +287,5 @@ export const {
   useGetSourceCategoriesQuery,
   useGetArtifactsQuery,
   useUploadArtifactMutation,
+  useDeleteArtifactMutation,
 } = systemsApi;

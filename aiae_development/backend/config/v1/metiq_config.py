@@ -6,6 +6,7 @@ fails early when settings are unsafe.
 
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -37,6 +38,16 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_ROUTINE_MODEL: str | None = Field(default=None, pattern=r"^\S+$")
     GEMINI_REQUEST_TIMEOUT_SECONDS: float = Field(default=300, ge=1, le=1800)
     GEMINI_REVIEW_MODEL: str | None = None
+    # Enable the paired-trial route after evaluating the project cohort.
+    GEMINI_CONSOLIDATE_PROVEN_REVIEWS: bool = False
+    GEMINI_SCOPED_RETRIEVAL: frozenset[str] = frozenset()
+    # Enable dependency-equivalent reuse only for an evaluated version and family.
+    GEMINI_DEPENDENCY_REUSE: dict[UUID, frozenset[str]] = Field(default_factory=dict)
+    # Restrict the named version and prompt families to exact checkpoints.
+    GEMINI_EXACT_REUSE_ONLY: dict[UUID, frozenset[str]] = Field(default_factory=dict)
+    GEMINI_SECTION_CORPUS_INDEX: bool = False
+    GEMINI_LOCAL_OCR: bool = False
+    GEMINI_LOCAL_OCR_HELPER: Path | None = None
     GEMINI_THINKING_LEVEL: Literal["low", "medium", "high"] = Field(
         default_factory=lambda settings: (
             "low" if settings["APP_ENVIRONMENT"] == "development" else "medium"
@@ -81,6 +92,10 @@ class GeminiConfig(BaseSettingsWrapper):
     GEMINI_OCR_MAX_OUTPUT_BYTES: int = Field(default=5_000_000, gt=0)
     GEMINI_OCR_TIMEOUT_SECONDS: float = Field(default=300, gt=0, le=3_600)
     GEMINI_ALLOW_UNSCANNED_SOURCES_IN_DEVELOPMENT: bool = False
+
+    def scoped_retrieval(self, system_id: UUID, version: int, stage: str) -> bool:
+        """Require an explicit enrollment for this project, version and stage."""
+        return f"{system_id}:{version}:{stage}" in self.GEMINI_SCOPED_RETRIEVAL
 
     @model_validator(mode="after")
     def validate_unscanned_source_boundary(self) -> GeminiConfig:

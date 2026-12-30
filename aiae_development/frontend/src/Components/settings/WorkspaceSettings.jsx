@@ -6,6 +6,7 @@ import { selectAuthUser } from "../../features/auth/authSlice";
 import { unwrapApi } from "../../features/auth/authUtils";
 import AboutRegion from "./AboutRegion";
 import WorkspacePeople from "./WorkspacePeople";
+import WorkspaceRoleAccess from "./WorkspaceRoleAccess";
 import InfoButton from "../../util/InfoButton";
 import { useWorkspaceInfo } from "../../features/systems/useSystems";
 
@@ -20,6 +21,18 @@ export default function WorkspaceSettings() {
   const workspace = useWorkspaceInfo();
   const principal = useSelector(selectAuthUser);
   const admin = principal?.is_workspace_admin === true;
+  const visibleTabs = admin ? [...tabs, { id: "roles", label: "Role access" }] : tabs;
+  const selectedTab = tab === "roles" && !admin ? "people" : tab;
+  const onTabKey = (event, index) => {
+    const { key } = event;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+    event.preventDefault();
+    const count = visibleTabs.length;
+    const next = key === "Home" ? 0 : key === "End" ? count - 1
+      : (index + (key === "ArrowRight" ? 1 : -1) + count) % count;
+    setTab(visibleTabs[next].id);
+    tabList.current?.children[next]?.focus({ preventScroll: true });
+  };
   const alertsQuery = useGetWorkflowAlertsQuery(principal?.user_id, {
     skip: !admin,
     pollingInterval: 30000,
@@ -35,7 +48,7 @@ export default function WorkspaceSettings() {
     tabList.current
       ?.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: "nearest", inline: "center" });
-  }, [tab]);
+  }, [selectedTab]);
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col">
@@ -69,8 +82,8 @@ export default function WorkspaceSettings() {
             aria-label="Workspace settings"
             className="flex shrink-0 gap-1 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
-            {tabs.map(({ id, label }) => {
-              const active = tab === id;
+            {visibleTabs.map(({ id, label }, index) => {
+              const active = selectedTab === id;
 
               return (
                 <button
@@ -80,6 +93,8 @@ export default function WorkspaceSettings() {
                   role="tab"
                   aria-selected={active}
                   aria-controls={`settings-panel-${id}`}
+                  tabIndex={active ? 0 : -1}
+                  onKeyDown={(event) => onTabKey(event, index)}
                   onClick={() => setTab(id)}
                   className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm whitespace-nowrap transition-colors sm:py-2.5 duration-150 ${
                     active
@@ -94,19 +109,20 @@ export default function WorkspaceSettings() {
           </div>
 
           <div
-            id={`settings-panel-${tab}`}
+            id={`settings-panel-${selectedTab}`}
             role="tabpanel"
-            aria-labelledby={`settings-tab-${tab}`}
+            aria-labelledby={`settings-tab-${selectedTab}`}
             tabIndex={-1}
             data-lifecycle-scroll
             className="mt-4 min-h-0 flex-1 overflow-y-auto"
           >
-            {tab === "people" && (
+            {selectedTab === "people" && (
               <WorkspacePeople />
             )}
-            {tab === "region" && (
+            {selectedTab === "region" && (
               <AboutRegion />
             )}
+            {selectedTab === "roles" && <WorkspaceRoleAccess key={workspace.workspaceKey} workspace={workspace} />}
           </div>
         </section>
       </article>

@@ -19,6 +19,7 @@ from core.v1.services.agents.runtime.schemas import (
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
     ContextPermission,
+    SourceInventoryItem,
 )
 from core.v1.services.context.context_package_service import (
     ContextPackageService,
@@ -150,6 +151,174 @@ class PermissionScopeRenderTests(IsolatedAsyncioTestCase):
             for call in self.provider.generate.await_args_list
         ]
         self.assertEqual(calls.count(PermissionReview), 1)
+
+    async def test_single_declaration_reuses_a_bound_full_coverage_verdict(self):
+        from config.v1.metiq_config import gemini_config
+        from core.v1.services.agents.runtime.quality_review_models import CoverageCheck
+
+        source = replace(self.source, content=self.row.text)
+        self.sources = replace(self.sources, sources=(source,))
+        request = ContextPackageService._provider_request(self.sources, ())
+        self.coverage.return_value.output.coverage = [
+            CoverageCheck(
+                evidence="DIRECT-GRANT-1: bound to the sole declaration",
+                candidate_location="$.sections[0].statements[0].text",
+                candidate_quote=self.row.text,
+                status="covered",
+                explanation="Verified sole declared authority.",
+            )
+        ]
+        with patch.object(gemini_config, "GEMINI_CONSOLIDATE_PROVEN_REVIEWS", True):
+            await _audit_package(
+                self.provider,
+                request,
+                self.package,
+                [],
+                None,
+                None,
+                has_cases=False,
+                permission_evidence=PermissionEvidence(self.sources, (), ()),
+            )
+        self.provider.generate.assert_not_awaited()
+        self.assertEqual(self.coverage.await_count, 1)
+        self.assertIn(
+            "DIRECT-GRANT-1", self.coverage.call_args.kwargs["required_coverage_ids"]
+        )
+        self.assertIn(
+            "including misleading headings",
+            self.coverage.call_args.kwargs["review_instruction"],
+        )
+
+    async def test_grant_with_additional_scope_or_inventory_retains_both_audits(self):
+        from config.v1.metiq_config import gemini_config
+        from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
+        from core.v1.services.agents.runtime.quality_review_models import CoverageCheck
+
+        source_ref = str(self.source.artifact_id)
+        full = load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE_REVIEW)
+        cases = (
+            ("extra prose", "candidate", "Import jobs finish in one step."),
+            ("invented denial", "candidate", "Employees cannot update any tasks."),
+            ("invented exclusion", "candidate", "Archived tasks are excluded."),
+            ("source exception", "source", "Except archived tasks."),
+            ("source prohibition", "source", "Changing sealed tasks is prohibited."),
+            ("source and candidate exception", "both", "Archived tasks are excluded."),
+            ("extra section", "section", ""),
+            ("verified source inventory", "inventory", ""),
+        )
+        for name, shape, extra in cases:
+            with self.subTest(name):
+                package = self.package.model_copy(deep=True)
+                section = package.sections[0]
+                if shape in ("candidate", "both"):
+                    section.statements.append(
+                        ContextPackageStatementOutput(
+                            text=extra,
+                            classification="supported",
+                            source_references=[source_ref],
+                        )
+                    )
+                if shape == "section":
+                    package.sections.append(
+                        ContextPackageSectionOutput(heading="Exclusions")
+                    )
+                if shape == "inventory":
+                    section.statements[0] = ContextPackageStatementOutput(
+                        text="Permission",
+                        classification="supported",
+                        source_references=[source_ref],
+                        permission=ContextPermission(
+                            role="Employee",
+                            action="update",
+                            scope="all tasks",
+                            rule_id="POL-1",
+                        ),
+                    )
+                    package.source_inventory.append(
+                        SourceInventoryItem(
+                            source_reference=source_ref,
+                            kind="need",
+                            identifier="POL-1",
+                            quote=section.statements[0].text,
+                        )
+                    )
+                declaration = section.statements[0].text
+                text = (
+                    declaration + " " + extra
+                    if shape in ("source", "both")
+                    else declaration
+                )
+                sources = replace(
+                    self.sources, sources=(replace(self.source, content=text),)
+                )
+                # A covered first grant alone cannot retire the separate audit.
+                self.coverage.return_value.output.coverage = [
+                    CoverageCheck(
+                        evidence="DIRECT-GRANT-1",
+                        candidate_location="/sections/0/statements/0/text",
+                        candidate_quote=declaration,
+                        status="covered",
+                        explanation="Grant matches.",
+                    )
+                ]
+                self.coverage.reset_mock()
+                with (
+                    patch.object(
+                        gemini_config, "GEMINI_CONSOLIDATE_PROVEN_REVIEWS", True
+                    ),
+                    patch(
+                        "core.v1.services.context.context_package_service.review_permissions",
+                        side_effect=InvalidReviewResponseError(),
+                    ) as access,
+                    self.assertRaises(InvalidReviewResponseError),
+                ):
+                    await _audit_package(
+                        self.provider,
+                        ContextPackageService._provider_request(sources, ()),
+                        package,
+                        [],
+                        None,
+                        None,
+                        has_cases=False,
+                        permission_evidence=PermissionEvidence(sources, (), ()),
+                    )
+                self.coverage.assert_awaited_once()
+                access.assert_awaited_once()
+                self.assertIn(
+                    full, self.coverage.call_args.kwargs["review_instruction"]
+                )
+                self.assertNotIn(
+                    "DIRECT-GRANT-1",
+                    self.coverage.call_args.kwargs["required_coverage_ids"] or (),
+                )
+
+    async def test_missing_direct_grant_proof_runs_independent_permission_review(self):
+        from config.v1.metiq_config import gemini_config
+
+        source = replace(self.source, content=self.row.text)
+        sources = replace(self.sources, sources=(source,))
+        evidence = PermissionEvidence(sources, (), ())
+        with (
+            patch.object(gemini_config, "GEMINI_CONSOLIDATE_PROVEN_REVIEWS", True),
+            patch(
+                "core.v1.services.context.context_package_service.review_permissions",
+                side_effect=InvalidReviewResponseError(),
+            ) as access,
+            self.assertRaises(InvalidReviewResponseError),
+        ):
+            await _audit_package(
+                self.provider,
+                ContextPackageService._provider_request(sources, ()),
+                self.package,
+                [],
+                None,
+                None,
+                has_cases=False,
+                permission_evidence=evidence,
+            )
+        self.coverage.assert_awaited_once()
+        access.assert_awaited_once()
+        self.assertIs(access.call_args.kwargs["evidence"], evidence)
 
     async def test_full_coverage_rechecks_prose_and_rebinds_cached_grant_to_new_path(
         self,

@@ -29,7 +29,7 @@
 details[open] > .build-check-summary::before { transform: rotate(90deg); }
 .build-check-summary__status { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
 .build-check-summary__status svg { width: 15px; height: 15px; flex-shrink: 0; }
-.build-task-table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; }
+.build-task-table { width: 100%; height: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; }
 .build-task-table th { padding: 10px 16px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--n-25); color: var(--text-3); font-size: 10px; line-height: 16px; letter-spacing: .07em; text-transform: uppercase; font-weight: 600; }
 .build-task-table th:first-child { width: 56px; }
 .build-task-table th:nth-child(2) { width: auto; }
@@ -62,7 +62,7 @@ details[open] > .build-check-summary::before { transform: rotate(90deg); }
 .build-timeline__context { display: block; margin-bottom: 3px; color: var(--text-3); font-size: 10px; line-height: 15px; font-weight: 600; letter-spacing: .04em; }
 .build-timeline__message { font-size: 12px; line-height: 20px; color: var(--text-2); overflow-wrap: anywhere; }
 @container (max-width: 840px) {
- .build-task-table, .build-task-table tbody { display: block; }
+ .build-task-table, .build-task-table tbody { display: block; height: auto; }
  .build-task-table thead { display: none; }
  .build-task-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 14px 12px; padding: 17px 20px; border-top: 1px solid var(--border); }
  .build-task-table td { display: block; min-width: 0; padding: 0; border: 0; }

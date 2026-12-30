@@ -126,7 +126,7 @@ class RealImageProvisioningTests(unittest.IsolatedAsyncioTestCase):
             with TemporaryDirectory() as tmp:
                 recipe = Path(tmp) / "Dockerfile"
                 recipe.write_text(
-                    "FROM python:3.14-slim\nLABEL aiae.test=provisioning\n"
+                    "FROM scratch\nLABEL aiae.test=provisioning\n"
                 )
                 settings = BuildConfig(
                     AIAE_BUILD_ROOT=Path(tmp),

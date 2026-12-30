@@ -1353,8 +1353,9 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
         )
-        self.assertFalse(
-            categories.intersection(source.category for source in repair.sources)
+        self.assertEqual(
+            categories.intersection(source.category for source in repair.sources),
+            {"data_flow_design", "data_mapping_feasibility"},
         )
         self.assertEqual(
             next(
@@ -1473,7 +1474,11 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(old, new)
 
     def test_visual_reference_reaches_coding_and_review_without_simulation_code(self):
-        css = ":root{--surface:#f3f3f0} @media(max-width:40rem){.layout{display:block}}"
+        css = (
+            ":root{--surface:#f3f3f0}"
+            + "".join(f".field-{index}{{min-width:6rem}}" for index in range(500))
+            + "@media(max-width:40rem){.layout{display:block}}"
+        )
         html = (
             "<!doctype html><html><head>"
             "<!-- <style>.commented{color:red}</style> -->"
@@ -2896,6 +2901,30 @@ class BuildEfficiencyTests(unittest.IsolatedAsyncioTestCase):
         )
         before.timed_out = True
         reject_repeated_source_failure("first-source", current, history)
+
+    def test_repair_cannot_restore_a_previous_acceptance_failure(self):
+        failed = check(passed=False, names=["test_home"]).model_copy(
+            update={
+                "runtime_sha256": "runtime",
+                "executor_sha256": "executor",
+                "executed_test_ids": ["TC-001"],
+                "test_reports": {"acceptance/acceptance.xml": "failure"},
+            }
+        )
+        current = failed.model_copy(
+            update={"project_sha256": "other", "executed_test_ids": []}
+        )
+        with self.assertRaisesRegex(ValueError, "restores the exact source"):
+            reject_repeated_source_failure(
+                failed.project_sha256, current, [failed], active_case_ids={"TC-001"}
+            )
+        reject_repeated_source_failure(
+            failed.project_sha256, current, [failed], active_case_ids={"TC-002"}
+        )
+        failed.timed_out = True
+        reject_repeated_source_failure(
+            failed.project_sha256, current, [failed], active_case_ids={"TC-001"}
+        )
 
     def test_failed_source_gate_reuse_requires_same_planned_scope(self):
         profile = build_test_profile()

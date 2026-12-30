@@ -179,6 +179,22 @@ class DeliveryStageLifecycleTests(RequirementsLifecycleCase):
         self.conversation.status = "open"
         await self.session.commit()
 
+    async def test_upload_requires_executable_case_coverage_before_saving(self):
+        endpoint = f"/systems/{self.system.id}/synthetic-data/import"
+        data = dataset().model_copy(update={"scenario_coverage": []})
+        files = {"file": ("rows.json", data.model_dump_json(), "application/json")}
+        params = {"conversation_id": str(self.conversation.id)}
+        preview = await self.client.post(endpoint, data=params, files=files)
+        self.assertEqual(preview.status_code, 200, preview.text)
+        report = preview.json()["validation"]
+        self.assertFalse(report["ok"])
+        self.assertIn("scenario_coverage", str(report["errors"]))
+        rejected = await self.client.post(
+            endpoint, data={**params, "save": "true"}, files=files
+        )
+        self.assertEqual(rejected.status_code, 409, rejected.text)
+        self.assertFalse(self.provider.requests)
+
     async def test_upload_preview_uses_the_conversations_approved_schema(self):
         # V1 has the approved ER model from setup. V2 has no schema yet.
         conversation_id = str(self.conversation.id)

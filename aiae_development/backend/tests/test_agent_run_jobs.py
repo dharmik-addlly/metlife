@@ -1,6 +1,8 @@
 """Durable asynchronous agent submission, claiming, execution, and replay tests."""
 
 import asyncio
+import hashlib
+import json
 from collections.abc import Mapping
 from contextlib import asynccontextmanager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
@@ -17,6 +19,7 @@ from starlette.datastructures import Headers
 from config.v1.agent_run_config import agent_run_config
 from core.v1.api.agents.agent_run_api import router as agent_run_router
 from core.v1.services.agents.budget_store import stage_intervals
+from core.v1.services.agents.claim import current_claim
 from core.v1.services.agents.graph.streaming import AgentGraphStreaming
 from core.v1.services.agents.jobs import AgentRunService, AgentRunWorker
 from core.v1.services.agents.jobs.queue import AgentRunQueue
@@ -34,7 +37,7 @@ from core.v1.services.source.artifact_service import ArtifactService
 from core.v1.services.system import SystemService
 from model.api.v1.context import ChatAction, StartContextAction
 from model.api.v1.system import SystemCreateRequest
-from model.database.v1 import AgentRun, AgentRunEvent, Execution, Message
+from model.database.v1 import AgentRun, AgentRunEvent, Execution, Message, SystemVersion
 from tests.agent_lifecycle_fixture import AgentLifecycleCase
 from tests.agent_stream_results import LifecycleProvider, _agent_result, _package_result
 from utils.v1.connections import database
@@ -149,6 +152,195 @@ class DurableAgentRunTests(AgentLifecycleCase):
         self.assertIsNone(
             await self.session.scalar(select(Message.id).where(Message.body == message))
         )
+
+    async def test_unbound_command_cannot_attach_to_a_newer_working_version(self):
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        newer = SystemVersion(
+            system_id=self.system.id,
+            version_no=2,
+            status="draft",
+            created_by_id=self.principal.user_id,
+        )
+        self.session.add(newer)
+        await self.session.flush()
+        self.system.working_version_id = newer.id
+        await self.session.commit()
+        run = await AgentRunQueue.claim(self.session, "worker", 60)
+        self.assertEqual(run.id, submitted.id)
+        self.assertIsNone(run.conversation_id)
+        worker = AgentRunWorker(
+            database,
+            self.graph,
+            lambda: None,
+            self.storage,
+            worker_id="worker",
+            lease_seconds=60,
+            poll_seconds=1,
+        )
+        with (
+            patch.object(
+                AgentWorkflowService,
+                "prepare_stream",
+                side_effect=AssertionError("Selected a new thread on version 2"),
+            ),
+            self.assertRaisesRegex(ConflictError, "earlier project version"),
+        ):
+            await worker.execute_claimed(
+                self.session, run, self.principal, self.provider
+            )
+
+    async def test_replay_reads_worker_commit_despite_a_cached_run(self):
+        request = StartContextAction(action="start_context")
+
+        async def submit():
+            return await AgentRunService.submit(
+                self.session, self.principal, self.system.id, request, uuid4(), "key"
+            )
+
+        submitted = await submit()
+        cached = await self.session.get(AgentRun, submitted.id)
+        await self.session.execute(
+            update(AgentRun)
+            .where(AgentRun.id == submitted.id)
+            .values(status="completed")
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.commit()
+        self.assertEqual(cached.status, "queued")
+        replay = await submit()
+        self.assertTrue(replay.reused)
+        self.assertEqual(replay.status, "completed")
+        self.assertFalse(self.session.in_transaction())
+
+    async def test_event_page_refreshes_the_cached_cursor(self):
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        cached = await self.session.get(AgentRun, submitted.id)
+        async with AsyncSession(
+            self.connection, join_transaction_mode="create_savepoint"
+        ) as worker:
+            row = await AgentRunStore.lock(worker, submitted.id)
+            await AgentRunStore.append(
+                worker, row, "agent_run_completed", {"status": "completed"}
+            )
+            await AgentRunStore.finish(worker, row, "completed")
+        self.assertEqual(cached.status, "queued")
+        events, status, sequence = await AgentRunStore.event_page(
+            self.session, self.principal, self.system.id, submitted.id, 1
+        )
+        self.assertEqual((status, sequence), ("completed", 2))
+        self.assertEqual([e.sequence for e in events], [2])
+
+    async def test_chat_submission_accepts_older_plain_chat_idempotency_hash(self):
+        async def submit(message):
+            return await AgentRunService.submit(
+                self.session,
+                self.principal,
+                self.system.id,
+                ChatAction(action="chat", message=message),
+                uuid4(),
+                "same-chat",
+            )
+
+        first = await submit("Hello")
+        run = await self.session.get(AgentRun, first.id)
+        canonical = json.dumps(
+            run.request_payload, sort_keys=True, separators=(",", ":")
+        )
+        self.assertEqual(
+            run.request_hash, hashlib.sha256(canonical.encode()).hexdigest()
+        )
+        self.assertEqual((await submit("Hello")).id, first.id)
+        legacy = json.dumps(
+            dict(run.request_payload, review_intent=None),
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        run.request_hash = hashlib.sha256(legacy.encode()).hexdigest()
+        await self.session.commit()
+        self.assertEqual((await submit("Hello")).id, first.id)
+        with self.assertRaises(ConflictError):
+            await submit("Another request")
+
+    async def test_deferred_turn_cannot_be_overtaken_in_a_shared_chat(self):
+        async def ask(message):
+            return await AgentRunService.submit(
+                self.session,
+                self.principal,
+                self.system.id,
+                ChatAction(
+                    action="chat",
+                    message=message,
+                    view_key=PROJECT_CONVERSATION_VIEW_KEY,
+                ),
+                uuid4(),
+            )
+
+        first = await ask("Prepare the draft")
+        later = await ask("Amend it")
+        self.assertEqual(first.conversation_id, later.conversation_id)
+        row = await self.session.get(AgentRun, first.id)
+        row.lease_expires_at = datetime.now(UTC) + timedelta(minutes=1)
+        await self.session.commit()
+        self.assertIsNone(
+            await AgentRunQueue.claim(self.session, "chat", 60, chat_only=True)
+        )
+
+    async def test_worker_heartbeat_cannot_renew_a_different_claim(self):
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        claimed = await AgentRunQueue.claim(self.session, "worker", 60)
+        with current_claim.set((uuid4(), "worker", claimed.attempt_count)):
+            self.assertFalse(
+                await AgentRunQueue.renew(self.session, submitted.id, "worker", 60)
+            )
+
+    async def test_heartbeat_does_not_revive_a_lease_that_expired_while_waiting(self):
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        claimed = await AgentRunQueue.claim(self.session, "worker", 60)
+        expiry = claimed.lease_expires_at
+        with patch("core.v1.services.agents.jobs.queue.datetime") as clock:
+            clock.now.return_value = expiry - timedelta(seconds=1)
+
+            def advance(*_):
+                clock.now.return_value = expiry + timedelta(seconds=1)
+
+            event.listen(
+                self.connection.sync_connection, "before_cursor_execute", advance
+            )
+            try:
+                renewed = await AgentRunQueue.renew(
+                    self.session, submitted.id, "worker", 60
+                )
+            finally:
+                event.remove(
+                    self.connection.sync_connection, "before_cursor_execute", advance
+                )
+        self.assertFalse(renewed)
+        await self.session.refresh(claimed)
+        self.assertEqual(claimed.lease_expires_at, expiry)
 
     async def test_plain_chat_keeps_the_worker_payload_compatible(self) -> None:
         submitted = await AgentRunService.submit(
@@ -314,6 +506,52 @@ class DurableAgentRunTests(AgentLifecycleCase):
             with suppress(asyncio.CancelledError):
                 await poller
 
+    async def test_metrics_reconcile_retries_unknown_usage_and_speculation(self):
+        from core.v1.services.telemetry.metrics import workflow_metrics
+
+        result = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartContextAction(action="start_context"),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, result.id)
+        logical = str(uuid4())
+        for attempt in (1, 2):
+            row = dict(
+                id=str(uuid4()),
+                logical_request_id=logical,
+                transport_attempt=attempt,
+                stage="context",
+                kind="model_request",
+                step="review",
+                background=True,
+                speculation="discarded",
+                status="failed" if attempt == 1 else "completed",
+                generation_http_attempts=attempt,
+                generation_http_body_bytes=100 * attempt,
+                input_tokens=243 if attempt == 2 else None,
+                output_tokens=36 if attempt == 2 else None,
+                recovery=attempt == 2,
+            )
+            await AgentRunStore.append(
+                self.session, run, "workflow_observation", {"observation": row}
+            )
+        await self.session.flush()
+        metrics = await workflow_metrics(
+            self.system.id, self.principal, self.session, limit=1
+        )
+        stage = metrics["stages"]["context"]
+        self.assertEqual(stage["logical_requests"], 1)
+        self.assertEqual(stage["model_requests"], 2)
+        self.assertEqual(stage["generation_http_attempts"], 3)
+        self.assertEqual(stage["generation_http_body_bytes"], 300)
+        self.assertEqual(stage["discarded_speculative_calls"], 2)
+        self.assertEqual(stage["missing_usage_attempts"], 1)
+        self.assertEqual(stage["missing_cache_reports"], 2)
+        self.assertEqual(stage["model_recovery_requests"], 1)
+
     async def test_metrics_merge_overlapping_model_intervals_across_stage_aliases(self):
         from core.v1.services.telemetry.metrics import workflow_metrics
 
@@ -344,8 +582,19 @@ class DurableAgentRunTests(AgentLifecycleCase):
             await AgentRunStore.append(
                 self.session, run, "workflow_observation", {"observation": row}
             )
+        for kind in ("model_dispatch_reused", "test_execution_reused"):
+            await AgentRunStore.append(
+                self.session,
+                run,
+                "workflow_observation",
+                {"observation": {"id": str(uuid4()), "stage": "build", "kind": kind}},
+            )
         await self.session.flush()
         metrics = await workflow_metrics(self.system.id, self.principal, self.session)
+        build = metrics["stages"]["build"]
+        self.assertEqual(build["model_dispatches_avoided"], 1)
+        self.assertEqual(build["test_executions_avoided"], 1)
+        self.assertEqual(build["model_requests"], 0)
         stage = metrics["stages"]["context"]
         self.assertEqual(
             (
@@ -641,6 +890,7 @@ class DurableAgentRunTests(AgentLifecycleCase):
             f"/systems/{self.system.id}/agent-runs/{run_id}/cancel"
         )
         self.assertEqual(repeated.status_code, 200, repeated.text)
+        self.assertFalse(self.session.in_transaction())
         events = await self.client.get(
             f"/systems/{self.system.id}/agent-runs/{run_id}/events"
         )

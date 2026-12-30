@@ -14,7 +14,8 @@ import PageHeader from "../../Layout/PageHeader";
 import EmptyState from "../../../util/EmptyState";
 import { ContentLoadingSkeleton } from "../../../util/ContentLoader";
 import { createUuid } from "../../../util/createUuid";
-import { isUsable } from "../../../util/intake";
+import { sourceEvidenceFailure } from "../../../features/context/runProgress";
+import { canReadCitation, isUsable } from "../../../util/intake";
 import { isContextReviewRun } from "../Lifecycle/stages";
 import FilePreview from "../FilePreview";
 import { finishContextView } from "./contextProgress";
@@ -128,6 +129,33 @@ export default function ClarificationQuestions(props) {
   return <ClarificationQuestionsContent key={props.system?.id ?? "sys-001"} {...props} />;
 }
 
+function PendingContext({ contextFailure, sourceFailure, workflowFailed, filesError, error, hasFiles,
+  canStart, onInputs, onRetry, onRetryWorkflow }) {
+  const failed = contextFailure || error || workflowFailed || filesError;
+  const retry = <button type="button" className="btn btn--primary" onClick={onRetry}>Retry analysis</button>;
+  let action;
+  if (workflowFailed) {
+    action = { label: "Retry status check", onClick: onRetryWorkflow };
+  } else if (sourceFailure) {
+    action = <div className="flex flex-wrap justify-center gap-2">
+      <button type="button" className="btn btn--secondary" onClick={onInputs}>Review Inputs</button>
+      {canStart && retry}
+    </div>;
+  } else if (canStart && (contextFailure || error)) {
+    action = retry;
+  } else if (canStart && !hasFiles) {
+    action = { label: "Open Inputs", onClick: onInputs };
+  }
+  return <div className="flex min-h-full items-center justify-center px-4 py-6">
+    <EmptyState icon={failed ? ExclamationTriangleIcon : ClockIcon} size="sm" className="w-full max-w-xl"
+      title={contextFailure ? "Context analysis could not be completed" : failed ? "Context progress could not be loaded" : "Context Package is pending"}
+      description={contextFailure || error || (workflowFailed ? "Project progress could not be loaded. Refresh its status to try again."
+        : filesError ? "Project documents could not be loaded. Refresh to try again."
+          : hasFiles ? "AIAE will open the review when it starts preparing the package." : "Add project documents in Inputs to prepare the Context Package.")}
+      action={action} />
+  </div>;
+}
+
 function ClarificationQuestionsContent({
   system,
   inputFiles = [],
@@ -183,8 +211,8 @@ function ClarificationQuestionsContent({
 
   const creating = searchParams.get("creating") === "1";
 
-  const files = inputFiles.filter(isUsable);
-  const hasFiles = files.length > 0;
+  const files = inputFiles.filter(canReadCitation);
+  const hasFiles = files.some(isUsable);
 
   const clearRun = useCallback(() => {
     sessionStorage.removeItem(RUN_POINTER(systemId));
@@ -330,7 +358,7 @@ function ClarificationQuestionsContent({
           clearRun();
           if (run?.status === "failed" || run?.status === "cancelled") {
             advanceAfterRun.current = undefined;
-            setError(run.current_message || `Context run ${run.status}. Run ID: ${id}.`);
+            setError(sourceEvidenceFailure(run) || run.current_message || `Context run ${run.status}. Run ID: ${id}.`);
           }
           const cid = run?.conversation_id || conversationId;
           if (cid) {
@@ -488,9 +516,10 @@ function ClarificationQuestionsContent({
   const busy = Boolean(runId || activeContextRun) || starting || submitting;
   const reviewing = !editable || !editing && (batch ? batch.answered || !canStart : Boolean(contextDraftId));
   const showBatch = batch && !reviewing;
+  const sourceFailure = failedContextRun?.status === "failed" && sourceEvidenceFailure(failedContextRun);
   const noQuestions = reviewing && Boolean(contextDraftId) && !batch && !loading && !error && !contextFailure;
   const sourcesChanged = showBatch && files.some(
-    (file) => Date.parse(file.uploadedAt) > Date.parse(activeQuestions[0]?.createdAt),
+    (file) => isUsable(file) && Date.parse(file.uploadedAt) > Date.parse(activeQuestions[0]?.createdAt),
   );
   const requiredCount = activeQuestions.filter((question) => question.required).length;
   const answeredCount = activeQuestions.filter((q) => q.required && (
@@ -503,15 +532,16 @@ function ClarificationQuestionsContent({
 
   return (
     <div className="mx-auto flex h-full min-h-0 w-full min-w-0 max-w-[1500px] flex-col gap-4">
-      {(error || (canEdit && answerEditFailure)) && (
+      {((error && (batch || !sourceFailure)) || (canEdit && answerEditFailure) || (batch && sourceFailure)) && (
         <div role="alert" className="card flex items-start gap-3 border-danger-200 bg-danger-50 px-5 py-4 text-[13px] text-danger-700">
           <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" {...ICON} />
           <div className="min-w-0 flex-1">
-            <p className="font-medium">{loadError ? "Could not load Context progress" : answerEditFailure ? "Could not update the Context Package" : "Context action failed"}</p>
-            <p className="mt-0.5 break-words">{error || answerEditFailure}</p>
+            <p className="font-medium">{loadError ? "Could not load Context progress" : answerEditFailure ? "Could not update the Context Package" : sourceFailure ? "Source review paused" : "Context action failed"}</p>
+            <p className="mt-0.5 break-words">{error || answerEditFailure || sourceFailure}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn btn--secondary" onClick={refresh}>Refresh</button>
+            {sourceFailure ? <button type="button" className="btn btn--secondary" onClick={onInputs}>Review Inputs</button>
+              : <button type="button" className="btn btn--secondary" onClick={refresh}>Refresh</button>}
             {canEdit && answerEditFailure && <button type="button" className="btn btn--secondary" onClick={() => submitAnswers(true)}>Retry update</button>}
             {canStart && failedContextRun?.conversation_id && batch?.answered && !contextDraftId && (
               <button type="button" className="btn btn--secondary" disabled={busy} onClick={() => startContext()}>
@@ -551,15 +581,9 @@ function ClarificationQuestionsContent({
         <div data-lifecycle-scroll className={`min-h-0 flex-1 overflow-y-auto ${noQuestions ? "flex flex-col" : ""}`}>
         {loading && !batch && <div className="p-5"><ContentLoadingSkeleton /></div>}
         {!batch && !noQuestions && !loading && !busy && !preparingContext && (
-          <div className="flex min-h-full items-center justify-center px-4 py-6">
-            <EmptyState icon={contextFailure || error || workflowFailed || filesError ? ExclamationTriangleIcon : ClockIcon}
-              size="sm" className="w-full max-w-xl"
-              title={contextFailure ? "Context analysis could not be completed" : workflowFailed || filesError || error ? "Context progress could not be loaded" : "Context Package is pending"}
-              description={contextFailure || error || (workflowFailed ? "Project progress could not be loaded. Refresh its status to try again." : filesError ? "Project documents could not be loaded. Refresh to try again." : hasFiles ? "AIAE will open the review when it starts preparing the package." : "Add project documents in Inputs to prepare the Context Package.")}
-              action={workflowFailed ? {label: "Retry status check", onClick: onRetryWorkflow}
-                : canStart && (contextFailure || error) ? <button type="button" className="btn btn--primary" disabled={busy} onClick={() => startContext()}>Retry analysis</button>
-                  : canStart && !hasFiles ? {label:"Open Inputs", onClick:onInputs} : undefined} />
-          </div>
+          <PendingContext contextFailure={contextFailure} sourceFailure={sourceFailure} workflowFailed={workflowFailed}
+            filesError={filesError} error={error} hasFiles={hasFiles} canStart={canStart}
+            onInputs={onInputs} onRetry={() => startContext()} onRetryWorkflow={onRetryWorkflow} />
         )}
         {noQuestions && (
           <div className="flex grow items-center justify-center px-4 py-6">

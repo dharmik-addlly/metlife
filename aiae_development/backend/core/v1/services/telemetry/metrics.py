@@ -30,6 +30,21 @@ from model.database.v1 import AgentRun, AgentRunEvent, Approval, Artifact, Execu
 DEFAULT_HISTORY_LIMIT = 100
 MAX_HISTORY_LIMIT = 500
 
+_REQUEST_TOTALS = (
+    "generation_http_attempts",
+    "cache_http_attempts",
+    "generation_http_body_bytes",
+    "cache_http_body_bytes",
+    "generation_unknown_body_sizes",
+    "provider_ms",
+    "validation_ms",
+    "provider_assembly_us",
+    "preflight_us",
+    "request_bytes",
+    "provider_prompt_bytes",
+    "build_prepare_ms",
+)
+
 
 def model_activity(spans: list[tuple[int, int]]) -> dict[str, int | None]:
     """Count wall time once at each concurrency level across stage aliases."""
@@ -82,6 +97,8 @@ async def workflow_metrics(
             "foreground_requests": 0,
             "cancelled_requests": 0,
             "prepared_results_reused": 0,
+            "model_dispatches_avoided": 0,
+            "test_executions_avoided": 0,
             "model_elapsed_ms": None,
             "failed_requests": 0,
             "model_latency_ms": 0,
@@ -106,6 +123,39 @@ async def workflow_metrics(
 
     raw_stage = payload["stage"].astext
     kind = payload["kind"].astext
+    missing_usage = payload["input_tokens"].astext.is_(None) | payload[
+        "output_tokens"
+    ].astext.is_(None)
+    measured = {name: total(name) for name in _REQUEST_TOTALS}
+    measured.update(
+        logical_requests=func.count(
+            func.distinct(payload["logical_request_id"].astext)
+        ),
+        unlinked_attempts=func.count().filter(
+            payload["logical_request_id"].astext.is_(None)
+        ),
+        unmeasured_dispatches=func.count().filter(
+            payload["generation_http_attempts"].astext.is_(None)
+            & payload["dispatched"].astext.is_distinct_from("false")
+        ),
+        missing_usage_attempts=func.count().filter(missing_usage),
+        missing_cache_reports=func.count().filter(
+            payload["cached_input_tokens"].astext.is_(None)
+        ),
+        cache_hits=func.count().filter(
+            cast(payload["cached_input_tokens"].astext, BigInteger) > 0
+        ),
+        discarded_speculative_calls=func.count().filter(
+            payload["speculation"].astext == "discarded"
+        ),
+        rejected_outputs=func.count().filter(
+            payload["output_validation"].astext == "rejected"
+        ),
+        above_trial_range=func.count().filter(
+            payload["above_trial_range"].astext == "true"
+        ),
+        measured_requests=func.count(payload["request_bytes"].astext),
+    )
     model_totals = await session.execute(
         select(
             raw_stage,
@@ -132,6 +182,7 @@ async def workflow_metrics(
             ).filter(
                 (kind == "model_request") & payload["completed_at"].astext.is_not(None)
             ),
+            *measured.values(),
         )
         .where(observation_scope)
         .group_by(raw_stage, kind)
@@ -152,9 +203,12 @@ async def workflow_metrics(
         background,
         cancelled,
         spans,
+        *measurements,
     ) in model_totals:
         stage = stages[canonical_stage(raw)]
         if kind == "model_request":
+            for metric, amount in zip(measured, measurements, strict=True):
+                stage[metric] = stage.get(metric, 0) + int(amount)
             stage["model_requests"] += count
             stage["background_requests"] += background
             stage["foreground_requests"] += count - background
@@ -175,6 +229,10 @@ async def workflow_metrics(
             stage["review_items"] += int(items)
             stage["covered_items"] += int(covered)
             stage["material_findings"] += int(findings)
+        elif kind == "model_dispatch_reused":
+            stage["model_dispatches_avoided"] += count
+        elif kind == "test_execution_reused":
+            stage["test_executions_avoided"] += count
         elif kind == "reuse":
             stage["prepared_results_reused"] += count
         else:
@@ -490,6 +548,15 @@ async def project_token_usage(
                 func.count(value).label(f"{field}_reports"),
             )
         )
+    incoming = cast(payload["input_tokens"].astext, BigInteger)
+    cached = cast(payload["cached_input_tokens"].astext, BigInteger)
+    known = case((cached.between(0, incoming), incoming - cached))
+    measures.extend(
+        (
+            cast(func.sum(known), BigInteger).label("uncached_input_tokens"),
+            func.count(known).label("uncached_input_tokens_reports"),
+        )
+    )
     query = (
         select(
             phase.label("phase"),

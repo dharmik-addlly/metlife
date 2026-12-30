@@ -17,7 +17,10 @@ from core.v1.services.agents.jobs.build_runs import build_runs, is_build_executi
 from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.conversation.conversation_service import ConversationService
 from core.v1.services.conversation.scope_service import ConversationScopeService
-from core.v1.services.lifecycle.deliverable import PENDING_ARCHITECTURE_DECISIONS
+from core.v1.services.lifecycle.deliverable import (
+    PENDING_ARCHITECTURE_DECISIONS,
+    PENDING_TEST_DECISIONS,
+)
 from core.v1.services.lifecycle.review_draft import (
     ER_ANSWERS_REQUIRED,
     MODEL_QUESTIONS_PENDING,
@@ -42,6 +45,12 @@ from utils.v1.errors import (
     NotFoundError,
 )
 from utils.v1.section_access import STAGE_GATES, require_section_editor
+
+
+def _command_hash(payload: dict) -> str:
+    """Use the exact canonical payload stored for this command."""
+    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(serialized).hexdigest()
 
 
 class AgentRunService:
@@ -75,6 +84,11 @@ class AgentRunService:
         if scope.system.status == SystemStatus.DELETED:
             raise NotFoundError("Project not found.")
         payload = request.model_dump(mode="json")
+        if (
+            request.action == "refresh_context"
+            and payload.get("removes_artifact_id") is None
+        ):
+            payload.pop("removes_artifact_id", None)
         if request.action == "chat" and payload.get("review_artifact_id") is None:
             payload.pop("review_artifact_id", None)
         if approved_plan_id is not None:
@@ -82,27 +96,41 @@ class AgentRunService:
             payload["_approved_plan_id"] = str(approved_plan_id)
         if approved_handoff_id is not None:
             payload["_approved_handoff_id"] = str(approved_handoff_id)
-        serialized = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-        request_hash = hashlib.sha256(serialized).hexdigest()
         if request.action == "chat" and payload.get("review_intent") is None:
-            # Plain Chat does not need a new queued field. Keep the existing hash
-            # so retrying a request across this change remains idempotent.
             payload.pop("review_intent", None)
+        request_hash = _command_hash(payload)
         key_hash = AgentRunService._idempotency_hash(idempotency_key)
-        if key_hash is not None:
+
+        async def replay() -> AgentRunSubmissionResponse | None:
+            """Read the current state after locking or losing a concurrent insert."""
             existing = await session.scalar(
-                select(AgentRun).where(
+                select(AgentRun)
+                .where(
                     AgentRun.system_id == system_id,
                     AgentRun.created_by_id == principal.user_id,
                     AgentRun.idempotency_key == key_hash,
                 )
+                .execution_options(populate_existing=True)
             )
-            if existing is not None:
-                if existing.request_hash != request_hash:
-                    raise ConflictError(
-                        "The idempotency key was already used for another request."
-                    )
-                return AgentRunService._submission(existing, reused=True)
+            if existing is None:
+                return None
+            # An earlier writer hashed a null intent before dropping it from storage.
+            if existing.request_hash != request_hash and not (
+                request.action == "chat"
+                and "review_intent" not in payload
+                and existing.request_hash
+                == _command_hash(dict(payload, review_intent=None))
+            ):
+                raise ConflictError(
+                    "The idempotency key was already used for another request."
+                ) from None
+            response = AgentRunService._submission(existing, reused=True)
+            if commit:
+                await session.commit()
+            return response
+
+        if key_hash is not None and (existing := await replay()):
+            return existing
         retry = request.action == "retry_current_step"
         if (
             conversation_id is None or retry
@@ -136,6 +164,7 @@ class AgentRunService:
                     AgentRun.status.in_(("queued", "running")),
                     AgentRun.cancel_requested_at.is_(None),
                 )
+                .execution_options(populate_existing=True)
                 .order_by(AgentRun.created_at.desc())
                 .limit(1)
             )
@@ -146,19 +175,22 @@ class AgentRunService:
                 return response
         # Give the reviewer the outstanding action before a worker consumes the
         # decision gate. A request for changes still goes through normal revision.
-        if request.action == "decide_architecture" or (
-            request.action == "decide_data_design" and request.step == "model"
-        ):
-            architecture = request.action == "decide_architecture"
-            scope_text = (
-                PENDING_ARCHITECTURE_DECISIONS
-                if architecture
-                else MODEL_QUESTIONS_PENDING
+        blockers = {
+            "decide_architecture": PENDING_ARCHITECTURE_DECISIONS,
+            "decide_test_cases": PENDING_TEST_DECISIONS,
+        }
+        if request.action == "decide_data_design" and request.step == "model":
+            blockers[request.action] = MODEL_QUESTIONS_PENDING
+        if (
+            (blocker := blockers.get(request.action))
+            and request.decision == "approve"
+            and await has_pending_review_questions(
+                session, system_id, scope.version.id, request.artifact_id, blocker
             )
-            if request.decision == "approve" and await has_pending_review_questions(
-                session, system_id, scope.version.id, request.artifact_id, scope_text
-            ):
-                raise ConflictError(scope_text if architecture else ER_ANSWERS_REQUIRED)
+        ):
+            raise ConflictError(
+                ER_ANSWERS_REQUIRED if blocker == MODEL_QUESTIONS_PENDING else blocker
+            )
         if (
             conversation_id is None
             and isinstance(request, ChatAction)
@@ -200,20 +232,9 @@ class AgentRunService:
             await session.rollback()
             if key_hash is None:
                 raise
-            existing = await session.scalar(
-                select(AgentRun).where(
-                    AgentRun.system_id == system_id,
-                    AgentRun.created_by_id == principal.user_id,
-                    AgentRun.idempotency_key == key_hash,
-                )
-            )
-            if existing is None:
-                raise
-            if existing.request_hash != request_hash:
-                raise ConflictError(
-                    "The idempotency key was already used for another request."
-                ) from None
-            return AgentRunService._submission(existing, reused=True)
+            if existing := await replay():
+                return existing
+            raise
         await AgentRunStore.append(
             session,
             run,
@@ -268,7 +289,9 @@ class AgentRunService:
             )
             require_section_editor(scope, principal, gate)
         if run.status == "cancelled" or run.cancel_requested_at is not None:
-            return AgentRunResponse.model_validate(run)
+            response = AgentRunResponse.model_validate(run)
+            await session.commit()
+            return response
         if run.status not in {"queued", "running"}:
             raise ConflictError("Only a queued or running request can be cancelled.")
         if run.status == "running":

@@ -46,7 +46,7 @@ For a submit control, perform validation and state update in the form submit han
 
 <!-- Purpose: Replaces unavailable browser persistence with in-memory preview state. -->
 <!-- prompt: browser_storage_and_cookies_are_unavailable_in -->
-Browser storage and cookies are unavailable in the opaque-origin preview sandbox. Keep simulated records and sessions in shared in-memory application state across screen changes. A fresh document load may reset them; do not add credential or server-setup screens.
+Browser storage and cookies are unavailable in the opaque-origin preview sandbox. Keep simulated records and sessions in shared in-memory application state across screen changes. For an approved reload check use window.prototypeFixture.read()/save() for the scoped fictional snapshot. Other previews reset when reopened; do not add credential or server-setup screens.
 <!-- /prompt -->
 
 ## Return a complete styled html document with

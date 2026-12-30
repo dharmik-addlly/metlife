@@ -29,9 +29,14 @@ from core.v1.services.context.source_extractors import (
     label_untrusted_text,
 )
 from core.v1.services.conversation.scope_service import ConversationScopeService
+from core.v1.services.lifecycle.evidence_queries import superseded_source
+from core.v1.services.lifecycle.source_manifest import (
+    ProjectSourceManifest,
+    project_manifest,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
-from model.database.v1 import Artifact, ArtifactObject, SourceCategory
+from model.database.v1 import Artifact, ArtifactObject, SourceCategory, SystemVersion
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.enum import (
     ArtifactClassification,
@@ -39,7 +44,7 @@ from utils.v1.enum import (
     ArtifactScanStatus,
     ArtifactStorageStatus,
 )
-from utils.v1.errors import BadRequestError, NotFoundError
+from utils.v1.errors import BadRequestError, ConflictError, NotFoundError
 
 if TYPE_CHECKING:
     from core.v1.services.context.context_records import ClarificationRecord
@@ -84,6 +89,15 @@ class SourceContext:
     sample_profiles: dict[str, list[TableObservation]] = field(
         default_factory=dict, compare=False, repr=False
     )
+    extraction_contract: str | None = field(default=None, compare=False, repr=False)
+    select_all: bool = field(default=False, compare=False, repr=False)
+    include_message_sources: bool = field(default=True, compare=False, repr=False)
+    project_source_manifest: ProjectSourceManifest | None = field(
+        default=None, compare=False, repr=False
+    )
+    authorized_by: CurrentPrincipal | None = field(
+        default=None, compare=False, repr=False
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +125,7 @@ class _SourceMetadata:
     checksum_sha256: str | None
     size_bytes: int | None
     storage_status: ArtifactStorageStatus | None
+    superseded: bool = False
 
 
 class SourceContextBuilder:
@@ -150,6 +165,7 @@ class SourceContextBuilder:
             version_id=version_id,
         )
         metadata = await self._load_metadata(session, system_id, version_id)
+        manifest = project_manifest(system_id, version_id, metadata)
         selected_ids = set(artifact_ids or ())
         try:
             metadata = self._select_metadata(
@@ -228,7 +244,49 @@ class SourceContextBuilder:
             except BaseException:
                 await session.rollback()
                 raise
-        return context
+        return replace(
+            context,
+            select_all=artifact_ids is None,
+            include_message_sources=include_message_sources,
+            authorized_by=principal,
+            project_source_manifest=manifest,
+        )
+
+    async def verify_snapshot(
+        self, session: AsyncSession, context: SourceContext
+    ) -> None:
+        """Recheck access, source identities and scan state before publication."""
+        # Use a short independent read transaction. Storage I/O resumes only
+        # after the verification connection is released; caller writes stay local.
+        async with AsyncSession(
+            bind=session.bind, join_transaction_mode="create_savepoint"
+        ) as verification:
+            system_id = await verification.scalar(
+                select(SystemVersion.system_id).where(
+                    SystemVersion.id == context.system_version_id
+                )
+            )
+            if not system_id:
+                raise ConflictError("The source snapshot is unavailable.")
+            if context.authorized_by is not None:
+                await ConversationScopeService.load_visible(
+                    verification,
+                    context.authorized_by,
+                    system_id,
+                    version_id=context.system_version_id,
+                )
+            fresh = await self.load_fingerprint_state(
+                verification,
+                system_id,
+                context.system_version_id,
+                None if context.select_all else list(context.selected_artifact_ids),
+                include_message_sources=context.include_message_sources,
+            )
+        if fresh.state_hash != context.state_hash:
+            raise ConflictError(
+                "The selected sources changed during indexing. "
+                "Resume against the current selection."
+            )
 
     async def load_fingerprint_state(
         self,
@@ -294,6 +352,7 @@ class SourceContextBuilder:
                     ArtifactObject.checksum_sha256,
                     ArtifactObject.size_bytes,
                     ArtifactObject.storage_status,
+                    superseded_source(),
                 )
                 .join(
                     SourceCategory,
@@ -323,6 +382,7 @@ class SourceContextBuilder:
                 checksum_sha256=row[10],
                 size_bytes=row[11],
                 storage_status=(ArtifactStorageStatus(row[12]) if row[12] else None),
+                superseded=row[13],
             )
             for row in rows
         ]
@@ -368,31 +428,25 @@ class SourceContextBuilder:
                     raise SourceExtractionError(
                         "The source content does not match its recorded checksum."
                     )
-                try:
+                if large_corpus:
+                    extracted = await self._extract_version(
+                        storage,
+                        item.filename,
+                        data,
+                        item.artifact_id,
+                        item.object_id,
+                        item.checksum_sha256,
+                        item.extension,
+                        self._config,
+                    )
+                else:
                     extracted = await asyncio.to_thread(
                         extract_source,
                         item.filename,
                         data,
-                        max_output_characters=(
-                            DEFAULT_MAX_ARTIFACT_SIZE_BYTES
-                            if large_corpus
-                            else character_limit
-                        ),
-                        extract_pdf_text=(
-                            large_corpus
-                            and item.extension == ".pdf"
-                            and len(data)
-                            > self._config.GEMINI_MAX_PREPARED_SOURCE_BYTES
-                        ),
+                        max_output_characters=character_limit,
+                        extract_pdf_text=False,
                     )
-                except SourceExtractionError:
-                    if not (
-                        large_corpus
-                        and item.extension == ".pdf"
-                        and len(data) > self._config.GEMINI_MAX_PREPARED_SOURCE_BYTES
-                    ):
-                        raise
-                    extracted = data
             except SourceExtractionError, NotFoundError, KeyError, OSError:
                 if large_corpus:
                     raise BadRequestError(
@@ -474,7 +528,7 @@ class SourceContextBuilder:
                 complete=True,
             )
 
-        return SourceContext(
+        context = SourceContext(
             system_version_id=version_id,
             state_hash=self._metadata_fingerprint(metadata),
             selected_artifact_ids=tuple(item.artifact_id for item in metadata),
@@ -484,6 +538,9 @@ class SourceContextBuilder:
             classification=highest_classification,
             object_identities=tuple(identities),
         )
+        from core.v1.services.context.context_records import bind_extraction_contract
+
+        return bind_extraction_contract(context, self._config)
 
     @staticmethod
     def _report_document(
@@ -520,7 +577,7 @@ class SourceContextBuilder:
     ) -> list[_SourceMetadata]:
         """Select requested sources while retaining message-origin artifacts."""
         if artifact_ids is None:
-            return metadata
+            return [item for item in metadata if not item.superseded]
         selected_ids = set(artifact_ids)
         visible_ids = {item.artifact_id for item in metadata}
         if not selected_ids.issubset(visible_ids):
@@ -533,7 +590,11 @@ class SourceContextBuilder:
             item
             for item in metadata
             if item.artifact_id in selected_ids
-            or (include_message_sources and item.origin_message_id is not None)
+            or (
+                include_message_sources
+                and not item.superseded
+                and item.origin_message_id is not None
+            )
         ]
 
     @staticmethod
@@ -633,36 +694,17 @@ class SourceContextBuilder:
         """Read and extract one deferred source while bounding resident corpus data."""
         data = await SourceContextBuilder.verified_bytes(identity, storage)
         extension = identity.extension or PurePath(source.display_name).suffix.lower()
-        sample = (
-            SampleScan()
-            if samples is not None
-            and extension in {".csv", ".xlsx"}
-            and source.category == "data_sample"
-            else None
+        extracted = await SourceContextBuilder._extract_version(
+            storage,
+            source.display_name,
+            data,
+            source.artifact_id,
+            identity.object_id,
+            identity.checksum_sha256,
+            extension,
+            config,
+            samples=samples if source.category == "data_sample" else None,
         )
-        try:
-            extracted = await asyncio.to_thread(
-                extract_source,
-                source.display_name,
-                data,
-                max_output_characters=DEFAULT_MAX_ARTIFACT_SIZE_BYTES,
-                extract_pdf_text=(
-                    extension == ".pdf"
-                    and len(data) > config.GEMINI_MAX_PREPARED_SOURCE_BYTES
-                ),
-                sample=sample,
-            )
-        except SourceExtractionError:
-            if not (
-                extension == ".pdf"
-                and len(data) > config.GEMINI_MAX_PREPARED_SOURCE_BYTES
-            ):
-                raise
-            extracted = data
-        if sample is not None and samples is not None:
-            samples[str(source.artifact_id)] = await asyncio.to_thread(
-                sample.observations
-            )
         return replace(
             source,
             content=(
@@ -671,6 +713,73 @@ class SourceContextBuilder:
                 else extracted
             ),
         )
+
+    @staticmethod
+    async def _extract_version(
+        storage: ArtifactStorage,
+        filename: str,
+        data: bytes,
+        artifact_id: UUID,
+        object_id: UUID,
+        checksum: str,
+        extension: str,
+        config: GeminiConfig,
+        *,
+        samples: dict[str, list[TableObservation]] | None = None,
+    ) -> str | bytes:
+        """Share parsed documents across selections after checking the source bytes."""
+        from core.v1.services.context.context_records import (
+            ExtractedDocument,
+            extracted_document_key,
+            load_extraction,
+            save_extraction,
+        )
+
+        pdf_text = (
+            extension == ".pdf" and len(data) > config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+        )
+        capture = samples is not None and extension in {".csv", ".xlsx"}
+        # Plain text is already the source. Small native PDFs use their raw bytes.
+        parsed = (
+            extension in {".docx", ".xlsx", ".xls", ".csv", ".htm", ".html", ".json"}
+            or pdf_text
+        )
+        key = extracted_document_key(
+            artifact_id, object_id, checksum, filename, pdf_text
+        )
+        if parsed:
+            saved = await load_extraction(storage, key)
+            if saved is not None and (not capture or saved.samples is not None):
+                if capture:
+                    samples[str(artifact_id)] = saved.samples
+                return saved.text
+        scan = SampleScan() if capture else None
+        try:
+            extracted = await asyncio.to_thread(
+                extract_source,
+                filename,
+                data,
+                max_output_characters=DEFAULT_MAX_ARTIFACT_SIZE_BYTES,
+                extract_pdf_text=pdf_text,
+                require_all_pdf_pages=pdf_text,
+                sample=scan,
+            )
+        except SourceExtractionError:
+            if not pdf_text:
+                raise
+            return data
+        observations = (
+            await asyncio.to_thread(scan.observations) if scan is not None else None
+        )
+        if samples is not None and observations is not None:
+            samples[str(artifact_id)] = observations
+        if parsed and isinstance(extracted, str):
+            await save_extraction(
+                storage,
+                key,
+                ExtractedDocument(key=key, text=extracted, samples=observations),
+            )
+        return extracted
 
     @staticmethod
     def _reject_or_skip(

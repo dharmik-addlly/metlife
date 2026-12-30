@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { currentRunSteps, updateRunProgress } from "../src/features/context/runProgress.js";
+import { currentRunSteps, sourceEvidenceFailure, updateRunProgress } from "../src/features/context/runProgress.js";
 
 test("old events cannot replace a newer mapping status during replay", () => {
   const run = { event_sequence: 158, message: "Checking field mapping" };
@@ -75,4 +75,30 @@ test("parallel tasks survive replay, completion of a sibling and cancellation no
   steps = updateRunProgress(steps, 6, { message: "Stopping" }, "agent_run_cancellation_requested");
   assert.equal(steps.find(s => s.id === "2").status, "current");
   assert.equal(updateRunProgress(steps, 7, {}, "agent_run_cancelled").filter(s => s.status === "failed").length, 3);
+});
+
+test("section indexing shows document position and verified groups in a single timeline entry", () => {
+  let steps = updateRunProgress([], 45, {
+    stage: "context_package", step: "indexing_source_sections", message: "Indexed 3 of 10 sections in Rules.pdf",
+    documents_completed: 36, documents_total: 100, chunks_completed: 3, chunks_total: 10,
+  });
+  assert.deepEqual(steps[0].progress, { completed: 3, total: 10, label: "Document 37 of 100", unit: "Source sections indexed" });
+  steps = updateRunProgress(steps, 46, { stage: "context_package", step: "indexing_source_documents", message: "Indexed 100 pages in Rules.pdf", documents_completed: 37, documents_total: 100 });
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0].progress.label, "37 of 100 documents indexed");
+  assert.equal(steps[0].progress.total, 100);
+  steps = updateRunProgress(steps, 47, { stage: "context_package", step: "indexing_source_sections", message: "Indexed 1 of 4 sections in Decisions.pdf", documents_completed: 37, documents_total: 100, chunks_completed: 1, chunks_total: 4 });
+  assert.equal(steps.length, 1);
+  assert.equal(steps[0].progress.label, "Document 38 of 100");
+  assert.equal(steps[0].progress.total, 4);
+});
+
+test("source verification failures retain an actionable cause in current and historical event formats", () => {
+  assert.match(sourceEvidenceFailure({error_code: "source_evidence_invalid_quote", current_message: "AI provider is temporarily unavailable."}), /quoted passage.*Retry verification/);
+  const incomplete = sourceEvidenceFailure({error_code: "source_evidence_incomplete", message: "2 selected sources are unavailable."});
+  assert.match(incomplete, /2 selected sources are unavailable.*Inputs.*retry/);
+  const detail = "All documents are indexed. Resume with a larger review budget.";
+  assert.equal(sourceEvidenceFailure({error_code: "source_evidence_too_dense", message: detail}), detail);
+  assert.match(sourceEvidenceFailure({error_code: "source_evidence_too_dense"}), /increase the limit/);
+  assert.equal(sourceEvidenceFailure({error_code: "provider_timeout"}), null);
 });

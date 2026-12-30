@@ -10,8 +10,9 @@ import re
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
+from uuid import UUID
 
 from pydantic import ValidationError
 
@@ -32,11 +33,19 @@ from core.v1.services.agents.runtime.contracts import (
     request_digest,
     single_revision_target,
 )
-from core.v1.services.agents.runtime.decision_evidence import answered_question_keys
+from core.v1.services.agents.runtime.decision_evidence import (
+    answered_question_keys,
+    question_key,
+    substantive_answer,
+)
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
     review_artifact,
+)
+from core.v1.services.conversation.review_reply import (
+    DISCUSSION_SEPARATOR,
+    REVIEW_HEADER,
 )
 from core.v1.services.data_design.complexity import simple_design
 from core.v1.services.data_design.evidence import (
@@ -700,6 +709,12 @@ def _claim_hashes(
             view.model_dump(exclude={"nodes", "edges"}),
         )
     )
+    if view.not_applicable is not None:
+        return {
+            "ARCH-AI-NOT-APPLICABLE": _fingerprint(
+                shared, view.not_applicable.model_dump()
+            )
+        }
     nodes = {
         n.node_id: _fingerprint(
             shared,
@@ -756,19 +771,143 @@ def _single_component_edit(
     )
 
 
+def _same_answer(comments: tuple[AIMessage, ...], record: tuple[str, str, str]) -> bool:
+    """Recognize the original attached answer alongside its saved decision."""
+    if not comments:
+        return True
+    if len(comments) != 1:
+        return False
+    key, question, answer = record
+    comment = comments[0]
+    body = comment.text.split("\n", 2)[-1]
+    context, separator, reply = body.partition(DISCUSSION_SEPARATOR)
+    header = REVIEW_HEADER.match(context)
+    return bool(
+        header
+        and header["artifact"] == "Architecture"
+        and header["item"] == "Question"
+        and separator
+        and context[header.end() :] == question
+        and reply == answer
+        and comment
+        == AIMessage(
+            "user",
+            render_prompt(
+                "shared/evidence_service_messages", "review_comment", id=key, body=body
+            ),
+        )
+    )
+
+
+def _resolved_control(
+    base: ArchitectureDesign,
+    draft: ArchitectureDesign,
+    evidence: ApprovedEvidence,
+) -> tuple[AIMessage, set[str]] | None:
+    """Bind a single resolved question to its answer and affected requirements."""
+    if len(base.unresolved_inputs) != 1 or draft.unresolved_inputs:
+        return None
+    if draft.decisions[:-1] != base.decisions or not draft.decisions:
+        return None
+    question = base.unresolved_inputs[0]
+    answers = [
+        (message, answer)
+        for message in evidence.decision_messages
+        for key, asked, answer in message.decision_records
+        if key in evidence.architecture_answer_ids
+        and question_key(asked) == question_key(question)
+        and substantive_answer(answer)
+    ]
+    if len(answers) != 1 or len(answers[0][0].decision_records) != 1:
+        return None
+    message, answer = answers[0]
+    if not _same_answer(evidence.review_messages, message.decision_records[0]):
+        return None
+    expected = base.model_copy(deep=True)
+    expected.decisions = draft.decisions
+    expected.unresolved_inputs = []
+    changed = []
+    for old, new in zip(expected.views, draft.views, strict=True):
+        if len(old.controls) != len(new.controls):
+            return None
+        for index, (before, after) in enumerate(
+            zip(old.controls, new.controls, strict=True)
+        ):
+            if before != after:
+                changed.extend((before, after))
+                old.controls[index] = after
+    if len(changed) != 2 or expected != draft:
+        return None
+    required = set(_REQUIREMENT.findall(question))
+    if not required:
+        return None
+    required.update(
+        _REQUIREMENT.findall(" ".join([*changed, answer, draft.decisions[-1]]))
+    )
+    if not required <= {row.requirement_id for row in draft.coverage}:
+        return None
+    return message, required
+
+
+def _dependent_claims(draft: ArchitectureDesign, requirements: set[str]) -> set[str]:
+    """Include all mapped and cited components, their incident links and endpoints."""
+    nodes = {
+        node
+        for row in draft.coverage
+        if row.requirement_id in requirements
+        for node in row.node_ids
+    }
+    affected = set()
+    for view in draft.views:
+        if view.not_applicable is not None and any(
+            ref.reference_id in requirements for ref in view.not_applicable.evidence
+        ):
+            affected.add("ARCH-AI-NOT-APPLICABLE")
+        prefix = f"ARCH-{view.kind.upper()}"
+        seeds = {
+            f"{prefix}-{name}-{i:03d}"
+            for name, items in (("NODE", view.nodes), ("EDGE", view.edges))
+            for i, item in enumerate(items, 1)
+            if any(
+                (ref if isinstance(ref, str) else ref.reference_id) in requirements
+                for ref in item.evidence
+            )
+            or (isinstance(item, ArchitectureNode) and item.node_id in nodes)
+        }
+        for name, indices in _claim_rows(view, seeds).items():
+            affected.update(
+                f"{prefix}-{name[:-1].upper()}-{i + 1:03d}" for i in indices
+            )
+    return affected
+
+
 @dataclass
 class ArchitectureClaimHistory:
     """Bind completed claim checks to the actual published architecture and inputs."""
 
     evidence: ApprovedEvidence
     checked: tuple[str, str, dict[str, str]] | None = None
+    inherited: set[str] = field(default_factory=set, init=False)
     question_messages: tuple[AIMessage, ...] = ()
 
-    def scope(self, request: AIRequest, provider: AIProvider, policy: dict) -> str:
+    def scope(
+        self,
+        request: AIRequest,
+        provider: AIProvider,
+        policy: dict,
+        *,
+        without: AIMessage | None = None,
+    ) -> str:
         """Owner feedback stays in every new review; match all stable inputs here."""
         stable = replace(
             request,
-            messages=self.evidence.decision_messages,
+            messages=tuple(
+                m for m in self.evidence.decision_messages if m is not without
+            ),
+            thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+            # This reuse check already pins the version, each underlying input
+            # object, policy, decisions and selected source content below.
+            evidence_selection=None,
             sources=tuple(
                 s for s in request.sources if s.category != "prior_architecture_design"
             ),
@@ -785,12 +924,17 @@ class ArchitectureClaimHistory:
         )
 
     async def previous(
-        self, storage: ArtifactStorage, scope: str, draft: ArchitectureDesign
+        self,
+        storage: ArtifactStorage,
+        request: AIRequest,
+        provider: AIProvider,
+        policy: dict,
+        draft: ArchitectureDesign,
     ) -> dict[str, str]:
         """Read only the predecessor selected and verified by the evidence service."""
         prior = self.evidence.prior
         target = single_revision_target(self.evidence.review_messages)
-        if prior is None or target not in {"ai", "infrastructure"}:
+        if prior is None or self.evidence.revalidate_prior:
             return {}
         raw = prior.source.content
         if (
@@ -800,18 +944,76 @@ class ArchitectureClaimHistory:
             return {}
         with suppress(ValidationError, DomainError, OSError):
             base = ArchitectureDesign.model_validate_json(raw)
-            if _single_component_edit(base, draft, target):
-                key = (
-                    f"review-cache/published-architecture/{scope}/"
-                    f"{prior.checksum_sha256}.json"
-                )
-                saved = await read_json(storage, key, 5_000_000) or {}
-                claims = saved.get("claims")
-                if isinstance(claims, dict) and saved.get("checksum") == _fingerprint(
-                    key, claims
-                ):
-                    return claims
+            answer = None
+            affected = set()
+            if self.question_messages and target is None:
+                resolved = _resolved_control(base, draft, self.evidence)
+                if resolved is None:
+                    return {}
+                answer, requirements = resolved
+                affected = _dependent_claims(draft, requirements)
+                if not affected:
+                    return {}
+            elif target not in {"ai", "infrastructure"} or not _single_component_edit(
+                base, draft, target
+            ):
+                return {}
+            scope = self.scope(request, provider, policy, without=answer)
+            key = (
+                f"review-cache/published-architecture/{scope}/"
+                f"{prior.checksum_sha256}.json"
+            )
+            saved = await read_json(storage, key, 5_000_000) or {}
+            claims = saved.get("claims")
+            if isinstance(claims, dict) and saved.get("checksum") == _fingerprint(
+                key, claims
+            ):
+                return {k: v for k, v in claims.items() if k not in affected}
         return {}
+
+    async def review_small(
+        self,
+        storage: ArtifactStorage,
+        request: AIRequest,
+        provider: AIProvider,
+        focus: str,
+        draft: ArchitectureDesign,
+        subjects: dict[str, tuple[str, str]],
+        review: partial,
+    ) -> AIResult:
+        """Keep one whole-design review, including every requirement and question."""
+        if request.recovery or request.messages != (
+            *self.evidence.generation_messages,
+            *self.question_messages,
+        ):
+            return await review()
+        policy = dict(
+            contract="architecture-integrated-v1",
+            focus=focus,
+            schema=_schema_contract(ArtifactQualityReview),
+            reviewer=gemini_config.GEMINI_REVIEW_MODEL,
+            thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        )
+        claims = {
+            key: value
+            for view in draft.views
+            for key, value in _claim_hashes(draft, view, global_check=True).items()
+        }
+        if not claims.keys() <= subjects.keys():
+            return await review()
+        previous = await self.previous(storage, request, provider, policy, draft)
+        inherited = {
+            key for key, digest in claims.items() if previous.get(key) == digest
+        }
+        pending = {key: row for key, row in subjects.items() if key not in inherited}
+        result = await review(coverage_subjects=pending)
+        self.inherited = inherited
+        self.checked = (
+            self.scope(request, provider, policy),
+            hashlib.sha256(draft.model_dump_json().encode()).hexdigest(),
+            claims,
+        )
+        return result
 
     async def save(
         self,
@@ -843,6 +1045,42 @@ class ArchitectureClaimHistory:
             await save_json(
                 storage, key, {"claims": claims, "checksum": _fingerprint(key, claims)}
             )
+            groups = [
+                {
+                    "check": "independent_review",
+                    "items": sorted(keys),
+                    "reused": inherited,
+                }
+                for inherited, keys in [
+                    (True, self.inherited & claims.keys()),
+                    (False, claims.keys() - self.inherited),
+                ]
+                if keys
+            ]
+            summary_key = (
+                f"evidence/architecture-checks/{self.evidence.system_version_id}/"
+                f"{self.evidence.fingerprint}/{published_id}.json"
+            )
+            await save_json(
+                storage,
+                summary_key,
+                {"groups": groups, "checksum": _fingerprint(summary_key, groups)},
+            )
+
+
+async def architecture_check_summary(
+    storage: ArtifactStorage, version: UUID, input_hash: str, digest: str
+) -> list[dict]:
+    """Read the checks for the exact saved artifact and input hash."""
+    key = f"evidence/architecture-checks/{version}/{input_hash}/{digest}.json"
+    saved = await read_json(storage, key, 5_000_000)
+    if (
+        saved
+        and isinstance(saved.get("groups"), list)
+        and saved.get("checksum") == _fingerprint(key, saved["groups"])
+    ):
+        return saved["groups"]
+    return []
 
 
 def _passed_locations(review: ArtifactQualityReview, assigned: set[str]) -> set[str]:
@@ -1166,6 +1404,7 @@ async def review_architecture_claims(
     proof_scope = None
     parent_claims = {}
     checked_claims = {}
+    inherited = set()
     if (
         history is not None
         and storage is not None
@@ -1173,7 +1412,9 @@ async def review_architecture_claims(
         and request.messages == history.evidence.generation_messages
     ):
         proof_scope = history.scope(request, provider, contract)
-        parent_claims = await history.previous(storage, proof_scope, draft)
+        parent_claims = await history.previous(
+            storage, request, provider, contract, draft
+        )
 
     async def check(view: ArchitectureView) -> ArtifactQualityReview | None:
         """Review one architecture view against its matching cache entry."""
@@ -1195,6 +1436,7 @@ async def review_architecture_claims(
             for k, digest in claims.items()
             if digest not in known and parent_claims.get(k) != digest
         }
+        inherited.update(claims.keys() - pending.keys())
         if not pending:
             return None
         rows = (
@@ -1284,6 +1526,7 @@ async def review_architecture_claims(
         outcomes = await run_independent(checks)
     QualityReviewError.raise_for_failures(outcomes)
     if proof_scope is not None:
+        history.inherited = inherited
         history.checked = (
             proof_scope,
             hashlib.sha256(draft.model_dump_json().encode()).hexdigest(),

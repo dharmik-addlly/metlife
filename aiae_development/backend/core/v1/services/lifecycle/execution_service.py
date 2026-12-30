@@ -19,6 +19,7 @@ from core.v1.services.agents.runtime.stage_time import (
     finish_stage_clock,
 )
 from model.database.v1 import Execution
+from utils.v1.async_cleanup import finish_before_cancel
 from utils.v1.errors import ProviderUnavailableError
 
 _SAFE_ERROR_CODES = frozenset(
@@ -36,6 +37,7 @@ _SAFE_ERROR_CODES = frozenset(
         "stage_recovery_budget_exhausted",
         "generation_failed",
         "source_evidence_incomplete",
+        "source_evidence_invalid_quote",
         "source_evidence_too_dense",
         "stale_input",
         "execution_blocked",
@@ -247,23 +249,28 @@ class ExecutionService:
         blocked: bool = False,
     ) -> None:
         """Roll back pending work and record a failure or an unmet prerequisite."""
-        await session.rollback()
-        try:
-            await session.execute(
-                update(Execution)
-                .where(Execution.id == handle.id, Execution.status == "running")
-                .values(
-                    status="blocked" if blocked else "failed",
-                    state_version=Execution.state_version + 1,
-                    error_code=ExecutionService.safe_error_code(error_code),
-                    result_summary=result_summary,
-                    completed_at=datetime.now(UTC),
-                )
-            )
-            await session.commit()
-        except BaseException:
+
+        async def record_failure() -> None:
+            """Keep exclusive use of the session until commit or rollback finishes."""
             await session.rollback()
-            raise
+            try:
+                await session.execute(
+                    update(Execution)
+                    .where(Execution.id == handle.id, Execution.status == "running")
+                    .values(
+                        status="blocked" if blocked else "failed",
+                        state_version=Execution.state_version + 1,
+                        error_code=ExecutionService.safe_error_code(error_code),
+                        result_summary=result_summary,
+                        completed_at=datetime.now(UTC),
+                    )
+                )
+                await session.commit()
+            except BaseException:
+                await session.rollback()
+                raise
+
+        await finish_before_cancel(record_failure())
 
     @staticmethod
     def safe_error_code(error_code: str) -> str:

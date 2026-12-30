@@ -465,6 +465,61 @@ class IncrementalBuildTests(unittest.TestCase):
         )
         self.assertEqual(missing_task_operations(previous, suite, {"TC-001"}), [])
 
+    def test_existing_routes_can_lack_a_required_collection_transition(self):
+        source = project()
+        source.files.extend(
+            [
+                ProjectFile(
+                    path="backend/models.py",
+                    content='class Alert:\n    __tablename__ = "alerts"\n',
+                ),
+                ProjectFile(
+                    path="backend/api.py",
+                    content=(
+                        'router = APIRouter(prefix="/api/items")\n'
+                        '@router.put("/{item_id}")\n'
+                        "def edit(item_id): return update_item(item_id)\n"
+                    ),
+                ),
+                ProjectFile(
+                    path="backend/services/items.py",
+                    content="def update_item(item_id): save(item_id)\n"
+                    "def close_item(item_id): save(item_id)\n",
+                ),
+            ]
+        )
+        suite = verification(
+            "def test_home():\n"
+            '    old = before["alerts"][0]\n'
+            '    client.put(f"/api/items/{item_id}")\n'
+            '    assert after["alerts"] == []\n'
+            '    new = later["alerts"][0]\n'
+        )
+        suite.contract = "PUT /api/items/{id}"
+        previous = SimpleNamespace(
+            project=source, runtime=SimpleNamespace(id="react-fastapi")
+        )
+
+        def hints():
+            return missing_task_operations(previous, suite, {"TC-001"})
+
+        self.assertEqual(len(hints()), 1)
+        self.assertIn("update_item", hints()[0])
+        suite.files[0].content = suite.files[0].content.replace(
+            'client.put(f"/api/items/{item_id}")',
+            """page.locator("button[data-action='close-item']").click()""",
+        )
+        self.assertIn("close_item", hints()[0])
+        source.files[-1].content += "def close_item(item_id): pass\n"
+        self.assertEqual(hints(), [])
+        source.files[-1].content = "def close_item(item_id): db.delete(Alert)\n"
+        self.assertEqual(hints(), [])
+        source.files[-1].content = "def close_item(item_id): save(item_id)\n"
+        suite.files[0].content = suite.files[0].content.replace(
+            'assert after["alerts"] == []', 'assert after["alerts"]'
+        )
+        self.assertEqual(hints(), [])
+
     def test_scheduling_change_preserves_source_but_invalidates_checks(self):
         original = build_test_profile()
         new = original.model_copy(

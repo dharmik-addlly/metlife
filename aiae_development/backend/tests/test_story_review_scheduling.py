@@ -871,9 +871,11 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
     async def test_settled_slices_fill_vacant_slots_before_plan_passes(self):
         self.add_story()
         self.add_story()
-        await self.assert_one_wave(self.request, refill=True)
+        for mixed in (False, True):
+            with self.subTest(mixed=mixed):
+                await self.assert_one_wave(self.request, refill=True, mixed=mixed)
 
-    async def assert_one_wave(self, request, *, refill=False):
+    async def assert_one_wave(self, request, *, refill=False, mixed=False):
         provider = LifecycleProvider([self.draft])
         generate = provider.generate
         started = asyncio.Event()
@@ -890,6 +892,8 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
                 if sent.response_schema is StoryPlan:
                     for i, story in enumerate(result.output.stories):
                         story.context_sections = ["Overview" if i == 1 else "Details"]
+                        if mixed and i < 2:
+                            story.context_sections = ["Overview", "Details"]
                 elif sent.response_schema is RequirementOutput:
                     written.append(result.output.requirement_id)
                     if len(written) == 2:

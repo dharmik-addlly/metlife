@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src about:; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<style>html,body,iframe{display:block;margin:0;width:100%;height:100%;border:0}</style></head><body>
+<iframe data-aiae-fixture-host title="Interactive prototype" sandbox="allow-scripts allow-forms"></iframe>
+<script>
+(() => {
+  const frame = document.querySelector('iframe');
+  let snapshot = null;
+  const commands = new Set(['prototype-navigate','prototype-state','prototype-current-screen','tour-visit']);
+  const events = new Set(['prototype-screen-changed','prototype-tour-screen','prototype-tour-exit']);
+  addEventListener('message', event => {
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+    if (event.source === frame.contentWindow && event.origin === 'null') {
+      if (data.type === 'aiae-fixture') {
+        const port = event.ports[0];
+        if (!port) return;
+        if (data.op === 'read') port.postMessage({ok:true, value:snapshot});
+        else if (data.op === 'save' && typeof data.value === 'string' && data.value.length <= 65536) {
+          snapshot = data.value;
+          port.postMessage({ok:true});
+        } else port.postMessage({ok:false});
+        port.close();
+      } else if (events.has(data.type)) parent.postMessage(data, '*');
+    } else if (event.source === parent && commands.has(data.type)) frame.contentWindow.postMessage(data, '*');
+  });
+  frame.srcdoc = __DOCUMENT__;
+})();
+</script></body></html>

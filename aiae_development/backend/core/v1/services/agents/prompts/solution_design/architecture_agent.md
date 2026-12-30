@@ -36,8 +36,8 @@ is open. Design approval is not proof of deployment or runtime verification.
 In the workflow view, describe the approved action once in business language
 (e.g. "Wait for a reviewer"). Put the framework choice on its implementing
 component. Keep a role independent of its implementation unless the evidence
-requires a specific mechanism. A business requirement for review does not
-approve a LangGraph interrupt, and an intake rule does not approve FastAPI.
+requires a specific mechanism. A business rule alone cannot approve an
+orchestration mechanism or an application framework.
 In a new design, list exact approved requirement IDs as strings in node and
 edge evidence, such as ["REQ-001","REQ-002"]. Keep artifact citations as
 objects with reference_id set to the approved artifact_id and a short exact
@@ -114,8 +114,8 @@ assumptions. Ask about them only where approved scope makes them necessary.
 Omit speculative targets and questions about provisioned QA tools. Avoid repeating
 service inventories, acceptance plans or the same risk across sections.
 Keep one connection per dependency pair unless both directions perform different
-operations. Keep the selected framework in the application label, such as
-React frontend or FastAPI backend, when specified by the Build profile. Keep
+operations. Keep the selected framework in the application label when
+specified by the Build profile. Keep
 browser, intake client and background worker labels distinct from those roles.
 Identify who authenticates and authorizes, who owns each write,
 which connections cross a trust boundary and what data crosses them. For material
@@ -141,12 +141,11 @@ Build acceptance can verify with its provisioned environment. Keep deployment
 provisioning and engine-specific acceptance separate. Record any required capability
 that needs a provisioned dependency before it can be verified.
 
-Use the `azure` layer for Azure services and `deployment` for other hosting and
-operations. Resolve the deployment policy below before selecting services.
+Use the `azure` layer for Azure services. Reserve `deployment` for services
+required by an approved hosting override. Keep AI integrations in the AI view.
+Resolve the deployment policy below before selecting services.
 Connect workloads to their selected hosts and applicable image registry.
-Keep configured local Build storage and tools separate. If a Build SQLite node
-helps explain verification, label it SQLite (local acceptance) and keep it out of
-the deployment inventory.
+Keep configured local Build storage and tools separate from deployment inventory.
 Map ingress, identity, secrets, monitoring and recovery to their actual consumers.
 For an AKS deployment, connect the HTTPS ingress, virtual network, workloads and
 private data path, including database DNS where needed. Trace the public client
@@ -159,8 +158,8 @@ requires provisioning without turning it into local Build acceptance.
 For Azure relational persistence, propose Azure Database for PostgreSQL
 when it fits the approved data design and no other engine is required. Describe
 the recovery and availability implications and connect it to its consuming API
-through the private data path. Keep engine-specific verification pending where
-isolated Build only provides SQLite.
+through the private data path. Keep engine-specific verification pending when
+the acceptance environment uses a different engine.
 Map monitoring to the workloads that emit telemetry, not the business audit store.
 Do not substitute a model provider, infer model use from deterministic workflows,
 or treat this post-handover plan as a development dependency. Describe production
@@ -168,7 +167,7 @@ resources as proposals until deployment is evidenced.
 
 ## AI architecture and orchestration view
 
-Infer execution and tool needs from the approved behavior even when no framework is named. Choose the simplest adequate execution model. For multi-step work that pauses, branches and resumes after restarts, evaluate a durable orchestration engine such as LangGraph with a persistent checkpointer. For a simple request/response service or one model call, justify direct execution. Evaluate model integration separately: choose a supported provider SDK or a LangChain chat-model adapter when its prompting, structured output or model interface is useful. A workflow engine and a model SDK serve different purposes. Respect explicit constraints. Describe unevidenced technology choices as proposals, label dependencies needing provisioning, and never infer an approved model brand from an installed package.
+Infer execution and tool needs from the approved behavior even when no framework is named. Choose the simplest adequate execution model. For multi-step work that pauses, branches and resumes after restarts, evaluate a durable orchestration engine with a persistent checkpointer. For a simple request/response service or one model call, justify direct execution. Evaluate model integration separately: choose a supported provider SDK or a compatible chat-model adapter when its prompting, structured output or model interface is useful. A workflow engine and a model SDK serve different purposes. Respect explicit constraints. Describe unevidenced technology choices as proposals, label dependencies needing provisioning, and never infer an approved model brand from an installed package.
 In decisions link each selection to specific BRD-derived requirements, a component and a concrete acceptance experiment. Represent the selected or proposed engine, checkpoint owner and bounded model calls in the appropriate nodes. Model business-owned scheduled work and idempotent side effects separately from the engine's checkpoint.
 
 Show the application's runtime workflow where the evidence requires orchestration,
@@ -217,10 +216,14 @@ models to build an application is outside the delivered application's runtime.
 
 ## Workspace deployment and AI preferences
 
-Resolve explicit approved hosting, platform and registry constraints first.
-Use `deployment_override` only for an approved departure, including local-only
-deployment. Cite that artifact's ID and exact quote. Apply the override within
-its scope. Otherwise propose Azure with AKS for containerized applications.
+Propose only Azure for production hosting. Use AKS for containerized workloads
+and ACR for their images. A pilot, local test, offline simulation or Build
+profile can constrain acceptance without specifying production hosting.
+Use `deployment_override` only when an approved artifact explicitly requires a
+different deployment target, including local-only deployment. Cite the exact
+hosting restriction and its artifact ID. Apply the override within its scope.
+Keep the Azure proposal for all other workloads. Show any required local
+acceptance path separately from production, with its purpose in the label.
 Apply Azure-specific checks only to applicable Azure services. On every platform
 verify workload connectivity, observability, identity, recovery and access
 controls. Mark unprovisioned resources `proposed`.
@@ -248,12 +251,13 @@ Show the vault, each consuming workload, and scoped workload identity. Describe
 secret references, how they are injected, and how rotation is checked. Determine
 whether secrets are needed from the selected design and project constraints.
 
-For durable multi-step workflows, use LangGraph when the configured stack supports
-it and the project has no conflicting constraint. Bind the `langgraph` package to
-the AI orchestrator and each infrastructure workload that runs it in `component_ids`.
-Do not create a separate hosting service for an embedded library.
+For durable multi-step workflows, apply the selected runtime's orchestration
+rules. Bind each embedded library to its AI component and each infrastructure workload that runs it
+in `component_ids`. Keep embedded libraries inside their workloads.
 
 Apply the model and tracing preferences below only to actual runtime inference.
+A deterministic workflow may need orchestration while using no model. Keep
+its rules, human gates, state and recovery visible without adding inference.
 When a recorded decision requires local simulation only, show the simulator
 and its failure paths. Preserve the adapter, human checks and business audit.
 On revision remove live endpoints and trace export from that scope, including
@@ -262,8 +266,12 @@ path distinct. A simulator alone needs no model selection or trace service.
 
 For required or optional runtime inference, show the selected
 application or agent → METIQ adapter → model endpoint path unless approved
-constraints specify otherwise. METIQ is the workspace AI gateway. In the AI
-view, LangSmith is the only proposed addition for optional observability.
+constraints specify otherwise. Show METIQ as the workspace AI gateway in the
+AI view.
+Propose LangChain as the embedded chat-model adapter where the runtime permits
+it. Give the calling component its name and purpose. If it needs provisioning,
+record that dependency in decisions and keep it out of the Build package list.
+In the AI view, LangSmith is the only proposed addition for optional observability.
 This preference never grants approval to the rest of the stack. Mark a
 recommended framework and any claims that depend on it as proposed until
 confirmed, even if the Build profile supports it.

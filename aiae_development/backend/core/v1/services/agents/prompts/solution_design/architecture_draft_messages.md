@@ -19,10 +19,55 @@ protocol. Check that the diagram is connected.
 
 In packages, name only selected backend feature packages and the local nodes
 that use them. The host supplies the base application stack. In services,
-identify each deployment resource by its local node ID, layer and directly
+identify each additional deployment resource by its local node ID, layer and directly
 connected consumers or telemetry sources. Its label and responsibility supply
 the name and purpose. Return no duplicate inventory or coverage table.
 {ownership}
+<!-- /prompt -->
+
+## Production bindings
+
+<!-- Purpose: Let the application choose workload placement while the host supplies the standard resources. -->
+<!-- prompt: bindings -->
+For the standard deployment, supply the three bindings below instead of
+individual nodes and edges for the default services. The host connects AKS
+to the workloads, ACR and the virtual network, routes ingress through that
+network and connects telemetry sources to Azure Monitor. Do not use these
+reserved IDs elsewhere. Keep all workload-specific controls, provisioning
+decisions and additional services in the design. For a scoped override or
+nonstandard connections, write the complete deployment with actual nodes,
+edges and inventory as usual.
+<!-- /prompt -->
+
+<!-- Purpose: Keep the three workload bindings distinct from the finalized service inventory. -->
+<!-- prompt: production_bindings -->
+For the standard deployment, set production to an object with three lists of
+existing infrastructure node IDs. Use workloads for the application components
+hosted on AKS, ingress for HTTPS entry points (empty if none), and telemetry
+for the workloads or ingress components emitting logs or metrics. A workload
+may also receive HTTPS traffic. Include at least one telemetry source. Omit all
+four default services from nodes, edges and technology_stack. The host adds
+them after generation. For an explicit deployment override, set production to
+null and write the complete applicable graph.
+<!-- /prompt -->
+
+<!-- Purpose: Repair invalid production endpoints without repeating the application design. -->
+<!-- prompt: repair_bindings -->
+Correct the deployment bindings using the supplied infrastructure view and existing
+choices only. Treat the graph as evidence. Select unique IDs of approved or proposed
+application workloads hosted on AKS, HTTPS ingress components, and telemetry sources.
+Telemetry must name at least one workload or ingress. Exclude external actors, audit
+stores and unresolved components. Preserve valid selections. Use empty lists where
+the diagram provides no evidence for a binding.
+<!-- /prompt -->
+
+<!-- Purpose: Carry consumer IDs in the split infrastructure writer's service inventory. -->
+<!-- prompt: view_bindings -->
+In services use layer azure with these reserved node_id values and consumers.
+- azure-aks: production workload IDs.
+- azure-vnet: HTTPS ingress IDs, or an empty list if none.
+- azure-monitor: IDs of workloads emitting telemetry.
+Omit the ACR row. Its consumer is AKS.
 <!-- /prompt -->
 
 ## Infrastructure scope

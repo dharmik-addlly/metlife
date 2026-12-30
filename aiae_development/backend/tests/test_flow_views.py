@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
@@ -208,6 +209,18 @@ class FlowViewTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.events = []
         self.label = "Permission check"
+
+    async def test_graph_writer_omits_view_presentation(self):
+        instruction = load_agent_prompt(AgentPromptName.DATA_FLOW)
+        request = replace(self.request, system_instruction=instruction)
+        provider = AsyncMock(side_effect=self.generate)
+        await draft_graph(SimpleNamespace(generate=provider), request, None, None)
+        sent = provider.await_args.args[0].system_instruction
+        self.assertIn("record_writes", sent)
+        self.assertIn("scenario_paths", sent)
+        self.assertNotIn("## Select workflow views", sent)
+        self.assertNotIn("workflow menu", sent)
+        self.assertIn("workflow menu", instruction)
 
     async def generate(self, req):
         schema = req.response_schema

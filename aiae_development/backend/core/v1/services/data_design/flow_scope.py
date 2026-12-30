@@ -17,13 +17,17 @@ from core.v1.services.data_design.evidence import (
     flow_mapping_evidence,
     flow_prompt_sources,
     packed_evidence,
-    scope_flow_baseline,
 )
-from core.v1.services.data_design.prompt_scope import scope_context
+from core.v1.services.data_design.prompt_scope import (
+    design_writer_context,
+    scope_context,
+)
 from core.v1.services.data_design.schemas import (
     DataSourceCatalog,
     MappingFeasibilityDesign,
     ScenarioRun,
+    SourceField,
+    TargetField,
 )
 
 
@@ -58,6 +62,8 @@ def _excluded_scenario_ids(exclusions: list | dict) -> set[str]:
         ids = [row["scenario_id"] for row in exclusions]
     if any(not isinstance(key, str) or not key.strip() for key in ids):
         raise ValueError("Invalid non-flow scenario ID")
+    if len(ids) != len(set(ids)):
+        raise ValueError("Ambiguous non-flow scenario ID")
     return set(ids)
 
 
@@ -135,11 +141,13 @@ def _route_index(graph: dict) -> dict:
     scenarios = []
 
     def number(step_id: str) -> int:
+        """Verify membership and convert a stable step ID into its numeric suffix."""
         if step_id not in steps or not re.fullmatch(r"STEP-[0-9]{3}", step_id):
             raise ValueError("Unrecognized step ID")
         return int(step_id[5:])
 
     def index(run: dict) -> int:
+        """Validate a route and assign its reusable numeric position."""
         if (
             run.keys() - {"trigger_step_id", "required_step_ids", "result_step_ids"}
             or not isinstance(run["result_step_ids"], list)
@@ -249,16 +257,36 @@ def scoped_path_baseline(
         or "decision_required" in source.content
     ):
         raise ValueError("Unknown scenario path")
-    # A story rule or a second scenario can depend on the original case text.
-    # A path proves its landmarks, but cannot replace a linked condition.
+    # A graph ID proves routing. The approved scenario can still contain
+    # conditions absent from every step. Encode only exact repetition.
     references = Counter(re.findall(r"\bREQ-\d+-SC-\d+\b", source.content))
-    retained = {case for case in cases if case not in paths or references[case] > 1}
-    return replace(
-        source,
-        content=scope_flow_baseline(source.content, required | retained),
-        cacheable=False,
-        evidence_index=None,
-    )
+    by_body: dict[str, str] = {}
+
+    def compact(match: re.Match[str]) -> str:
+        """Keep inherited scenario evidence with the approved requirement text."""
+        key = match[1]
+        if key not in paths or references[key] != 1:
+            return match[0]
+        heading, separator, body = match[0].partition("\n")
+        if not separator or not body.strip():
+            return match[0]
+        owner = by_body.setdefault(body, key)
+        if owner != key:
+            return f"{heading}\nSame scenario details as {owner}.\n"
+        # Some imported worksheets repeat the same block many times.
+        # Retain its literal text and exact multiplicity.
+        unit = body.rstrip("\n")
+        if len(unit) >= 4096:
+            period = (unit + unit).find(unit, 1, -1)
+            if period > 0:
+                count = len(unit) // period
+                return f"{heading}\nRepeated {count} times: {unit[:period]}\n"
+        return match[0]
+
+    projected = FLOW_SCENARIO_SECTIONS.sub(compact, source.content)
+    if len(projected) >= len(source.content):
+        return source
+    return replace(source, content=projected, cacheable=False, evidence_index=None)
 
 
 def _catalog_slice(
@@ -367,3 +395,57 @@ def flow_section_evidence(
     if scoped == sources:
         return sources
     return _catalog_slice(scoped, originals, dependencies)
+
+
+def _share_field_metadata(source: AISource) -> AISource:
+    """Share only identical attributes inside each packed store or entity."""
+    if source.category == "data_source_catalog":
+        key, schema = "sources", SourceField
+    elif source.category == "data_mapping_feasibility":
+        key, schema = "target_entities", TargetField
+    else:
+        return source
+    if not isinstance(source.content, str):
+        return source
+    try:
+        data = json.loads(source.content)
+        table = data["evidence"][key]
+        field_index = table["columns"].index("fields")
+        for record in table["rows"]:
+            fields = record[field_index]
+            if not isinstance(fields, dict) or set(fields) != {"columns", "rows"}:
+                continue
+            columns, rows = fields["columns"], fields["rows"]
+            if columns != list(schema.model_fields) or len(rows) < 2:
+                continue
+            values = [dict(zip(columns, row, strict=True)) for row in rows]
+            for value in values:
+                schema.model_validate(value, strict=True)
+            shared = {
+                name: values[0][name]
+                for name in columns
+                if name not in {"name", "business_meaning"}
+                and all(v[name] == values[0][name] for v in values[1:])
+            }
+            if not shared:
+                continue
+            kept = [name for name in columns if name not in shared]
+            projected = [[v[name] for name in kept] for v in values]
+            if [
+                shared | dict(zip(kept, row, strict=True)) for row in projected
+            ] != values:
+                return source
+            record[field_index] = {"shared": shared, "columns": kept, "rows": projected}
+        data["format"] += " Shared values in a fields table apply to every row."
+        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    except KeyError, ValueError, TypeError, IndexError, AttributeError, RecursionError:
+        return source
+    if len(text.encode()) >= len(source.content.encode()):
+        return source
+    return replace(source, content=text, cacheable=False, evidence_index=None)
+
+
+def compact_section_evidence(sources: tuple[AISource, ...]) -> tuple[AISource, ...]:
+    """Group repeated labels on section copies after dependency selection."""
+    grouped = design_writer_context(sources, sources, stage="flow")
+    return tuple(map(_share_field_metadata, grouped))

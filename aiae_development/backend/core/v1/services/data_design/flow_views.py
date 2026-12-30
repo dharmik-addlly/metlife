@@ -33,6 +33,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    reported_total,
     request_digest,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
@@ -249,8 +250,12 @@ async def draft_graph(
     scope: str | None,
 ) -> AIResult:
     """Do not ask the model to repeat shared paths in the graph response."""
+    instruction = request.system_instruction
+    if instruction == load_agent_prompt(AgentPromptName.DATA_FLOW):
+        instruction = instruction.partition("\n## Select workflow views\n")[0].rstrip()
     graph_request = replace(
         request,
+        system_instruction=instruction,
         response_schema=FlowGraph,
         sources=tuple(
             map(compact_review_mapping, flow_prompt_sources(request.sources))
@@ -1045,8 +1050,8 @@ async def select_views(
         if width < 4:
             on_selection = None
     limit = asyncio.Semaphore(width - 2 if on_selection else width)
-    # A scenario can borrow one unused selector slot. Split selectors regain
-    # its capacity as soon as that check completes.
+    # Scenario batches may borrow unused selector slots. Split selectors regain
+    # capacity as each check completes.
     spare = limit if len(groups) < width - 2 else None
     calls = []
     validated = 0
@@ -1252,12 +1257,13 @@ async def select_views(
     _include_alternatives(graph)
     return replace(
         result,
-        input_token_count=(result.input_token_count or 0)
-        + sum(r.input_token_count or 0 for r in calls),
-        output_token_count=(result.output_token_count or 0)
-        + sum(r.output_token_count or 0 for r in calls),
-        cached_input_token_count=(result.cached_input_token_count or 0)
-        + sum(r.cached_input_token_count or 0 for r in calls),
+        input_token_count=reported_total(r.input_token_count for r in (result, *calls)),
+        output_token_count=reported_total(
+            r.output_token_count for r in (result, *calls)
+        ),
+        cached_input_token_count=reported_total(
+            r.cached_input_token_count for r in (result, *calls)
+        ),
         latency_ms=result.latency_ms + round(1000 * (perf_counter() - started)),
         response_hash=hashlib.sha256(graph.model_dump_json().encode()).hexdigest(),
     )

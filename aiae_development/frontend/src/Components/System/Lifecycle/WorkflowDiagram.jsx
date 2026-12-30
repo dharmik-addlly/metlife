@@ -10,7 +10,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { titleizeKey } from "../../../features/systems/systemMappers";
-import { aiNodeStatus, architectureRoute, workflowLabels, azureDeploymentGroups, infrastructureLabels, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack, runtimeBindings } from "./infrastructureStack";
+import { aiNodeStatus, architectureRoute, workflowLabels, azureDeploymentGroups, hasLocalPilot, pilotAzureServices, infrastructureLabels, infrastructureTopology, primaryInfrastructureConnections, runtimeAiStack, runtimeBindings } from "./infrastructureStack";
 import ArchitectureMap, { ArchitectureCard } from "./ArchitectureMap";
 import DiagramWorkspace from "../../../util/DiagramWorkspace";
 import Drawer from "../../../util/Drawer";
@@ -134,12 +134,13 @@ function withDeployment(diagram, groups, vertical, canvasWidth) {
   const deploymentItems = new Map();
   const links = [];
   const connected = new Set();
+  const laneCount = clouds.reduce((total, item) => total + item.componentIds.length, 0);
   layoutOrder.forEach(({ id, service, componentIds, group }, index) => {
     const row = Math.floor(index / columns);
     const rowCount = Math.min(columns, clouds.length - row * columns);
     const position = { x: centerX + (index % columns - (rowCount - 1) / 2) * columnSpacing, y: bottom + 102 + row * 140 };
-    deploymentItems.set(id, { id, label: service.name, displayName: azureDisplayName(service.name),
-      kind: group.key === "network" ? "Networking" : group.label, icon: azureIcon(service.name, group.key),
+    deploymentItems.set(id, { id, label: service.name, displayName: service.afterPilot ? service.name : azureDisplayName(service.name),
+      kind: service.afterPilot ? "Proposed after pilot" : group.key === "network" ? "Networking" : group.label, icon: azureIcon(service.name, group.key),
       tone: "bg-warning-50 text-warning-700", status: "proposed", position, service, componentIds });
     componentIds.forEach((source, linkIndex) => {
       connected.add(source);
@@ -149,7 +150,9 @@ function withDeployment(diagram, groups, vertical, canvasWidth) {
       links.push({
         source, target: id, sourceHandle: "deployment", targetHandle: "deployment", type: "deployment",
         ariaLabel: `Proposed mapping from ${app.get(source).label} to ${service.name}`,
-        data: { lane: bottom + 20 + (index + linkIndex * 2) % 8 * 8,
+        data: { lane: bottom + 20 + (service.afterPilot
+          ? links.length * 64 / Math.max(1, laneCount - 1)
+          : (index + linkIndex * 2) % 8 * 8),
           detour: blocksExit ? sourcePosition.x + nodeWidth + 14 : undefined, targetGutter },
         style: { stroke: "var(--warning-600)", strokeWidth: 1.5, strokeDasharray: "5 4" },
       });
@@ -362,7 +365,7 @@ function ArchitectureDetails({ id, value, nodes, labels, edges, deployments, onS
   const deployment = deployments.get(id);
   if (deployment) {
     const { service, componentIds } = deployment;
-    return <Drawer fullscreen title={service.name} description="Proposed deployment" onClose={onClose}>
+    return <Drawer fullscreen title={service.name} description={service.afterPilot ? "Proposed after pilot" : "Proposed deployment"} onClose={onClose}>
       <p className="type-paragraph">{service.purpose}</p>
       {componentIds.length > 0 && <section className="mt-5 border-t border-line pt-4">
         <h3 className="text-sm font-semibold">Mapped application components</h3>
@@ -415,9 +418,30 @@ function ArchitectureDetails({ id, value, nodes, labels, edges, deployments, onS
   </Drawer>;
 }
 
+const aiProposal = [
+  ["LangGraph", "Orchestrate workflows"],
+  ["LangChain", "Integrate model calls"],
+  ["METIQ", "Route inference requests"],
+  ["LangSmith", "Optional tracing and evaluation"],
+];
+
+function PilotAiProposal() {
+  const title = "Proposed AI stack if inference is added";
+  return <section className="mb-3 shrink-0 rounded-ctl border border-line bg-surface px-4 py-3" aria-label={title}>
+    <h3 className="type-section-title">{title}</h3>
+    <dl className="mt-2 grid gap-x-4 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+      {aiProposal.map(([name, purpose]) => <div key={name}>
+        <dt className="font-semibold">{name}</dt>
+        <dd className="text-ink-2">{purpose}</dd>
+      </div>)}
+    </dl>
+  </section>;
+}
+
 export function ArchitectureDiagram({ value, changeRequestCount = 0, onOpenChangeRequests }) {
   const [kind, select] = useState("infrastructure");
   const [details, setDetails] = useState(null);
+  const [toolbarTarget, setToolbarTarget] = useState(null);
   const tabsId = useId();
   const canvasContainer = useRef(null);
   const panelRef = useRef(null);
@@ -452,7 +476,8 @@ export function ArchitectureDiagram({ value, changeRequestCount = 0, onOpenChang
   const applicationNodes = dense ? view.nodes : topology?.applicationNodes ?? view.nodes;
   const vertical = canvasWidth < (infrastructure && applicationNodes.length >= 4 ? 745 : 620);
   const aiExplanation = noRuntimeAi(view);
-  const aiStack = runtimeAiStack(view);
+  const aiStack = runtimeAiStack(view, value.technology_stack);
+  const pilotProposal = hasLocalPilot(value);
   const resetScroll = () => { if (panelRef.current) panelRef.current.scrollTop = 0; };
   const selectTab = (id) => { resetScroll(); select(id); setDetails(null); };
   const nodes = new Map((view.nodes ?? []).map((node) => [node.node_id, node]));
@@ -469,7 +494,8 @@ export function ArchitectureDiagram({ value, changeRequestCount = 0, onOpenChang
   });
   const services = topology?.azureServices.filter((service) =>
     !dense || ![...topology.deploymentNodes.values()].includes(service.name));
-  const groups = topology ? azureDeploymentGroups(services, nodes) : [];
+  const proposals = infrastructure && pilotProposal ? pilotAzureServices(applicationNodes) : [];
+  const groups = topology ? azureDeploymentGroups([...services, ...proposals], nodes) : [];
   const diagram = dense ? null : withDeployment(layoutGraph(cards,
     infrastructure ? primaryInfrastructureConnections(applicationNodes, edges) : edges, vertical, 112),
     groups, vertical, canvasWidth);
@@ -479,7 +505,7 @@ export function ArchitectureDiagram({ value, changeRequestCount = 0, onOpenChang
   const detailsDrawer = details && <ArchitectureDetails id={details} value={value} nodes={nodes} labels={labels}
     edges={edges} deployments={deployments} onSelect={setDetails} onClose={closeDetails} />;
   const workspace = !aiExplanation && <DiagramWorkspace key={activeKind}
-    title={infrastructure ? "Infrastructure map" : architectureName(view)}
+    title={architectureName(view)} toolbarTarget={infrastructure && !dense ? toolbarTarget : null}
     toolbarActions={toolbarActions} onNodeDetails={setDetails} onExitFullscreen={closeDetails}
     details={detailsDrawer} canvasClassName={dense ? "overflow-auto" : "flex flex-col overflow-hidden"}>
     {dense ? <ArchitectureMap requestPath={route.path} name={architectureName(view)} cards={cards}
@@ -513,6 +539,7 @@ export function ArchitectureDiagram({ value, changeRequestCount = 0, onOpenChang
     {tabs.filter((item) => item.id !== activeKind).map((item) => <div key={item.id} id={`${tabsId}-panel-${item.id}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.id}`} hidden />)}
     <div ref={panelRef} onScroll={dismissMovedDescription} id={`${tabsId}-panel-${activeKind}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${activeKind}`} tabIndex={-1}
       className="flex min-h-0 flex-1 flex-col overflow-y-auto [overflow-anchor:none]">
+      {aiExplanation && pilotProposal && <PilotAiProposal />}
       {aiExplanation ? <div className="flex grow items-center justify-center px-4 py-6">
         <EmptyState icon={CpuChipIcon} tone="primary" size="sm" className="w-full max-w-xl"
           title="AI not required" description={aiExplanation.reason}
@@ -521,20 +548,19 @@ export function ArchitectureDiagram({ value, changeRequestCount = 0, onOpenChang
             <div className="mt-3 text-left"><ArchitectureEvidenceList items={aiExplanation.evidence} /></div>
           </details> : undefined} />
       </div> : infrastructure && !dense ? <figure className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-ctl border border-line bg-surface" aria-label="Infrastructure diagram">
-        <header className="flex shrink-0 flex-wrap items-start justify-between gap-x-5 gap-y-2 px-4 py-3 sm:px-5">
-          <div>
-            <h3 className="type-section-title">Infrastructure map</h3>
-            {(groups.length > 0 || topology?.hasAzureDeployment) && <p className="mt-0.5 text-xs text-ink-2">The receiving operations team owns deployment after handover.</p>}
-          </div>
-          <ul aria-label="Diagram legend" className="flex flex-wrap gap-x-4 gap-y-1 py-1 text-xs text-ink-2">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-2 px-4 py-2.5 sm:px-5">
+          <h3 className="type-section-title">Infrastructure</h3>
+          <ul aria-label="Diagram legend" className="ml-auto flex flex-wrap gap-x-4 gap-y-1 py-1 text-xs text-ink-2">
             <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-ai-600" aria-hidden="true" />Application flow</li>
-            {groups.length > 0 && <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-warning-600" aria-hidden="true" />Proposed deployment</li>}
+            {groups.length > 0 && <li className="flex items-center gap-2"><span className="w-5 border-t-2 border-dashed border-warning-600" aria-hidden="true" />{pilotProposal ? "Proposed after pilot" : "Proposed deployment"}</li>}
           </ul>
+          <div ref={setToolbarTarget} className="flex flex-wrap gap-2" />
         </header>
         {workspace}
       </figure> : <>
         {aiStack && <dl className="card mb-3 flex flex-wrap gap-x-8 gap-y-2 px-4 py-3 text-sm" aria-label="Runtime AI stack">
           {aiStack.orchestration && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">Orchestration</dt><dd className="font-semibold">{aiStack.orchestration}</dd></div>}
+          {aiStack.integration && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">Model integration</dt><dd className="font-semibold">{aiStack.integration}</dd></div>}
           {aiStack.platform && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">AI adapter</dt><dd className="font-semibold">{aiStack.platform}</dd></div>}
           <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">LLM</dt><dd className="font-semibold">{aiStack.model}</dd></div>
           {aiStack.observability && <div className="flex flex-wrap gap-x-2"><dt className="text-ink-2">AI observability</dt><dd className="font-semibold">{aiStack.observability}</dd></div>}

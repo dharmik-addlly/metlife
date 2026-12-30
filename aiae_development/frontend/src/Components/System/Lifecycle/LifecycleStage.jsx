@@ -1,7 +1,9 @@
+import { sourceEvidenceFailure } from "../../../features/context/runProgress";
 import useConnectedRun from "../../../features/context/useConnectedRun";
 import { streamInterval } from "../../../features/context/streamHealth.js";
-import { stageReview, reviewRecovery, reviewStatus, reviewSubmission } from "./stageReviewState";
+import { approvalBlocker, stageReview, reviewRecovery, reviewStatus, reviewSubmission } from "./stageReviewState";
 import useStageDocument from "./useStageDocument";
+import ApprovalAction from "./ApprovalAction";
 import { formatElapsed } from "../../../util/useElapsed";
 import { isTechnicalBuildPause, technicalBuildReason } from "../Build/buildPresentation";
 import { useSelector } from "react-redux";
@@ -87,6 +89,17 @@ function SavedContent({ value }) {
   );
 }
 
+function reviewFailureState({ historical, busy, currentIndex, stageIndex, latest, review, artifact, isTestCases }) {
+  const coverageBlocker = review.testBlocker || (artifact?.test_coverage &&
+    "Resolve blocked scenarios or approve an explicit exception before test approval.");
+  const failedHere = !historical && !busy && currentIndex === stageIndex &&
+    isStageFailure(latest, review.answerArtifactId, coverageBlocker, artifact?.conversation_id);
+  const retryCaseRevision = isTestCases && failedHere && review.changes &&
+    latest?.conversation_id === artifact?.conversation_id &&
+    ["decide_test_cases", "revise_test_cases", "retry_current_step"].includes(latest?.action);
+  return { failedHere, retryCaseRevision };
+}
+
 function buildStopState({ isBuild, historical, latest, failedHere, showBuildTasks }) {
   const waitingForDecision = isBuild && !historical && latest?.error_code === "build_decision_required" && latest?.status === "waiting_human";
   const technicalBuildPause = isBuild && isTechnicalBuildPause(latest);
@@ -94,6 +107,17 @@ function buildStopState({ isBuild, historical, latest, failedHere, showBuildTask
   const buildStopMessage = technicalBuildPause ? technicalBuildReason(latest) : latest?.message || "Build stopped.";
   const buildFailureMessage = showBuildTasks && failedHere && !buildNeedsDecision ? buildStopMessage : undefined;
   return { waitingForDecision, technicalBuildPause, buildNeedsDecision, buildStopMessage, buildFailureMessage };
+}
+
+function buildRetryButton({ isBuild, retryAllowed, failedHere, technicalBuildPause,
+  retryCommand, artifact, latest, busy, start }) {
+  if (!isBuild || !retryAllowed || (!failedHere && latest?.status !== "cancelled")) return null;
+  // A saved revision can resume only its own failed conversation.
+  if (artifact && !(failedHere && technicalBuildPause && artifact.conversation_id &&
+    retryCommand?.action === "retry_current_step" && retryCommand.conversation_id === artifact.conversation_id)) {
+    return null;
+  }
+  return <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry Build</button>;
 }
 
 function BlockingBuildQuestions({ systemId, waitingRun, onOpen }) {
@@ -209,11 +233,11 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const mappingRepair = view.step === "model" && dataDesignRunStep(latest) === "mapping";
   const busy = Boolean(active) || sending;
   const workingHere = sending || (!historical && activeInView);
-  const failedHere = !historical && !busy && currentIndex === stageIndex && isStageFailure(latest, review.answerArtifactId);
+  const { failedHere, retryCaseRevision } = reviewFailureState({
+    historical, busy, currentIndex, stageIndex, latest, review, artifact, isTestCases,
+  });
   const { approved, reviewWaived, pending, decisions, hasPriorApproval, changes, reviewIsCurrent,
     canDecide, canApprove, prerequisite, waitingOn, decisionAuthor } = review;
-  const retryCaseRevision = isTestCases && failedHere && changes && latest?.conversation_id === artifact?.conversation_id &&
-    ["decide_test_cases", "revise_test_cases", "retry_current_step"].includes(latest?.action);
   const showBuildTasks = isBuild && !historical && isApproved(state.artifacts.implementation_plan);
   const requestedBuildTab = params.get("buildTab");
   const buildDetail = requestedBuildTab === "checks" ? "checks" : requestedBuildTab === "activity" && showBuildTasks ? "activity" : "tasks";
@@ -229,6 +253,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const mayInspectBuild = Boolean(user?.is_workspace_admin);
   const { waitingForDecision, technicalBuildPause, buildNeedsDecision, buildStopMessage, buildFailureMessage } =
     buildStopState({ isBuild, historical, latest, failedHere, showBuildTasks });
+  const sourceFailure = failedHere && sourceEvidenceFailure(latest);
   const centeredFailure = failedHere && !artifact && !isDataSources && !isHandover && !showBuildTasks;
   const isPrototype = view.kind === "html_prototype";
   const previewElapsed = isPrototype && latest?.started_at && latest?.completed_at
@@ -255,7 +280,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     currentIndex === stageIndex && stageIndex >= backendStages.indexOf("solution_design") &&
     stageIndex < backendStages.indexOf("build");
   const { currentData: repositoryData } = useGetRepositoryConnectionQuery(system.id, {
-    skip: !preparingBuild && (!isBuild || currentIndex !== stageIndex),
+    skip: !preparingBuild && !(isBuild && currentIndex === stageIndex) && !(showBuildTasks && canConnectRepository),
     refetchOnMountOrArgChange: 30,
   });
   const repository = unwrapApi(repositoryData);
@@ -272,12 +297,13 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     { skip: !acceptsFeedback },
   );
   const build = state.artifacts.build_candidate;
-  const { saved, retained, retryContent } = useStageDocument({
+  const { saved, retained, loading: documentLoading, retryContent } = useStageDocument({
     systemId: system.id, kind: view.kind, artifactId, historical, olderRevision,
     isHandover, isDataSources, isPrototype,
     sourceArtifactId: isMapping ? state.artifacts.data_source_catalog?.artifact_id : undefined,
     datasetDesignId: view.kind === "synthetic_dataset" ? artifact?.entity_design_artifact_id : undefined,
   });
+  const approvalIssue = approvalBlocker({ artifact, kind: view.kind, systemId: system.id, document: saved, loading: documentLoading });
   const hasPrototypePreview = isPrototype && Boolean(retained?.preview);
   const reviewScreen = isPrototype && saved && visiblePrototypeScreen?.artifactId === artifactId
     ? saved.data?.plan?.screens?.find((screen) => screen.screen_id === visiblePrototypeScreen.screenId)
@@ -333,6 +359,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
 
   const command = async (payload) => {
     if (!editable) return false;
+    if (payload.decision === "approve" && approvalIssue) {
+      setError(approvalIssue);
+      return false;
+    }
     setError("");
     setSending(true);
     try {
@@ -533,7 +563,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     } else if (isMapping) {
       output = <MappingReview key={retained.artifactId} value={data} sources={retained.sources} files={files} />;
     } else if (view.kind === "data_flow_design") {
-      if (saved) output = <DataFlowReview key={artifactId} value={data} artifact={artifact} />;
+      if (saved) output = <DataFlowReview key={artifactId} value={data} artifact={artifact} systemId={system.id} artifactId={artifactId} editable={editable && !historical && !olderRevision} />;
     } else if (view.kind === "entity_relationship_design") {
       output = <SavedEntityDiagram key={artifactId} value={data} />;
     } else if (view.kind === "architecture_design") {
@@ -561,10 +591,12 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
 
   const buildingHere = isBuild && !historical && activeInView && isActiveRun(latest);
   const stoppingBuild = cancellingRun.isLoading || Boolean(latest?.cancel_requested_at);
-  const retryBuildAction = editable && (!technicalBuildPause || mayInspectBuild) && isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled") &&
-    <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry Build</button>;
+  const retryAllowed = editable && (!technicalBuildPause || mayInspectBuild) && !repositoryNeeded;
+  const retryBuildAction = buildRetryButton({
+    isBuild, retryAllowed, failedHere, technicalBuildPause, retryCommand, artifact, latest, busy, start,
+  });
   const pageActions = (offerConnection || buildingHere ||
-          (isBuild && !artifact && !repositoryNeeded && (failedHere || latest?.status === "cancelled")) ||
+          retryBuildAction ||
           (isHandover && approved && build) || latestArtifact) && <>
         {offerConnection && <Link className="btn btn--secondary" to={`${base}/settings#system-settings-repository`}>
           Connect GitHub for build
@@ -573,12 +605,12 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           <button type="button" className="btn btn--secondary" disabled={stoppingBuild} onClick={stop}>
             {stoppingBuild ? "Stopping build…" : "Stop Build"}
           </button>}
-        {!showBuildTasks && retryBuildAction}
+        {(!showBuildTasks || buildDetail === "checks") && retryBuildAction}
         {isHandover && approved && build && <a className="btn btn--primary"
           href={`${previewBase}${base}/builds/${build.artifact_id}/handover.zip`}>Download complete ZIP</a>}
         {latestArtifact && <VersionHistory latestArtifact={latestArtifact} selectedVersion={selectedVersion}
           historical={historical} artifact={artifact} versionQuery={versionQuery} activeInView={activeInView}
-          isPrototype={isPrototype} />}
+          isPrototype={isPrototype} designSystemId={["data_source_catalog","data_mapping_feasibility","data_flow_design","entity_relationship_design","architecture_design"].includes(view.kind) ? system.id : null} />}
         </>;
 
   return (
@@ -594,13 +626,14 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           {waitingForDecision ? <BlockingBuildQuestions systemId={system.id} waitingRun={latest.id} onOpen={onOpenBuildDecisions} /> : showFailureBanner && (
             <div className="mt-2 text-[13px]">
               <p role={technicalBuildPause ? "status" : "alert"} className={technicalBuildPause ? "text-ink" : "text-danger-700"}>
-                {retryCaseRevision ? `The revision couldn’t be validated. Version ${artifact.revision} is still available.`
+                {sourceFailure || (retryCaseRevision ? `The revision couldn’t be validated. Version ${artifact.revision} is still available.`
                   : buildNeedsDecision ? <>A project decision is needed. <button type="button" className="link" onClick={onOpenBuildDecisions}>View question</button></>
                   : isPrototype ? latest.current_message ?? latest.message ?? "Preview generation stopped. Retry from the saved inputs."
                   : isBuild ? buildStopMessage
                   : latest.message?.startsWith("Coding agent stalled") ? "Build stopped after repeated attempts without progress. The work so far is saved."
-                    : "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained."}
+                    : "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained.")}
               </p>
+              {sourceFailure && <Link className="btn btn--secondary mr-2 mt-3" to={`${base}/context/inputs`}>Review Inputs</Link>}
               {previewFailureReference && <p className="hint mt-1">{previewFailureReference}</p>}
               {!isDataSources && !isBuild && retryCommand && !repositoryNeeded && editable && <button type="button"
                 className="btn btn--secondary mt-3" onClick={start}>Retry</button>}
@@ -620,6 +653,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
           ? "flex flex-col"
           : `px-5 py-5 sm:px-8 sm:pb-6 ${fitDiagram || (isBuild && ["activity", "checks"].includes(buildDetail)) ? "flex flex-col gap-5" : "space-y-5"}`}`}>
 
+      {isTestCases && artifact?.test_coverage && <TestCoverageNotice coverage={artifact.test_coverage} />}
       {isRequirements && !historical && (workingChanges.length > 0 || showWorkingDraft) && !loadingDraft && (<section className="card flex flex-wrap items-start justify-between gap-3 px-5 py-4" aria-label="Requirements working draft">
           <div>
             <h3 className="text-sm font-semibold">Working draft</h3>
@@ -673,11 +707,15 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       {centeredFailure && <div className="flex min-h-full items-center justify-center px-4 py-6">
         <EmptyState icon={ExclamationTriangleIcon} size="sm" className="w-full max-w-xl"
           title={`${view.title} could not be completed`}
-          description={mappingRepair ? "Field Mapping stopped during an ER diagram correction. Retry to resume from the saved workflow."
+          description={sourceFailure || (mappingRepair ? "Field Mapping stopped during an ER diagram correction. Retry to resume from the saved workflow."
             : isPrototype ? <>{latest?.current_message ?? latest?.message ?? "Preview generation stopped."}
             <span className="mt-1 block">{previewFailureReference}</span></>
-            : latest?.message || "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained."}
-          action={editable && (!technicalBuildPause || mayInspectBuild) && retryCommand && !repositoryNeeded ? <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry</button> : undefined} />
+            : latest?.message || "AIAE could not complete this section. Please try again. Your submitted documents and saved work have been retained.")}
+          action={(sourceFailure || retryAllowed && retryCommand) && <div className="flex flex-wrap justify-center gap-2">
+            {sourceFailure && <Link className="btn btn--secondary" to={`${base}/context/inputs`}>Review Inputs</Link>}
+            {retryAllowed && retryCommand &&
+              <button type="button" className="btn btn--primary" disabled={busy} onClick={start}>Retry</button>}
+          </div>} />
       </div>}
       {!isDataSources && !isHandover && !historical && !artifact && !workingHere && !failedHere && !repositoryNeeded && !showBuildTasks &&
         <PendingSection view={view} base={base} editable={editable} stage={currentIndex - stageIndex}
@@ -692,6 +730,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               <BuildValidationResults key={artifactId ?? "pending"} systemId={system.id} value={saved?.data} loading={Boolean(artifact && !saved)}
                 error={saved?.error} historical={historical} revision={artifact?.revision} runId={state.runs.find(isBuildExecution)?.id} running={workingHere} />
             </div> : showBuildTasks ? <LiveBuildTasks systemId={system.id} run={state.runs.find(isBuildExecution)} candidate={saved?.data}
+              repositoryAccess={canConnectRepository && repository?.connected}
               showActivity={buildDetail === "activity"} failureMessage={buildFailureMessage}
               mayInspectBuild={mayInspectBuild} retryAction={retryBuildAction} onViewChange={changeBuildTab} /> : output}
           </Suspense>
@@ -713,13 +752,14 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               <StatusIndicator {...reviewStatus(review, {
                 historical, isBuild, isApplicationTesting, checkStatus: saved?.data?.status, submission,
               })} />
+              {review.testBlocker && !changes && <p className="hint">{review.testBlocker} Use Request changes to revise the test cases.</p>}
               {waitingOn && (
                 <p className="hint">One approval required · {waitingOn}</p>
               )}
               {isPlan && reviewIsCurrent && <p className="hint">Code build opens after plan approval.</p>}
               {!isHandover && decisions.length === 1 && !reviewWaived && <p className="hint">{decisionAuthor(decisions[0])}</p>}
             </div>
-            {!historical && <div className="ml-auto flex min-w-0 max-w-full flex-wrap justify-end gap-2 max-sm:[&>.btn]:px-2">
+            {!historical && <div className="ml-auto flex min-w-0 max-w-full flex-wrap justify-end gap-x-2 gap-y-1 max-sm:[&>.btn]:px-2">
               {canRequestChanges && <ReviewChangeAction prototype={isPrototype} expanded={showPreview}
                 screen={reviewScreen} onPrototype={requestPrototypeChanges} targets={changeTargets} onRequest={openFeedback} />}
               {canRequestChanges && submission && !prerequisite && <button type="button" className="btn btn--primary" disabled={busy}
@@ -729,11 +769,18 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
                   comment: submission.comment,
                 })}>{submission.label}</button>}
               {prerequisite && <Link className="btn btn--primary" to={`${base}/${prerequisite.path}`}>{prerequisite.label}</Link>}
-              {canApprove && !changes && <button type="button" disabled={busy} className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
+              {canApprove && !changes && <ApprovalAction artifact={artifact} kind={view.kind} systemId={system.id}
+                document={saved} loading={documentLoading} reviewAnswers={reviewAnswers} busy={busy} onApprove={() => command(decisionPayload("approve"))}
+                recheckAllowed={canRequestChanges} onRecheck={() => command({
+                  ...decisionPayload("request_changes"), revise_after_request: true,
+                  comment: "Apply the recorded answers to the outstanding Architecture inputs. Keep decisions already covered by the saved design, close the resolved questions, and produce a revised Architecture version for review. Keep any genuinely unresolved decisions explicit.",
+                })}>
+                {view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}
+              </ApprovalAction>}
               {editable && changes && view.action && !isHandover && (
                 <button type="button" className="btn btn--secondary" onClick={() => openFeedback(undefined, true)}>View change request</button>
               )}
-              {editable && changes && (!isRequirements || resumeRequirements) && view.action && view.action !== "final_tests" && artifact.conversation_id && (
+              {editable && changes && !retryBuildAction && (!isRequirements || resumeRequirements) && view.action && view.action !== "final_tests" && artifact.conversation_id && (
                 <button type="button" className="btn btn--primary" disabled={busy} onClick={() => command(revisionCommand)}>{retryCaseRevision ? "Retry revision" : "Generate revision"}</button>
               )}
               {view.action === "final_tests" && (changes || (!approved && artifact.approvals.length === 0)) && (
@@ -768,6 +815,27 @@ function ChangeRequestHistory({ feedback }) {
       <ChangeRequests {...feedback} inDrawer />
     </Drawer>}
   </>;
+}
+
+function TestCoverageNotice({ coverage }) {
+  const { blocked, deferred } = coverage;
+  if (!blocked.length && !deferred.length) return null;
+  return <section className="card space-y-3 px-5 py-4" aria-label="Test coverage">
+    {blocked.length > 0 && <>
+      <h2 className="type-section-title">Blocking approval · {blocked.length} required {blocked.length === 1 ? "scenario" : "scenarios"}</h2>
+      <ul className="list-disc space-y-2 pl-5">{blocked.map(({ scenario_id, cases }) =>
+        <li key={scenario_id}><strong>{scenario_id}</strong>{cases.length ? cases.map(item =>
+          <div key={item.case_id}>{item.case_id} · {item.title}<br />{item.reasons.join(" ") || "This scenario needs a mandatory, runnable test."}</div>
+        ) : <div>No test covers this scenario. Request a case linked to this ID.</div>}</li>)}</ul>
+    </>}
+    {deferred.length > 0 && <details open>
+      <summary className="cursor-pointer font-semibold">Deferred optional tests ({deferred.length})</summary>
+      <p className="hint my-2">These tests can run once their prerequisites are met. You can approve the test plan if all required scenarios are covered.</p>
+      <ul className="list-disc space-y-2 pl-5">{deferred.map(item =>
+        <li key={item.case_id}><strong>{item.case_id}</strong> · {item.title}
+          <div className="hint">{item.scenario_ids.join(", ")}</div><div>{item.reasons.join(" ")}</div></li>)}</ul>
+    </details>}
+  </section>;
 }
 
 function reviewTableEdits({ showingCurrent, canEditCases, isRequirements, canEditRequirements,

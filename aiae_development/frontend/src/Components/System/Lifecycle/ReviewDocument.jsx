@@ -19,7 +19,7 @@ import { SettingsPanel, SettingsTable } from "../../settings/SettingsPanel";
 import { TabHeaderContext } from "../../Layout/TabHeaderContext";
 import { titleizeKey } from "../../../features/systems/systemMappers";
 import { useGetConversationQuery } from "../../../features/context/contextApi";
-import { isUsable } from "../../../util/intake";
+import { canReadCitation } from "../../../util/intake";
 import { clarificationEvidence, clarificationSourceFiles, readClarificationList } from "../Context/clarificationFields";
 import { conversationBlocks } from "./conversationBlocks";
 import { savedRevisionLink } from "./stages";
@@ -257,7 +257,7 @@ function ReplyBlock({ block }) {
 
 function AnswerDetails({ entry, files, onOpenFile, onClose }) {
   const { answer, question, label } = entry;
-  const visible = files.filter((file) => isUsable(file) && (file.href || onOpenFile));
+  const visible = files.filter((file) => canReadCitation(file) && (file.href || onOpenFile));
   const cited = clarificationSourceFiles(
     readClarificationList(question.question_source_references_text, question.source_references),
     visible, question.created_at,
@@ -591,7 +591,7 @@ export function ReviewTable({ value, artifact, cases = false, caseReviewStatus, 
         </span>}
         className="@container [&_thead_th:last-child]:text-right [&>div:first-child]:items-center"
         actions={<><CaseFilters rows={rows} filters={filters} onChange={setFilters} /><LifecycleActions /></>}>
-        {visible.length ? <BoundedTable noun={visible.length === 1 ? "test case" : "test cases"}><SettingsTable head={["Test case", "Type", "Audience", "Requirements", "Actions"]}>{tableRows}</SettingsTable></BoundedTable>
+        {visible.length ? <BoundedTable noun={visible.length === 1 ? "test case" : "test cases"} fillViewport><SettingsTable head={["Test case", "Type", "Audience", "Requirements", "Actions"]}>{tableRows}</SettingsTable></BoundedTable>
           : <p role="status" className="p-5 text-ink-2">No test cases match these filters.</p>}
       </SettingsPanel> : <section aria-label="Business requirements" className="card overflow-hidden [&_thead_th:last-child]:text-right">
         {findings}

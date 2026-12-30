@@ -6,6 +6,7 @@ checksum so retries and later workflow stages do not repeat provider calls.
 
 import asyncio
 import hashlib
+import platform
 from contextlib import suppress
 from dataclasses import replace
 from functools import partial
@@ -25,6 +26,7 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.schemas import StructuredOutput
+from core.v1.services.context.local_ocr import simple_page
 from core.v1.services.context.source_extractors import (
     SourceExtractionError,
     extract_pdf_pages,
@@ -34,8 +36,26 @@ from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.errors import DomainError, ProviderUnavailableError
 
-_OCR_VERSION = "source-ocr-v2"
+_OCR_VERSION = "source-ocr-v3"
 _OCR_PROMPT = render_prompt("context/pdf_evidence_messages", "ocr_prompt")
+
+
+def ocr_contract(config: GeminiConfig) -> str:
+    """Invalidate page and corpus caches after a reader, model or policy change."""
+    fingerprint = hashlib.sha256(
+        f"{_OCR_VERSION}:{config.GEMINI_MODEL}:{config.GEMINI_THINKING_LEVEL}:"
+        f"{_OCR_PROMPT}:{config.GEMINI_LOCAL_OCR}".encode()
+    )
+    helper = config.GEMINI_LOCAL_OCR_HELPER
+    if config.GEMINI_LOCAL_OCR and helper and helper.is_absolute():
+        fingerprint.update(platform.release().encode())
+        try:
+            if helper.is_file():
+                with helper.open("rb") as stream:
+                    fingerprint.update(hashlib.file_digest(stream, "sha256").digest())
+        except OSError:
+            fingerprint.update(b"helper-unavailable")
+    return fingerprint.hexdigest()
 
 
 class EvidenceProgress(Protocol):
@@ -104,7 +124,8 @@ async def _cached_ocr(
     searchable_pages: tuple[str, ...] | None,
 ) -> str:
     """Reuse OCR text or transcribe every scanned PDF page."""
-    key = f"evidence/{source.artifact_id}/{checksum}-{_OCR_VERSION}.json"
+    contract = ocr_contract(config)
+    key = f"evidence/{source.artifact_id}/{checksum}-{_OCR_VERSION}-{contract}.json"
     cached = await read_json(
         storage,
         key,
@@ -149,13 +170,8 @@ async def _cached_ocr(
     completed = 0
     # Keep individual pages only while a multi-page transcription is unfinished.
     # A resumed page is checked against the document identity, OCR contract and page.
-    contract = hashlib.sha256(
-        f"{config.GEMINI_MODEL}:{config.GEMINI_THINKING_LEVEL}:{_OCR_PROMPT}".encode()
-    ).hexdigest()
     page_keys = (
-        {i + 1: f"{key}.{contract}.{i + 1}.page" for i in missing}
-        if len(missing) > 1
-        else {}
+        {i + 1: f"{key}.{i + 1}.page" for i in missing} if len(missing) > 1 else {}
     )
 
     reader_lock = asyncio.Lock()
@@ -168,6 +184,7 @@ async def _cached_ocr(
             value = saved.get("text") if saved else None
             if (
                 isinstance(value, str)
+                and value.strip()
                 and len(value) <= 200_000
                 and saved.get("digest")
                 == hashlib.sha256((page_key + value).encode()).hexdigest()
@@ -283,7 +300,11 @@ async def _ocr_page(
     provider: AIProvider,
     config: GeminiConfig,
 ) -> str:
-    """Transcribe one PDF page through the multimodal provider."""
+    """Try simple prose locally and route all uncertainty to the existing provider."""
+    if config.GEMINI_LOCAL_OCR and config.GEMINI_LOCAL_OCR_HELPER:
+        local = await simple_page(config.GEMINI_LOCAL_OCR_HELPER, content)
+        if local:
+            return local
     result = await provider.generate(
         AIRequest(
             system_instruction=_OCR_PROMPT,
@@ -306,7 +327,7 @@ async def _ocr_page(
     )
     if not isinstance(result.output, OcrPageOutput):
         raise ProviderUnavailableError("provider_invalid_response")
-    if not result.output.complete:
+    if not result.output.complete or not result.output.readable:
         raise ProviderUnavailableError("source_evidence_incomplete")
     text = result.output.text.strip()
     if result.output.readable and not text:

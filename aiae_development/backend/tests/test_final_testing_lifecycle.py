@@ -1,12 +1,17 @@
 """Exercise executed final evidence, explicit QA review and artifact preview."""
 
+import json
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
+from zipfile import ZipFile
 
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 from sqlalchemy.orm import with_loader_criteria
 
 from core.v1.services.agents.jobs import AgentRunWorker
@@ -27,13 +32,20 @@ from model.database.v1 import (
     AgentRun,
     AgentRunEvent,
     Approval,
+    ArtifactObject,
     AuditEvent,
     Execution,
 )
 from tests.build_lifecycle_fixture import BuildLifecycleCase
 from utils.v1.connections import database
 from utils.v1.constant import EVENT_REQUIREMENTS_DECISION_RECORDED
-from utils.v1.enum import ApprovalStatus, AssignmentStatus, ReviewGate, RoleKey
+from utils.v1.enum import (
+    ApprovalStatus,
+    ArtifactStorageStatus,
+    AssignmentStatus,
+    ReviewGate,
+    RoleKey,
+)
 from utils.v1.errors import AuthorizationError, ConflictError
 
 
@@ -395,22 +407,28 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
                 204,
             )
             prepare.assert_awaited_once()
-            index = await self.client.get(build + "/handover-preview")
-            self.assertEqual(index.status_code, 200, index.text)
-            self.assertEqual(
-                (
-                    await self.client.get(
-                        build + "/handover-preview", params={"path": "uat-sheet.csv"}
-                    )
-                ).status_code,
-                200,
-            )
+            with patch.object(
+                handover.PackageManifest,
+                "archive",
+                side_effect=AssertionError("preview requested ZIP"),
+            ):
+                index = await self.client.get(build + "/handover-preview")
+                self.assertEqual(index.status_code, 200, index.text)
+                self.assertEqual(
+                    (
+                        await self.client.get(
+                            build + "/handover-preview",
+                            params={"path": "uat-sheet.csv"},
+                        )
+                    ).status_code,
+                    200,
+                )
             self.assertEqual(
                 (await self.client.get(build + "/handover.zip")).status_code, 200
             )
             self.assertEqual(
                 assemble.await_count, 2
-            )  # One unprepared response, one completed ZIP.
+            )  # One unprepared response, one qualified inventory.
             with patch(
                 "core.v1.services.build.final_evidence.approved_final_report",
                 AsyncMock(side_effect=ConflictError("Approval is no longer current.")),
@@ -469,6 +487,30 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
             params={"path": "prototype/index.html"},
         )
         self.assertIn("html", entry.json()["content"])
+        with patch.object(
+            self.storage,
+            "stream",
+            side_effect=AssertionError("warm preview reread an input"),
+        ):
+            summary = await self.client.get(
+                f"/systems/{self.system.id}/builds/{build_id}/handover-preview",
+                params={"path": "handover-summary.json"},
+            )
+            development = await self.client.get(
+                f"/systems/{self.system.id}/builds/{build_id}/handover-preview",
+                params={"path": "qa/build-evidence.json"},
+            )
+        self.assertEqual(
+            json.loads(summary.json()["content"])["acceptance_cases"],
+            report.json()["cases"],
+        )
+        dev = json.loads(development.json()["content"])
+        self.assertEqual(
+            dev["checks"][-1]["test_reports"], self.output.checks[-1].test_reports
+        )
+        self.assertNotEqual(
+            dev["checks"][-1]["test_reports"], report.json()["check"]["test_reports"]
+        )
         uat_csv = await self.client.get(
             f"/systems/{self.system.id}/builds/{build_id}/handover-preview",
             params={"path": "uat-sheet.csv", "download": "true"},
@@ -485,6 +527,145 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
         )
         self.assertEqual(missing.status_code, 404)
 
+    async def test_quarantined_input_stops_recovery_and_qa_even_with_loaded_metadata(
+        self,
+    ):
+        _, final_id = await self.completed_build()
+        execution = await self.session.scalar(
+            select(Execution).where(Execution.output_artifact_id == UUID(final_id))
+        )
+        plan = next(
+            item for item in self.output.inputs if item.kind == "implementation_plan"
+        )
+        stale = await self.session.get(ArtifactObject, plan.object_id)
+        await self.session.execute(
+            update(ArtifactObject)
+            .where(ArtifactObject.id == plan.object_id)
+            .values(storage_status=ArtifactStorageStatus.QUARANTINED)
+            .execution_options(synchronize_session=False)
+        )
+        self.assertEqual(stale.storage_status, ArtifactStorageStatus.AVAILABLE)
+        with patch(
+            "core.v1.services.build.final_testing.DockerBuildRunner.check"
+        ) as run:
+            with self.assertRaisesRegex(
+                ConflictError, "implementation plan is unavailable"
+            ):
+                await FinalTestingService.generate(
+                    self.session,
+                    self.principal,
+                    self.system.id,
+                    UUID(execution.thread_id),
+                    self.storage,
+                    execution.correlation_id,
+                )
+            run.assert_not_awaited()
+        rejected = await self._stream(
+            dict(action="decide_final_tests", artifact_id=final_id, decision="approve")
+        )
+        self.assertTrue(
+            rejected.status_code == 409 or "workflow_failed" in rejected.text
+        )
+
+    async def test_qa_rejects_legacy_unexpected_test_or_missing_build_input(self):
+        _, final_id = await self.completed_build()
+        from core.v1.services.build.final_evidence import read_verified_regression
+        from core.v1.services.lifecycle.evidence_queries import (
+            approved_snapshot,
+            deliverable_inputs,
+        )
+        from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+
+        rows, _ = await approved_snapshot(
+            self.session,
+            self.system.id,
+            self.system.working_version_id,
+            ("requirement_baseline", *deliverable_inputs("final_test_report")),
+        )
+        objects = {kind: obj for kind, (_, obj) in rows.items()}
+        final = await self.session.scalar(
+            select(ArtifactObject).where(ArtifactObject.artifact_id == UUID(final_id))
+        )
+        source, report = await ArtifactEvidenceService.read_texts(
+            self.storage, [objects["build_candidate"], final]
+        )
+        raw = json.loads(report)
+        raw.pop("unexpected_tests", None)
+        raw["check"]["test_reports"]["acceptance/extra.xml"] = (
+            '<testsuite><testcase name="extra"><skipped/></testcase></testsuite>'
+        )
+        incomplete = json.loads(source)
+        incomplete["inputs"].pop()
+        skipped = json.loads(report)
+        skipped["check"]["test_reports"] = {
+            "acceptance/actual.xml": (
+                '<testsuite><testcase name="test_home">'
+                "<skipped/></testcase></testsuite>"
+            )
+        }
+        for candidate, saved, reason in (
+            (source, json.dumps(raw), "complete frozen regression"),
+            (source, json.dumps(skipped), "complete frozen regression"),
+            (json.dumps(incomplete), report, "incomplete input manifest"),
+        ):
+            with (
+                patch.object(
+                    ArtifactEvidenceService,
+                    "read_texts",
+                    return_value=[candidate, saved],
+                ),
+                self.assertRaisesRegex(ConflictError, reason),
+            ):
+                await read_verified_regression(self.storage, objects, final)
+
+    async def test_cached_files_recover_once_and_revoked_qa_stops_recovery(self):
+        build_id, final_id = await self.completed_build()
+        accepted = await self._stream(
+            dict(action="decide_final_tests", artifact_id=final_id, decision="approve")
+        )
+        self.assertNotIn("workflow_failed", accepted.text)
+        url = f"/systems/{self.system.id}/builds/{build_id}"
+        preview = url + "/handover-preview"
+        params = {"path": "README.md"}
+        with (
+            TemporaryDirectory() as temp,
+            patch.object(handover, "_package_root", return_value=Path(temp)),
+            patch.object(
+                handover, "_assemble_package", wraps=handover._assemble_package
+            ) as assemble,
+        ):
+            original = await self.client.get(preview, params=params)
+            self.assertEqual(original.status_code, 200, original.text)
+            [manifest] = Path(temp).glob("*.json")
+            entry = json.loads(manifest.read_text())["entries"]["README.md"]
+            blob = Path(temp) / "entries" / entry["sha256"]
+            blob.write_bytes(b"x" * entry["bytes"])
+            repaired = await self.client.get(preview, params=params)
+            self.assertEqual(repaired.json(), original.json())
+            self.assertEqual(assemble.await_count, 2)
+            blob.unlink()
+            download = await self.client.get(url + "/handover.zip")
+            self.assertEqual(download.status_code, 200)
+            with ZipFile(BytesIO(download.content)) as archive:
+                self.assertEqual(
+                    archive.read("README.md").decode(), original.json()["content"]
+                )
+            self.assertEqual(assemble.await_count, 3)
+            self.assertFalse(list(Path(temp).glob("*.tmp")))
+            approval = await self.session.scalar(
+                select(Approval).where(Approval.subject_id == UUID(final_id))
+            )
+            approval.invalidated_at = datetime.now(UTC)
+            await self.session.flush()
+            blob.unlink()
+            self.assertEqual(
+                (await self.client.get(preview, params=params)).status_code, 409
+            )
+            self.assertEqual(
+                (await self.client.get(url + "/handover.zip")).status_code, 409
+            )
+            self.assertEqual(assemble.await_count, 3)
+
     async def test_failed_final_run_remains_readable_and_has_no_approval(self):
         failed = self.output.checks[-1].model_copy(
             update={
@@ -493,7 +674,8 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
                 "test_reports": {
                     "acceptance/report.xml": '<testsuite><testcase name="'
                     + self.output.verification.cases[0].test_name
-                    + '"><failure/></testcase></testsuite>'
+                    + '"><failure/></testcase><testcase name="unapproved_skip">'
+                    "<skipped/></testcase></testsuite>"
                 },
             }
         )
@@ -507,6 +689,7 @@ class FinalTestingLifecycleTests(BuildLifecycleCase):
         )
         self.assertFalse(saved.json()["passed"])
         self.assertEqual(saved.json()["failed_cases"], 1)
+        self.assertEqual(saved.json()["unexpected_tests"], ["unapproved_skip"])
         versions = await self.client.get(f"/systems/{self.system.id}/final-tests")
         self.assertEqual(versions.json()[0]["approvals"], [])
         rejected = await self._stream(

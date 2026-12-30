@@ -1,3 +1,4 @@
+import { sourceEvidenceFailure } from "../context/runProgress.js";
 import { waitForRun } from "../context/streamHealth.js";
 import { unwrapApi as unwrap } from "../auth/authUtils.js";
 import { savedChoiceText } from "../../Components/System/Context/clarificationFields.js";
@@ -7,14 +8,12 @@ const listeners = new Set();
 let account;
 let epoch = 0;
 const tracked = new Map();
-const stoppingRuns = new Set();
 export function setFeedbackAccount(value) {
   if (account === value) return;
   account = value;
   epoch += 1;
-  for (const controller of tracked.values()) controller.abort();
+  for (const { controller } of tracked.values()) controller.abort();
   tracked.clear();
-  stoppingRuns.clear();
   if (typeof window !== "undefined") window.dispatchEvent(new Event("aiae:feedback-reset"));
 }
 export const feedbackEpoch = () => epoch;
@@ -109,6 +108,18 @@ async function savedApprovals(readQuery, lifecycle, command, systemId, kind) {
   return versions.find(item => item.artifact_id === artifactId)?.approvals ?? [];
 }
 
+// The poll and its stop request belong to a single account and run.
+function trackRun(runId, stopping) {
+  const existing = tracked.get(runId);
+  if (existing) {
+    if (stopping) existing.stopping = true;
+    return null;
+  }
+  const tracker = { controller: new AbortController(), stopping };
+  tracked.set(runId, tracker);
+  return tracker;
+}
+
 async function followRun(client, config, submission, readQuery) {
   const command = body(config);
   const runId = submission?.id;
@@ -119,12 +130,12 @@ async function followRun(client, config, submission, readQuery) {
   const answering = command.action === "submit_answers";
   const stopping = /\/cancel$/.test(config.url);
   const intentional = config.toastContext?.intentional;
-  if (stopping && runId) stoppingRuns.add(runId);
   const [kind, section] = (command.action === "decide_data_design" ? dataKinds[command.step] : reviewKinds[command.action]) ?? [];
-  if (!runId || !(deciding || answering || stopping || intentional) || tracked.has(runId)) return;
+  if (!runId || !(deciding || answering || stopping || intentional)) return;
+  const tracker = trackRun(runId, stopping);
+  if (!tracker) return;
+  const { controller } = tracker;
   const ownEpoch = config.feedbackEpoch;
-  const controller = new AbortController();
-  tracked.set(runId, controller);
   const options = { signal: controller.signal, toastContext: false };
   let confirmed = false;
   let acknowledged = false;
@@ -147,6 +158,7 @@ async function followRun(client, config, submission, readQuery) {
       }
       if (!confirmed && answering && command.conversation_id) {
         const messages = await conversationMessages(client, `${systemBase}/conversations/${command.conversation_id}`, options, command.answers);
+        controller.signal.throwIfAborted();
         const latestAnswers = new Map();
         for (const message of messages) {
           if (message.sender_type === "user" && message.reply_to_message_id) {
@@ -166,8 +178,16 @@ async function followRun(client, config, submission, readQuery) {
         }
       }
       if (["completed", "failed", "cancelled", "waiting_human"].includes(run.status)) {
-        if (run.status === "cancelled" && stoppingRuns.has(runId)) publishFeedback({ ...success("Run stopped", "info"), key }, ownEpoch);
-        else if (run.status === "failed") publishFeedback({ ...(confirmed ? {} : { key }), level: "error", category: "Workflow", title: confirmed ? "Your change was saved, but the next workflow step needs attention." : "The requested action could not finish. Review the section and try again." }, ownEpoch);
+        if (run.status === "cancelled" && tracker.stopping) publishFeedback({ ...success("Run stopped", "info"), key }, ownEpoch);
+        else if (run.status === "failed") {
+          const detail = sourceEvidenceFailure(run);
+          publishFeedback({
+            ...(confirmed ? {} : { key }), level: "error", category: "Workflow",
+            title: confirmed ? "Your change was saved, but the next workflow step needs attention."
+              : detail ? "Source review paused" : "The requested action could not finish. Review the section and try again.",
+            ...(detail ? { detail } : {}),
+          }, ownEpoch);
+        }
         else if (!confirmed && (deciding || answering)) {
           // Do not claim success without the saved business record.
           publishFeedback(success("Processing finished. Check the section for the saved result.", "info"), ownEpoch);
@@ -185,8 +205,7 @@ async function followRun(client, config, submission, readQuery) {
     // A polling failure is not proof that the action failed; inline queries and
     // persistent notifications retain recovery and can be refreshed normally.
   } finally {
-    if (tracked.get(runId) === controller) tracked.delete(runId);
-    stoppingRuns.delete(runId);
+    if (tracked.get(runId) === tracker) tracked.delete(runId);
   }
 }
 

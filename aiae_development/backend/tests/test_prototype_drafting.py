@@ -226,6 +226,34 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             second.thinking_level, gemini_config.GEMINI_REVIEW_THINKING_LEVEL
         )
 
+    async def test_repair_prechecks_shared_controls_and_linked_cases(self):
+        from core.v1.services.prototype.browser_review import precheck_failed_journeys
+
+        def check(selector, case):
+            return {
+                "test_ids": [case],
+                "steps": [{"action": "click", "selector": selector}],
+            }
+
+        checks = [
+            check("#save", "TC-001"),
+            check("#save", "TC-002"),
+            check("#history", "TC-001"),
+            check("#other", "TC-004"),
+        ]
+        # Every check has a domain-specific setup. Exceed the small-suite cutoff.
+        for item in checks:
+            item["steps"] += [{"action": "visible", "selector": "output"}] * 16
+        with patch(
+            "core.v1.services.prototype.browser_review._run_batch",
+            new_callable=AsyncMock,
+        ) as run:
+            run.return_value = (0, "")
+            await precheck_failed_journeys(
+                "html", checks, "Business interaction failed. Check 1: Save", "image"
+            )
+        self.assertEqual(run.await_args.args[0]["skip_checks"], [3])
+
     async def test_repeated_browser_step_survives_checkpoint_resume(self):
         plan = AISource(
             uuid4(), "plan", "prototype_screen_plan", "application/json", "{}"
@@ -1008,6 +1036,41 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(run.await_count, 4)
 
+    async def test_renaming_a_verified_browser_journey_avoids_a_browser_start(self):
+        check = {
+            "title": "Save sample",
+            "test_ids": ["TC-001"],
+            "screen_ids": ["SCR-001"],
+            "steps": [
+                {"action": "click", "selector": "#save"},
+                {"action": "text", "selector": "output", "value": "Saved"},
+            ],
+        }
+        options = dict(
+            storage=MemoryArtifactStorage(),
+            cache_scope="project",
+            browser_image="sha256:" + "a" * 64,
+        )
+        with patch(
+            "core.v1.services.prototype.browser_review.run_container",
+            new_callable=AsyncMock,
+            return_value=(0, False, ""),
+        ) as run:
+            await verify_rendered_navigation("html", [], checks=[check], **options)
+            await verify_rendered_navigation(
+                "html", [], checks=[{**check, "title": "Store sample"}], **options
+            )
+            self.assertEqual(run.await_count, 1)
+            changed = {
+                **check,
+                "steps": [
+                    check["steps"][0],
+                    {**check["steps"][1], "value": "Rejected"},
+                ],
+            }
+            await verify_rendered_navigation("html", [], checks=[changed], **options)
+            self.assertEqual(run.await_count, 2)
+
     async def test_new_complete_review_replaces_resolved_findings_in_repair_prompt(
         self,
     ):
@@ -1426,7 +1489,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             current = call.args[0]
             self.assertIn(original, current.sources)
             if current.response_schema is PrototypeApplication:
-                self.assertNotIn(rules, current.sources)
+                self.assertIn(rules, current.sources)
                 self.assertIn(
                     "prototype_screen_plan", {s.category for s in current.sources}
                 )
@@ -2265,10 +2328,88 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provider.generate.await_count, 2)
         self.assertTrue(drained.is_set())
 
+    async def test_browser_startup_overlaps_html_and_drains_on_exit(self):
+        for outcome in ("success", "failure", "cancel"):
+            with self.subTest(outcome=outcome):
+                await self._exercise_browser_startup(outcome)
+
+    async def _exercise_browser_startup(self, outcome):
+        evidence, plan = self.sign_in_inventory()
+        started = asyncio.Event()
+        writing = asyncio.Event()
+        drained = asyncio.Event()
+        provider = LifecycleProvider(
+            [
+                _agent_result(plan, "plan"),
+                _agent_result(application_output(), "html"),
+            ]
+        )
+
+        async def prepare():
+            started.set()
+            try:
+                await writing.wait()
+                if outcome != "success":
+                    await asyncio.Future()
+                return "sha256:browser"
+            finally:
+                drained.set()
+
+        async def generate(request):
+            if request.response_schema is PrototypeApplication:
+                await started.wait()
+                writing.set()
+                if outcome == "failure":
+                    raise ProviderUnavailableError("provider_unavailable")
+                if outcome == "cancel":
+                    await asyncio.Future()
+            return await provider.generate(request)
+
+        writer = AsyncMock()
+        writer.generate.side_effect = generate
+        with (
+            patch(
+                "core.v1.services.prototype.drafting.prepare_prototype_browser",
+                side_effect=prepare,
+            ) as browser,
+            patch(
+                "core.v1.services.prototype.drafting.verify_rendered_navigation",
+                return_value=(),
+            ) as verify,
+        ):
+            task = asyncio.create_task(draft_prototype(writer, evidence))
+            try:
+                await asyncio.wait_for(writing.wait(), 2)
+                if outcome == "cancel":
+                    task.cancel()
+                if outcome == "success":
+                    await asyncio.wait_for(task, 2)
+                    verify.assert_awaited_once()
+                    self.assertEqual(
+                        verify.await_args.kwargs["browser_image"],
+                        "sha256:browser",
+                    )
+                else:
+                    error = (
+                        asyncio.CancelledError
+                        if outcome == "cancel"
+                        else ProviderUnavailableError
+                    )
+                    with self.assertRaises(error):
+                        await asyncio.wait_for(task, 2)
+                    verify.assert_not_awaited()
+                browser.assert_awaited_once()
+                self.assertTrue(drained.is_set())
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
     async def test_static_sign_in_link_still_requires_browser_verification(self):
         evidence, plan = self.sign_in_inventory()
         app = application_output()
-        blocked = LifecycleProvider([_agent_result(plan, "plan")])
+        blocked = LifecycleProvider(
+            [_agent_result(plan, "plan"), _agent_result(app, "html")]
+        )
         with (
             patch(
                 "core.v1.services.prototype.drafting.prepare_prototype_browser",
@@ -2280,7 +2421,7 @@ class PrototypeDraftingTests(unittest.IsolatedAsyncioTestCase):
             await draft_prototype(blocked, evidence)
         self.assertEqual(
             [call.args[0].response_schema for call in generate.await_args_list],
-            [PrototypePlan, ArtifactQualityReview],
+            [PrototypePlan, ArtifactQualityReview, PrototypeApplication],
         )
 
         provider = LifecycleProvider(

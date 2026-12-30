@@ -4,8 +4,10 @@ Each batch checks the same dataset. Combine its findings with the other
 batches before requesting a correction.
 """
 
+import asyncio
 import json
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from functools import partial
 from itertools import pairwise
@@ -24,6 +26,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    request_digest,
 )
 from core.v1.services.agents.runtime.evidence_scope import repair_sources
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
@@ -45,6 +48,7 @@ from core.v1.services.delivery_stages.schemas import (
 )
 from core.v1.services.requirements.case_baseline import case_sections
 from core.v1.storage.artifact_storage import ArtifactStorage
+from utils.v1.errors import ProviderUnavailableError
 
 # Limit the number of cited verdicts the reviewer must return in one response.
 REVIEW_BATCH_SIZE = 24
@@ -439,6 +443,78 @@ def _batch_links(links: tuple[AISource, ...], batch: _Batch) -> tuple[AISource, 
     return tuple(result)
 
 
+class EarlyFixtureReviews:
+    """Own provisional checks until the complete, normalized dataset is available."""
+
+    def __init__(
+        self,
+        provider: AIProvider,
+        request: AIRequest,
+        storage: ArtifactStorage | None,
+        usage: list[AIResult],
+        validate: Callable[[SyntheticDataset], Awaitable[tuple[AISource, ...]]],
+    ) -> None:
+        """Keep each provisional result private to its generating stage."""
+        self.provider = provider
+        self.request = request
+        self.storage = storage
+        self.usage = usage
+        self.validate = validate
+        self.jobs: dict[
+            tuple[str, ...],
+            asyncio.Task[tuple[str, ArtifactQualityReview | None] | None],
+        ] = {}
+
+    def start(
+        self,
+        dataset: SyntheticDataset,
+        ids: tuple[str, ...],
+        entries: list[CaseFixture],
+        groups: int,
+    ) -> None:
+        """Use a freed writer slot only while sibling setup writers are outstanding."""
+        width = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
+        limit = getattr(self.provider, "concurrency_limit", width)
+        if (
+            groups > min(width, limit if isinstance(limit, int) else width)
+            or len(self.jobs) >= groups - 1
+            or ids in self.jobs
+            or any(case.seed_mode != "isolated" for case in entries)
+        ):
+            return
+        snapshot = dataset.model_copy(update={"scenario_coverage": entries}, deep=True)
+        self.jobs[ids] = asyncio.create_task(self._preview(snapshot, ids))
+
+    async def _preview(
+        self, snapshot: SyntheticDataset, ids: tuple[str, ...]
+    ) -> tuple[str, ArtifactQualityReview | None] | None:
+        """Check only the frozen batch, never a partially assembled global catalog."""
+        try:
+            supplemental = await self.validate(snapshot)
+            return await review_fixture_batches(
+                self.provider,
+                replace(self.request, sources=(*self.request.sources, *supplemental)),
+                snapshot,
+                set(ids),
+                self.storage,
+                self.usage,
+                None,
+                preview=ids,
+            )
+        except ProviderUnavailableError, ValueError:
+            # The canonical pass owns defects and transport failures.
+            return None
+
+    async def aclose(self) -> None:
+        """Drain unused or cancelled previews before leaving the stage."""
+        tasks = list(self.jobs.values())
+        self.jobs.clear()
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+
 async def review_fixture_batches(
     provider: AIProvider,
     request: AIRequest,
@@ -450,14 +526,20 @@ async def review_fixture_batches(
     *,
     affected: FixtureReviewScope | None = None,
     previous: FixtureRejection | None = None,
-) -> None:
+    early: EarlyFixtureReviews | None = None,
+    preview: tuple[str, ...] | None = None,
+) -> tuple[str, ArtifactQualityReview | None] | None:
     """Use the existing exact-evidence review cache independently for each batch."""
     baseline = next(s for s in request.sources if s.category == "test_case_baseline")
     sections = case_sections(str(baseline.content))
     cases = _case_map(dataset)
     selected = required if affected is None else affected.case_ids
     if (
-        sections.keys() != required
+        (
+            sections.keys() != required
+            if preview is None
+            else not required <= sections.keys()
+        )
         or cases.keys() != required
         or len(dataset.scenario_coverage) != len(required)
         or not selected
@@ -476,6 +558,14 @@ async def review_fixture_batches(
         key=lambda k: (cases[k].seed_mode != "shared", not _complex_setup(cases[k])),
     )
     groups = _review_groups(ordered, cases)
+    if early and early.jobs and affected is None and previous is None:
+        # Preserve the exact owner boundaries of completed setup groups when
+        # doing so does not add a call or mix shared and isolated snapshots.
+        planned = _balanced_groups(list(sections))
+        if all(c.seed_mode == "isolated" for c in cases.values()) and len(
+            planned
+        ) == len(groups):
+            groups = planned
     if affected is not None:
         report_progress(
             progress,
@@ -541,9 +631,10 @@ async def review_fixture_batches(
             choices=json.dumps(choices, separators=(",", ":")),
         )
 
-    async def check(index: int, ids: list[str]) -> ArtifactQualityReview | None:
+    async def check(
+        index: int, ids: list[str]
+    ) -> ArtifactQualityReview | tuple[str, ArtifactQualityReview | None] | None:
         """Review a fixture batch and update completed work."""
-        nonlocal completed
         assigned = {k: cases[k] for k in ids}
         full = (check_catalog and not separate_catalog and index == 0) or any(
             c.seed_mode == "shared" for c in assigned.values()
@@ -599,44 +690,74 @@ async def review_fixture_batches(
                         ),
                     ),
                 )
-        rejection = None
-        try:
-            result = await review_artifact(
-                provider,
-                scoped,
-                batch,
-                review_instruction=instruction,
-                required_coverage_ids=set(ids),
-                require_candidate_quotes=True,
-                enforce_source_inventory=False,
-                include_generation_contract=False,
-                resume_coverage=True,
-                evidence_scope=ReviewEvidenceScope(
-                    re.compile(r"/scenario_coverage/TC-\d+/(?:execution_input|reason)"),
-                    batch.permits,
-                    patch_sources,
-                    patch_guidance,
-                ),
-                thinking_level=fixture_thinking(dataset, scoped, set(ids), full=full),
-                storage=storage,
+
+        async def run_batch() -> ArtifactQualityReview | None:
+            """Run the identical proof contract for provisional and final checks."""
+            rejection = None
+            try:
+                result = await review_artifact(
+                    provider,
+                    scoped,
+                    batch,
+                    review_instruction=instruction,
+                    required_coverage_ids=set(ids),
+                    require_candidate_quotes=True,
+                    enforce_source_inventory=False,
+                    include_generation_contract=False,
+                    resume_coverage=True,
+                    evidence_scope=ReviewEvidenceScope(
+                        re.compile(
+                            r"/scenario_coverage/TC-\d+/(?:execution_input|reason)"
+                        ),
+                        batch.permits,
+                        patch_sources,
+                        patch_guidance,
+                    ),
+                    thinking_level=level,
+                    storage=storage,
+                )
+            except QualityReviewError as exc:
+                usage.extend(exc.usage)
+                rejection = exc.review
+            else:
+                usage.append(result)
+            return rejection
+
+        def complete(
+            rejection: ArtifactQualityReview | None,
+        ) -> ArtifactQualityReview | None:
+            """Update progress only for the final, validated candidate."""
+            nonlocal completed
+            completed += len(ids)
+            action = "Rechecked" if affected is not None else "Reviewed fixtures for"
+            total = len(selected) if affected is not None else len(required)
+            noun = "affected test cases" if affected is not None else "test cases"
+            report_progress(
+                progress,
+                stage="synthetic_data",
+                step="reviewing",
+                message=f"{action} {completed} of {total} {noun}",
             )
-        except QualityReviewError as exc:
-            usage.extend(exc.usage)
-            rejection = exc.review
-        else:
-            usage.append(result)
-        completed += len(ids)
-        report_progress(
-            progress,
-            stage="synthetic_data",
-            step="reviewing",
-            message=(
-                f"Rechecked {completed} of {len(selected)} affected test cases"
-                if affected is not None
-                else f"Reviewed fixtures for {completed} of {len(required)} test cases"
-            ),
-        )
-        return rejection
+            return rejection
+
+        level = fixture_thinking(dataset, scoped, set(ids), full=full)
+        if preview is not None or (early and tuple(ids) in early.jobs):
+            identity = request_digest(
+                scoped,
+                provider,
+                candidate=batch.model_dump_json(),
+                instruction=instruction,
+                reviewer=gemini_config.GEMINI_REVIEW_MODEL,
+                thinking=level,
+                recovery=scoped.recovery,
+            )
+            if preview is not None:
+                return identity, await run_batch()
+            task = early.jobs.pop(tuple(ids))
+            prior_result = None if task.cancelled() else await task
+            if prior_result is not None and prior_result[0] == identity:
+                return complete(prior_result[1])
+        return complete(await run_batch())
 
     async def catalog() -> ArtifactQualityReview | None:
         """Check shared records once, independently of the first case group."""
@@ -698,6 +819,9 @@ async def review_fixture_batches(
         return None
 
     checks = [partial(check, i, ids) for i, ids in enumerate(groups)]
+    if preview is not None:
+        return await check(0, list(preview))
     if review_catalog:
-        checks.append(catalog)
+        checks.insert(0, catalog)
     QualityReviewError.raise_for_failures(await run_independent(checks))
+    return None

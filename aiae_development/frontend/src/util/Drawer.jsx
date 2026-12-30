@@ -163,7 +163,7 @@ export default function Drawer({
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-4">
           <div className="min-w-0">
-            <h2 className="break-words type-section-title">
+            <h2 className="type-section-title [overflow-wrap:anywhere]">
               {title}
             </h2>
             {description && (
