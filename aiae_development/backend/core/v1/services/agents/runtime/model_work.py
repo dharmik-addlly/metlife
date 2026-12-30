@@ -6,13 +6,17 @@ The caller owns validation, durable checkpoints, and all changes to project stat
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from contextvars import ContextVar
+from contextvars import Context, ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from random import uniform
+from typing import TYPE_CHECKING
 
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
 from utils.v1.errors import ProviderUnavailableError
+
+if TYPE_CHECKING:
+    from core.v1.services.lifecycle.evidence_service import ApprovedEvidence
 
 # A speculative draft shares the worker and project budget with its caller.
 # Count its retries separately, even when both use the same review schema.
@@ -24,10 +28,28 @@ preparation_scope: ContextVar[str | None] = ContextVar(
 class PendingPreparations:
     """Keep admitted work inside the owning worker's provider and journal lifetime."""
 
-    def __init__(self) -> None:
+    grace_seconds = 45
+
+    def __init__(
+        self,
+        start_contract: Callable[[ApprovedEvidence, PendingPreparations], asyncio.Task]
+        | None = None,
+    ) -> None:
         """Track active preparations and their deferred progress events."""
         self.tasks: dict[str, asyncio.Task] = {}
         self.events: list[dict] = []
+        self.start_contract = start_contract
+
+    def release_planning(self) -> None:
+        """Release the Planning command while its worker finishes admitted calls."""
+        if self.start_contract is None:
+            return
+        task = self.tasks.pop("prepare_build_contract", None)
+        if task is not None and not task.done():
+            timer = asyncio.get_running_loop().call_later(
+                self.grace_seconds, task.cancel, context=Context()
+            )
+            task.add_done_callback(lambda _: timer.cancel(), context=Context())
 
     async def drain(self, *, completed: bool) -> None:
         """Bound the final wait and cancel any remaining speculative work."""
@@ -36,7 +58,7 @@ class PendingPreparations:
         tasks = list(self.tasks.values())
         try:
             if completed:
-                await asyncio.wait(tasks, timeout=45)
+                await asyncio.wait(tasks, timeout=self.grace_seconds)
         finally:
             for task in tasks:
                 if not task.done():

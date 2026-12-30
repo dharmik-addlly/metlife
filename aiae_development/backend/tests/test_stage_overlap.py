@@ -40,6 +40,7 @@ from core.v1.services.planning.generation import prepare_source_outcomes
 from core.v1.services.planning.schemas import (
     PlanningObligations,
     TaskPlan,
+    TaskPlanRevision,
     TestPrerequisites,
 )
 from core.v1.services.prototype.generation import (
@@ -140,9 +141,7 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
     async def test_held_test_allows_prepared_tasks_with_exact_fixture_identity(self):
         await self.check_prepared_tasks(interrupted=False, held=True)
 
-    async def check_prepared_tasks(
-        self, *, interrupted: bool, count: int = 1, held: bool = False
-    ):
+    def prepared_evidence(self, count=1, held=False):
         cases = {
             f"TC-{i:03}": "REQ-001: Check permission before contact."
             for i in range(1, count + 1)
@@ -183,6 +182,106 @@ class StageOverlapTests(unittest.IsolatedAsyncioTestCase):
                 if row.source.category != "implementation_plan"
             ),
         )
+        return evidence, cases
+
+    async def test_rejected_task_draft_can_resume_with_one_scoped_correction(self):
+        await self.check_rejected_tasks(count=1)
+
+    async def test_parallel_planning_does_not_redraft_a_matching_rejected_plan(self):
+        await self.check_rejected_tasks(count=65)
+
+    async def test_stale_and_corrupt_rejections_do_not_supply_a_plan(self):
+        evidence, _ = self.prepared_evidence()
+        candidate = task_plan()
+        candidate.tasks[0].acceptance_criteria.append("OBL-999")
+        provider = LifecycleProvider([_agent_result(candidate, "t")])
+        outcomes = await draft_planning_outcomes(
+            evidence, provider, self.storage, (), []
+        )
+        with self.assertRaises(ProviderUnavailableError):
+            await prepare_planning_tasks(
+                provider, evidence, self.storage, (), [], outcomes
+            )
+        changed = replace(
+            evidence,
+            additional=tuple(
+                replace(
+                    row,
+                    source=replace(
+                        row.source,
+                        content=row.source.content.replace(
+                            "Workspace", "New workspace"
+                        ),
+                    ),
+                )
+                if row.source.category == "html_prototype"
+                else row
+                for row in evidence.additional
+            ),
+        )
+        for current, corrupt in ((changed, False), (evidence, True)):
+            storage = MemoryArtifactStorage()
+            storage.values.update(self.storage.values)
+            if corrupt:
+                key = next(
+                    k for k in storage.values if k.endswith(".tasks.rejected.json")
+                )
+                stale = json.loads(storage.values[key])
+                stale["output"]["diagnostic"] = "Unbound diagnostic"
+                storage.values[key] = json.dumps(stale).encode()
+            fresh = LifecycleProvider([_agent_result(task_plan(), "fresh")])
+            await draft_implementation_plan(fresh, current, storage=storage)
+            schemas = [r.response_schema for r in fresh.requests]
+            self.assertIn(TaskPlan, schemas)
+            self.assertNotIn(TaskPlanRevision, schemas)
+
+    async def check_rejected_tasks(self, count):
+        evidence, _ = self.prepared_evidence(count)
+        candidate = task_plan()
+        candidate.tasks[0].depends_on = ["TASK-999"]
+        provider = LifecycleProvider([_agent_result(candidate, "t")])
+        usage = []
+        outcomes = await draft_planning_outcomes(
+            evidence, provider, self.storage, (), usage
+        )
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            await prepare_planning_tasks(
+                provider, evidence, self.storage, (), usage, outcomes
+            )
+        diagnostic = failure.exception.detail
+        self.assertIn("depends on an unknown task", diagnostic)
+        keys = [k for k in self.storage.values if k.endswith(".tasks.rejected.json")]
+        self.assertEqual(len(keys), 1)
+        saved = json.loads(self.storage.values[keys[0]])
+        self.assertEqual(saved["output"]["plan"], candidate.model_dump(mode="json"))
+        self.assertEqual(saved["output"]["diagnostic"], diagnostic)
+        self.assertFalse(any(k.endswith(".tasks.json") for k in self.storage.values))
+        patch_plan = TaskPlanRevision(tasks=[task_plan().tasks[0]], remove_task_ids=[])
+        resumed = LifecycleProvider([_agent_result(patch_plan, "p")])
+        resumed.generate = AsyncMock(wraps=resumed.generate)
+        with self.assertRaises(ProviderUnavailableError):
+            await prepare_planning_tasks(
+                resumed, evidence, self.storage, (), [], outcomes
+            )
+        resumed.generate.assert_not_awaited()
+        result = await draft_implementation_plan(
+            resumed, evidence, storage=self.storage
+        )
+        requests = [call.args[0] for call in resumed.generate.await_args_list]
+        schemas = [r.response_schema for r in requests]
+        self.assertNotIn(TaskPlan, schemas)
+        self.assertEqual(schemas.count(TaskPlanRevision), 1)
+        self.assertIn(
+            diagnostic, requests[schemas.index(TaskPlanRevision)].messages[-1].text
+        )
+        self.assertIn(TestPrerequisites, schemas)
+        self.assertIn(schemas[-1], (ArtifactQualityReview, SubjectReview))
+        self.assertEqual(result.output.plan.tasks[0].depends_on, ["TASK-002"])
+
+    async def check_prepared_tasks(
+        self, *, interrupted: bool, count: int = 1, held: bool = False
+    ):
+        evidence, cases = self.prepared_evidence(count, held)
         provider = LifecycleProvider([_agent_result(task_plan(), "t")])
         usage = []
         outcomes = await draft_planning_outcomes(

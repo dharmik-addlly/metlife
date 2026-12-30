@@ -1,5 +1,6 @@
 """Exercise queued prototype work, human-wait status and durable event replay."""
 
+import asyncio
 from contextlib import asynccontextmanager, nullcontext
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -133,6 +134,94 @@ class DurablePlanningTests(QueuedReviewChecks, PlanningLifecycleCase):
 
 class AutomaticPlanningHandoffTests(DurablePlanningTests):
     automatic_handoff = True
+
+    async def test_plan_can_be_approved_while_build_verification_is_preparing(self):
+        from config.v1.agent_run_config import agent_run_config
+        from config.v1.metiq_config import gemini_config
+        from core.v1.services.agents.runtime.contract_work import (
+            ContractWorkers,
+            contract_workers,
+        )
+        from core.v1.services.agents.runtime.preparation import (
+            ModelSlots,
+            SpareCapacity,
+        )
+        from tests.test_stage_job_recovery import isolated_stage_worker
+
+        self.app.include_router(agent_run_router, prefix="/systems")
+        worker, _ = isolated_stage_worker(self)
+        source = next(a for a in self.input_artifacts if a.kind == "synthetic_dataset")
+        planning = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            StartPlanningAction(action="start_planning"),
+            uuid4(),
+            approved_handoff_id=source.id,
+        )
+        release = asyncio.Event()
+        verification_finished = asyncio.Event()
+
+        async def hold_verification(*args, **kwargs):
+            try:
+                await release.wait()
+            finally:
+                verification_finished.set()
+            return True
+
+        runs = f"/systems/{self.system.id}/agent-runs"
+        async with asyncio.TaskGroup() as group:
+            sponsor = ContractWorkers(
+                group,
+                SpareCapacity(ModelSlots(3), 3),
+                worker._database,
+                worker._provider_factory,
+            )
+            with (
+                contract_workers.set(sponsor),
+                patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 3),
+                patch.multiple(
+                    agent_run_config,
+                    AIAE_PREPARE_BUILD_CONTRACT=True,
+                    AIAE_AGENT_TOKEN_LIMIT=None,
+                    AIAE_BUILD_TASK_MODEL_CALLS=None,
+                    AIAE_BUILD_TASK_MODEL_SECONDS=None,
+                ),
+                patch(
+                    "core.v1.services.build.prepare_build_contract",
+                    side_effect=hold_verification,
+                ) as verify,
+            ):
+                try:
+                    self.assertTrue(await asyncio.wait_for(worker.run_once(), 10))
+                    state = (await self.client.get(f"{runs}/{planning.id}")).json()
+                    self.assertEqual(state["status"], "waiting_human", state)
+                    verify.assert_awaited_once()
+                    self.assertFalse(verification_finished.is_set())
+                    plans = await self.client.get(
+                        f"/systems/{self.system.id}/implementation-plans"
+                    )
+                    approval = await self.client.post(
+                        runs,
+                        json={
+                            "action": "decide_planning",
+                            "conversation_id": state["conversation_id"],
+                            "artifact_id": plans.json()[0]["artifact_id"],
+                            "decision": "approve",
+                        },
+                    )
+                    self.assertEqual(approval.status_code, 202, approval.text)
+                    self.assertTrue(await asyncio.wait_for(worker.run_once(), 10))
+                    state = (
+                        await self.client.get(f"{runs}/{approval.json()['id']}")
+                    ).json()
+                    self.assertEqual(state["status"], "completed", state)
+                    await self.session.refresh(self.system)
+                    self.assertEqual(self.system.current_stage, "build")
+                    self.assertFalse(verification_finished.is_set())
+                finally:
+                    release.set()
+        self.assertTrue(verification_finished.is_set())
 
     async def test_handoff_cannot_authorize_another_command_or_version(self):
         from types import SimpleNamespace

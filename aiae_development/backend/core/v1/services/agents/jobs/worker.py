@@ -33,6 +33,10 @@ from core.v1.services.agents.jobs.worker_state import (
     AgentRunLeaseLost,
     AgentRunWorkerState,
 )
+from core.v1.services.agents.runtime.contract_work import (
+    ContractWorkers,
+    contract_workers,
+)
 from core.v1.services.agents.runtime.contracts import AIProvider
 from core.v1.services.agents.runtime.model_work import (
     PendingPreparations,
@@ -135,6 +139,11 @@ class AgentRunWorker(AgentRunWorkerState):
             )
             with (
                 workflow_slots.set(shared),
+                contract_workers.set(
+                    ContractWorkers(
+                        lanes, spare, self._database, self._provider_factory
+                    )
+                ),
                 private_drafts.set(PrivateDrafts(lanes, prepare)),
                 early_drafts.set(
                     EarlyDrafts(lanes, prepare_context, capacity, self._storage)
@@ -399,23 +408,25 @@ class AgentRunWorker(AgentRunWorkerState):
             request = request.model_copy(
                 update={"conversation_id": run.conversation_id}
             )
+        configure_provider = None
         if run.action != "chat" and (
             bind_cache := getattr(type(provider), "bind_worker_cache", None)
         ):
-            bind_cache(
-                provider,
-                self._prefix_handles,
-                repr(
-                    (
-                        principal.tenant_id,
-                        principal.workspace_id,
-                        principal.user_id,
-                        run.system_id,
-                        run.system_version_id,
-                    )
-                ),
-                storage=self._storage,
+            scope = repr(
+                (
+                    principal.tenant_id,
+                    principal.workspace_id,
+                    principal.user_id,
+                    run.system_id,
+                    run.system_version_id,
+                )
             )
+
+            def configure_provider(client: AIProvider) -> None:
+                """Bind foreground and private clients to the same authorized cache."""
+                bind_cache(client, self._prefix_handles, scope, storage=self._storage)
+
+            configure_provider(provider)
         recovery_observations = ()
         if provider is not None and run.attempt_count > 1:
             # The start event is durable even if the old worker lost its lease
@@ -471,7 +482,18 @@ class AgentRunWorker(AgentRunWorkerState):
                     "_build_retry_checkpoint_id": origin.checkpoint_id,
                 }
                 await session.commit()
-            with pending_preparations.set(PendingPreparations()):
+            sponsor = contract_workers.get()
+            pending = PendingPreparations(
+                partial(
+                    sponsor.start,
+                    run.system_id,
+                    run.correlation_id,
+                    configure_provider=configure_provider,
+                )
+                if sponsor
+                else None
+            )
+            with pending_preparations.set(pending):
                 async with self._progress_scope():
                     async for event in prepared.events:
                         await self._record_event(run_id, event.name, event.data)

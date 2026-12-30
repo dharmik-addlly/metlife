@@ -379,6 +379,7 @@ class AgentWorkflowService(
             cancelled.
             """
             pending = pending_preparations.get() if agent_run_id is not None else None
+            plan_ready = False
             try:
                 async with AsyncExitStack() as cleanup:
                     close_updates = getattr(updates, "aclose", None)
@@ -397,8 +398,12 @@ class AgentWorkflowService(
                             )
                         if event.name in {"workflow_progress", "workflow_observation"}:
                             observations.progress(event.data)
+                        if event.name == "waiting_for_planning_approval":
+                            plan_ready = True
                         yield event
                 if pending:
+                    if plan_ready:
+                        pending.release_planning()
                     await observations.drain(pending, completed=True)
                     for data in pending.events:
                         if late := progress_event(
