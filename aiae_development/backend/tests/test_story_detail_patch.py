@@ -199,9 +199,7 @@ class StoryDetailPatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent.system_instruction, custom)
         self.assertEqual(sent.sources, (source,))
 
-    async def test_recheck_after_field_repair_keeps_the_entire_baseline_and_blocks_save(
-        self,
-    ):
+    def review_fixture(self):
         source = self.request.sources[0]
         evidence = SimpleNamespace(
             source=source,
@@ -218,6 +216,41 @@ class StoryDetailPatchTests(unittest.IsolatedAsyncioTestCase):
             findings=[f for r in self.findings.values() for f in r.findings],
             decision_checks=[],
         )
+        return evidence, rejected
+
+    async def test_failed_correction_retains_the_reviewed_stories_and_findings(self):
+        evidence, rejected = self.review_fixture()
+        self.provider.generate.side_effect = [
+            _agent_result(rejected, "rejected"),
+            ProviderUnavailableError("provider_timeout"),
+        ]
+        with patch.object(generation, "generate_stories", return_value=self.prior):
+            (
+                _,
+                draft,
+                _,
+                checkpoint,
+            ) = await generation.RequirementsGenerationService._compose(
+                uuid4(),
+                uuid4(),
+                self.provider,
+                MemoryArtifactStorage(),
+                uuid4(),
+                evidence,
+                generation.REQUIREMENTS_SPEC,
+            )
+        self.assertIsInstance(draft, generation.ReviewDraft)
+        self.assertEqual(draft.output, self.baseline)
+        self.assertFalse(checkpoint["verified"])
+        self.assertEqual({f["item_key"] for f in draft.findings}, set(self.findings))
+        self.assertEqual(self.provider.generate.await_count, 2)
+        self.assertEqual(draft.input_token_count, self.prior.input_token_count + 12)
+
+    async def test_recheck_after_field_repair_keeps_the_entire_baseline_and_blocks_save(
+        self,
+    ):
+        evidence, rejected = self.review_fixture()
+        source = evidence.source
         self.provider.generate.side_effect = [
             _agent_result(rejected, "rejected"),
             _agent_result(StoryDetailPatch(edits=self.edits), "fields"),
@@ -269,22 +302,7 @@ class StoryDetailPatchTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_success_counts_rejected_review_once_and_uses_elapsed_time(self):
-        source = self.request.sources[0]
-        evidence = SimpleNamespace(
-            source=source,
-            artifact_id=source.artifact_id,
-            system_version_id=uuid4(),
-            fingerprint="approved",
-            additional=(),
-            prior=None,
-            review_messages=(),
-            generation_messages=(),
-        )
-        rejected = ArtifactQualityReview(
-            coverage=[c for r in self.findings.values() for c in r.coverage],
-            findings=[f for r in self.findings.values() for f in r.findings],
-            decision_checks=[],
-        )
+        evidence, rejected = self.review_fixture()
         accepted = ArtifactQualityReview(
             coverage=[
                 dict(

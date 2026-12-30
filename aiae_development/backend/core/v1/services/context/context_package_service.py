@@ -58,7 +58,10 @@ from core.v1.services.context.context_evidence import (
     ContextEvidence,
     GroundingRecord,
 )
-from core.v1.services.context.context_records import save_context_record
+from core.v1.services.context.context_records import (
+    revision_inventory,
+    save_context_record,
+)
 from core.v1.services.context.early_draft import early_drafts
 from core.v1.services.context.input_fingerprint import (
     InputFingerprint,
@@ -964,6 +967,7 @@ class ContextPackageService:
                 grounding=grounding.records,
                 feedback_id=feedback_id,
                 prior_markdown=prior_markdown,
+                prior_artifact_id=prior_object.artifact_id if prior_object else None,
                 allow_unchanged=refresh_base_id is not None,
                 storage=storage,
                 checkpoint_scope=(
@@ -1544,6 +1548,7 @@ class ContextPackageService:
         grounding: tuple[GroundingRecord, ...] = (),
         feedback_id: UUID | None = None,
         prior_markdown: str | None = None,
+        prior_artifact_id: UUID | None = None,
         allow_unchanged: bool = False,
         storage: ArtifactStorage | None = None,
         checkpoint_scope: tuple[UUID | bool | None, ...] | str | None = None,
@@ -1559,6 +1564,10 @@ class ContextPackageService:
         cases = acceptance_cases(request.sources)
         tables = _initial_result_tables(request, prior_markdown, feedback_id)
         request, base = _revision_request(request, prior_markdown)
+        if base and storage is not None and prior_artifact_id and prior_markdown:
+            base.source_inventory = await revision_inventory(
+                storage, prior_artifact_id, prior_markdown, prepared_sources
+            )
         draft_request = request
         if cases:
             draft_request = replace(
@@ -1648,6 +1657,13 @@ class ContextPackageService:
             if (saved := await read_json(storage, checkpoint, 5_000_000)) is not None:
                 try:
                     output = ContextPackageOutput.model_validate(saved["draft"])
+                    if base and base.source_inventory:
+                        # Older checkpoints contain only the edits' new references.
+                        output.source_inventory = list(
+                            dict.fromkeys(
+                                (*base.source_inventory, *output.source_inventory)
+                            )
+                        )
                     findings = saved["findings"]
                     if isinstance(findings, list) and all(
                         isinstance(note, str) for note in findings

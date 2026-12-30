@@ -7,6 +7,7 @@ import "./dataFlowReview.css";
 import Dropdown from "../../../util/Dropdown";
 import DiagramWorkspace from "../../../util/DiagramWorkspace";
 import LifecycleActions from "./LifecycleActions";
+import ReviewFindings from "./ReviewFindings";
 import { needsRecheck } from "./stages";
 
 function outcomeStyle(label) {
@@ -227,23 +228,6 @@ function FlowGraph({ nodes, edges, firstId, bounds, horizontal, reverse }) {
     </ReactFlow>;
 }
 
-function FlowFindings({ artifact, stepsById }) {
-  const findings = artifact.review_findings ?? [];
-  return <details open className="shrink-0 border-b border-warning-200 bg-warning-50 text-sm">
-    <summary tabIndex={0} className="cursor-pointer px-4 py-2.5 font-semibold text-warning-700">
-      Saved draft · {artifact.review_incomplete ? "Review interrupted" :
-        <>Resolve {findings.length} {findings.length === 1 ? "issue" : "issues"}<span className="hidden sm:inline"> before approval</span></>}
-    </summary>
-    <ol aria-label="Unresolved data flow issues" className="max-h-28 list-decimal space-y-3 overflow-y-auto overscroll-contain pr-4 pb-3 pl-9 leading-5 text-ink [overflow-wrap:anywhere] sm:max-h-[min(12rem,22dvh)]">
-      {findings.map(({ item_key, issue, correction }, index) => <li key={index}>
-        {item_key && <p className="font-medium">{[item_key, stepsById.get(item_key)?.name].filter(Boolean).join(" · ")}</p>}
-        <p>{issue}</p>
-        {correction && <p className="mt-1 text-ink-2"><strong>Suggested fix</strong> · {correction}</p>}
-      </li>)}
-    </ol>
-  </details>;
-}
-
 export default function DataFlowReview({ value, artifact }) {
   const [direction, setDirection] = useState("vertical");
   const onHold = needsRecheck(artifact);
@@ -253,7 +237,7 @@ export default function DataFlowReview({ value, artifact }) {
     start, stepsById, value.workflows, value.scenario_paths, value.required_views,
   );
   const hasSavedWorkflows = Boolean(value.workflows?.length);
-  const [workflow, setWorkflow] = useState(() => hasSavedWorkflows && workflows.length ? "0" : "complete");
+  const [workflow, setWorkflow] = useState("complete");
   const selected = workflows[workflow];
   const complete = !selected;
   const horizontal = direction !== "vertical";
@@ -288,7 +272,8 @@ export default function DataFlowReview({ value, artifact }) {
           </div>
 
         </>}>
-        {onHold && <FlowFindings artifact={artifact} stepsById={stepsById} />}
+        <ReviewFindings artifact={artifact} label="Unresolved data flow issues"
+          renderKey={(id) => [id, stepsById.get(id)?.name].filter(Boolean).join(" · ")} />
         <FlowCanvas key={`${workflow}:${direction}`} graph={graph} firstId={firstId} workflows={workflows} horizontal={horizontal} reverse={reverse} />
       </DiagramWorkspace>}
     {graph.missingCount > 0 && <p className="hint">Some connections have no saved destination in this version.</p>}

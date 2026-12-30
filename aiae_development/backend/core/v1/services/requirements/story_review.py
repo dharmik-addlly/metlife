@@ -293,6 +293,60 @@ def _correction_scope(
     }
 
 
+def scenario_recheck_rows(
+    before: RequirementsBaselineOutput,
+    after: RequirementsBaselineOutput,
+    failure: QualityReviewError,
+) -> tuple[str, ...]:
+    """Revisit every edited and disputed example after a completed challenge."""
+    if (
+        failure.rejected_candidate_hash
+        != hashlib.sha256(before.model_dump_json().encode()).hexdigest()
+        or not failure.review.findings
+        or failure.review.decision_checks
+        or before.open_questions
+        or before.assumptions
+        or before.model_dump(exclude={"requirements"})
+        != after.model_dump(exclude={"requirements"})
+        or len(before.requirements) != len(after.requirements)
+    ):
+        return ()
+    changed = set()
+    owners = {}
+    for i, (old, new) in enumerate(
+        zip(before.requirements, after.requirements, strict=True)
+    ):
+        # Any change to rules, dependencies or assignments merits a fresh search.
+        if old != new and (
+            old.model_copy(update={"acceptance_scenarios": new.acceptance_scenarios})
+            != new
+            or len(old.acceptance_scenarios) != len(new.acceptance_scenarios)
+            or not _stable(old, new)
+        ):
+            return ()
+        for j, scenario in enumerate(new.acceptance_scenarios):
+            path = f"/requirements/{i}/acceptance_scenarios/{j}"
+            if scenario.coverage_status == "specified":
+                owners[path] = new.requirement_id
+            if scenario != old.acceptance_scenarios[j]:
+                if path not in owners:
+                    return ()
+                changed.add(path)
+    if not changed:
+        return ()
+    # A writer can leave a finding untouched. It still needs a fresh verdict.
+    for finding in failure.review.findings:
+        row, _, field = finding.location.rpartition("/")
+        if (
+            not finding.item_key
+            or owners.get(row) != finding.item_key
+            or field not in {"given", "when", "then", "coverage_rationale"}
+        ):
+            return ()
+        changed.add(row)
+    return tuple(sorted(changed))
+
+
 def counterexample_corrections(
     before: RequirementsBaselineOutput,
     after: RequirementsBaselineOutput,
@@ -476,18 +530,24 @@ def counterexample_corrections(
                 )
     if len(retained) <= len(edits):
         return None
-    # Only an example-only edit qualifies for the narrower challenge.
-    changed_rows = (
-        ()
-        if rule_changed
-        else tuple(sorted({path.rpartition("/")[0] for path, _ in edits.values()}))
-    )
+    # Include earlier disputes even when a different row of the same story
+    # changed. A rule finding needs a full challenge regardless of the repair.
+    changed_rows = set()
+    if not rule_changed and all(
+        "/acceptance_scenarios" in f.location for f in failure.review.findings
+    ):
+        changed_rows.update(path.rpartition("/")[0] for path, _ in edits.values())
+        changed_rows.update(
+            finding.location.rpartition("/")[0]
+            for finding in failure.review.findings
+            if not finding.location.endswith("/acceptance_scenarios")
+        )
     return StoryCorrections(
         retained,
         edits,
         {},
         hashlib.sha256(after.model_dump_json().encode()).hexdigest(),
-        challenge_rows=changed_rows,
+        challenge_rows=tuple(sorted(changed_rows)),
     )
 
 

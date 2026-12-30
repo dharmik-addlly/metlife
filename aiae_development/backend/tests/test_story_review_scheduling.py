@@ -723,6 +723,7 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
             ("mixed", True, ["REQ-001"]),
             ("sections", False, ["REQ-001", "REQ-002"]),
             ("corrected", True, []),
+            ("shared", True, ["REQ-001"]),
         ):
             with self.subTest(route=route, opt_in=opt_in):
                 async with asyncio.timeout(3):
@@ -1059,6 +1060,8 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
 
     async def assert_schedule(self, route, opt_in, early):
         request = self.request
+        if route == "shared":
+            request = replace(request, messages=request.messages[:1])
         if route == "notes":
             request = replace(
                 request, messages=(*request.messages, AIMessage("user", "Uncertain."))
@@ -1077,15 +1080,23 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
 
         async def track(sent):
             if sent.response_schema is StoryPlanPatch:
-                row = scopes[0][1]
-                updated = {**row, "context_sections": ["Overview", "Details"]}
+                if route == "shared":
+                    updated = {**scopes[0][0], "exclusive_context_sections": []}
+                else:
+                    updated = {
+                        **scopes[0][1],
+                        "context_sections": ["Overview", "Details"],
+                    }
                 return _agent_result(StoryPlanPatch(stories=[updated]), "patch")
             result = await generate(sent)
             if sent.response_schema is StoryPlan:
                 first, second = result.output.stories
                 first.context_sections = ["Overview"]
                 second.context_sections = ["Details"]
-                if route == "mixed":
+                if route == "shared":
+                    first.context_sections = second.context_sections = []
+                    first.exclusive_context_sections = ["Details"]
+                elif route == "mixed":
                     first.context_sections.append("Details")
                 elif route == "rows":
                     second.context_sections = ["Overview"]
@@ -1129,11 +1140,13 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
                         self.assertFalse(reviewed)
                     if len(scopes) == 1:
                         self.assertCountEqual(written, early)
-                        if route == "corrected":
+                        if route in {"corrected", "shared"}:
                             started.clear()
                             result.output.findings.append(
                                 ReviewFinding(
-                                    location="/stories/1/context_sections",
+                                    location="/stories/0/exclusive_context_sections"
+                                    if route == "shared"
+                                    else "/stories/1/context_sections",
                                     issue="Missing source",
                                     evidence="Overview",
                                     correction="Include the overview.",
@@ -1156,7 +1169,7 @@ class StoryReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
             baseline_review=opt_in,
             allow_speculation=route != "no_overlap",
         )
-        self.assertEqual(len(scopes), 2 if route == "corrected" else 1)
+        self.assertEqual(len(scopes), 2 if route in {"corrected", "shared"} else 1)
         messages = [p["message"] for p in progress if p["step"] == "reviewing_scope"]
         self.assertIn("alongside" if early else "before", messages[0])
         self.assertCountEqual(written, expected)

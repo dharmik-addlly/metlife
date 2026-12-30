@@ -33,6 +33,19 @@ from utils.v1.errors import (
 logger = logging.getLogger(__name__)
 
 
+def public_review_findings(error: QualityReviewError) -> list[dict]:
+    """Expose bounded remedies without evidence quotes or private source references."""
+    return [
+        {
+            key: value[:2000] if isinstance(value, str) else value
+            for key, value in finding.model_dump(mode="json").items()
+            if key
+            in {"item_key", "location", "issue", "correction", "severity", "confidence"}
+        }
+        for finding in error.review.findings[:20]
+    ]
+
+
 async def fail_provider(
     session: AsyncSession,
     handle: ExecutionHandle,
@@ -94,24 +107,9 @@ async def record_provider_failure(
             }
         )
     if isinstance(exc, QualityReviewError | InvalidReviewResponseError):
-        findings = []
-        if isinstance(exc, QualityReviewError):
-            findings = [
-                {
-                    key: value[:2000] if isinstance(value, str) else value
-                    for key, value in finding.model_dump(mode="json").items()
-                    if key
-                    in {
-                        "item_key",
-                        "location",
-                        "issue",
-                        "correction",
-                        "severity",
-                        "confidence",
-                    }
-                }
-                for finding in exc.review.findings[:20]
-            ]
+        findings = (
+            public_review_findings(exc) if isinstance(exc, QualityReviewError) else []
+        )
         if findings:
             message = validation or QUALITY_REVIEW_PAUSE
         else:

@@ -24,6 +24,7 @@ from core.v1.services.lifecycle.generated_artifact_service import (
 )
 from core.v1.services.lifecycle.generation_failures import fail_staging
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.lifecycle.review_draft import require_editable_requirements
 from core.v1.services.requirements.generation_specs import REQUIREMENTS_SPEC
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -181,6 +182,7 @@ async def edit_requirement(
         raise ConflictError(
             "Requirements have a newer version. Open it before editing."
         )
+    await require_editable_requirements(session, artifact_id)
     revision = artifact.artifact_revision
     conversation_id = await session.scalar(
         select(Execution.thread_id)

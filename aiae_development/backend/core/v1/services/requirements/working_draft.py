@@ -33,6 +33,7 @@ from core.v1.services.lifecycle.generated_artifact_service import (
 )
 from core.v1.services.lifecycle.generation_failures import fail_staging
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
+from core.v1.services.lifecycle.review_draft import require_editable_requirements
 from core.v1.services.requirements.approved_revision import (
     REQUIREMENT_DRAFT_STAGES,
     _requested_item,
@@ -96,6 +97,7 @@ async def _base(
         raise ConflictError("A newer version is available. Open it to continue.")
     if write:
         require_section_editor(scope, principal, "requirement_baseline")
+        await require_editable_requirements(session, artifact_id)
         if scope.system.current_stage not in REQUIREMENT_DRAFT_STAGES:
             raise ConflictError("This project stage cannot reopen Requirements.")
     return scope, artifact

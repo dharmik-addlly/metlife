@@ -4,6 +4,22 @@
 
 ## Data Flow generation
 
+<!-- Purpose: Supply the architecture contract for the shared outline. -->
+<!-- prompt: outline_contract -->
+Plan the application's business journeys from approved requirements, Context,
+catalog and mapping. Use approved resolutions for conflicts. Record unresolved
+decisions and hold affected paths. A prior draft is an editing reference.
+Use sequential STEP IDs starting at STEP-001. For independent triggers use
+a shared entry router. Include live operations, reads and visible outcomes.
+Keep each documented agent and human gate distinct and preserve their order.
+Represent access, denials, approvals, rework and recovery on actual edges.
+Cover applicable authentication, agent, approval, operations and recovery
+views and include an overview. Keep distinct journey IDs and entry branches.
+Assign every governed requirement and scenario. Only exclude an external
+scenario or non-data requirement with a specific reason. Use the supplied
+FlowOutline schema. Section writers will add field-level writes and citations.
+<!-- /prompt -->
+
 <!-- Purpose: Freeze the shared topology and ownership before independent drafting. -->
 <!-- prompt: flow_outline -->
 Plan one shared graph with stable step IDs, short names, kinds, requirement IDs
@@ -142,6 +158,22 @@ Correct only the outline contract. Preserve all approved cases. {issue}
 <!-- /prompt -->
 
 <!-- Purpose: Fill one workflow section without changing the shared topology. -->
+<!-- prompt: section_contract -->
+Complete the assigned operations and scenario paths in the existing graph.
+Use approved decisions, grants and mappings. Cite the supporting artifact
+UUID and specific locator for each step. Write short descriptions a business
+reader can follow, preserving names, limits, units, order and exceptions.
+Identify the actor, exact record scope, inputs, outputs, failure effect and
+recovery for each operation. In input_ids and output_ids use supplied SRC,
+MAP, ENT or existing STEP references. Include state records and separate
+history writes. For record_writes specify create, update or delete, the
+mapped entity and the exact fields written. Include required generated
+fields on creation and only changed fields on update. Distinguish an
+archive from deletion. On a protected action include the relevant session,
+assignment and permission checks. Preserve idempotency and approved atomic
+boundaries. Report any unresolved decision at the affected operation.
+<!-- /prompt -->
+
 <!-- prompt: flow_part -->
 Write only the details for the assigned steps and the paths for the assigned
 scenarios. Keep the graph IDs, conditions and destinations fixed. Use other

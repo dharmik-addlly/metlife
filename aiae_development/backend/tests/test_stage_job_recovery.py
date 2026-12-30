@@ -53,6 +53,7 @@ from model.database.v1 import (
     AgentRunEvent,
     Artifact,
     Conversation,
+    Execution,
     LifecycleBudget,
     Message,
 )
@@ -227,6 +228,50 @@ class StageJobRecoveryTests(AgentLifecycleCase):
     async def execute(self, run):
         await self.worker.run_once()
         await self.session.refresh(run)
+
+    async def test_stage_timer_spans_automatic_retries_and_changes_on_handoff(self):
+        run = await self.submit()
+        run.started_at = datetime.now(UTC) - timedelta(minutes=15)
+        run.created_at = run.started_at - timedelta(seconds=1)
+        run.status = "running"
+
+        def execution(kind, minute, status):
+            row = Execution(
+                system_id=run.system_id,
+                system_version_id=run.system_version_id,
+                correlation_id=run.correlation_id,
+                run_type=kind,
+                status=status,
+                started_at=run.started_at + timedelta(minutes=minute),
+            )
+            self.session.add(row)
+            return row
+
+        async def check_stage(kind, started):
+            await self.session.flush()
+            summary = await load_lifecycle_summary(
+                self.session, run.system_id, run.system_version_id, run.current_stage
+            )
+            current = next(item for item in summary["runs"] if item["id"] == run.id)
+            self.assertEqual(current["stage_run_type"], kind)
+            self.assertEqual(current["stage_started_at"], started)
+
+        run.current_stage = "interactive_prototype"
+        # A handoff can reuse the previous command's correlation ID.
+        execution("html_prototype", -5, "succeeded")
+        execution("test_case_baseline", 0, "succeeded")
+        first = execution("html_prototype", 2, "failed")
+        retry = execution("html_prototype", 8, "running")
+        execution("workflow_observation", 9, "succeeded")
+        await check_stage("html_prototype", first.started_at)
+        retry.status, run.status = "failed", "queued"
+        retry.state_version += 1
+        await check_stage("html_prototype", first.started_at)
+        run.status = "running"
+        execution("html_prototype", 10, "succeeded")
+        run.current_stage = "synthetic_data"
+        next_stage = execution("synthetic_dataset", 12, "running")
+        await check_stage("synthetic_dataset", next_stage.started_at)
 
     async def test_first_context_start_from_intake_with_worker_autoflush_disabled(self):
         self.system.current_stage = LifecycleStage.INTAKE

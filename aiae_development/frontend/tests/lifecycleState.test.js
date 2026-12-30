@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { lifecycleProgress, reachedProgress } from "../src/Components/System/Lifecycle/lifecycleProgress.js";
-import { stageReview, reviewStatus } from "../src/Components/System/Lifecycle/stageReviewState.js";
+import { stageReview, reviewRecovery, reviewStatus } from "../src/Components/System/Lifecycle/stageReviewState.js";
+import { lifecycleViews } from "../src/Components/System/Lifecycle/stages.js";
 import { contextProgress, finishContextView, reopenClarification } from "../src/Components/System/Context/contextProgress.js";
 import { dataStagePercent } from "../src/Components/System/Data/dataProgress.js";
 import { requirementDetails } from "../src/Components/System/Lifecycle/requirementPriorities.js";
@@ -60,6 +61,32 @@ test("a flagged Data Flow draft allows corrections but withholds approval until 
   assert.equal(stageReview({ ...input, artifact: { ...artifact, approvals: [{ status: "approved", review_waived: true }] } }).approved, false);
   assert.equal(stageReview({ ...input, artifact: { ...artifact, review_findings: [], review_incomplete: true } }).canApprove, false);
   assert.equal(stageReview({ ...input, artifact: { ...artifact, review_findings: [] } }).canApprove, true);
+});
+
+test("only the assigned reviewer can recheck a current requirements draft, and a recorded decision is retried", () => {
+  const view = lifecycleViews["requirements/review"];
+  const approval = { status: "pending", role: "business_owner", assigned_user_ids: ["owner"] };
+  const artifact = { conversation_id: "stories", approvals: [approval], review_incomplete: true };
+  const input = {
+    view, artifact, state: { current_stage: "requirements", artifacts: {} },
+    system: { currentUserRoles: ["business_owner"] }, user: { user_id: "owner" },
+  };
+  const review = stageReview(input);
+  assert.ok(review.recheckComment);
+  assert.equal(review.canApprove, false);
+  assert.equal(stageReview({ ...input, user: { user_id: "another" } }).recheckComment, null);
+  assert.equal(stageReview({ ...input, historical: true }).recheckComment, null);
+  approval.status = "changes_requested";
+  assert.equal(stageReview(input).recheckComment, null);
+  const recovery = { view, artifact, review: stageReview(input), currentStage: "requirements" };
+  const failure = { status: "failed", action: "decide_requirements", conversation_id: "stories" };
+  assert.deepEqual(reviewRecovery({ ...recovery, latest: failure }),
+    { retryCommand: { action: "retry_current_step", conversation_id: "stories" } });
+  assert.deepEqual(reviewRecovery(recovery), { resumeRequirements: true });
+  assert.deepEqual(reviewRecovery({ ...recovery, latest: { ...failure, conversation_id: "other" } }),
+    { resumeRequirements: true });
+  artifact.review_incomplete = false;
+  assert.equal(reviewRecovery({ ...recovery, review: stageReview(input) }).resumeRequirements, undefined);
 });
 
 test("failed Build checks and pending verification have distinct labels", () => {

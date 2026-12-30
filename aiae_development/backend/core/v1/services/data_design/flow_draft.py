@@ -24,6 +24,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    FirstFrameRetry,
     request_digest,
 )
 from core.v1.services.agents.runtime.schemas import StructuredOutput
@@ -36,6 +37,7 @@ from core.v1.services.data_design.evidence import (
     scope_flow_baseline,
     scope_flow_baselines,
 )
+from core.v1.services.data_design.flow_outline_sources import compact_outline_sources
 from core.v1.services.data_design.flow_scope import flow_section_evidence
 from core.v1.services.data_design.flow_views import _save, draft_graph, scenario_regions
 from core.v1.services.data_design.model_inventory import MappingInventory
@@ -922,6 +924,31 @@ async def _complete_creations(
     return part
 
 
+def _flow_contract(request: AIRequest, section: str) -> str:
+    """Use only the applicable phase of the standard flow instructions."""
+    if request.system_instruction != load_agent_prompt(AgentPromptName.DATA_FLOW):
+        return request.system_instruction
+    return (
+        load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
+        + "\n\n"
+        + render_prompt("data_design/generation_messages", section)
+    )
+
+
+def _outline_request(planner: AIRequest) -> AIRequest:
+    """Keep shared graph planning separate from section writing and review."""
+    planner = replace(
+        planner, system_instruction=_flow_contract(planner, "outline_contract")
+    )
+    if planner.recovery or planner.timeout_seconds is not None:
+        return planner
+    sources = compact_outline_sources(planner.sources)
+    level = "medium" if planner.thinking_level == "high" else planner.thinking_level
+    if sources == planner.sources and level == planner.thinking_level:
+        return planner
+    return replace(planner, first_frame_retry=FirstFrameRetry(sources, level))
+
+
 async def draft_sections(
     provider: AIProvider,
     request: AIRequest,
@@ -992,7 +1019,7 @@ async def draft_sections(
             outline = FlowOutline.model_validate(saved.get("pending_routes", saved))
         else:
             outline = FlowOutline.model_validate(
-                (await provider.generate(planner)).output
+                (await provider.generate(_outline_request(planner))).output
             )
         check_plan(outline)
         _schedule_siblings(outline, scenarios)
@@ -1029,6 +1056,12 @@ async def draft_sections(
         _schedule_siblings(outline, scenarios)
         outline = await _repair_topology(provider, retry, outline, scenarios)
     except ProviderUnavailableError as error:
+        if outline is None and error.first_frame_timeout and error.retry_stopped:
+            error.message = (
+                "The Data Flow planner timed out waiting for an outline. "
+                "Retry Data Flow to continue from the approved mapping."
+            )
+            error.args = (error.message,)
         # Keep a completed planner response if the route editor lost its
         # connection. Every resume must still validate the graph and grants
         # before any writer can run. Never persist an approval here.
@@ -1136,18 +1169,22 @@ async def draft_sections(
                     ),
                 ),
             )
-        part_key = None
-        if storage and scope:
-            part_key = (
-                "evidence/flow/"
-                + request_digest(part_request, provider, scope=scope)
-                + ".json"
-            )
-        cached = (
-            await read_json(storage, part_key, DEFAULT_MAX_ARTIFACT_SIZE_BYTES)
-            if storage and part_key
-            else None
+        original_request = part_request
+        part_request = replace(
+            part_request,
+            system_instruction=_flow_contract(part_request, "section_contract"),
         )
+        part_key = None
+        cached = None
+        if storage and scope:
+            part_key = f"evidence/flow/{request_digest(part_request, provider, scope=scope)}.json"
+            cached = await read_json(storage, part_key, DEFAULT_MAX_ARTIFACT_SIZE_BYTES)
+            if cached is None and original_request != part_request:
+                # Revalidate sections saved under the complete Data Flow prompt.
+                previous_key = f"evidence/flow/{request_digest(original_request, provider, scope=scope)}.json"
+                cached = await read_json(
+                    storage, previous_key, DEFAULT_MAX_ARTIFACT_SIZE_BYTES
+                )
         for attempt in range(2):
             try:
                 raw = (

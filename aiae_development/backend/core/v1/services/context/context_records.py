@@ -30,7 +30,12 @@ from core.v1.services.context.source_extractors import (
     UNTRUSTED_SOURCE_NOTICE,
     label_untrusted_text,
 )
-from core.v1.services.context.source_inventory import PreparedSource, source_passages
+from core.v1.services.context.source_inventory import (
+    InvalidInventoryEvidence,
+    PreparedSource,
+    source_passages,
+    validate_inventory,
+)
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from utils.v1.errors import DomainError
@@ -518,3 +523,19 @@ async def read_context_record(
         ]:
             return record
     return None
+
+
+async def revision_inventory(
+    storage: ArtifactStorage, artifact_id: UUID, markdown: str, sources: SourceContext
+) -> list[SourceInventoryItem]:
+    """Recover verified source quotes omitted from the human-readable package."""
+    record = await read_context_record(storage, artifact_id, markdown)
+    if (
+        record
+        and record.inventory
+        and record.fingerprint == context_fingerprint(sources)
+    ):
+        with suppress(InvalidInventoryEvidence):
+            validate_inventory(sources.sources, record.inventory)
+            return record.inventory
+    return []

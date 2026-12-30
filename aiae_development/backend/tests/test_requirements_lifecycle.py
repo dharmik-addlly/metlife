@@ -10,7 +10,10 @@ from sqlalchemy import func, select, update
 
 from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.runtime.contracts import AIRequest, AIResult
-from core.v1.services.agents.runtime.quality_review import review_artifact
+from core.v1.services.agents.runtime.quality_review import (
+    QualityReviewError,
+    review_artifact,
+)
 from core.v1.services.agents.runtime.quality_review_models import (
     ArtifactQualityReview,
     ReviewCoveragePatch,
@@ -30,6 +33,12 @@ from core.v1.services.lifecycle.generated_artifact_service import (
     StagedGeneratedArtifact,
 )
 from core.v1.services.lifecycle.persistence_cleanup import cleanup_failed_persistence
+from core.v1.services.lifecycle.review_draft import (
+    RECHECK_REQUIREMENTS,
+    REQUIREMENTS_REVIEW_PENDING,
+    require_editable_requirements,
+)
+from core.v1.services.lifecycle.summary import load_review_versions
 from core.v1.services.requirements.story_generation import DependencyPatch, StoryPlan
 from core.v1.services.requirements.story_revision import StoryRevision
 from core.v1.services.system.version_lock_service import SystemVersionLockService
@@ -456,6 +465,180 @@ class RequirementsLifecycleTests(RequirementsLifecycleCase):
         )
         self.assertEqual(repaired_ids, ["REQ-001"])
         self.assertEqual(full_rewrites, 0)
+
+    async def test_last_review_keeps_readable_stories_and_rechecks_the_named_scenario(
+        self,
+    ):
+        error = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="Private evidence quote",
+                        candidate_location="/requirements/0/acceptance_scenarios/0/given",
+                        status="conflict",
+                        explanation="Missing precondition",
+                    )
+                ],
+                decision_checks=[],
+                findings=[
+                    dict(
+                        item_key="REQ-001",
+                        location="/requirements/0/acceptance_scenarios/0/given",
+                        issue="Missing precondition",
+                        correction="Specify granted consent.",
+                        evidence="Private evidence quote",
+                        severity="minor",
+                        confidence="high",
+                    )
+                ],
+            )
+        )
+        error.retry_stopped = True
+        with patch(
+            "core.v1.services.requirements.generation_service.review_artifact",
+            side_effect=error,
+        ):
+            context_id = await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        events = parse_sse(self.requirements_started_response.text)
+        self.assertEqual(events[-1][0], "waiting_for_requirements_approval", events)
+        self.assertNotIn("workflow_failed", [name for name, _ in events])
+        self.assertIn(
+            REQUIREMENTS_REVIEW_PENDING, [data.get("message") for name, data in events]
+        )
+        version_id = self.system.working_version_id
+        thread = self.conversation.id
+
+        async def versions():
+            return await load_review_versions(
+                self.session, self.system.id, version_id, "requirement_baseline"
+            )
+
+        (held,) = await versions()
+        artifact_id = held["artifact_id"]
+        self.assertFalse(held["review_incomplete"])
+        self.assertEqual(held["review_findings"][0]["scenario_id"], "REQ-001-SC-01")
+        self.assertNotIn("Private evidence quote", str(held))
+        self.assertFalse(
+            any(k.startswith("baseline-review/") for k in self.storage.values)
+        )
+        await self.assert_gate(artifact_id, [context_id], "requirements")
+        with self.assertRaisesRegex(ConflictError, "before approval"):
+            await require_editable_requirements(self.session, artifact_id)
+        for by_policy in (True, False):
+            with self.assertRaisesRegex(ConflictError, "before approval"):
+                await ArtifactDecisionService.decide(
+                    self.session,
+                    self.principal,
+                    self.system.id,
+                    thread,
+                    RequirementsDecisionRequest(
+                        artifact_id=artifact_id, decision="approve"
+                    ),
+                    uuid4(),
+                    artifact_kind="requirement_baseline",
+                    gate_key="requirements",
+                    by_policy=by_policy,
+                )
+            await self.session.refresh(self.system)
+        original = requirements_result(context_id).output.requirements[0]
+        original.acceptance_scenarios[0].given = "The lead has granted consent."
+        self.provider = LifecycleProvider(
+            [_agent_result(StoryRevision(requirements=[original]), "edit")]
+        )
+        corrected = await self.decide(
+            thread,
+            "decide_requirements",
+            artifact_id,
+            decision="request_changes",
+            revise_after_request=True,
+            comment=RECHECK_REQUIREMENTS,
+        )
+        self.assertEqual(
+            parse_sse(corrected.text)[-1][0],
+            "waiting_for_requirements_approval",
+            corrected.text,
+        )
+        revision = next(
+            r for r in self.provider.requests if r.response_schema is StoryRevision
+        )
+        self.assertIn("Specify granted consent.", str(revision.messages))
+        self.assertNotIn(RECHECK_REQUIREMENTS, str(revision.messages))
+        latest, previous = await versions()
+        self.assertNotIn("review_findings", latest)
+        self.assertEqual(previous["review_findings"], held["review_findings"])
+        await require_editable_requirements(self.session, latest["artifact_id"])
+
+    async def test_repeat_review_outage_keeps_draft_and_rechecks_without_rewriting(
+        self,
+    ):
+        context_id = await self.draft_context()
+        self.provider = LifecycleProvider([requirements_result(context_id)])
+        worker, _ = isolated_stage_worker(self)
+        submitted = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            DecideContextPackageAction(
+                action="decide_context_package",
+                conversation_id=self.conversation.id,
+                package_artifact_id=context_id,
+                decision=ContextDecision.APPROVE,
+            ),
+            uuid4(),
+        )
+        run = await self.session.get(AgentRun, submitted.id)
+        with (
+            patch(
+                "core.v1.services.requirements.generation_service.review_artifact",
+                side_effect=ProviderUnavailableError("provider_timeout"),
+            ),
+            patch.object(
+                self.provider, "generate", wraps=self.provider.generate
+            ) as model,
+        ):
+            await worker.run_once()
+            await self.session.refresh(run)
+            self.assertEqual(run.status, "queued")
+            await worker.run_once()
+            await self.session.refresh(run)
+        calls = [call.args[0].response_schema for call in model.await_args_list]
+        self.assertEqual(calls.count(StoryPlan), 1)
+        self.assertEqual(calls.count(RequirementOutput), 1)
+        self.assertEqual(run.status, "waiting_human", run.current_message)
+        (held,) = await load_review_versions(
+            self.session,
+            self.system.id,
+            self.system.working_version_id,
+            "requirement_baseline",
+        )
+        self.assertTrue(held["review_incomplete"])
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        rechecked = await self.decide(
+            self.conversation.id,
+            "decide_requirements",
+            held["artifact_id"],
+            decision="request_changes",
+            revise_after_request=True,
+            comment=RECHECK_REQUIREMENTS,
+        )
+        self.assertEqual(
+            parse_sse(rechecked.text)[-1][0],
+            "waiting_for_requirements_approval",
+            rechecked.text,
+        )
+        self.assertFalse(
+            any(r.response_schema is StoryRevision for r in self.provider.requests)
+        )
+        latest, _ = await load_review_versions(
+            self.session,
+            self.system.id,
+            self.system.working_version_id,
+            "requirement_baseline",
+        )
+        self.assertNotIn("review_incomplete", latest)
 
     async def test_worker_resumes_failed_review_without_redrafting_requirements(self):
         package_id = await self.draft_context()

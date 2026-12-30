@@ -12,6 +12,7 @@ from core.v1.services.agents.runtime.contracts import AIMessage, AISource
 from core.v1.services.agents.runtime.quality_review_models import IndexedReview
 from core.v1.services.requirements import generation_service as generation
 from core.v1.services.requirements.story_generation import (
+    ScenarioRecheck,
     StoryCounterexamples,
     StoryDetailPatch,
     detail_patch_targets,
@@ -96,6 +97,12 @@ class StoryRepairReuseTests(IsolatedAsyncioTestCase):
         challenges = []
 
         async def infer(request):
+            if request.response_schema is ScenarioRecheck:
+                challenges.append(request)
+                return _agent_result(
+                    ScenarioRecheck(gaps=[], checked_rows=[target.rpartition("/")[0]]),
+                    "recheck",
+                )
             if request.response_schema is StoryCounterexamples:
                 challenges.append(request)
                 return _agent_result(StoryCounterexamples(gaps=[]), "probe")
@@ -174,7 +181,11 @@ class StoryRepairReuseTests(IsolatedAsyncioTestCase):
             else repaired.implementation_details[0].detail,
             "New decision 2.",
         )
-        self.assertEqual(len(challenges), 3)
+        retry = ScenarioRecheck if case_changed else StoryCounterexamples
+        self.assertEqual(
+            [request.response_schema for request in challenges],
+            [StoryCounterexamples, retry, retry],
+        )
         self.assertEqual(len(domains), 3)
         self.assertIn("Gap 2.", str(domains[-1].messages))
         self.assertNotIn("Gap 1.", str(domains[-1].messages))

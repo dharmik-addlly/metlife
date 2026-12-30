@@ -37,6 +37,30 @@ def _check_run(run: dict, steps: set[str]) -> None:
         raise ValueError("Unknown scenario step")
 
 
+def _excluded_scenario_ids(exclusions: list | dict) -> set[str]:
+    """Read the scenario IDs from either records or a packed evidence table."""
+    if isinstance(exclusions, dict):
+        columns, rows = exclusions["columns"], exclusions["rows"]
+        if (
+            set(exclusions) != {"columns", "rows"}
+            or not isinstance(columns, list)
+            or "scenario_id" not in columns
+            or len(set(columns)) != len(columns)
+            or not isinstance(rows, list)
+            or any(
+                not isinstance(row, list) or len(row) != len(columns) for row in rows
+            )
+        ):
+            raise ValueError("Invalid non-flow scenario table")
+        index = columns.index("scenario_id")
+        ids = [row[index] for row in rows]
+    else:
+        ids = [row["scenario_id"] for row in exclusions]
+    if any(not isinstance(key, str) or not key.strip() for key in ids):
+        raise ValueError("Invalid non-flow scenario ID")
+    return set(ids)
+
+
 def approved_paths(source: AISource, *, require_outcomes: bool = False) -> set[str]:
     """Only use a graph with a unique, explicit scenario-to-path inventory."""
     graph = json.loads(source.content)["evidence"]
@@ -49,8 +73,8 @@ def approved_paths(source: AISource, *, require_outcomes: bool = False) -> set[s
     if (
         not paths
         or len(paths) != len(table["rows"])
-        or any(
-            row["scenario_id"] in paths for row in graph.get("non_flow_scenarios", ())
+        or paths.intersection(
+            _excluded_scenario_ids(graph.get("non_flow_scenarios", []))
         )
     ):
         raise ValueError("Ambiguous scenario paths")

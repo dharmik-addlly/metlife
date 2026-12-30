@@ -207,7 +207,12 @@ def _single_writer_request(request: AIRequest, required: set[str] | None) -> AIR
     )
 
 
-def view_requests(request: AIRequest, required: set[str] | None) -> list[AIRequest]:
+def view_requests(
+    request: AIRequest,
+    required: set[str] | None,
+    *,
+    single_writer: AIRequest | None = None,
+) -> list[AIRequest]:
     """Split only complete, compatible initial designs that reduce total input."""
     if (
         not required
@@ -251,7 +256,8 @@ def view_requests(request: AIRequest, required: set[str] | None) -> list[AIReque
     except KeyError, TypeError, IndexError, ValueError, RecursionError, AttributeError:
         # Preserve all evidence on legacy or partially recognized formats.
         return []
-    return parts if sum(map(_size, parts)) < _size(request) else []
+    single_writer = single_writer or _single_writer_request(request, required)
+    return parts if sum(map(_size, parts)) < _size(single_writer) else []
 
 
 def _stack(parts: tuple[ViewDraft, ...]) -> list[ArchitectureStackItem]:
@@ -351,9 +357,10 @@ async def draft_architecture(
 ) -> AIResult:
     """Restore interrupted view work only against the same full input contract."""
     started = perf_counter()
-    parts = view_requests(request, required)
+    single_writer = _single_writer_request(request, required)
+    parts = view_requests(request, required, single_writer=single_writer)
     if not parts:
-        return await provider.generate(_single_writer_request(request, required))
+        return await provider.generate(single_writer)
     results = await repair_groups(
         provider,
         parts,
@@ -363,8 +370,7 @@ async def draft_architecture(
     try:
         output = assemble_views(results[0].output, results[1].output, required)
     except KeyError, ValueError:
-        # The views cannot be joined unambiguously. Use the original request
-        # and charge both partial drafts. Transport and quota errors propagate.
-        results.append(await provider.generate(request))
+        # Keep the complete graph and charge both partial drafts.
+        results.append(await provider.generate(single_writer))
         output = results[-1].output
     return combine_results(results, output, started)

@@ -125,6 +125,7 @@ from core.v1.services.requirements.story_handoffs import (
 )
 from core.v1.services.requirements.story_review import (
     review_story_patch,
+    scenario_recheck_rows,
     story_review_instruction,
     story_review_request,
 )
@@ -930,7 +931,7 @@ class StoryCounterexamples(StructuredOutput):
 
 
 class ScenarioRecheck(StoryCounterexamples):
-    """Record which changed examples were tested against the whole baseline."""
+    """Record which changed or disputed examples were checked against the baseline."""
 
     checked_rows: list[str]
 
@@ -985,6 +986,8 @@ async def review_story_consistency(
     *,
     review_notes: tuple[AIMessage, ...] = (),
     changed_rows: tuple[str, ...] = (),
+    previous: RequirementsBaselineOutput | None = None,
+    failure: QualityReviewError | None = None,
 ) -> AIResult:
     """Check the executable examples while the primary reviewer checks coverage."""
     started = perf_counter()
@@ -998,6 +1001,28 @@ async def review_story_consistency(
         cacheable=False,
     )
     decisions = tuple(m for m in request.messages if m.decision_records) + review_notes
+    challenge = replace(
+        request,
+        sources=compact_sources(request.sources),
+        messages=decisions,
+        system_instruction=render_prompt(
+            "requirements/story_generation_messages", "challenge_scenarios"
+        ),
+        model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        prompt_version="story-counterexamples-v5",
+        response_schema=StoryCounterexamples,
+    )
+    # The primary coverage check may need to start over even after the independent
+    # probe finished. Reuse that probe only for the same evidence and decisions.
+    scope = request_digest(challenge, provider)
+    if (
+        previous is not None
+        and failure is not None
+        and not changed_rows
+        and getattr(failure, "challenge_scope", None) == scope
+    ):
+        changed_rows = scenario_recheck_rows(previous, candidate, failure)
     index = authority_index(request.sources, candidate)
     if cases := index.candidates(set(index.cases)):
         decisions += (
@@ -1011,16 +1036,9 @@ async def review_story_consistency(
             ),
         )
     challenge = replace(
-        request,
-        sources=(*compact_sources(request.sources), projected),
+        challenge,
+        sources=(*challenge.sources, projected),
         messages=decisions,
-        system_instruction=render_prompt(
-            "requirements/story_generation_messages", "challenge_scenarios"
-        ),
-        model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
-        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-        prompt_version="story-counterexamples-v5",
-        response_schema=StoryCounterexamples,
     )
     if changed_rows:
         # Keep all approved evidence, rules and scenarios in view. The prior
@@ -1029,21 +1047,31 @@ async def review_story_consistency(
         challenge = replace(
             challenge,
             response_schema=ScenarioRecheck,
-            system_instruction=challenge.system_instruction
-            + "\n\n"
-            + render_prompt(
+            system_instruction=render_prompt(
                 "requirements/story_generation_messages",
                 "recheck_counterexamples",
                 rows=json.dumps(changed_rows),
             ),
+            messages=(
+                *challenge.messages,
+                AIMessage("user", compact_story_feedback(failure)),
+            )
+            if failure
+            else challenge.messages,
         )
 
     def verify_rows(output: BaseModel) -> None:
         """An empty, partial or stale response cannot certify a repair."""
-        checked = ScenarioRecheck.model_validate(output).checked_rows
+        checked = [
+            _repair_pointer(row)
+            for row in ScenarioRecheck.model_validate(output).checked_rows
+        ]
         if len(checked) != len(changed_rows) or set(checked) != set(changed_rows):
             error = ProviderUnavailableError("provider_invalid_response")
-            error.detail = "Verify every listed row exactly once and report all gaps."
+            error.detail = (
+                "Verify every listed row exactly once and report all gaps. "
+                f"Copy these row paths into checked_rows: {json.dumps(changed_rows)}"
+            )
             raise error
 
     async def primary() -> AIResult | QualityReviewError:
@@ -1069,6 +1097,7 @@ async def review_story_consistency(
     if not probe.output.gaps:
         if isinstance(main, QualityReviewError):
             main.usage = (*main.usage, probe)
+            main.challenge_scope = scope
             raise main
         return _combine([probe, main], main.output, started)
     # A negative result is additional repair evidence. A successful probe
@@ -1083,13 +1112,14 @@ async def review_story_consistency(
         matches=[],
         decision_checks=[],
     ).expand()
-    failure = QualityReviewError(gaps)
-    failure.usage = (probe,)
+    counterexamples = QualityReviewError(gaps)
+    counterexamples.usage = (probe,)
     try:
         return merge_group_reviews(
-            [main, failure], candidate, started, include_first_coverage=True
+            [main, counterexamples], candidate, started, include_first_coverage=True
         )
     except QualityReviewError as error:
+        error.challenge_scope = scope
         # Keep a successful primary verdict available only to the current
         # invocation. A partially failed primary review cannot use this path.
         if isinstance(main, AIResult):
@@ -2635,6 +2665,11 @@ async def generate_stories(
     slots = asyncio.Semaphore(limit)
 
     writer_instruction = _writer_instruction(request, evidence_contract, context_id)
+    routing_fields = {"context_statement_ids", "related_story_ids", "shared_decisions"}
+    if not local_review:
+        # The writer's inputs already contain the selected evidence and handoffs.
+        # Only per-story review also consults the section assignments.
+        routing_fields.update({"context_sections", "exclusive_context_sections"})
 
     # Parse this stage's immutable Context copy once across writers and plan
     # corrections. Recompute routing and ownership against each current plan.
@@ -2723,11 +2758,7 @@ async def generate_stories(
                             "story_assignment",
                             story_model_dump_json=story.model_dump_json(
                                 exclude_defaults=True,
-                                exclude={
-                                    "context_statement_ids",
-                                    "related_story_ids",
-                                    "shared_decisions",
-                                },
+                                exclude=routing_fields,
                             ),
                             assigned_ids=json.dumps(sorted(assigned_ids - cases)),
                             case_assignment=_example_assignment(

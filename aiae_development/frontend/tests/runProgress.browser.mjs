@@ -143,7 +143,8 @@ async function mockRequirementsRun(page, gate) {
     const api = pathname.slice("/api/v1".length);
     if (api === "/auth/me") return json({ principal: { id: "reviewer", user_id: "reviewer", is_workspace_admin: true } });
     if (api === base) return json({ id, display_name: "Requirements handoff", status: "active",
-      current_stage: "requirements", working_version_id: "working", current_user_roles: ["business_owner"] });
+      current_stage: "requirements", working_version_id: "working", current_user_roles: ["business_owner"],
+      review_gate_roles: { requirements: ["business_owner"] } });
     if (api === `${base}/lifecycle`) {
       lifecycleReads += 1;
       const ready = terminalSent;
@@ -161,11 +162,118 @@ async function mockRequirementsRun(page, gate) {
   });
 
   return {
-    run,
+    run, saved,
     get lifecycleReads() { return lifecycleReads; },
     finish() { terminalSent = true; },
   };
 }
+
+test("held Business Requirements show the affected story and allow feedback and a review retry only", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const fixture = await mockRequirementsRun(page);
+    fixture.finish();
+    const { saved } = fixture;
+    const finding = { item_key: "REQ-001", scenario_id: "REQ-001-SC-08",
+      location: "/requirements/0/acceptance_scenarios/7/then", severity: "material",
+      issue: "The saved task has no owner.", correction: "Record the owner when the task is saved." };
+    saved.review_findings = [finding];
+    const requests = [];
+    let workingReads = 0;
+    let interruptedRun;
+    await page.route(`${origin}/api/v1${base}/**`, async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/lifecycle") && interruptedRun) {
+        return route.fulfill({ json: { current_stage: "requirements", artifacts: { requirement_baseline: saved },
+          runs: [interruptedRun] } });
+      }
+      if (path.endsWith(`/artifacts/${saved.artifact_id}/content`)) {
+        const scenarios = Array.from({ length: 9 }, (_, i) =>
+          `### REQ-001-SC-0${i + 1} · Positive · Save task ${i + 1}\n- **Given:** A draft\n- **When:** Saved\n- **Then:** It is recorded.`);
+        return route.fulfill({ contentType: "text/plain", body: [
+          "# Business requirements", "## REQ-001 · Save a task", "- **Priority:** must",
+          "- **Description:** As a user, I want to save a task.", ...scenarios,
+        ].join("\n\n") });
+      }
+      if (path.endsWith("/working-draft")) workingReads++;
+      if (request.method() !== "POST") return route.fallback();
+      const command = request.postDataJSON();
+      requests.push(command);
+      if (path.endsWith("/change-requests")) return route.fulfill({ json: command });
+      assert.ok(path.endsWith("/agent-runs"));
+      return route.fulfill({ json: { id: "recheck", status: "queued", action: command.action } });
+    });
+    const reviewUrl = `${origin}${base}/requirements/review`;
+    await page.goto(reviewUrl);
+    const stories = page.getByRole("region", { name: "Business requirements" });
+    await stories.getByRole("row", { name: /Save a task/ }).waitFor();
+    await page.getByText("Approval on hold", { exact: true }).waitFor();
+    const issues = stories.getByRole("list", { name: "Unresolved business requirements issues" });
+    await issues.getByText(finding.issue).waitFor();
+    await issues.getByText(finding.correction).waitFor();
+    assert.equal(await page.getByRole("button", { name: /^(Approve|Edit REQ-001)$/ }).count(), 0);
+    await issues.getByRole("button", { name: "View affected story REQ-001 · REQ-001-SC-08" }).click();
+    const story = page.getByRole("dialog", { name: "Requirement details" });
+    const target = story.getByRole("heading", { name: /REQ-001-SC-08/ });
+    await target.waitFor();
+    assert.equal(await target.getAttribute("aria-current"), "true");
+    await page.waitForFunction((node) => {
+      const area = node.closest(".drawer-body").getBoundingClientRect();
+      const heading = node.getBoundingClientRect();
+      return heading.top >= area.top - 1 && heading.bottom <= area.bottom + 1;
+    }, await target.elementHandle());
+    assert.equal(await story.getByRole("button", { name: "Edit requirement" }).count(), 0);
+    await story.getByRole("button", { name: "Request changes" }).click();
+    const form = page.getByLabel("Linked change request");
+    await form.getByPlaceholder("Describe the change…").fill("Use the assigned owner.");
+    await form.getByRole("button", { name: "Send change request" }).click();
+    await form.getByText("Request recorded. No new version was created.").waitFor();
+    assert.equal(requests[0].comment, "REQ-001 · Use the assigned owner.");
+    assert.equal(requests[0].start_revision, undefined);
+
+    for (const interrupted of [false, true]) {
+      saved.review_incomplete = interrupted;
+      saved.review_findings = interrupted ? [] : [finding];
+      await page.goto(`${reviewUrl}?draft=${saved.artifact_id}`);
+      if (interrupted) await page.getByText(/Review interrupted/).waitFor();
+      const recheck = page.getByRole("button", { name: interrupted ? "Recheck draft" : "Fix and recheck" });
+      await recheck.waitFor();
+      assert.equal(await page.getByRole("button", { name: /^(Approve|Submit for review)$/ }).count(), 0);
+      await Promise.all([page.waitForResponse(`${origin}/api/v1${base}/agent-runs`), recheck.click()]);
+      assert.deepEqual(requests.at(-1), {
+        action: "decide_requirements", conversation_id: saved.conversation_id, artifact_id: saved.artifact_id,
+        decision: "request_changes", revise_after_request: true,
+        comment: "Resolve the outstanding Business Requirements review findings and recheck the affected stories.",
+      });
+    }
+    assert.equal(requests.length, 3);
+    saved.approvals[0].status = "changes_requested";
+    for (const [status, button, action] of [
+      ["waiting_human", "Generate revision", "revise_requirements"],
+      ["cancelled", "Retry", "retry_current_step"],
+    ]) {
+      interruptedRun = { ...fixture.run, action: "decide_requirements", status };
+      await page.goto(reviewUrl);
+      const resume = page.getByRole("button", { name: button, exact: true });
+      await resume.waitFor();
+      assert.equal(await page.getByRole("button", { name: /recheck|^(Approve|Edit REQ-001)$/i }).count(), 0);
+      await Promise.all([page.waitForResponse(`${origin}/api/v1${base}/agent-runs`), resume.click()]);
+      assert.deepEqual(requests.at(-1), { action, conversation_id: saved.conversation_id });
+    }
+    assert.equal(workingReads, 0, "Held drafts must not load editable copies");
+    interruptedRun = undefined;
+    saved.approvals[0].status = "pending";
+    saved.review_incomplete = false;
+    await page.goto(reviewUrl);
+    await page.getByRole("button", { name: "Approve", exact: true }).waitFor();
+    await stories.getByRole("button", { name: "Edit REQ-001" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: /recheck/i }).count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
 
 test("Requirements refresh keeps the loading message visible during authentication and project loading", async () => {
   const browser = await chromium.launch();
@@ -395,6 +503,7 @@ test("a failed worker event stops the progress panel before lifecycle polling ca
 });
 
 test("Data Flow approval hands off directly to ER while the worker starts", () => checkDesignHandoff("flow"));
+test("Data Flow opens and refreshes to Complete flow with saved workflows", () => checkDesignHandoff("view"));
 test("Field Mapping follows live Data Flow progress before lifecycle refresh", () => checkDesignHandoff("mapping"));
 test("a saved Data Flow with unresolved issues stays visible and offers a targeted recheck", () => checkDesignHandoff("flow", [
   { item_key: "STEP-001", issue: "New recipient was not verified.", correction: "Verify the revised address." },
@@ -469,12 +578,38 @@ async function checkDesignHandoff(step, findings, incomplete = false) {
         return json(runs[0]);
       }
       if (api.endsWith("/artifacts/data_mapping_feasibility/content")) return json({ mappings: [], target_entities: [], feature_feasibility: [], unmapped_fields: [] });
-      if (api.endsWith("/artifacts/data_flow_design/content")) return json({ start_step_id: "STEP-001",
-        steps: [{ step_id: "STEP-001", name: "Save the record", kind: "outcome", transitions: [] }] });
+      if (api.endsWith("/artifacts/data_flow_design/content")) return json({
+        start_step_id: "STEP-001",
+        steps: [
+          { step_id: "STEP-001", name: "Receive the record", kind: "action",
+            transitions: [{ to_step_id: "STEP-002", condition: "Record received" }] },
+          { step_id: "STEP-002", name: "Save the record", kind: "outcome", transitions: [] },
+        ],
+        workflows: [{ label: "Save record", entry_step_id: "STEP-002", branches: [] }],
+      });
       if (api.endsWith("/unread-count")) return json({ unread: 0, needs_action: 0 });
       return json([]);
     });
     await page.goto(origin + base + source);
+    if (step === "view") {
+      const workflow = page.getByRole("button", { name: "Workflow", exact: true });
+      const intake = page.locator('.react-flow__node[data-id="STEP-001"]');
+      const saved = page.locator('.react-flow__node[data-id="STEP-002"]');
+      const checkComplete = async () => {
+        await intake.waitFor();
+        await saved.waitFor();
+        assert.equal(await workflow.innerText(), "Complete flow");
+      };
+      await checkComplete();
+      await workflow.click();
+      await page.getByRole("menuitemradio", { name: "Save record", exact: true }).click();
+      await intake.waitFor({ state: "detached" });
+      await saved.waitFor();
+      assert.equal(await workflow.innerText(), "Save record");
+      await page.reload();
+      await checkComplete();
+      return;
+    }
     const approve = page.getByRole("button", { name: "Approve", exact: true });
     if (findings) {
       const problems = page.getByRole("list", { name: "Unresolved data flow issues" });

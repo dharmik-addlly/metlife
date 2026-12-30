@@ -1,6 +1,13 @@
 import { canApproveReview, canReview, namedReviewerIds } from "../../../features/context/reviewAuthority.js";
 import { mapSystemMember, roleLabel } from "../../../features/systems/systemMappers.js";
-import { isApproved, needsRecheck, prerequisiteStep } from "./stages.js";
+import { isApproved, needsRecheck, prerequisiteStep, retryStageCommand } from "./stages.js";
+
+// A recheck is a decision on the exact pending revision. The service supplies
+// its saved findings, keeping generated review text out of the user's comment.
+const recheckComments = {
+  data_flow_design: "Resolve the outstanding Data Flow review findings and recheck the affected paths.",
+  requirement_baseline: "Resolve the outstanding Business Requirements review findings and recheck the affected stories.",
+};
 
 function assignedReviewers(pending, reviewerName) {
   const ids = [...new Set(pending.flatMap(namedReviewerIds))];
@@ -20,6 +27,8 @@ export function stageReview({ artifact, state, view, system, user, historical })
   const onHold = needsRecheck(artifact);
   const prerequisite = needsApproval && !changes && prerequisiteStep(state, view.stage);
   const reviewIsCurrent = Boolean(needsApproval && state.current_stage === view.stage && artifact.conversation_id);
+  const assigned = (item) => canReview(item, user?.user_id, system.currentUserRoles);
+  const canRecheck = onHold && reviewIsCurrent && !changes && !prerequisite && pending.some(assigned);
   const reviewerName = (id) => {
     const member = system.raw?.owners?.find(({ user_id }) => user_id === id);
     return member ? mapSystemMember(member).name : "Assigned reviewer";
@@ -28,12 +37,24 @@ export function stageReview({ artifact, state, view, system, user, historical })
     approved: isApproved(artifact),
     reviewWaived: approvals.some((item) => item.review_waived),
     pending, decisions, hasPriorApproval, changes, reviewIsCurrent, onHold, prerequisite,
-    canDecide: reviewIsCurrent && eligible.some((item) => canReview(item, user?.user_id, system.currentUserRoles)),
+    canDecide: reviewIsCurrent && eligible.some(assigned),
+    recheckComment: canRecheck ? recheckComments[view.kind] : null,
     canApprove: reviewIsCurrent && !onHold && eligible.some((item) => canApproveReview(item, user, system.currentUserRoles)),
     waitingOn: needsApproval && !prerequisite && !hasPriorApproval && !changes && !onHold
       ? assignedReviewers(pending, reviewerName) : null,
     decisionAuthor: (item) => item.approver_id ? reviewerName(item.approver_id) : roleLabel(item.role),
   };
+}
+
+export function reviewRecovery({ artifact, review, view, currentStage, latest }) {
+  const retryCommand = retryStageCommand(latest, view);
+  if (view.kind !== "requirement_baseline" || !review.onHold || !review.changes ||
+      currentStage !== view.stage || !artifact?.conversation_id) return { retryCommand };
+  // A failed or cancelled generation can resume its checkpoint. If only the
+  // decision was saved, start its revision without repeating that decision.
+  return retryCommand?.conversation_id === artifact.conversation_id
+    ? { retryCommand }
+    : { resumeRequirements: true };
 }
 
 export function reviewStatus(review, { historical, isBuild, isApplicationTesting, checkStatus }) {

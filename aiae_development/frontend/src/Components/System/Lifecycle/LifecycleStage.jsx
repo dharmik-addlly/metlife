@@ -1,6 +1,6 @@
 import useConnectedRun from "../../../features/context/useConnectedRun";
 import { streamInterval } from "../../../features/context/streamHealth.js";
-import { stageReview, reviewStatus } from "./stageReviewState";
+import { stageReview, reviewRecovery, reviewStatus } from "./stageReviewState";
 import useStageDocument from "./useStageDocument";
 import { formatElapsed } from "../../../util/useElapsed";
 import { isTechnicalBuildPause, technicalBuildReason } from "../Build/buildPresentation";
@@ -44,7 +44,7 @@ import { MappingReview } from "./MappingReview";
 import { applyReviewAnswers } from "./reviewNoteAnswers";
 import ReviewNotesSummary from "./ReviewNotesSummary";
 import { reviewNoteTitles, reviewNoteGroups, supportsReviewNotes } from "./reviewNotes";
-import { backendStages, dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, isStageFailure, latestStageRun, retryStageCommand, lifecycleViews } from "./stages";
+import { backendStages, dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, isStageFailure, latestStageRun, lifecycleViews } from "./stages";
 
 const DataFlowReview = lazy(() => import("./DataFlowReview"));
 const SavedEntityDiagram = lazy(() => import("../Data/ERDiagram").then((module) => ({ default: module.SavedEntityDiagram })));
@@ -185,11 +185,13 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const isRequirements = view.kind === "requirement_baseline";
   const isTestCases = view.kind === "test_case_baseline";
   const isPlan = view.kind === "implementation_plan";
+  const review = stageReview({ artifact, state, view, system, user, historical });
+  const workingCopyAvailable = isRequirements && Boolean(artifactId) && !historical && !review.onHold;
   const workingDraft = useGetRequirementWorkingDraftQuery({ systemId: system.id, artifactId }, {
-    skip: !isRequirements || !artifactId || historical,
+    skip: !workingCopyAvailable,
   });
   const workingChanges = workingDraft.currentData?.changes ?? [];
-  const showWorkingDraft = isRequirements && !historical && Boolean(artifactId) && params.get("draft") === artifactId;
+  const showWorkingDraft = workingCopyAvailable && params.get("draft") === artifactId;
   const toggleWorkingDraft = (open) => setParams((current) => {
     if (open) {
       current.set("draft", artifactId);
@@ -203,7 +205,6 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const busy = Boolean(active) || sending;
   const workingHere = sending || (!historical && activeInView);
   const failedHere = !historical && !busy && currentIndex === stageIndex && isStageFailure(latest);
-  const review = stageReview({ artifact, state, view, system, user, historical });
   const { approved, reviewWaived, pending, decisions, hasPriorApproval, changes, reviewIsCurrent,
     canDecide, canApprove, prerequisite, waitingOn, decisionAuthor } = review;
   const retryCaseRevision = isTestCases && failedHere && changes && latest?.conversation_id === artifact?.conversation_id &&
@@ -240,10 +241,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const canRequestChanges = editable && !historical && (
     (acceptsFeedback && (approved || !busy)) || (!busy && !isHandover && canDecide && !changes)
   );
-  const canEditRequirements = editable;
+  const canEditRequirements = editable && !review.onHold;
   const canEditCases = isTestCases && !historical && currentIndex >= stageIndex &&
     editable;
-  const canEditPlan = isPlan && !historical && currentIndex >= stageIndex && canEditRequirements;
+  const canEditPlan = isPlan && !historical && currentIndex >= stageIndex && editable;
   const canConnectRepository = user?.is_workspace_admin || system.currentUserRoles?.includes("technical_owner");
   const preparingBuild = !historical && system.status === "active" && canConnectRepository &&
     currentIndex === stageIndex && stageIndex >= backendStages.indexOf("solution_design") &&
@@ -347,7 +348,9 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     ...(view.step && { step: view.step }),
   });
 
-  const retryCommand = retryStageCommand(latest, view);
+  const { retryCommand, resumeRequirements } = reviewRecovery({
+    artifact, review, view, latest, currentStage: state.current_stage,
+  });
   const start = () => command(failedHere && retryCommand ? retryCommand : { action: view.start });
 
   const startMapping = async (sourceArtifactIds) => {
@@ -488,7 +491,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       const canEdit = isRequirements && !historical && canEditRequirements && !busy &&
         (approved || (currentIndex === stageIndex && (pending.length > 0 || changes)));
       const draftContent = workingDraft.currentData?.content;
-      output = <ReviewTable key={artifactId} value={isRequirements ? reviewContent ?? data : data} cases={isTestCases}
+      output = (!isRequirements || saved) && <ReviewTable key={artifactId} value={reviewContent ?? data} cases={isTestCases} artifact={artifact}
         caseReviewStatus={isTestCases ? reviewStatus(review, { historical }) : undefined}
         draftValue={draftContent} draftChanges={workingChanges} showChanges={showWorkingDraft}
         linkedId={params.get(isTestCases ? "case" : "requirement")}
@@ -699,18 +702,18 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
               ) : (
                 <RequestChangesButton onClick={() => openFeedback()} />
               ))}
-              {canRequestChanges && review.onHold && !prerequisite && <button type="button" className="btn btn--primary"
+              {canRequestChanges && review.recheckComment && <button type="button" className="btn btn--primary"
                 onClick={() => command({
                   ...decisionPayload("request_changes"),
                   revise_after_request: true,
-                  comment: "Resolve the outstanding Data Flow review findings and recheck the affected paths.",
+                  comment: review.recheckComment,
                 })}>{artifact.review_incomplete ? "Recheck draft" : "Fix and recheck"}</button>}
               {prerequisite && <Link className="btn btn--primary" to={`${base}/${prerequisite.path}`}>{prerequisite.label}</Link>}
               {canApprove && !changes && <button type="button" disabled={busy} className="btn btn--approve" onClick={() => command(decisionPayload("approve"))}>{view.kind === "context_package" ? "Approve Context package" : hasPriorApproval ? "Continue with existing approval" : "Approve"}</button>}
               {editable && changes && view.action && !isHandover && (
                 <button type="button" className="btn btn--secondary" onClick={() => openFeedback(undefined, true)}>View change request</button>
               )}
-              {editable && changes && !isRequirements && view.action && view.action !== "final_tests" && artifact.conversation_id && (
+              {editable && changes && (!isRequirements || resumeRequirements) && view.action && view.action !== "final_tests" && artifact.conversation_id && (
                 <button type="button" className="btn btn--primary" disabled={busy} onClick={() => command(revisionCommand)}>{retryCaseRevision ? "Retry revision" : "Generate revision"}</button>
               )}
               {view.action === "final_tests" && (changes || (!approved && artifact.approvals.length === 0)) && (

@@ -7,7 +7,6 @@ compliant asynchronous model integration.
 
 import hashlib
 import json
-from collections.abc import Callable
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
@@ -64,6 +63,14 @@ class AISource:
 
 
 @dataclass(frozen=True, slots=True)
+class FirstFrameRetry:
+    """Alternate evidence and reasoning for the existing silent-stream retry."""
+
+    sources: tuple[AISource, ...]
+    thinking_level: Literal["low", "medium", "high"]
+
+
+@dataclass(frozen=True, slots=True)
 class AIRequest:
     """Define a complete provider-neutral request for structured AI output."""
 
@@ -77,8 +84,8 @@ class AIRequest:
     recovery: bool = field(default=False, compare=False, repr=False)
     recovery_task: str | None = field(default=None, compare=False, repr=False)
     split_on_first_frame_timeout: bool = field(default=False, compare=False, repr=False)
-    peer_first_frame_ms: Callable[[], int | None] | None = field(
-        default=None, compare=False, repr=False
+    first_frame_retry: FirstFrameRetry | None = field(
+        default=None, kw_only=True, compare=False, repr=False
     )
     timeout_seconds: float | None = field(default=None, compare=False, repr=False)
     max_output_tokens: int | None = None
@@ -95,6 +102,7 @@ class AIRequest:
             self,
             self.recovery_task,
             self.split_on_first_frame_timeout,
+            self.first_frame_retry,
             self.timeout_seconds,
             self.recovery,
             tuple(source.cacheable for source in self.sources),

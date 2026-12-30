@@ -35,6 +35,7 @@ from core.v1.services.lifecycle.evidence_queries import (
     deliverable_stage,
     latest_artifact_object,
 )
+from core.v1.services.lifecycle.review_draft import REQUIREMENTS_REVIEW_PENDING
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -318,6 +319,7 @@ class ArtifactDecisionService:
                     if item.scope_text in {
                         PENDING_ARCHITECTURE_DECISIONS,
                         PENDING_TEST_DECISIONS,
+                        REQUIREMENTS_REVIEW_PENDING,
                     }:
                         raise ConflictError(item.scope_text)
             if by_policy:

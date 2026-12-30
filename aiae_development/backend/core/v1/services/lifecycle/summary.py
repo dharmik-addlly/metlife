@@ -212,7 +212,10 @@ async def artifact_review_records(
             "conversation_id": execution.thread_id if execution else None,
             "approvals": approvals[artifact.id],
         }
-        if artifact.kind == "data_flow_design" and execution is not None:
+        if (
+            artifact.kind in {"data_flow_design", "requirement_baseline"}
+            and execution is not None
+        ):
             record.update(review_metadata(execution.result_summary))
         if artifact.kind == "data_source_catalog" and execution is not None:
             selection = execution.source_selection_text
@@ -248,22 +251,34 @@ async def _recent_runs(
         .limit(30)
     )
     runs = list(runs)
-    active = [run.correlation_id for run in runs if run.status == "running"]
+    active = [
+        run.id
+        for run in runs
+        if run.status == "running" or (run.status == "queued" and run.started_at)
+    ]
     stages = {}
     if active:
-        # A single automatic run can span several stages. The catalog and
-        # field mapping even share a route and a workflow stage name.
-        for correlation, kind, started in await session.execute(
-            select(Execution.correlation_id, Execution.run_type, Execution.started_at)
-            .where(
-                Execution.system_id == system_id,
-                Execution.correlation_id.in_(active),
-                Execution.status == "running",
-                Execution.run_type != "task_build_candidate",
+        # A run can span several deliverables and retry one of them. Identify
+        # the latest deliverable, but time it from its first attempt.
+        for run_id, kind, started in await session.execute(
+            select(
+                AgentRun.id,
+                Execution.run_type,
+                func.min(Execution.started_at),
             )
-            .order_by(Execution.started_at, Execution.id)
+            .join(Execution, Execution.correlation_id == AgentRun.correlation_id)
+            .where(
+                AgentRun.id.in_(active),
+                Execution.system_id == system_id,
+                Execution.system_version_id == version_id,
+                Execution.started_at
+                >= func.coalesce(AgentRun.started_at, AgentRun.created_at),
+                Execution.run_type.in_((*REVIEWED_KINDS, "context_clarification")),
+            )
+            .group_by(AgentRun.id, Execution.run_type)
+            .order_by(func.max(Execution.started_at), Execution.run_type)
         ):
-            stages[correlation] = {"stage_started_at": started, "stage_run_type": kind}
+            stages[run_id] = {"stage_started_at": started, "stage_run_type": kind}
     build_ids = {run.id for run in runs if is_build_execution(run)}
     unstaged = [
         run.id
@@ -294,7 +309,7 @@ async def _recent_runs(
             "created_at": run.created_at,
             "started_at": run.started_at,
             "event_sequence": run.event_sequence,
-            **stages.get(run.correlation_id, {}),
+            **stages.get(run.id, {}),
             **(
                 {"retry_eligible_at": run.lease_expires_at}
                 if run.status == "queued"

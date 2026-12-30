@@ -8,6 +8,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompts import AgentPromptName, load_agent_prompt
 from core.v1.services.agents.runtime.contracts import AIRequest, AISource
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
@@ -107,6 +108,22 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
         return await draft_sections(
             self.provider, self.request, set(self.cases), self.storage, "scope"
         )
+
+    async def test_exhausted_outline_timeout_names_the_step_without_publishing(self):
+        async def timeout(request):
+            self.calls.append(request)
+            error = ProviderUnavailableError("provider_timeout")
+            error.first_frame_timeout = error.retry_stopped = True
+            raise error
+
+        self.provider.generate = timeout
+        with self.assertRaisesRegex(
+            ProviderUnavailableError, "Retry Data Flow"
+        ) as caught:
+            await self.draft()
+        self.assertEqual([r.response_schema for r in self.calls], [FlowOutline])
+        self.assertTrue(caught.exception.retry_stopped)
+        self.assertFalse(self.storage.values)
 
     async def test_missing_planned_write_repairs_only_the_declaration(self):
         inventory = MappingInventory.build(
@@ -350,7 +367,10 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_only_architecture_uses_high_effort_for_sectioned_flow(self):
         self.shared_action_gap()
-        self.request = replace(self.request, thinking_level="high")
+        full_instruction = load_agent_prompt(AgentPromptName.DATA_FLOW)
+        self.request = replace(
+            self.request, thinking_level="high", system_instruction=full_instruction
+        )
         self.enterContext(
             patch.object(gemini_config, "GEMINI_DESIGN_THINKING_LEVEL", "medium")
         )
@@ -361,6 +381,21 @@ class FlowDraftRecoveryTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
         await self.draft()
+        planner = self.calls[0]
+        self.assertLess(len(planner.system_instruction), len(full_instruction))
+        self.assertIn(
+            load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
+            planner.system_instruction,
+        )
+        self.assertEqual(planner.first_frame_retry.thinking_level, "medium")
+        for section in (r for r in self.calls if r.response_schema is FlowPart):
+            self.assertLess(len(section.system_instruction), len(full_instruction))
+            self.assertIn("record_writes", section.system_instruction)
+            self.assertIn(
+                load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
+                section.system_instruction,
+            )
+        self.assertTrue(all(call.first_frame_retry is None for call in self.calls[1:]))
         self.assertCountEqual(
             [(r.response_schema, r.thinking_level) for r in self.calls],
             [

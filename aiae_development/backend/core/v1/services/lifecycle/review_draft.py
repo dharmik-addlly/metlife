@@ -1,9 +1,27 @@
-"""Keep unresolved review metadata separate from generated business content."""
+"""Track generated drafts that still need review.
+
+Findings and interrupted reviews determine which actions a user can take when
+they reopen a saved Requirements or Data Flow draft.
+"""
 
 import json
 from dataclasses import dataclass
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.runtime.contracts import AIResult
+from model.database.v1 import Approval
+from utils.v1.errors import ConflictError
+
+REQUIREMENTS_REVIEW_PENDING = (
+    "Business Requirements draft saved. Complete the review before approval."
+)
+RECHECK_REQUIREMENTS = (
+    "Resolve the outstanding Business Requirements review findings "
+    "and recheck the affected stories."
+)
 
 FLOW_REVIEW_PENDING = "Data Flow draft saved. Complete the review before approval."
 RECHECK_FLOW = (
@@ -17,6 +35,15 @@ class ReviewDraft(AIResult):
 
     findings: list[dict]
     incomplete: bool
+
+    @classmethod
+    def from_result(cls, result: AIResult, findings: list[dict]) -> ReviewDraft:
+        """Keep provider accounting on the exact candidate the reviewer saw."""
+        return cls(
+            **{name: getattr(result, name) for name in AIResult.__dataclass_fields__},
+            findings=findings,
+            incomplete=not findings,
+        )
 
     def summary(self) -> str:
         """Attach findings to this exact execution without changing its evidence."""
@@ -44,3 +71,18 @@ def review_metadata(summary: str | None) -> dict:
         "review_findings": data["review_findings"],
         "review_incomplete": data["review_incomplete"],
     }
+
+
+async def require_editable_requirements(
+    session: AsyncSession, artifact_id: UUID
+) -> None:
+    """Single-story edits cannot clear the review of an entire baseline."""
+    if await session.scalar(
+        select(Approval.id)
+        .where(
+            Approval.subject_id == artifact_id,
+            Approval.scope_text == REQUIREMENTS_REVIEW_PENDING,
+        )
+        .limit(1)
+    ):
+        raise ConflictError(REQUIREMENTS_REVIEW_PENDING)
