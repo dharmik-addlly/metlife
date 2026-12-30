@@ -16,9 +16,9 @@ for (const width of [1440, 390]) test(`connected architecture diagrams and compo
     const oneDecision=root.querySelectorAll('[data-action=design-request-changes]').length===1&&root.querySelectorAll('[data-action=design-gate-approve]').length===1;
     const noClutter=!root.querySelector('.p-design-artbar,.p-design-arch-summary,.p-design-review-workspace,.p-design-architecture-review,.p-limits');
     const auth=kind!=='infrastructure'||root.textContent.includes('Email + password');
-    const header=document.querySelector('.s-sysheader + .s-viewtabs');
+    const header=document.querySelector('main .s-localtabs');
     const onlyRequestedViews=header.querySelectorAll('[data-action=arch-kind-view]').length===2&&document.querySelectorAll('[data-action=arch-kind-view]').length===2&&header.querySelector('[aria-selected=true]').dataset.kind===kind&&!root.textContent.includes('System architecture');
-    const aboveContent=header.getBoundingClientRect().height>0&&header.getBoundingClientRect().bottom<=document.querySelector('main').getBoundingClientRect().top+1;
+    const aboveContent=!!header&&header.getBoundingClientRect().height>0&&header.getBoundingClientRect().bottom<=root.getBoundingClientRect().top+1&&!document.querySelector('.s-viewtabs [role=tab]');
     const agents=kind!=='ai'||graph.nodes.filter(n=>n.agents).length===6&&graph.edges.filter(e=>e.source==='ai-langgraph'&&e.target.startsWith('agent-')).length===6;
     const japanAI=kind==='ai'&&ctx.sys.market==='JP';
     const japanOnly=!japanAI||!(/\\bRAG\\b|retrieval|vector|AIAE|engineering artifacts|Coding agents|Discovery agents/i.test(JSON.stringify(graph)))&&['gate-g1','gate-g2','gate-g3','gate-g4','gate-g5','lead-consent','lead-state','japan-integrations'].every(id=>ids.has(id));

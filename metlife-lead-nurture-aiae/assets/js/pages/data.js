@@ -614,7 +614,7 @@
     var prepare=!AIAE.preview&&!historical&&(!version||DM.sourceReadiness(ctx.sys).length>0);
     var blockers=prepare ? DM.sourceReadiness(ctx.sys,true) : [];
     return h`<div class="data-mapping-modern">
-      <h1 class="p-data-panel__title" id="s-page-title" data-tour="field-mapping-summary">${U.plural(maps.length,'mapping')}</h1>
+      <h2 class="p-data-panel__title" id="s-page-title" data-tour="field-mapping-summary">${U.plural(maps.length,'mapping')}</h2>
       ${mappingTable(ctx,c,maps)}
       <footer class="data-source-approval c-review-footer" data-tour="decision-bar"><div><strong>${prepare?'Prepare field mapping':approved?'Field mapping approved':'Review mapping'}</strong><span>${prepare?'Match fields using the project\'s current sources.':(version?'Version '+version.id+' · ':'')+'ER Diagram is next'}</span>${blockers.length?h`<p>${blockers[0]}</p>`:''}</div><div class="u-pkg-actions c-review-footer__actions">${prepare
         ? ui().button({label:'Match fields',variant:'primary',action:'data-approve-sources',data:{project:ctx.sys.id,basis:basis},disabled:!!blockers.length||!ctx.user,disabledReason:blockers[0]})

@@ -6,7 +6,7 @@ const packagePage=sys=>'context.html?sys='+sys+'&view=package&at=context.documen
 test('Context Review exports the package and keeps its single decision bar visible',()=>{
  const expression=`(async()=>{
   const tabs=[...document.querySelectorAll('.s-viewtabs [role=tab]')].map(el=>el.textContent.trim());
-  const active=document.querySelector('.s-viewtabs [aria-selected=true]')?.textContent.trim();
+  const active=document.querySelector('.s-rail__sub[data-stage=context][aria-current=page]')?.textContent.trim();
   const footer=document.querySelector('.p-context-package-doc__review.c-review-footer');
   const approve=footer.querySelector('[data-action$="-approve"]');
   const bounds=()=>{const r=approve.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.top>=0&&r.bottom<=innerHeight&&approve.contains(hit) || {top:r.top,bottom:r.bottom,hit:hit?.outerHTML.slice(0,120),position:getComputedStyle(footer).position};};
@@ -28,8 +28,8 @@ test('Context Review exports the package and keeps its single decision bar visib
  for(const [width,port] of [[1440,9762],[390,9763]]) {
   const pack=packagePage('jp-newsletter'),[review,opened]=browser(expression,[pack.replace('view=package','view=analysis'),pack],port,width);
   for(const result of [review,opened]) {
-   assert.deepEqual(result.tabs,['Clarification questions','Review']);
-   assert.equal(result.active,'Review');
+   assert.deepEqual(result.tabs,[]);
+   assert.equal(result.active,'Context review');
    assert.equal(result.initiallyVisible,true,JSON.stringify(result));
    assert.equal(result.staysVisible,true,JSON.stringify(result));
    assert.equal(result.noShortcut,true);

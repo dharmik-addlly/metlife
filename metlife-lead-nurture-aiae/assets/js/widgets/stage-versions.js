@@ -282,7 +282,7 @@
     var name = v.id === 'legacy' ? 'Previous saved answers' : 'Version ' + v.number;
     var details = contents(ctx,data.key,record).filter(function (item) { return item.title; });
     return h`<article class="s-stage-snapshot" aria-labelledby="s-page-title">
-      <header><h1 id="s-page-title">${data.title} · ${name}</h1>
+      <header><h2 id="s-page-title">${data.title} · ${name}</h2>
         <p>Saved version · Read-only${record.at || record.finishedAt || record.createdAt ? ' · ' + A.util.fmtDate(record.at || record.finishedAt || record.createdAt,ctx.sys.market) : ''}</p>
       </header>
       ${data.key === 'dataset' ? datasetTables(record) : details.length ? details.map(item=>h`<section><h2>${item.title}</h2>${typeof item.text === 'string' && item.text ? h`<p>${item.text}</p>` : ''}</section>`) : h`<p>No additional details were saved for this version.</p>`}

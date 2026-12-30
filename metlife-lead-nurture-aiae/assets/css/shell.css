@@ -358,7 +358,7 @@
   .s-chipbtn .c-icon { width: 14px; height: 14px; color: currentColor; }
   .s-sysheader__end { display: flex; align-items: center; gap: var(--sp-3); flex: none; }
   .s-stage-snapshot { width: min(100%, 880px); padding: var(--sp-5) var(--sp-6); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-surface); }
-  .s-stage-snapshot h1 { font-size: var(--fs-24); }
+  .s-stage-snapshot > header h2 { font-size: var(--fs-24); }
   .s-stage-snapshot h2 { font-size: var(--fs-16); overflow-wrap: anywhere; }
   .s-stage-snapshot p { max-width: 75ch; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
   .s-stage-snapshot section { border-top: 1px solid var(--border); padding-top: var(--sp-3); margin-top: var(--sp-3); }
@@ -393,7 +393,7 @@
 
   /* ---- header: one flat surface for system header + view tabs, separated by a single hairline ---- */
   .s-sysheader, .s-viewtabs { background: var(--bg-surface); }
-  .s-shell { --sysheader-h: 84px; }
+  .s-shell { --sysheader-h: 56px; }
   .s-sysheader { position: sticky; height: var(--sysheader-h); padding-top: var(--sp-3); padding-bottom: var(--sp-3); box-sizing: border-box; }
   .s-sysheader__main { gap: var(--sp-2); }
   .s-sysheader__name { padding-top: 2px; }
@@ -413,6 +413,12 @@
   .s-hbtn--ai { background: var(--ai-50); }
   .s-hbtn--ai:hover { border-color: var(--ai-500); }
   .s-hbtn { transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard); }
+
+  /* Page-specific mode controls scroll with their content. Lifecycle navigation
+     lives in the sidebar, leaving a single compact page heading above the work. */
+  .s-localtabs { min-width: 0; margin-bottom: var(--sp-4); border-bottom: 1px solid var(--border); }
+  .s-localtabs__inner { min-width: 0; }
+  .s-localtabs .c-tabs { margin: 0; }
 
   /* ================================================================ main + page header */
   .s-main { flex: 1; min-width: 0; padding: var(--sp-6) var(--s-pad) calc(var(--sp-16) + var(--sp-4)); }

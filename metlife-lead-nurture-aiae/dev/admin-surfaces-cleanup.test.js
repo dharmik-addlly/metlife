@@ -29,12 +29,12 @@ test('workspace people view is compact and exposes member administration actions
   })()`;
   const report = smoke(expression, ['workspace.html?u=1'], 9541)[0];
   assert.deepEqual(report.errors, []);
-  assert.deepEqual(report.eval.columns, ['Person', 'Roles', 'Actions']);
+  assert.deepEqual(report.eval.columns, ['No.', 'Person', 'Role', 'Status', 'Actions']);
   assert.equal(report.eval.create, true);
   assert.ok(report.eval.edits >= 8);
   assert.ok(report.eval.removes >= 8);
   assert.equal(report.eval.ssoTable, false);
-  assert.doesNotMatch(report.eval.text, /Sample persona|SG-AIAE|Active/);
+  assert.doesNotMatch(report.eval.text, /Sample persona|SG-AIAE/);
   assert.equal(report.eval.overflow, false);
 });
 

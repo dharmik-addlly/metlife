@@ -197,7 +197,7 @@
     systems: { title: 'My projects' },
     'new-system': { title: 'New lead management system', steps: [{ key: 'prepare', label: 'Prepare before you start' }, { key: 'start', label: 'Inputs' }, { key: 'people', label: 'Approvers' }, { key: 'repository', label: 'Repository' }] },
     system: { title: 'System overview', views: [{ key: 'overview', label: 'Overview' }, { key: 'settings', label: 'Settings' }, { key: 'audit', label: 'Audit logs' }, { key: 'logs', label: 'AI recommendations' }] },
-    workspace: { title: 'Admin Settings' },
+    workspace: { title: 'Workspace settings' },
     approvals: { title: 'Approvals' },
     admin: { title: 'Conversations' },
     budget: { title: 'Time & budget removed' },

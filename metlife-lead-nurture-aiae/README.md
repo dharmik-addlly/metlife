@@ -12,6 +12,8 @@ Build presents task changes, automated tests and code review, fix/retest, task P
 
 Everything stays local in the browser. Demo tours use illustrative records and do not grant approvals or contact MetLife systems or customers. Earlier enterprise delivery and operations routes are retained as reference material.
 
+Project headers match the React frontend's current page titles. Switch lifecycle pages from the sidebar, including the separate Field mapping and ER diagram links. Page navigation is no longer repeated in the header; local controls such as Infrastructure/AI and Lead Gen form/Admin Portal remain in the page content. Demo tours follow the same navigation.
+
 ## Open it
 
 1. Double-click `index.html`. Use Microsoft Edge or Google Chrome. There is no server or install, and it works from `file://`.

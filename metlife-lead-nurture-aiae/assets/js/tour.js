@@ -503,7 +503,7 @@
     // Wait for page mounts before calling this, then reveal the target immediately.
     // Smooth scrolling races page restoration and supporting-panel mounts.
     var top = 8;
-    document.querySelectorAll('.s-appbar, .s-sysheader, .s-viewtabs, .s-subhead').forEach(function (header) {
+    document.querySelectorAll('.s-appbar, .s-sysheader, .s-viewtabs').forEach(function (header) {
       var r = header.getBoundingClientRect();
       if (r.width && r.height && r.top >= 0 && r.top < window.innerHeight / 2) top = Math.max(top, r.bottom + 12);
     });

@@ -19,7 +19,7 @@ test('lifecycle groups link to each stage without duplicating single-view stages
   const cases = [
     ['context', 'context', 'analysis', 'context.ready', ['conversation', 'analysis']],
     ['requirements', 'requirements', 'review', 'requirements.review', []],
-    ['data', 'data', 'mapping', 'data.mapping', ['mapping', 'flow']],
+    ['data', 'data', 'mapping', 'data.mapping', ['mapping', 'model', 'flow']],
     ['design', 'design', 'architecture', 'design.done', []],
     ['cases', 'cases', 'cases', 'data.approved', []],
     ['prototype', 'interactive-prototype', 'prototype', 'prototype.approved', []],
@@ -41,7 +41,7 @@ test('lifecycle groups link to each stage without duplicating single-view stages
   results.forEach((result,i)=>{
     const [stage,page,view,,routes]=cases[i];
     const {groups,activeGroup,tabs,...route}=result;
-    if(stage==='test')assert.equal(tabs,0,pages[i]);
+    assert.equal(tabs,0,pages[i]);
     assert.deepEqual(route,{stage,parent:page+'.html',count:routes.length||1,routes},pages[i]);
     assert.deepEqual(groups.testing,['Test Cases','Synthetic Data','Interactive preview']);
     assert.deepEqual(groups.build,['Build Plan','Code build','Application testing']);
@@ -50,7 +50,7 @@ test('lifecycle groups link to each stage without duplicating single-view stages
   });
 });
 
-test('Design groups mapping and the ER diagram and links Business flow separately', () => {
+test('Design provides separate sidebar links for field mapping, ER diagram and business flow', () => {
   const pages = ['sources', 'model', 'flow'].map(view => 'data.html?' + new URLSearchParams({
     sys:'jp-newsletter', view, at:'data.model', preview:'1', freeze:'1', u:'1', coach:'0'
   }));
@@ -64,10 +64,10 @@ test('Design groups mapping and the ER diagram and links Business flow separatel
       overflow:document.documentElement.scrollWidth > innerWidth};
   })()`, pages, 9453, 390);
   for (const result of results) {
-    assert.deepEqual(result.links, ['Data mapping','Architecture','Business flow']);
+    assert.deepEqual(result.links, ['Field mapping','ER diagram','Architecture','Data flow']);
     assert.equal(result.overflow,false);
-    assert.equal(result.active,result.view==='flow'?'Business flow':'Data mapping');
-    assert.deepEqual(result.tabs,result.view==='flow'?[]:['Field mapping','ER Diagram']);
+    assert.equal(result.active,result.view==='flow'?'Data flow':result.view==='model'?'ER diagram':'Field mapping');
+    assert.deepEqual(result.tabs,[]);
   }
   assert.deepEqual(results.map(result=>result.view), ['mapping','model','flow']);
   assert.equal(results[2].flow,true);
@@ -96,7 +96,7 @@ test('Understanding uses one combined analysis loader and replaces it with a det
   ], 9451);
 
   assert.equal(results[0].loader, 1);
-  assert.equal(results[0].heading, 'Understanding');
+  assert.equal(results[0].heading, 'Context review');
   assert.match(results[0].loaderText, /Analysing your files/i);
   assert.match(results[0].loaderText, /\d+ of 6 files read/i);
   assert.equal(results[0].animatedRing, 1);
