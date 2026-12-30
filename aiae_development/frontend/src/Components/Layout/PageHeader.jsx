@@ -36,6 +36,11 @@ function StatItem({ label, value, tone = false }) {
   );
 }
 
+function CompactHeaderInfo({ target, title, subtitle }) {
+  if (!target || !subtitle) return null;
+  return createPortal(<InfoButton title={title} what={subtitle} />, target);
+}
+
 export default function PageHeader({
   eyebrow,
   title,
@@ -63,9 +68,7 @@ export default function PageHeader({
   const showEyebrow = eyebrow && eyebrow.trim().toLowerCase() !== title.trim().toLowerCase();
 
   if (compact && tabHeaderTargets?.controls) return <>
-    {subtitle && tabHeaderTargets.info && createPortal(
-      <InfoButton title={title} what={subtitle} />, tabHeaderTargets.info,
-    )}
+    <CompactHeaderInfo target={tabHeaderTargets.info} title={title} subtitle={subtitle} />
     {createPortal(<div className="flex min-w-0 flex-wrap items-center gap-2">
       {actions}
       {visibleStats.length > 0 && <dl className="flex flex-wrap gap-3 text-[12px] text-ink-2">

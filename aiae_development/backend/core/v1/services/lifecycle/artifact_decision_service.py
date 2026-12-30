@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.v1.build_config import BuildConfig
 from config.v1.github_config import GitHubConfig
+from core.v1.services.agents.claim import require_session_claim
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.decision_records import (
     POLICY_REVIEW_EVENT,
@@ -469,6 +470,7 @@ class ArtifactDecisionService:
                 conversation_status=ConversationStatus(conversation.status),
                 data_design_source_ids=data_design_source_ids,
             )
+            await require_session_claim(session, system_id)
             await session.commit()
             return response
         except BaseException:

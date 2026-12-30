@@ -160,7 +160,6 @@ class AgentResponseContractTests(unittest.TestCase):
             AgentPromptName.ARTIFACT_QUALITY_REVIEW: {"decision_required"},
             AgentPromptName.ARCHITECTURE_REVIEWER: {"not_applicable"},
             AgentPromptName.SYNTHETIC_DATA_REVIEWER: {"scenario_coverage"},
-            AgentPromptName.CLARIFICATION: {"artifact_id"},
             AgentPromptName.DATA_SOURCES: {"tabular_profile"},
             AgentPromptName.DATA_MAPPING: {"application_created"},
             AgentPromptName.DATA_FLOW_REVIEWER: {"non_flow_scenarios"}

@@ -1,6 +1,6 @@
 import { canApproveReview, canReview, namedReviewerIds } from "../../../features/context/reviewAuthority.js";
 import { mapSystemMember, roleLabel } from "../../../features/systems/systemMappers.js";
-import { isApproved, prerequisiteStep } from "./stages.js";
+import { isApproved, needsRecheck, prerequisiteStep } from "./stages.js";
 
 function assignedReviewers(pending, reviewerName) {
   const ids = [...new Set(pending.flatMap(namedReviewerIds))];
@@ -17,6 +17,8 @@ export function stageReview({ artifact, state, view, system, user, historical })
   const changes = decisions.some((item) => item.status === "changes_requested");
   const eligible = approvals.filter((item) => item.status === "pending" || item.status === "approved");
   const needsApproval = !historical && view.action && pending.length > 0;
+  const onHold = needsRecheck(artifact);
+  const prerequisite = needsApproval && !changes && prerequisiteStep(state, view.stage);
   const reviewIsCurrent = Boolean(needsApproval && state.current_stage === view.stage && artifact.conversation_id);
   const reviewerName = (id) => {
     const member = system.raw?.owners?.find(({ user_id }) => user_id === id);
@@ -25,11 +27,11 @@ export function stageReview({ artifact, state, view, system, user, historical })
   return {
     approved: isApproved(artifact),
     reviewWaived: approvals.some((item) => item.review_waived),
-    pending, decisions, hasPriorApproval, changes, reviewIsCurrent,
+    pending, decisions, hasPriorApproval, changes, reviewIsCurrent, onHold, prerequisite,
     canDecide: reviewIsCurrent && eligible.some((item) => canReview(item, user?.user_id, system.currentUserRoles)),
-    canApprove: reviewIsCurrent && eligible.some((item) => canApproveReview(item, user, system.currentUserRoles)),
-    prerequisite: needsApproval && !changes && prerequisiteStep(state, view.stage),
-    waitingOn: assignedReviewers(pending, reviewerName),
+    canApprove: reviewIsCurrent && !onHold && eligible.some((item) => canApproveReview(item, user, system.currentUserRoles)),
+    waitingOn: needsApproval && !prerequisite && !hasPriorApproval && !changes && !onHold
+      ? assignedReviewers(pending, reviewerName) : null,
     decisionAuthor: (item) => item.approver_id ? reviewerName(item.approver_id) : roleLabel(item.role),
   };
 }
@@ -40,6 +42,7 @@ export function reviewStatus(review, { historical, isBuild, isApplicationTesting
   }
   if (review.changes) return { status: "changes-requested", label: "Changes requested" };
   if (historical) return { status: "draft", label: "Previous draft" };
+  if (review.onHold) return { status: "needs-attention", label: "Approval on hold" };
   if ((isBuild || isApplicationTesting) && !review.pending.length && !review.decisions.length) {
     if (!isBuild) return { status: "needs-attention", label: "Checks need attention" };
     return {

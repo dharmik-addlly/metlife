@@ -11,7 +11,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, func, or_, select
@@ -20,7 +20,7 @@ from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from config.v1.metiq_config import gemini_config
-from core.v1.services.agents.claim import current_claim
+from core.v1.services.agents.claim import current_claim, require_session_claim
 from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
@@ -33,11 +33,6 @@ from core.v1.services.agents.runtime.contracts import (
     AIResult,
     request_digest,
 )
-from core.v1.services.agents.runtime.decision_evidence import (
-    answered_question_keys,
-    question_key,
-    substantive_answer,
-)
 from core.v1.services.agents.runtime.draft_groups import read_draft, save_draft
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.schemas import (
@@ -45,6 +40,15 @@ from core.v1.services.agents.runtime.schemas import (
     ClarificationQuestionOutput,
 )
 from core.v1.services.agents.runtime.structured_response import validation_summary
+from core.v1.services.context.clarification_follow_up import (
+    ATTACHED_ANSWER,
+    document_reference,
+    focused_request,
+    record_inputs,
+    resolved,
+)
+from core.v1.services.context.context_records import save_clarification_record
+from core.v1.services.context.early_draft import start_early_draft
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.large_source_evidence import (
     LargeSourceEvidence,
@@ -104,9 +108,18 @@ from utils.v1.errors import (
 _RUN_TYPE = "context_clarification"
 _AGENT_KEY = "clarification_agent"
 _STEP_KEY = "context.clarification"
-_CITATION_ID = re.compile(
-    r"^\[[^\n]+\|\s*([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*\]$", re.I
-)
+_DOCUMENT_ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+_CITATION_ID = re.compile(rf"\[[^\n]+\|\s*({_DOCUMENT_ID})\s*\]", re.I)
+
+
+@dataclass(frozen=True)
+class _SubmittedReply:
+    """Latest submission for one question in the batch under review."""
+
+    question: Message
+    answer_id: UUID
+    not_sure: bool | None
+    has_attachment: bool
 
 
 def _compact_initial_batch(
@@ -158,17 +171,32 @@ def _answer_options(
     if (
         question.answer_mode == QuestionAnswerMode.FREE_TEXT
         or len(choices) < 2
-        or len({option.casefold() for option in choices}) != len(choices)
-        or any(
-            not option
-            or option.splitlines() != [option]
-            or not substantive_answer(option)
-            for option in choices
-        )
+        or len(set(choices)) != len(choices)
+        or any(not option or option.splitlines() != [option] for option in choices)
         or len("\n".join(choices)) > 2000
     ):
         return QuestionAnswerMode.FREE_TEXT, ""
     return question.answer_mode, "\n".join(choices)
+
+
+def _document_citation(line: str, source_names: dict[str, str]) -> str | None:
+    """Expand a short ID only when it identifies one selected document."""
+    line = document_reference(line)
+    citation = _CITATION_ID.fullmatch(line)
+    if citation:
+        source_id = citation.group(1).lower()
+    elif line.startswith("@"):
+        matches = [key for key in source_names if key[:8] == line[1:].lower()]
+        if len(matches) != 1:
+            return None
+        source_id = matches[0]
+    elif re.fullmatch(_DOCUMENT_ID, line, re.I):
+        source_id = line.lower()
+    else:
+        return line  # Preserve legacy free-form locators.
+    if source_id in source_names:
+        return f"[{source_names[source_id]} | {source_id}]"
+    return None
 
 
 def _recommendation(
@@ -176,9 +204,9 @@ def _recommendation(
 ) -> str | None:
     """Offer only a usable answer under the published question's answer mode."""
     answer = question.recommended_answer
-    if not answer or not substantive_answer(answer) or len(answer.splitlines()) != 1:
+    if not answer or len(answer.splitlines()) != 1:
         return None
-    if mode != question.answer_mode or question_key(answer) == "other":
+    if mode != question.answer_mode:
         return None
     if mode == QuestionAnswerMode.FREE_TEXT:
         return answer
@@ -243,7 +271,10 @@ class ClarificationService:
         )
         decisions = (
             await load_decision_messages(
-                session, system_id, conversation.system_version_id
+                session,
+                system_id,
+                conversation.system_version_id,
+                for_clarification=True,
             )
             if focused_questions is None
             else ()
@@ -287,7 +318,7 @@ class ClarificationService:
                     prepared_sources,
                     messages,
                     decisions,
-                    follow_up=after_batch_id is not None,
+                    after_batch_id=after_batch_id,
                 )
                 claim = current_claim.get() if after_batch_id is None else None
 
@@ -317,7 +348,15 @@ class ClarificationService:
                         step="drafting",
                         message="Finding questions that need your input",
                     )
-                    result = await provider.generate(model_request)
+                    result = await ClarificationService._generate_batch(
+                        provider,
+                        model_request,
+                        prepared_sources,
+                        storage,
+                        after_batch_id,
+                        messages,
+                        decisions,
+                    )
                 else:
                     result = saved
                 output = ClarificationService._clarification_output(result)
@@ -342,7 +381,7 @@ class ClarificationService:
                 output = ClarificationBatchOutput(questions=focused_questions)
                 result = AIResult(
                     output,
-                    "aiae-validation",
+                    "context-review",
                     "permission-scope",
                     0,
                     0,
@@ -396,27 +435,13 @@ class ClarificationService:
                 raise ConflictError(
                     "Clarification inputs changed during generation. Please try again."
                 )
-            latest_decisions = await load_decision_messages(
-                session, system_id, conversation.system_version_id
-            )
-            answered_keys = answered_question_keys(latest_decisions)
-            candidates = output.questions
-            if after_batch_id is not None:
-                candidates = [question for question in candidates if question.required]
-                candidates.extend(
-                    await ClarificationService._unresolved_answers(
-                        session, conversation_id, after_batch_id
-                    )
-                )
-            questions = (
-                ClarificationService._new_questions(
-                    candidates,
-                    answered_keys,
-                    ClarificationService._answered_choice_topics(current_messages),
-                )
-                if focused_questions is None
-                else candidates
-            )
+            if focused_questions is None and decisions != await load_decision_messages(
+                session,
+                system_id,
+                conversation.system_version_id,
+                for_clarification=True,
+            ):
+                raise ConflictError("Decisions changed during generation. Try again.")
             batch_id = uuid4()
             next_sequence = (
                 current_messages[-1].sequence_no + 1 if current_messages else 1
@@ -432,6 +457,17 @@ class ClarificationService:
                     for source in source_context.sources_used
                 }
             )
+            candidates = list(output.questions)
+            if after_batch_id is not None and focused_questions is None:
+                replies = await ClarificationService._submitted_replies(
+                    session, conversation_id, after_batch_id
+                )
+                candidates.extend(
+                    ClarificationService._uncovered_decisions(
+                        output, replies, decisions, set(source_names)
+                    )
+                )
+            questions = ClarificationService._new_questions(candidates)
             persisted = [
                 ClarificationService._question_message(
                     conversation_id,
@@ -485,16 +521,6 @@ class ClarificationService:
             )
             committing = True
             await ExecutionService.commit_result(session, handle, batch_id)
-            report_progress(
-                progress,
-                stage="clarification",
-                step="completed",
-                status="completed",
-                message="Your questions are ready"
-                if persisted
-                else "No clarification questions needed",
-            )
-            return response
         except ConflictError:
             await ExecutionService.fail(
                 session,
@@ -515,21 +541,50 @@ class ClarificationService:
             check_save_failure(exc, committing=committing)
             raise
 
+        # The evidence index is optional. Do not hold a lock while writing it
+        # or publish question links that failed to commit.
+        if focused_questions is None and after_batch_id is None:
+            items, quotes = record_inputs(
+                prepared_sources, questions, response.questions
+            )
+            await save_clarification_record(
+                storage, prepared_sources, items, quotes=quotes
+            )
+            if not messages and not decisions and items:
+                start_early_draft(
+                    (system_id, prepared_sources.system_version_id, conversation_id),
+                    correlation_id,
+                    prepared_sources,
+                    {q.id: q.question for q in items},
+                )
+        report_progress(
+            progress,
+            stage="clarification",
+            step="completed",
+            status="completed",
+            message="Your questions are ready"
+            if persisted
+            else "No clarification questions needed",
+        )
+        return response
+
     @staticmethod
     def needs_follow_up(
         request: ClarificationAnswersRequest, *, single_optional_question: bool
     ) -> bool:
-        """Recheck required decisions, uncertain replies and newly supplied evidence.
+        """After validation, exact listed choices need no interpretation.
 
         A lone preference already has a documented fallback. Its answer still goes
         through independent Context review against the original evidence.
         """
+        if request.answers and all(
+            answer.selected_answers for answer in request.answers
+        ):
+            return False
         if not single_optional_question or len(request.answers) != 1:
             return True
         answer = request.answers[0]
-        return bool(answer.artifact_ids) or not substantive_answer(
-            ClarificationService._answer_body(answer)
-        )
+        return bool(answer.artifact_ids) or answer.not_sure
 
     @staticmethod
     async def save_answers(
@@ -639,25 +694,28 @@ class ClarificationService:
                 raise ConflictError(
                     "Clarification inputs changed after generation. Please refresh."
                 )
-            previous: dict[UUID, str] = {}
+            previous: dict[UUID, tuple[str, bool | None]] = {}
             if replacing:
                 if not request.answers:
                     raise BadRequestError("Provide at least one updated answer.")
                 rows = await session.execute(
-                    select(Message.reply_to_message_id, Message.body)
+                    select(
+                        Message.reply_to_message_id,
+                        Message.body,
+                        Message.answer_not_sure,
+                    )
                     .where(Message.id.in_(answer_message_ids))
                     .order_by(Message.sequence_no, Message.id)
                 )
-                previous = {question_id: body for question_id, body in rows}
+                previous = {
+                    question_id: (body, not_sure)
+                    for question_id, body, not_sure in rows
+                }
             answers_by_question = ClarificationService._validate_answer_set(
                 questions,
                 request.answers,
                 already_answered=frozenset(previous),
             )
-            if not replacing:
-                ClarificationService._check_answer_progress(
-                    questions, answers_by_question, current_messages
-                )
             artifacts = await ClarificationService._load_answer_artifacts(
                 session,
                 system_id,
@@ -676,7 +734,10 @@ class ClarificationService:
                 if answer is None:
                     continue
                 body = ClarificationService._answer_body(answer)
-                if not answer.artifact_ids and previous.get(question.id) == body:
+                if not answer.artifact_ids and previous.get(question.id) == (
+                    body,
+                    answer.not_sure,
+                ):
                     continue
                 message = Message(
                     id=uuid4(),
@@ -687,6 +748,7 @@ class ClarificationService:
                     sender_type=MessageSenderType.USER,
                     sequence_no=latest_sequence + len(persisted) + 1,
                     body=body,
+                    answer_not_sure=answer.not_sure,
                     message_kind=MessageKind.CLARIFICATION_ANSWER,
                     question_batch_id=request.question_batch_id,
                 )
@@ -721,6 +783,7 @@ class ClarificationService:
                     for item in persisted
                 ],
             )
+            await require_session_claim(session, system_id)
             await session.commit()
             return response
         except BaseException:
@@ -765,31 +828,25 @@ class ClarificationService:
     ) -> list[Message]:
         """Return recent conversation turns plus the latest Understanding summary."""
         base_conditions = (Message.conversation_id == conversation_id, *conditions)
-        recent = list(
-            (
-                await session.scalars(
-                    select(Message)
-                    .where(
-                        *base_conditions,
-                        Message.message_kind != MessageKind.UNDERSTANDING,
-                    )
-                    .order_by(Message.sequence_no.desc(), Message.id.desc())
-                    .limit(gemini_config.GEMINI_HISTORY_MESSAGE_LIMIT)
-                )
-            ).all()
-        )
-        understanding = await session.scalar(
-            select(Message)
-            .where(
-                *base_conditions,
-                Message.message_kind == MessageKind.UNDERSTANDING,
-            )
+        # Keep the two independent limits, but read both from one database
+        # snapshot. A summary older than the recent history still belongs in it.
+        newest = (
+            select(Message.id)
+            .where(*base_conditions)
             .order_by(Message.sequence_no.desc(), Message.id.desc())
-            .limit(1)
         )
-        if understanding is not None:
-            recent.append(understanding)
-        return sorted(recent, key=lambda item: (item.sequence_no, str(item.id)))
+        recent = newest.where(Message.message_kind != MessageKind.UNDERSTANDING).limit(
+            gemini_config.GEMINI_HISTORY_MESSAGE_LIMIT
+        )
+        summary = newest.where(Message.message_kind == MessageKind.UNDERSTANDING).limit(
+            1
+        )
+        rows = await session.scalars(
+            select(Message)
+            .where(or_(Message.id.in_(recent), Message.id.in_(summary)))
+            .order_by(Message.sequence_no, Message.id)
+        )
+        return list(rows.all())
 
     @staticmethod
     async def _answer_write_state(
@@ -828,11 +885,10 @@ class ClarificationService:
         messages: list[Message],
         decisions: tuple[AIMessage, ...],
         *,
-        follow_up: bool = False,
+        after_batch_id: UUID | None = None,
     ) -> AIRequest:
         """Build a bounded provider request from conversation history and sources."""
-        if follow_up:
-            messages = _history_without_decisions(messages, decisions)
+        messages = _history_without_decisions(messages, decisions)
         request_messages = tuple(
             AIMessage(
                 role=(
@@ -857,15 +913,13 @@ class ClarificationService:
             request_messages,
             gemini_config.GEMINI_MAX_GROUNDING_BYTES,
         )
-        instructions = load_agent_prompt(AgentPromptName.CLARIFICATION)
         level = gemini_config.GEMINI_THINKING_LEVEL
-        if follow_up:
-            instructions = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
-            instructions += "\n\n" + render_prompt(
-                "context/clarification_service_messages", "check_submitted_answers"
-            )
-        elif _compact_initial_batch(source_context, request_messages):
-            level = gemini_config.GEMINI_CLARIFICATION_THINKING_LEVEL
+        if after_batch_id is not None:
+            instructions = ClarificationService._review_instructions(after_batch_id)
+        else:
+            instructions = load_agent_prompt(AgentPromptName.CLARIFICATION)
+            if _compact_initial_batch(source_context, request_messages):
+                level = gemini_config.GEMINI_CLARIFICATION_THINKING_LEVEL
         return AIRequest(
             system_instruction=instructions,
             messages=request_messages,
@@ -877,22 +931,82 @@ class ClarificationService:
         )
 
     @staticmethod
+    def _review_instructions(batch_id: UUID | None) -> str:
+        """Use only the checks for this pass, retaining the common evidence rules."""
+        check = (
+            render_prompt(
+                "context/clarification_service_messages", "review_empty_batch"
+            )
+            if batch_id is None
+            else render_prompt(
+                "context/clarification_service_messages",
+                "check_submitted_answers",
+                batch_id=batch_id,
+            )
+        )
+        return "\n\n".join(
+            (
+                load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT),
+                check,
+                render_prompt(
+                    "context/clarification_service_messages", "review_questions"
+                ),
+            )
+        )
+
+    @staticmethod
+    async def _generate_batch(
+        provider: AIProvider,
+        request: AIRequest,
+        context: SourceContext,
+        storage: ArtifactStorage,
+        batch_id: UUID | None,
+        messages: list[Message],
+        decisions: tuple[AIMessage, ...],
+    ) -> AIResult:
+        """Keep the original full request available for a single wider check."""
+        if batch_id is None:
+            return await provider.generate(request)
+        scoped = await focused_request(
+            storage, context, batch_id, messages, decisions, request
+        )
+        if scoped is None:
+            return await provider.generate(request)
+        first = await provider.generate(scoped)
+        submitted = [
+            m
+            for m in messages
+            if m.question_batch_id == batch_id
+            and m.message_kind == MessageKind.CLARIFICATION_ANSWER
+        ]
+        if resolved(
+            ClarificationService._clarification_output(first),
+            {str(m.reply_to_message_id) for m in submitted},
+            {str(s.artifact_id) for s in scoped.sources}
+            | {str(m.id) for m in submitted},
+        ):
+            return first
+        full = await provider.generate(replace(request, recovery=True))
+        return ClarificationService._combined_usage(first, full)
+
+    @staticmethod
     async def _review_empty_batch(
         provider: AIProvider, request: AIRequest, initial: AIResult
     ) -> AIResult:
         """Check the same evidence once before advancing without owner input."""
-        instructions = render_prompt(
-            "context/clarification_service_messages", "review_empty_batch"
-        )
         review = await provider.generate(
             replace(
                 request,
-                system_instruction=f"{request.system_instruction}\n\n{instructions}",
+                system_instruction=ClarificationService._review_instructions(None),
                 prompt_version=f"{request.prompt_version}-review",
                 thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
             )
         )
-        # Keep the final response hash and account for both calls in one execution.
+        return ClarificationService._combined_usage(initial, review)
+
+    @staticmethod
+    def _combined_usage(initial: AIResult, review: AIResult) -> AIResult:
+        """Keep the final response hash and account for both calls in one execution."""
         return replace(
             review,
             input_token_count=(initial.input_token_count or 0)
@@ -901,6 +1015,8 @@ class ClarificationService:
             + (review.output_token_count or 0),
             cached_input_token_count=(initial.cached_input_token_count or 0)
             + (review.cached_input_token_count or 0),
+            explicit_cache_used=initial.explicit_cache_used
+            or review.explicit_cache_used,
             latency_ms=initial.latency_ms + review.latency_ms,
         )
 
@@ -912,64 +1028,30 @@ class ClarificationService:
         return result.output
 
     @staticmethod
-    def _answered_choice_topics(messages: list[Message]) -> set[tuple[str, str]]:
-        """Keep settled choices closed when the reply selected listed options."""
-        replies = {
-            item.reply_to_message_id: item.body
-            for item in messages
-            if item.message_kind == MessageKind.CLARIFICATION_ANSWER
-        }
-        closed = set()
-        for item in messages:
-            if (
-                item.message_kind != MessageKind.CLARIFICATION_QUESTION
-                or item.question_answer_mode
-                not in {
-                    QuestionAnswerMode.SINGLE_CHOICE,
-                    QuestionAnswerMode.MULTIPLE_CHOICE,
-                }
-                or not item.question_topic
-            ):
-                continue
-            selected = set(ClarificationService._lines(replies.get(item.id)))
-            options = set(ClarificationService._lines(item.suggested_answers_text))
-            if (
-                selected
-                and selected <= options
-                and all(
-                    substantive_answer(answer) and question_key(answer) != "other"
-                    for answer in selected
-                )
-            ):
-                closed.add((item.question_topic.casefold(), item.question_answer_mode))
-        return closed
-
-    @staticmethod
     def _new_questions(
         questions: list[ClarificationQuestionOutput],
-        answered_questions: set[str],
-        answered_choices: set[tuple[str, str]],
     ) -> list[ClarificationQuestionOutput]:
-        """Suppress repeated questions while keeping distinct follow-ups on a topic."""
-        included: list[ClarificationQuestionOutput] = []
-        seen_questions = set(answered_questions)
-        seen_topics = set()
-        # A duplicate optional suggestion must not suppress a required decision.
-        for question in sorted(questions, key=lambda item: not item.required):
-            topic = question.topic.casefold()
-            key = question_key(question.question)
-            if (
-                key in seen_questions
-                # Two required decisions can share a subject, e.g. recovery
-                # of the original record and retention of its history.
-                or (topic in seen_topics and not question.required)
-                or (topic, question.answer_mode) in answered_choices
-            ):
-                continue
-            seen_questions.add(key)
-            seen_topics.add(topic)
-            included.append(question)
-        return included
+        """Preserve order and merge selectors on otherwise identical questions."""
+        included = {}
+        for question in questions:
+            refs = question.source_references
+            documents = tuple(dict.fromkeys(map(document_reference, refs)))
+            key = (
+                question.model_dump_json(exclude={"required", "source_references"}),
+                documents,
+            )
+            # A duplicate preference cannot downgrade a mandatory question.
+            if previous := included.get(key):
+                question = question.model_copy(
+                    update={
+                        "required": question.required or previous.required,
+                        "source_references": list(
+                            dict.fromkeys([*previous.source_references, *refs])
+                        ),
+                    }
+                )
+            included[key] = question
+        return list(included.values())
 
     @staticmethod
     def _question_message(
@@ -985,14 +1067,9 @@ class ClarificationService:
         references = []
         for reference in question.source_references:
             for line in reference.splitlines():
-                line = line.strip()
-                citation = _CITATION_ID.fullmatch(line)
+                citation = _document_citation(line.strip(), source_names)
                 if citation:
-                    source_id = citation.group(1).lower()
-                    if source_id in source_names:
-                        references.append(f"[{source_names[source_id]} | {source_id}]")
-                elif line:
-                    references.append(line)
+                    references.append(citation)
         return Message(
             id=uuid4(),
             conversation_id=conversation_id,
@@ -1067,15 +1144,16 @@ class ClarificationService:
         )
 
     @staticmethod
-    async def _unresolved_answers(
+    async def _submitted_replies(
         session: AsyncSession, conversation_id: UUID, batch_id: UUID
-    ) -> list[ClarificationQuestionOutput]:
-        """Keep required questions open when the reply provides no usable answer."""
+    ) -> list[_SubmittedReply]:
+        """Read the latest answer mechanism for each submitted question."""
         reply = aliased(Message)
         rows = await session.execute(
             select(
                 Message,
-                reply.body,
+                reply.id,
+                reply.answer_not_sure,
                 select(Artifact.id)
                 .where(Artifact.origin_message_id == reply.id)
                 .exists(),
@@ -1085,66 +1163,86 @@ class ClarificationService:
                 Message.conversation_id == conversation_id,
                 Message.question_batch_id == batch_id,
                 Message.message_kind == MessageKind.CLARIFICATION_QUESTION,
-                Message.is_required.is_not(False),
                 reply.conversation_id == conversation_id,
                 reply.message_kind == MessageKind.CLARIFICATION_ANSWER,
             )
             .order_by(Message.sequence_no, reply.sequence_no.desc())
         )
-        seen = set()
-        unresolved = []
-        for message, body, has_attachment in rows:
-            if message.id in seen:
-                continue
-            seen.add(message.id)
-            if not has_attachment and not substantive_answer(body):
-                question = ClarificationService._question_response(message)
-                unresolved.append(
-                    ClarificationQuestionOutput(
-                        topic=question.topic,
-                        question=question.question,
-                        reason=question.reason,
-                        required=True,
-                        source_references=question.source_references,
-                        answer_mode=question.answer_mode,
-                        suggested_answers=question.suggested_answers,
-                        recommended_answer=question.recommended_answer,
-                    )
+        latest = {}
+        for question, answer_id, not_sure, has_attachment in rows:
+            if question.id not in latest:
+                latest[question.id] = _SubmittedReply(
+                    question, answer_id, not_sure, has_attachment
                 )
-        return unresolved
+        return list(latest.values())
 
     @staticmethod
-    def _check_answer_progress(
-        questions: list[Message],
-        answers: dict[UUID, ClarificationAnswerItem],
-        history: list[Message],
-    ) -> None:
-        """Keep a repeated unanswered decision editable without another model call."""
-        replies = {
-            m.reply_to_message_id: m.body
-            for m in history
-            if m.message_kind == MessageKind.CLARIFICATION_ANSWER
+    def _uncovered_decisions(
+        output: ClarificationBatchOutput,
+        replies: list[_SubmittedReply],
+        decisions: tuple[AIMessage, ...],
+        source_ids: set[str],
+    ) -> list[ClarificationQuestionOutput]:
+        """Keep a required gap open if the model omitted its evidence or follow-up."""
+        visible_answers = {
+            answer_id
+            for decision in decisions
+            for answer_id, _, _ in decision.decision_records
         }
-        unresolved = {
-            question_key(m.body)
-            for m in history
-            if m.message_kind == MessageKind.CLARIFICATION_QUESTION
-            and m.id in replies
-            and not substantive_answer(replies[m.id])
+        independent_ids = source_ids | {
+            str(reply.answer_id)
+            for reply in replies
+            if reply.not_sure is False
+            and not reply.has_attachment
+            and str(reply.answer_id) in visible_answers
         }
-        for question in questions:
-            answer = answers.get(question.id)
-            if (
-                question.is_required is not False
-                and answer
-                and not answer.artifact_ids
-                and not substantive_answer(ClarificationService._answer_body(answer))
-                and question_key(question.body) in unresolved
-            ):
-                raise BadRequestError(
-                    "Please answer this unresolved question or attach evidence. "
-                    f"{question.body}"
+        reviews = {item.question_id: item for item in output.decision_reviews}
+        counts = Counter(item.question_id for item in output.decision_reviews)
+        missing = []
+        for reply in replies:
+            if reply.question.is_required is False:
+                continue
+            question_id = str(reply.question.id)
+            review = reviews.get(question_id)
+            if review and counts[question_id] == 1:
+                if review.status == "resolved":
+                    # A direct verdict refers to the reviewed reply itself. An
+                    # uncertainty flag or attachment placeholder cannot serve
+                    # as evidence and needs an independent, visible citation.
+                    own_id = str(reply.answer_id)
+                    citations = set(review.resolution_evidence_ids or [own_id])
+                    # Legacy replies can settle their own decision on review.
+                    if (
+                        reply.not_sure is None
+                        and not reply.has_attachment
+                        and own_id in visible_answers
+                    ):
+                        citations.discard(own_id)
+                    if review.follow_up_number is None and citations <= independent_ids:
+                        continue
+                else:
+                    number = review.follow_up_number
+                    if (
+                        number is not None
+                        and number <= len(output.questions)
+                        and output.questions[number - 1].required
+                    ):
+                        continue
+
+            question = ClarificationService._question_response(reply.question)
+            missing.append(
+                ClarificationQuestionOutput(
+                    topic=question.topic,
+                    question=question.question,
+                    reason=question.reason,
+                    required=True,
+                    source_references=question.source_references,
+                    answer_mode=question.answer_mode,
+                    suggested_answers=question.suggested_answers,
+                    recommended_answer=question.recommended_answer,
                 )
+            )
+        return missing
 
     @staticmethod
     def _validate_answer_set(
@@ -1243,7 +1341,7 @@ class ClarificationService:
             return "\n".join(answer.selected_answers)
         if answer.custom_answer is not None:
             return answer.custom_answer
-        return "Answer provided in attached document."
+        return ATTACHED_ANSWER
 
     @staticmethod
     async def _fail_provider(

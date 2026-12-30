@@ -78,10 +78,9 @@ function NavItem({ icon, label, to, active, onClick, rail, count = 0 }) {
       ) : (
         <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       )}
-      {count > 0 && <>
+      {count > 0 && (
         <span aria-hidden="true" className={`${rail ? "absolute -top-0.5 -right-0.5" : "shrink-0"} min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] font-semibold leading-4 tabular-nums text-on-solid`}>{count}</span>
-        <span className="sr-only">, {count} pending approvals</span>
-      </>}
+      )}
     </>
   );
 
@@ -91,6 +90,7 @@ function NavItem({ icon, label, to, active, onClick, rail, count = 0 }) {
         <NavLink
           to={to}
           onClick={onClick}
+          aria-label={count > 0 ? `${label}, ${count} pending approvals` : undefined}
           title={rail ? `${label}${count > 0 ? ` (${count})` : ""}` : undefined}
           className={({ isActive }) => rowClass(isActive)}
         >

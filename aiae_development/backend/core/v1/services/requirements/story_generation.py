@@ -9,13 +9,14 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Callable, Mapping
-from dataclasses import replace
-from functools import partial
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
+from functools import cache, partial
 from time import perf_counter
 from typing import Annotated, Literal
+from uuid import NAMESPACE_URL, uuid5
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
@@ -30,6 +31,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
     AISource,
+    ProviderMeter,
     request_digest,
 )
 from core.v1.services.agents.runtime.contracts import (
@@ -40,14 +42,26 @@ from core.v1.services.agents.runtime.evidence_scope import (
     SUPPLEMENTAL_DOCUMENTS,
     draft_sources,
 )
+from core.v1.services.agents.runtime.preparation import preparing_package
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
     COVERAGE_ID,
+    InvalidReviewResponseError,
     QualityReviewError,
+    ReviewFieldIndex,
+    StoryOwnershipConflict,
     candidate_pointer,
     case_gap_owner,
     merge_group_reviews,
     review_artifact,
+    source_need_inventory,
+)
+from core.v1.services.agents.runtime.quality_review_models import (
+    IndexedReview,
+    ReviewFinding,
+    ReviewGap,
+    ScopedRepairReview,
+    StoryScenarioReview,
 )
 from core.v1.services.agents.runtime.schemas import (
     DeliveryPriority,
@@ -56,6 +70,7 @@ from core.v1.services.agents.runtime.schemas import (
     RequirementOutput,
     RequirementsBaselineOutput,
     RequirementScenarioOutput,
+    RequirementScenarioType,
     StructuredOutput,
     TestCaseBaselineOutput,
     TestCaseOutput,
@@ -65,16 +80,14 @@ from core.v1.services.agents.runtime.structured_response import (
     StructuredResponseError,
     parse_response,
 )
+from core.v1.services.context.package_revision import saved_package
 from core.v1.services.data_design.complexity import (
     simple_application_design as simple_case_design,
 )
 from core.v1.services.data_design.evidence import (
-    compact_flow_sources,
-    flow_prompt_sources,
-    indexed_flow_prompt,
+    design_prompt_sources,
 )
 from core.v1.services.data_design.schemas import (
-    DataFlowDesign,
     EntityRelationshipDesign,
     MappingFeasibilityDesign,
 )
@@ -91,22 +104,41 @@ from core.v1.services.requirements.baseline_contract import (
     require_acyclic_story_dependencies,
     require_instruction_patch,
     require_no_new_owner_decisions,
+    scenario_conditions,
     scope_scenarios,
 )
-from core.v1.services.requirements.case_design import case_design_sources
-from core.v1.services.requirements.story_checks import scoped_messages
+from core.v1.services.requirements.case_design import (
+    case_design_index,
+    case_design_sources,
+)
+from core.v1.services.requirements.scenario_evidence import authority_index
+from core.v1.services.requirements.story_checks import (
+    local_review_reasons,
+    scoped_messages,
+)
 from core.v1.services.requirements.story_checks import validate_story as check_story
+from core.v1.services.requirements.story_coverage import _case_labels, case_fields
+from core.v1.services.requirements.story_handoffs import (
+    SharedDecision,
+    StoryEvidence,
+    shared_evidence,
+)
 from core.v1.services.requirements.story_review import (
     review_story_patch,
     story_review_instruction,
     story_review_request,
 )
+from core.v1.services.requirements.story_revision import StoryRevision
 from core.v1.services.requirements.story_scope import (
+    WORKSHEET_CASE,
     bounded_context_draft,
     compact_sources,
     covers_inventory,
     explicit_context_ids,
+    numbered_plan_sources,
+    section_keys_for,
     small_story_inventory,
+    statement_headings,
     unchanged_assumptions,
     writer_sources,
 )
@@ -118,6 +150,7 @@ from utils.v1.errors import ProviderUnavailableError
 logger = logging.getLogger(__name__)
 
 _OUTCOME_ID = re.compile(r"\b[A-Z][A-Z0-9_]*-\d+\b")
+_CLAIM_ID = re.compile(r"\b(?:[A-Z][A-Z0-9_]*-\d+|[A-Z]+[0-9]+)\b")
 _CHUNK_ATTEMPTS = 3
 _RETRYABLE_CHUNK_ERRORS = {"provider_invalid_response", "provider_output_truncated"}
 
@@ -141,6 +174,19 @@ class PlannedStory(StructuredOutput):
     exclusive_context_sections: list[str] = Field(default_factory=list)
     answer_ids: list[str] = Field(default_factory=list)
     context_sections: list[str] = Field(default_factory=list)
+    context_statement_ids: list[int] = Field(default_factory=list)
+    shared_decisions: list[SharedDecision] = Field(
+        default_factory=list, exclude_if=lambda rows: not rows
+    )
+    related_story_ids: list[str] | None = Field(
+        default=None, exclude_if=lambda ids: ids is None
+    )
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def trim_title(cls, value: object) -> object:
+        """Keep invisible edge padding out of every other writer's title index."""
+        return value.strip(" \t\r\n\u200b\ufeff") if isinstance(value, str) else value
 
 
 class StoryPlan(StructuredOutput):
@@ -151,10 +197,83 @@ class StoryPlan(StructuredOutput):
     open_questions: list[str]
 
 
+def _writer_peers(plan: StoryPlan, story: PlannedStory) -> dict[str, str]:
+    """Keep named and shared links. Uncertain plans keep all titles."""
+    others = {
+        row.requirement_id: row
+        for row in plan.stories
+        if row.requirement_id != story.requirement_id
+    }
+    titles = {key: row.title for key, row in others.items()}
+    if (
+        story.related_story_ids is None
+        or plan.assumptions
+        or plan.open_questions
+        or not set(story.related_story_ids) <= others.keys()
+        or story.unresolved_decisions
+    ):
+        return titles
+    named = set(story.related_story_ids) | set(_OUTCOME_ID.findall(story.outcome))
+    for key, row in others.items():
+        if (
+            row.related_story_ids is None
+            or story.requirement_id in row.related_story_ids
+            or story.requirement_id in _OUTCOME_ID.findall(row.outcome)
+            or set(row.answer_ids).intersection(story.answer_ids)
+            or set(row.context_statement_ids).intersection(story.context_statement_ids)
+        ):
+            named.add(key)
+    return {key: value for key, value in titles.items() if key in named}
+
+
+def _worksheet_links(sources: tuple[AISource, ...]) -> dict[str, set[str]]:
+    """Index direct worksheet references without assigning linked cases to a writer."""
+    links: dict[str, set[str]] = {}
+    for source in sources:
+        if source.category != "context_package" or not isinstance(source.content, str):
+            continue
+        for line in source.content.partition("## Source register\n")[0].splitlines():
+            if not line.startswith("- **Supported:** "):
+                continue
+            if case := WORKSHEET_CASE.match(line.removeprefix("- **Supported:** ")):
+                links.setdefault(case[1], set()).update(_CLAIM_ID.findall(line))
+    return links
+
+
+def _worksheet_excerpt(
+    body: str, worksheet: dict[str, set[str]], linked: set[str]
+) -> str:
+    """Scope complete case-only sections, keeping mixed sections intact."""
+    heading, *rows = body.splitlines(keepends=True)
+    visible = [heading]
+    for row in rows:
+        if not row.strip():
+            visible.append(row)
+            continue
+        case = WORKSHEET_CASE.match(row.removeprefix("- **Supported:** "))
+        if not case or case[1] not in worksheet or not case_fields(row):
+            return body
+        if case[1] in linked:
+            visible.append(row)
+    return "".join(visible) if any(row.strip() for row in visible[1:]) else ""
+
+
+type _AnswerSections = dict[str, dict[str, list[str]]]
+
+
 def _story_sources(
-    sources: tuple[AISource, ...], plan: StoryPlan, story: PlannedStory
+    sources: tuple[AISource, ...],
+    plan: StoryPlan,
+    story: PlannedStory,
+    *,
+    worksheet: dict[str, set[str]] | None = None,
+    handoff: StoryEvidence | None = None,
+    answer_sections: _AnswerSections | None = None,
+    headings_for: Callable[
+        [tuple[AISource, ...]], dict[int, tuple[str, int]]
+    ] = statement_headings,
 ) -> tuple[AISource, ...]:
-    """Omit only sections the reviewed plan assigned exclusively to other stories."""
+    """Omit only evidence the plan assigns to other stories."""
     owners: dict[str, set[str]] = {}
     for item in plan.stories:
         for heading in item.exclusive_context_sections:
@@ -165,7 +284,100 @@ def _story_sources(
     if len(contexts) != 1 or not isinstance(contexts[0].content, str):
         return sources
     context = contexts[0]
-    prefix, *parts = re.split(r"(?m)(?=^## )", context.content)
+    if handoff is None:
+        handoff = shared_evidence(plan, context.content, headings_for(sources))[
+            story.requirement_id
+        ]
+    keep = {story.requirement_id, *re.findall(r"\bREQ-\d{3,}\b", story.outcome)}
+    dependencies = [row for row in plan.stories if row.requirement_id in keep]
+    claims = {key for row in dependencies for key in _CLAIM_ID.findall(row.outcome)}
+    claims.update(handoff.cases)
+    if worksheet is None:
+        worksheet = _worksheet_links(sources)
+    # A boundary test can reference a fixture whose own expected result sits
+    # in a different section. Keep both rows, even with no numbered aliases.
+    linked = claims | {
+        ref for key in claims for ref in worksheet.get(key, ()) if ref in worksheet
+    }
+    needed = {name for row in dependencies for name in row.context_sections}
+    referenced = set()
+    if handoff.rules or handoff.references:
+        coordinates = headings_for(sources)
+        if not (handoff.rules | handoff.references) <= coordinates.keys():
+            return sources
+        needed.update(coordinates[uid][0] for uid in handoff.rules)
+        lines = context.content.splitlines()
+        referenced = {lines[coordinates[uid][1] - 1] for uid in handoff.references}
+    protected = {"scope", "out of scope", "exclusions"}
+    text = context.content
+    # A formal answer can govern a rule in another section. The plan routes
+    # the answer message, but its cited facts must travel with it as well.
+    if story.answer_ids:
+        if answer_sections is None:
+            answer_sections = _answer_sections(context)
+        for key in story.answer_ids:
+            protected.update(answer_sections.get(key, ()))
+    # Grants can govern actions outside their owning story. Keep the entire
+    # section, including qualifiers, even if individual rows are assigned.
+    protected.update(
+        part.splitlines()[0].casefold()
+        for part in text.split("\n## ")[1:]
+        if "- **Supported:** Permission · " in part
+    )
+    case_owners = {
+        key for row in plan.stories for key in _CLAIM_ID.findall(row.outcome)
+    }
+    scoped_case_sections = (
+        bool(worksheet)
+        and worksheet.keys() <= case_owners
+        and not plan.open_questions
+        and not plan.assumptions
+        and all(
+            row.related_story_ids is not None and not row.unresolved_decisions
+            for row in plan.stories
+        )
+    )
+    numbered_sections = set()
+    if any(row.context_statement_ids for row in plan.stories):
+        headings = headings_for(sources)
+        readers: dict[int, set[str]] = {}
+        shared = set(owners)
+        for row in plan.stories:
+            routed = set()
+            for uid in row.context_statement_ids:
+                if uid not in headings:
+                    return sources
+                heading, _ = headings[uid]
+                if heading not in row.context_sections:
+                    return sources
+                numbered_sections.add(heading)
+                readers.setdefault(uid, set()).add(row.requirement_id)
+                routed.add(heading)
+            # Narrow a heading only if every interested story opted in.
+            shared.update(set(row.context_sections) - routed)
+        lines = text.splitlines(keepends=True)
+        # Keep linked cases visible even if the model assigned a worksheet
+        # alias to one writer but mentioned its business ID elsewhere.
+        for uid, assigned in readers.items():
+            _, number = headings[uid]
+            line = lines[number - 1].removeprefix("- **Supported:** ")
+            if case := WORKSHEET_CASE.match(line):
+                key = case[1]
+                if key not in case_owners or key in linked or claims & worksheet[key]:
+                    assigned.add(story.requirement_id)
+        for uid, assigned in readers.items():
+            heading, number = headings[uid]
+            if (
+                len(assigned) == 1
+                and uid not in handoff.rules
+                and not assigned & keep
+                and heading in needed
+                and heading not in shared
+                and heading.casefold() not in protected
+            ):
+                lines[number - 1] = ""
+        text = "".join(lines)
+    prefix, *parts = re.split(r"(?m)(?=^## )", text)
     sections = {part.splitlines()[0][3:]: part for part in parts}
     if (
         prefix.strip() != "# Context Package"
@@ -174,15 +386,26 @@ def _story_sources(
         or "Source register" not in sections
     ):
         return sources
-    keep = {story.requirement_id, *re.findall(r"\bREQ-\d{3,}\b", story.outcome)}
-    dependencies = [row for row in plan.stories if row.requirement_id in keep]
-    needed = {name for row in dependencies for name in row.context_sections}
-    claims = {key for row in dependencies for key in _OUTCOME_ID.findall(row.outcome)}
     assigned_sections = {name for row in plan.stories for name in row.context_sections}
     if not assigned_sections <= sections.keys():
         return sources
     selected = [prefix]
     for heading, body in sections.items():
+        if (
+            scoped_case_sections
+            and heading not in numbered_sections
+            and heading not in owners
+            and heading.casefold() not in protected
+        ):
+            visible = linked
+            if heading in needed:
+                # An interested reader also needs tests naming its fixtures.
+                visible = linked | {
+                    key for key, refs in worksheet.items() if refs & claims
+                }
+            body = _worksheet_excerpt(body, worksheet, visible)
+            if not body:
+                continue
         assigned = owners.get(heading, set())
         removable = heading not in needed and (
             (len(assigned) == 1 and not keep & assigned)
@@ -192,11 +415,11 @@ def _story_sources(
             heading == "Source register"
             # Assigning an exclusion to one owner must not hide the approved
             # scope boundary from other writers or invalidate their drafts.
-            or heading.casefold() in {"scope", "out of scope", "exclusions"}
+            or heading.casefold() in protected
             or not removable
             # A named rule outranks a planner's incomplete section list. Keep
             # its conditions and exceptions together for both writer and reviewer.
-            or claims & explicit_context_ids((replace(context, content=body),))
+            or linked & explicit_context_ids((replace(context, content=body),))
             or "- **Open item:**" in body
             or "- **Assumption:**" in body
             or not body.splitlines()[2:]
@@ -206,6 +429,12 @@ def _story_sources(
             )
         ):
             selected.append(body)
+        elif referenced:
+            # A phrase is a retrieval hint only. Preserve the original rule
+            # and citation without pulling in the rest of its section.
+            matching = [line for line in body.splitlines() if line in referenced]
+            if matching:
+                selected.append(f"## {heading}\n\n" + "\n".join(matching) + "\n\n")
     excerpt = "".join(selected)
     if excerpt == context.content:
         return sources
@@ -214,6 +443,27 @@ def _story_sources(
         *(s for s in sources if s is not context),
         replace(context, content=excerpt, cacheable=False),
     )
+
+
+def _answer_sections(source: AISource) -> _AnswerSections:
+    """Keep cited sections and their supported rules together for each answer."""
+    if not isinstance(source.content, str):
+        return {}
+    try:
+        package = saved_package(source.content)
+    except ValueError:
+        return {}
+    if not package:
+        return {}
+    result: _AnswerSections = {}
+    for section in package.sections:
+        for statement in section.statements:
+            for reference in statement.source_references:
+                sections = result.setdefault(reference, {})
+                rules = sections.setdefault(section.heading.casefold(), [])
+                if statement.classification == "supported":
+                    rules.append(statement.text)
+    return result
 
 
 def _verified_inventory(plan: StoryPlan, source: AISource, ids: set[str]) -> bool:
@@ -237,11 +487,32 @@ def _verified_inventory(plan: StoryPlan, source: AISource, ids: set[str]) -> boo
     return covers_inventory(ids, [story.outcome for story in plan.stories])
 
 
+def _reconciled_plan(
+    plan: StoryPlan, source: AISource, claims: set[str], headings: frozenset[str]
+) -> bool:
+    """Permit a focused boundary check only when the final reviews own proof."""
+    if plan.open_questions or plan.assumptions or len(plan.stories) < 3:
+        return False
+    assigned = set()
+    for story in plan.stories:
+        if (
+            story.unresolved_decisions
+            or story.related_story_ids is None
+            or story.source_references != [str(source.artifact_id)]
+            or not set(story.context_sections) <= headings
+            or story.exclusive_context_sections
+            or not story.outcome.strip()
+        ):
+            return False
+        assigned.update(_CLAIM_ID.findall(story.outcome))
+    return claims <= assigned
+
+
 class _PlanRevision(StructuredOutput):
     """Resume the last structurally valid repair, still subject to full review."""
 
     plan: StoryPlan
-    attempt: int = Field(ge=1, le=2)
+    attempt: int = Field(ge=1, le=3)
     feedback: str
 
 
@@ -377,6 +648,24 @@ def _repair_scope(plan: StoryPlan, error: QualityReviewError) -> set[str]:
     return targets
 
 
+def _new_routing_gap(
+    error: QualityReviewError, scope: set[str], edited: set[str]
+) -> bool:
+    """Allow one more patch only for newly exposed, local evidence assignments."""
+    return (
+        bool(scope)
+        and not scope & edited
+        and all(key.startswith("REQ-") for key in scope)
+        and all(
+            re.fullmatch(
+                r"/?stories/\d+/(?:context_sections|exclusive_context_sections|context_statement_ids)(?:/\d+)?",
+                candidate_pointer(item.location, "StoryPlan"),
+            )
+            for item in error.review.findings
+        )
+    )
+
+
 def _merge_plan(plan: StoryPlan, patch: StoryPlanPatch, scope: set[str]) -> StoryPlan:
     """Keep stable IDs and reject unrelated edits before any model review."""
     stories = {story.requirement_id: story for story in plan.stories}
@@ -429,8 +718,10 @@ def _routine_draft(request: AIRequest) -> AIRequest:
     return replace(
         request,
         model=gemini_config.GEMINI_ROUTINE_MODEL or request.model,
+        # A short story still defines business rules and acceptance scenarios.
         thinking_level="low"
-        if gemini_config.GEMINI_ROUTINE_THINKING_LEVEL == "low"
+        if request.response_schema is TestCaseBaselineOutput
+        and gemini_config.GEMINI_ROUTINE_THINKING_LEVEL == "low"
         else request.thinking_level,
     )
 
@@ -444,6 +735,8 @@ async def generate_chunk(
     storage: ArtifactStorage | None = None,
     checkpoint_scope: str | None = None,
     routine: bool = False,
+    checkpoint_request: AIRequest | None = None,
+    attempts: int = _CHUNK_ATTEMPTS,
 ) -> AIResult:
     """Retry malformed or incomplete output without repeating other chunks."""
     started = perf_counter()
@@ -460,7 +753,7 @@ async def generate_chunk(
             )
         if initial != request:
             scope = request_digest(initial, provider, scope=scope)
-        digest = request_digest(request, provider, scope=scope)
+        digest = request_digest(checkpoint_request or request, provider, scope=scope)
         checkpoint = f"baseline-chunks/{digest}.json"
         saved = await read_draft(storage, checkpoint, request, validate)
         if saved is not None:
@@ -486,7 +779,8 @@ async def generate_chunk(
                         request = row_repair[0]
     results = []
     story_to_retitle: str | None = None
-    for attempt in range(_CHUNK_ATTEMPTS):
+    rejected_case_outputs: set[str] = set()
+    for attempt in range(attempts):
         # A failed or incomplete draft always returns to the original model
         # and reasoning budget. Independent review has a separate policy.
         chunk = replace(
@@ -506,7 +800,19 @@ async def generate_chunk(
             if validate is not None:
                 try:
                     validate(output)
-                except ProviderUnavailableError:
+                except ProviderUnavailableError as error:
+                    if isinstance(
+                        output, (TestCaseBaselineOutput, TestCaseRevisionOutput)
+                    ):
+                        # The validator and assigned cases are fixed within this
+                        # chunk. New prompt wording cannot make the same edit valid.
+                        digest = hashlib.sha256(
+                            output.model_dump_json().encode()
+                        ).hexdigest()
+                        if digest in rejected_case_outputs:
+                            error.retry_stopped = True
+                            error.rejected_candidate_hash = digest
+                        rejected_case_outputs.add(digest)
                     story_to_retitle = None
                     row_repair = None
                     request = base
@@ -519,6 +825,8 @@ async def generate_chunk(
                 return _combine(results, output, started)
             return result
         except ProviderUnavailableError as error:
+            if error.retry_stopped or error.retry_after_seconds:
+                raise
             if (
                 attempt == 0
                 and initial.model != request.model
@@ -533,7 +841,7 @@ async def generate_chunk(
                 # Transport stalls need no additional context or corrective prompt.
                 continue
             if (
-                attempt == _CHUNK_ATTEMPTS - 1
+                attempt == attempts - 1
                 or error.error_code not in _RETRYABLE_CHUNK_ERRORS
             ):
                 raise
@@ -615,6 +923,180 @@ async def generate_chunk(
     raise AssertionError("unreachable")
 
 
+class StoryCounterexamples(StructuredOutput):
+    """Concrete contradictions found independently of source coverage."""
+
+    gaps: list[ReviewGap]
+
+
+class ScenarioRecheck(StoryCounterexamples):
+    """Record which changed examples were tested against the whole baseline."""
+
+    checked_rows: list[str]
+
+
+def _consistency_candidate(candidate: RequirementsBaselineOutput) -> str:
+    """Share repeated metadata while keeping named fields and row indices intact."""
+    omit = {"title", "scenario_type"}
+    if all(
+        scenario.coverage_status == "specified"
+        for story in candidate.requirements
+        for scenario in story.acceptance_scenarios
+    ):
+        # Conditional outcomes need the rationale and decision status to
+        # distinguish open policy from an unconditional behavioral claim.
+        omit.update({"coverage_rationale", "coverage_status"})
+    visible = candidate.model_dump(
+        exclude={
+            "requirements": {"__all__": {"acceptance_scenarios": {"__all__": omit}}}
+        }
+    )
+    stories = visible["requirements"]
+    refs = stories[0]["source_references"]
+    if all(story["source_references"] == refs for story in stories):
+        visible["source_references_for_all_requirements"] = refs
+        for story in stories:
+            del story["source_references"]
+    for story in stories:
+        for detail in story["implementation_details"]:
+            if detail["status"] == "specified":
+                del detail["status"]
+    # Large baselines repeat the same four column labels for every scenario.
+    # Keep the original array positions and every value, including the extra
+    # decision fields when present. Small drafts keep readable named records.
+    if sum(len(s["acceptance_scenarios"]) for s in stories) > 64:
+        columns = list(stories[0]["acceptance_scenarios"][0])
+        visible["acceptance_scenario_columns"] = columns
+        for story in stories:
+            story["acceptance_scenarios"] = [
+                [scenario[key] for key in columns]
+                for scenario in story["acceptance_scenarios"]
+            ]
+    return json.dumps(visible, ensure_ascii=False, separators=(",", ":"))
+
+
+async def review_story_consistency(
+    provider: AIProvider,
+    request: AIRequest,
+    candidate: RequirementsBaselineOutput,
+    review: Callable[[], Awaitable[AIResult]],
+    storage: ArtifactStorage | None,
+    checkpoint_scope: str | None,
+    *,
+    review_notes: tuple[AIMessage, ...] = (),
+    changed_rows: tuple[str, ...] = (),
+) -> AIResult:
+    """Check the executable examples while the primary reviewer checks coverage."""
+    started = perf_counter()
+    visible = _consistency_candidate(candidate)
+    projected = AISource(
+        uuid5(NAMESPACE_URL, visible),
+        "scenarios.json",
+        "candidate_for_review",
+        "application/json",
+        visible,
+        cacheable=False,
+    )
+    decisions = tuple(m for m in request.messages if m.decision_records) + review_notes
+    index = authority_index(request.sources, candidate)
+    if cases := index.candidates(set(index.cases)):
+        decisions += (
+            AIMessage(
+                "user",
+                render_prompt(
+                    "requirements/story_generation_messages",
+                    "compare_grants",
+                    evidence=index.evidence(cases),
+                ),
+            ),
+        )
+    challenge = replace(
+        request,
+        sources=(*compact_sources(request.sources), projected),
+        messages=decisions,
+        system_instruction=render_prompt(
+            "requirements/story_generation_messages", "challenge_scenarios"
+        ),
+        model=gemini_config.GEMINI_REVIEW_MODEL or request.model,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        prompt_version="story-counterexamples-v5",
+        response_schema=StoryCounterexamples,
+    )
+    if changed_rows:
+        # Keep all approved evidence, rules and scenarios in view. The prior
+        # challenge proved the unchanged examples. Check the changed examples
+        # and their effects on any other story, with explicit row coverage.
+        challenge = replace(
+            challenge,
+            response_schema=ScenarioRecheck,
+            system_instruction=challenge.system_instruction
+            + "\n\n"
+            + render_prompt(
+                "requirements/story_generation_messages",
+                "recheck_counterexamples",
+                rows=json.dumps(changed_rows),
+            ),
+        )
+
+    def verify_rows(output: BaseModel) -> None:
+        """An empty, partial or stale response cannot certify a repair."""
+        checked = ScenarioRecheck.model_validate(output).checked_rows
+        if len(checked) != len(changed_rows) or set(checked) != set(changed_rows):
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = "Verify every listed row exactly once and report all gaps."
+            raise error
+
+    async def primary() -> AIResult | QualityReviewError:
+        """Keep review findings available to the independent consistency check."""
+        try:
+            return await review()
+        except QualityReviewError as failure:
+            return failure
+
+    main, probe = await run_independent(
+        (
+            primary,
+            partial(
+                generate_chunk,
+                provider,
+                challenge,
+                validate=verify_rows if changed_rows else None,
+                storage=storage,
+                checkpoint_scope=checkpoint_scope,
+            ),
+        )
+    )
+    if not probe.output.gaps:
+        if isinstance(main, QualityReviewError):
+            main.usage = (*main.usage, probe)
+            raise main
+        return _combine([probe, main], main.output, started)
+    # A negative result is additional repair evidence. A successful probe
+    # alone never establishes source coverage or permits publication.
+    gaps = IndexedReview(
+        # The grouping code needs the same pointer for the finding and its
+        # missing verdict, including escaped paths to a scenario collection.
+        gaps=[
+            gap.model_copy(update={"location": _repair_pointer(gap.location)})
+            for gap in probe.output.gaps
+        ],
+        matches=[],
+        decision_checks=[],
+    ).expand()
+    failure = QualityReviewError(gaps)
+    failure.usage = (probe,)
+    try:
+        return merge_group_reviews(
+            [main, failure], candidate, started, include_first_coverage=True
+        )
+    except QualityReviewError as error:
+        # Keep a successful primary verdict available only to the current
+        # invocation. A partially failed primary review cannot use this path.
+        if isinstance(main, AIResult):
+            error.verified_primary = main.output
+        raise
+
+
 class StoryScenarioPatch(StructuredOutput):
     """Update existing proof or add a missing branch without replacing the story."""
 
@@ -644,36 +1126,365 @@ class StoryScenarioPatch(StructuredOutput):
         )
 
 
-def _scenario_gaps(error: QualityReviewError, owner: str) -> set[str]:
+@dataclass(frozen=True)
+class RuleTarget:
+    """Only a specific existing rule and explicitly missing details are editable."""
+
+    index: int | None
+    additions: bool
+    scenarios: bool = True
+
+
+class StoryRulePatch(StructuredOutput):
+    """Bind one corrected rule and its required executable examples together."""
+
+    corrected_detail: str | None = Field(min_length=1)
+    new_details: list[RequirementImplementationDetailOutput]
+    acceptance_scenarios: list[RequirementScenarioOutput]
+
+    def apply_rule(
+        self, story: RequirementOutput, target: RuleTarget
+    ) -> RequirementOutput:
+        """Keep the existing rule's identity, status and all unassigned rows."""
+        details = story.implementation_details.copy()
+        prior = details[target.index] if target.index is not None else None
+        patched = story
+        if self.acceptance_scenarios:
+            patched = StoryScenarioPatch(
+                acceptance_scenarios=self.acceptance_scenarios
+            ).apply_to(story)
+        added = {d.detail.strip() for d in self.new_details}
+        if (
+            (
+                prior is None
+                and (not target.additions or self.corrected_detail is not None)
+            )
+            or (
+                prior is not None
+                and (
+                    prior.status != "specified"
+                    or not self.corrected_detail
+                    or self.corrected_detail.split() == prior.detail.split()
+                )
+            )
+            or (
+                target.scenarios
+                and patched.acceptance_scenarios == story.acceptance_scenarios
+            )
+            or bool(self.new_details) != target.additions
+            or any(d.status != "specified" for d in self.new_details)
+            or len(added) != len(self.new_details)
+            or added.intersection(
+                {
+                    "",
+                    (self.corrected_detail or "").strip(),
+                    *(d.detail.strip() for d in details),
+                }
+            )
+        ):
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = (
+                "Change the assigned rule and its scenarios. Supply new, specified "
+                "details only when the review requests additions."
+            )
+            raise error
+        if target.index is not None:
+            details[target.index] = details[target.index].model_copy(
+                update={"detail": self.corrected_detail}
+            )
+        return patched.model_copy(
+            update={"implementation_details": [*details, *self.new_details]}
+        )
+
+
+def _local_test_subjects(
+    error: QualityReviewError, story: RequirementOutput
+) -> frozenset[str]:
+    """Recognize a local test ID only when it names one verified rule gap."""
+    if len(error.usage) != 1 or not isinstance(
+        proposal := error.usage[0].output, StoryScenarioReview
+    ):
+        return frozenset()
+    coverage = error.review.coverage
+    if len(coverage) != len(proposal.matches) + len(proposal.gaps):
+        return frozenset()
+    eligible = {
+        f"TEST_{i}"
+        for i, rule in enumerate(story.implementation_details)
+        if rule.status == "specified"
+    }
+    seen = set()
+    for check in coverage:
+        subject = COVERAGE_ID.match(check.evidence)
+        if subject:
+            if subject[1] in seen or check.status != "missing":
+                eligible.discard(subject[1])
+            seen.add(subject[1])
+    return frozenset(seen & eligible)
+
+
+def _scenario_gaps(
+    error: QualityReviewError,
+    owner: str,
+    *,
+    detail_paths: frozenset[str] = frozenset(),
+    scenarios: list[RequirementScenarioOutput] | None = None,
+    test_subjects: frozenset[str] = frozenset(),
+) -> set[str]:
     """Narrow only unambiguous scenario findings for the current story."""
 
-    def scenario_location(location: str) -> bool:
+    def scenario_location(location: str, key: str | None = owner) -> bool:
         """Only this review's single candidate can own the target."""
-        return bool(
-            re.fullmatch(
-                r"(?:/requirements/0/|/)?acceptance_scenarios"
-                r"(?:/\d+(?:/(?:given|when|then|title|coverage_rationale))?)?",
-                candidate_pointer(location, "RequirementsBaselineOutput"),
-            )
+        path = candidate_pointer(
+            location.replace(r"\/", "/"), "RequirementsBaselineOutput"
         )
+        if path in detail_paths:
+            return key == owner
+        match = re.fullmatch(
+            r"/?(?:requirements/0/)?acceptance_scenarios"
+            r"(?:/(0|[1-9][0-9]{0,5})(?:/(?:given|when|then|title|coverage_rationale))?)?",
+            path,
+        )
+        if match is None:
+            return False
+        if match[1] is None or scenarios is None:
+            return key == owner
+        index = int(match[1])
+        # A scenario ID can identify its owner only when the exact row agrees.
+        return index < len(scenarios) and (
+            key == owner
+            or (key == scenarios[index].scenario_id and key.startswith(owner + "-SC-"))
+        )
+
+    def finding_owner(finding: ReviewFinding) -> str | None:
+        """The single-story reviewer may return the test ID as its item key."""
+        if finding.item_key in test_subjects:
+            subject = COVERAGE_ID.match(finding.evidence)
+            if subject and subject[1] == finding.item_key:
+                return owner
+        return finding.item_key
 
     review = error.review
     if (
         any(c.status != "consistent" for c in review.decision_checks)
         or any(
             c.status != "covered"
-            and (c.status != "missing" or not scenario_location(c.candidate_location))
+            and (
+                c.status not in {"missing", "conflict"}
+                or not scenario_location(c.candidate_location)
+            )
             for c in review.coverage
         )
         or any(
-            f.item_key != owner
-            or f.severity != "material"
-            or not scenario_location(f.location)
+            f.severity != "material"
+            or not scenario_location(f.location, finding_owner(f))
             for f in review.findings
         )
     ):
         return set()
     return {" ".join(f.issue.casefold().split()) for f in review.findings}
+
+
+def _scenario_identities(item: RequirementOutput) -> set[tuple[str, str, str]]:
+    """An added example must preserve the identity and status of prior cases."""
+    return {
+        (row.scenario_id, row.scenario_type, row.coverage_status)
+        for row in item.acceptance_scenarios
+    }
+
+
+def _proposed_story(
+    error: QualityReviewError,
+    story: RequirementOutput,
+    target: RuleTarget | None,
+    validate: Callable[[BaseModel], None],
+) -> RequirementOutput | None:
+    """Only trust edits from one complete review of this exact candidate."""
+    if len(error.usage) != 1:
+        return None
+    proposal = error.usage[0].output
+    if (
+        not isinstance(proposal, StoryScenarioReview)
+        or proposal.corrected_index != (target.index if target else None)
+        # A partial verdict can surface blockers before all citations validate.
+        or len(error.review.coverage) != len(proposal.matches) + len(proposal.gaps)
+    ):
+        return None
+    try:
+        if target is not None:
+            candidate = StoryRulePatch(
+                corrected_detail=proposal.corrected_detail,
+                new_details=proposal.new_details,
+                acceptance_scenarios=proposal.acceptance_scenarios,
+            ).apply_rule(story, target)
+        else:
+            if proposal.corrected_detail is not None or proposal.new_details:
+                return None
+            candidate = StoryScenarioPatch(
+                acceptance_scenarios=proposal.acceptance_scenarios
+            ).apply_to(story)
+        validate(candidate)
+    except ProviderUnavailableError, ValidationError:
+        # Preserve the findings and let the existing writer repair them.
+        return None
+    return candidate if candidate != story else None
+
+
+def _rule_target(
+    error: QualityReviewError,
+    story: RequirementOutput,
+    *,
+    test_subjects: frozenset[str] = frozenset(),
+) -> RuleTarget | None:
+    """Allow missing rules and at most one unambiguous existing rule."""
+    paths = {
+        candidate_pointer(f.location.replace(r"\/", "/"), "RequirementsBaselineOutput")
+        for f in error.review.findings
+    }
+    details = [p for p in paths if "/implementation_details/" in p]
+    collection = "/requirements/0/implementation_details"
+    if collection in paths:
+        verdicts = {
+            check.status
+            for check in error.review.coverage
+            if candidate_pointer(
+                check.candidate_location.replace(r"\/", "/"),
+                "RequirementsBaselineOutput",
+            )
+            == collection
+        }
+        if verdicts != {"missing"}:
+            return None
+    if not details and collection in paths:
+        if not _scenario_gaps(
+            error,
+            story.requirement_id,
+            detail_paths=frozenset({collection}),
+            scenarios=story.acceptance_scenarios,
+            test_subjects=test_subjects,
+        ):
+            return None
+        return RuleTarget(None, True, bool(paths - {collection}))
+    if len(details) != 1:
+        return None
+    match = re.fullmatch(
+        r"/?requirements/0/implementation_details/(0|[1-9][0-9]{0,5})/detail",
+        details[0],
+    )
+    if not match:
+        return None
+    index = int(match[1])
+    allowed = frozenset({details[0], collection} & paths)
+    if (
+        index >= len(story.implementation_details)
+        or story.implementation_details[index].status != "specified"
+        or not _scenario_gaps(
+            error,
+            story.requirement_id,
+            detail_paths=allowed,
+            scenarios=story.acceptance_scenarios,
+            test_subjects=test_subjects,
+        )
+    ):
+        return None
+    return RuleTarget(index, collection in allowed, bool(paths - allowed))
+
+
+def compact_story_feedback(error: QualityReviewError) -> str:
+    """Undo duplicate coverage prose introduced by IndexedReview.expand for prompts."""
+    return _compact_feedback(json.loads(error.repair_detail))
+
+
+def _compact_feedback(detail: dict) -> str:
+    """Collapse identical checks and findings in the prompt copy only."""
+    for name in ("coverage", "findings", "decision_checks"):
+        detail[name] = list(
+            {json.dumps(row, sort_keys=True): row for row in detail[name]}.values()
+        )
+    unique = {}
+    for finding in detail["findings"]:
+        key = finding["location"], finding["issue"], finding["evidence"]
+        unique[key] = finding if key not in unique else None
+    remaining = []
+    for check in detail["coverage"]:
+        key = check["candidate_location"], check["explanation"], check["evidence"]
+        finding = unique.get(key)
+        if (
+            finding is None
+            or check["candidate_quote"] is not None
+            or check["candidate_reference"] is not None
+            or "coverage_status" in finding
+        ):
+            remaining.append(check)
+        else:
+            finding["coverage_status"] = check["status"]
+    detail["coverage"] = remaining
+    return json.dumps(detail, ensure_ascii=False, separators=(",", ":"))
+
+
+async def _write_story_repair(
+    provider: AIProvider,
+    request: AIRequest,
+    base: RequirementOutput,
+    validate: Callable[[BaseModel], None],
+    storage: ArtifactStorage | None,
+    checkpoint_scope: str | None,
+    *,
+    target: RuleTarget | None,
+    scenario_only: bool,
+    feedback: str,
+) -> AIResult:
+    """Fall back to the writer when no complete, in-scope proposal is available."""
+    current = base.model_dump_json()
+    if target is not None:
+        schema = StoryRulePatch
+        if target.index is None:
+            instruction = render_prompt(
+                "requirements/story_generation_messages",
+                "add_rules_and_scenarios",
+                story=current,
+                findings=feedback,
+            )
+        else:
+            instruction = render_prompt(
+                "requirements/story_generation_messages",
+                "correct_rule_and_scenarios",
+                index=str(target.index),
+                additions=str(target.additions).lower(),
+                scenarios=str(target.scenarios).lower(),
+                story=current,
+                findings=feedback,
+            )
+    else:
+        schema = StoryScenarioPatch if scenario_only else request.response_schema
+        instruction = render_prompt(
+            "requirements/story_generation_messages",
+            "correct_story_scenarios" if scenario_only else "correct_one_story",
+            story=current,
+            findings=feedback,
+        )
+    repair = replace(
+        request,
+        recovery=True,
+        response_schema=schema,
+        messages=(*request.messages, AIMessage("user", instruction)),
+    )
+
+    def merge(output: BaseModel) -> RequirementOutput:
+        """Apply the scoped correction to the original story."""
+        if target is not None:
+            return StoryRulePatch.model_validate(output).apply_rule(base, target)
+        return StoryScenarioPatch.model_validate(output).apply_to(base)
+
+    patching = scenario_only or target is not None
+    result = await generate_chunk(
+        provider,
+        repair,
+        validate=(lambda output: validate(merge(output))) if patching else validate,
+        storage=storage,
+        checkpoint_scope=checkpoint_scope,
+    )
+    return replace(result, output=merge(result.output)) if patching else result
 
 
 async def _review_story(
@@ -684,24 +1495,71 @@ async def _review_story(
     validate: Callable[[BaseModel], None],
     storage: ArtifactStorage | None,
     checkpoint_scope: str | None,
+    *,
+    propose_scenarios: bool = False,
+    progress: ProgressReporter | None = None,
 ) -> AIResult:
     """Carry the original answer into an independent check of one assigned story."""
     started = perf_counter()
     draft = results[-1]
-    findings: list[str] = []
+    # Keep the complete original review as the retry key. Only the prompt shrinks.
+    findings: dict[str, str] = {}
     seen = {draft.output.model_dump_json()}
     previous_gaps: set[str] = set()
     added_proof = False
+    changed: set[str] = set()
+    changed_rules: set[int] = set()
+    checks: list[str] = []
     for attempt in range(4):
+        if attempt:
+            report_progress(
+                progress,
+                stage="requirements",
+                step="checking",
+                message=f"Rechecking {draft.output.requirement_id} after corrections",
+            )
+        review_request = story_review_request(request)
+        required = changed | {f"RULE_{index}" for index in changed_rules}
+        if checks:
+            review_request = replace(
+                review_request,
+                messages=(
+                    *review_request.messages,
+                    AIMessage(
+                        "user",
+                        render_prompt(
+                            "requirements/story_generation_messages",
+                            "story_regression_checks",
+                            issues=json.dumps(checks, ensure_ascii=False),
+                        ),
+                    ),
+                ),
+            )
+        if checks or (propose_scenarios and attempt == 0):
+            instruction = (
+                load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
+                + "\n\n"
+                + render_prompt(
+                    "requirements/story_generation_messages",
+                    "verify_scenario_changes" if checks else "review_closed_story",
+                )
+            )
+        else:
+            instruction = story_review_instruction(single=True)
+        propose = propose_scenarios and attempt < 3
         try:
             audit = await review_artifact(
                 provider,
-                story_review_request(request),
+                review_request,
                 RequirementsBaselineOutput(requirements=[draft.output]),
-                review_instruction=story_review_instruction(single=True),
+                review_instruction=instruction,
+                propose_scenarios=propose,
+                # Only a complete, scenario-only proposal can reuse rule checks.
+                require_rule_tests=propose_scenarios
+                and (not checks or bool(changed_rules)),
                 require_candidate_quotes=True,
                 enforce_source_inventory=False,
-                required_coverage_ids=set(story.answer_ids),
+                required_coverage_ids=set(story.answer_ids) | required,
                 include_generation_contract=False,
                 resume_coverage=True,
                 storage=storage,
@@ -711,63 +1569,100 @@ async def _review_story(
             results.extend(error.usage)
             detail = error.repair_detail
             base = draft.output
-            gaps = _scenario_gaps(error, base.requirement_id)
-            # Only newly discovered branches after actual scenario growth can
-            # justify a third local edit. It still requires an independent pass.
+            test_subjects = (
+                _local_test_subjects(error, base)
+                if propose and (not checks or changed_rules)
+                else frozenset()
+            )
+            gaps = _scenario_gaps(
+                error,
+                base.requirement_id,
+                scenarios=base.acceptance_scenarios,
+                test_subjects=test_subjects,
+            )
+            target = (
+                None if gaps else _rule_target(error, base, test_subjects=test_subjects)
+            )
+            issues = {
+                " ".join(f.issue.casefold().split()) for f in error.review.findings
+            }
+            # Keep the three-edit ceiling. The last edit requires new evidence
+            # gaps after real progress, with a bounded scope and a fresh review.
             if (
                 attempt == 3
                 or detail in findings
-                or gaps & previous_gaps
-                or (attempt == 2 and not (gaps and added_proof))
+                or ((gaps or target) and issues & previous_gaps)
+                or (
+                    attempt == 2
+                    and not ((gaps and added_proof) or (target and target.scenarios))
+                )
             ):
                 raise
-            previous_gaps.update(gaps)
-            findings.append(detail)
-            repair = replace(
-                request,
-                recovery=True,
-                response_schema=StoryScenarioPatch if gaps else request.response_schema,
-                messages=(
-                    *request.messages,
-                    AIMessage(
-                        role="user",
-                        text=render_prompt(
-                            "requirements/story_generation_messages",
-                            "correct_story_scenarios" if gaps else "correct_one_story",
-                            story=draft.output.model_dump_json(),
-                            findings="\n".join(findings),
-                        ),
-                    ),
-                ),
-            )
-
-            def validate_patch(
-                output: BaseModel, current: RequirementOutput = base
-            ) -> None:
-                """Validate all original and patched rows before checkpointing."""
-                validate(StoryScenarioPatch.model_validate(output).apply_to(current))
-
-            draft = await generate_chunk(
-                provider,
-                repair,
-                validate=validate_patch if gaps else validate,
-                storage=storage,
-                checkpoint_scope=checkpoint_scope,
-            )
-            if gaps:
-                merged = draft.output.apply_to(base)
-                added_proof = len(merged.acceptance_scenarios) > len(
-                    base.acceptance_scenarios
+            previous_gaps.update(issues)
+            findings[detail] = compact_story_feedback(error)
+            scoped = (
+                propose_scenarios
+                and bool(gaps or target)
+                and any(
+                    isinstance(item.output, StoryScenarioReview) for item in error.usage
                 )
-                draft = replace(draft, output=merged)
+            )
+            proposed = (
+                _proposed_story(error, base, target, validate) if scoped else None
+            )
+            if proposed is not None:
+                # The reviewer already reported usage for this proposal. A new
+                # independent call must still verify the actual merged draft.
+                draft = replace(draft, output=proposed)
             else:
-                added_proof = False
-            results.append(draft)
+                draft = await _write_story_repair(
+                    provider,
+                    request,
+                    base,
+                    validate,
+                    storage,
+                    checkpoint_scope,
+                    target=target,
+                    scenario_only=bool(gaps),
+                    feedback="\n".join(findings.values()),
+                )
+                results.append(draft)
+
+            if scoped:
+                previous = {row.scenario_id: row for row in base.acceptance_scenarios}
+                changed.update(
+                    row.scenario_id
+                    for row in draft.output.acceptance_scenarios
+                    if row != previous.get(row.scenario_id)
+                )
+                changed_rules.update(
+                    i
+                    for i, rule in enumerate(draft.output.implementation_details)
+                    if i >= len(base.implementation_details)
+                    or rule != base.implementation_details[i]
+                )
+            elif changed_rules:
+                # A full rewrite invalidates positional rule references.
+                changed_rules = set(range(len(draft.output.implementation_details)))
+            # A reviewer using a test ID as owner may supply a local edit,
+            # but the merged story still needs the complete rule audit.
+            checks = (
+                [f.issue for f in error.review.findings]
+                if proposed is not None
+                and not any(f.item_key in test_subjects for f in error.review.findings)
+                else []
+            )
+            current_ids = _scenario_identities(draft.output)
+            if not changed.issubset(key for key, _, _ in current_ids):
+                raise
+            added_proof = _scenario_identities(base) < current_ids
             candidate = draft.output.model_dump_json()
             if candidate in seen:
                 raise
             seen.add(candidate)
         else:
+            # review_artifact binds every required ID to its actual field
+            # and rejects any negative coverage row before caching a pass.
             results.append(audit)
             return _combine(results, draft.output, started)
     raise AssertionError("Missing review result")
@@ -779,9 +1674,42 @@ def _validate_plan(
     decisions: dict[str, tuple[str, str]],
     closed_context: bool,
     answer_keys: dict[str, str] | None = None,
+    headings: frozenset[str] = frozenset(),
+    section_keys: dict[str, str] | None = None,
+    statements: dict[int, tuple[str, int]] | None = None,
+    worksheet_ids: frozenset[str] = frozenset(),
 ) -> None:
     """Check that the story plan accounts for the approved context."""
     plan = StoryPlan.model_validate(output)
+    for row in plan.stories:
+        # Models can copy a complete Markdown heading instead of the label.
+        # Resolve only exact source text. Unknown names still retain all evidence.
+        for names in (row.context_sections, row.exclusive_context_sections):
+            for i, name in enumerate(names):
+                if (
+                    section_keys
+                    and name not in headings
+                    and section_keys.get(name) in headings
+                ):
+                    names[i] = section_keys[name]
+                elif (
+                    name not in headings
+                    and name.startswith("## ")
+                    and name[3:] in headings
+                ):
+                    names[i] = name[3:]
+        if row.context_statement_ids:
+            row.context_statement_ids = sorted(set(row.context_statement_ids))
+            if statements is not None and any(
+                key not in statements or statements[key][0] not in row.context_sections
+                for key in row.context_statement_ids
+            ):
+                error = ProviderUnavailableError("provider_invalid_response")
+                error.detail = (
+                    "Use only printed statement numbers within each story's "
+                    "context_sections. Omit uncertain assignments."
+                )
+                raise error
     if not decisions:
         # With no formal answers the only possible routing map is empty.
         # Do not change outcomes, source citations or unresolved decisions.
@@ -805,6 +1733,28 @@ def _validate_plan(
         error = ProviderUnavailableError("provider_invalid_response")
         error.detail = "Keep sequential requirement IDs starting at REQ-001."
         raise error
+    ids = {story.requirement_id for story in plan.stories}
+    for story in plan.stories:
+        for decision in story.shared_decisions:
+            if (
+                not set(decision.readers) <= ids - {story.requirement_id}
+                or not set(decision.rule_ids) <= (statements or {}).keys()
+                or not set(decision.example_ids) <= worksheet_ids
+            ):
+                error = ProviderUnavailableError("provider_invalid_response")
+                error.detail = (
+                    "Shared decisions require other existing story IDs, printed "
+                    "rule numbers and exact approved worksheet IDs. If unsure, "
+                    "keep the shared evidence global and omit the link."
+                )
+                raise error
+        peers = story.related_story_ids or []
+        if len(peers) != len(set(peers)) or not set(peers) <= (
+            ids - {story.requirement_id}
+        ):
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = "List only distinct existing peer IDs in related_story_ids."
+            raise error
     if len(plan.stories) == 1 and not plan.stories[0].answer_ids:
         # There is only one eligible owner. Preserve all decisions on that story.
         plan.stories[0].answer_ids = list(decisions)
@@ -824,71 +1774,314 @@ def _validate_plan(
         )
 
 
-async def generate_stories(
-    provider: AIProvider,
-    request: AIRequest,
-    progress: ProgressReporter | None = None,
+def _validate_expanded_story(
+    output: BaseModel,
     *,
-    storage: ArtifactStorage | None = None,
-    checkpoint_scope: str | None = None,
-    allow_speculation: bool = True,
-) -> AIResult:
-    """Plan all capabilities and expand their stories concurrently."""
-    started = perf_counter()
-    request = replace(
-        request, messages=tuple(m for m in request.messages if m.role == "user")
-    )
-    closed_context = context_has_no_open_items(request.sources)
-    decisions = {
-        key: (question, answer)
-        for message in request.messages
-        for key, question, answer in message.decision_records
-    }
-    answer_keys = {
-        f"ANS{i}": key
-        for i, key in enumerate(decisions, 1)
-        if len(key) == 36 and f"ANS{i}" not in decisions
-    }
+    story: PlannedStory,
+    request: AIRequest,
+    closed_context: bool,
+    local_review: bool,
+    context_id: str | None,
+) -> None:
+    """Keep the assigned requirement identity during story expansion."""
+    item = RequirementOutput.model_validate(output)
+    if item.requirement_id != story.requirement_id:
+        error = ProviderUnavailableError("provider_invalid_response")
+        error.detail = f"Keep the assigned requirement ID {story.requirement_id}."
+        raise error
+    if closed_context:
+        require_no_new_owner_decisions(stories=(item,))
+    if local_review:
+        if context_id and item.source_references == ["CTX"]:
+            item.source_references = [context_id]
+        check_story(item, request)
 
-    validate_plan = partial(
-        _validate_plan, decisions=decisions, closed_context=closed_context
-    )
 
-    inventory = small_story_inventory(request)
-    claim_ids = explicit_context_ids(request.sources)
-    plan_prompt = _PLAN_PROMPT
-    if claim_ids:
-        plan_prompt += "\n" + render_prompt(
-            "requirements/story_generation_messages",
-            "assigned_claims",
-            ids=json.dumps(sorted(claim_ids)),
+def _pair_writers(
+    requests: list[tuple[PlannedStory, AIRequest]],
+    source: AISource,
+    worksheet: dict[str, set[str]],
+) -> list[tuple[PlannedStory, AIRequest, PlannedStory, AIRequest, AIRequest]]:
+    """Pair light assignments only when one ordered source copy serves both."""
+    if not isinstance(source.content, str):
+        return []
+    original = [line for line in source.content.splitlines() if line.strip()]
+    if len(set(original)) != len(original):
+        return []
+    available = []
+    for story, writing in requests:
+        if (
+            len(writing.sources) != 1
+            or story.unresolved_decisions
+            or story.related_story_ids is None
+            or story.shared_decisions
+            or len(set(_CLAIM_ID.findall(story.outcome)) & worksheet.keys()) > 3
+        ):
+            continue
+        text = writing.sources[0].content
+        if not isinstance(text, str) or len(text.encode()) > 16_000:
+            continue
+        selected = [line for line in text.splitlines() if line.strip()]
+        lines = set(selected)
+        if [line for line in original if line in lines] == selected:
+            available.append((story, writing, lines))
+    pairs = []
+    while len(available) >= 2:
+        first, left, a = available.pop(0)
+        # A shared request must actually remove duplicated source text.
+        index = max(range(len(available)), key=lambda i: len(a & available[i][2]))
+        second, right, b = available[index]
+        if left.system_instruction != right.system_instruction:
+            continue
+        text = "\n".join(line for line in original if line in a or line in b)
+        text = text.replace("\n## ", "\n\n## ")
+        text = re.sub(r"(?m)^(## (?!Source register).*\n)", r"\1\n", text)
+        if len(text.encode()) > 18_000 or len(text) > 0.8 * (
+            len(left.sources[0].content) + len(right.sources[0].content)
+        ):
+            continue
+        available.pop(index)
+        merged = replace(source, content=text, cacheable=False)
+        messages = tuple(dict.fromkeys((*left.messages[:-1], *right.messages[:-1])))
+        combined = replace(
+            left,
+            sources=writer_sources((merged,)),
+            response_schema=RequirementsBaselineOutput,
+            prompt_version="story-pair-v2",
+            system_instruction=left.system_instruction
+            + "\n\n"
+            + render_prompt("requirements/story_generation_messages", "paired_writers"),
+            messages=(
+                *messages,
+                AIMessage(
+                    "user",
+                    render_prompt(
+                        "requirements/story_generation_messages",
+                        "expand_only_this_planned_story_into_complete",
+                    ),
+                ),
+                left.messages[-1],
+                right.messages[-1],
+            ),
         )
-    draft_sources_for_plan = compact_sources(request.sources)
-    # Inventory and plan patches have no implementation or scenario fields.
-    planning_contract = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
-    bounded = bounded_context_draft(
-        request,
-        min(20_000, gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES)
-        if decisions
-        else gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES,
-        allow_open=bool(decisions),
-    )
-    plan_request = replace(
-        request,
-        sources=draft_sources_for_plan,
-        system_instruction=render_prompt(
-            "requirements/story_generation_messages",
-            "for_this_planning_step",
-            request_system_instruction=planning_contract,
-            plan_prompt=plan_prompt,
-        ),
-        response_schema=StoryPlan,
-        prompt_version="story-plan-v16",
-        thinking_level=gemini_config.GEMINI_THINKING_LEVEL
-        if inventory or bounded
-        else gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        pairs.append((first, left, second, right, combined))
+    return pairs
+
+
+def _initial_writers(
+    requests: list[tuple[PlannedStory, AIRequest]],
+    sources: tuple[AISource, ...],
+    limit: int,
+    *,
+    assumptions: bool,
+    settled: bool,
+    decisions: bool,
+    combined: bool,
+) -> list[tuple[PlannedStory, AIRequest]]:
+    """Select speculative writers while leaving a slot for mandatory plan review."""
+    eligible = [pair for pair in requests if pair[1].sources == sources]
+    if len(eligible) >= limit - 1 or assumptions:
+        return eligible
+    overflow = len(requests) - limit
+    if limit > 2 and settled:
+        # Assembly relies on plan order when every draft fits in one wave.
+        if overflow < 0:
+            return requests
+        scoped = sorted(
+            (pair for pair in requests if pair[1].sources != sources),
+            key=lambda pair: (
+                sum(len(s.content) for s in pair[1].sources),
+                len(pair[0].related_story_ids or ()),
+                len(pair[0].context_statement_ids),
+            ),
+            reverse=True,
+        )
+        # Fixed answers and a closed package allow queued writers to start
+        # as slots free up. Each still waits for plan approval before review.
+        eligible.extend(scoped if combined else scoped[: limit - 1 - len(eligible)])
+    elif not eligible and not decisions and 0 < overflow <= limit // 2:
+        # A small final batch would otherwise wait a whole wave.
+        return requests[-overflow:]
+    return eligible
+
+
+async def _drain_superseded(
+    obsolete: set[asyncio.Task[AIResult | None]], planning_results: list[AIResult]
+) -> None:
+    """Charge completed drafts and propagate shared provider or budget failures."""
+    for job in obsolete:
+        job.cancel()
+    for outcome in await asyncio.gather(*obsolete, return_exceptions=True):
+        if isinstance(outcome, AIResult):
+            planning_results.append(outcome)
+        elif isinstance(outcome, ProviderUnavailableError) and (
+            outcome.error_code
+            in {
+                "provider_invalid_response",
+                "provider_output_truncated",
+                "provider_timeout",
+            }
+        ):
+            # Discard only failures local to a superseded request.
+            # Budget, quota and infrastructure errors still propagate.
+            continue
+        elif outcome is not None and not isinstance(outcome, asyncio.CancelledError):
+            raise outcome
+
+
+def _settled_context(
+    request: AIRequest, review_notes: tuple[AIMessage, ...] = ()
+) -> bool:
+    """Only the first baseline with the complete approved Context qualifies."""
+    if (
+        request.recovery
+        or len(request.sources) != 1
+        or request.sources[0].category != "context_package"
+        or not isinstance(request.sources[0].content, str)
+        # The service's first message requests the baseline. Keep local
+        # checks for project notes or uncertainty beyond the formal answers.
+        or any(
+            not m.decision_records
+            for m in request.messages[1:]
+            if m not in review_notes
+        )
+    ):
+        return False
+    try:
+        context = saved_package(request.sources[0].content)
+    except ValueError:
+        return False
+    return context is not None and all(
+        row.classification == "supported"
+        for section in context.sections
+        for row in section.statements
     )
 
+
+class _BatchPaused(Exception):
+    """Stop before dispatch after a sibling needs a checkpointed retry."""
+
+
+class _StoryBatch(ProviderMeter):
+    """Finish admitted calls but never start new ones after a review interruption."""
+
+    def __init__(self, provider: AIProvider, durable: bool) -> None:
+        """Preserve the same provider identity in draft and review keys."""
+        self.target = provider
+        self.provider = (
+            provider.provider if isinstance(provider, ProviderMeter) else provider
+        )
+        self.durable = durable
+        self.error: InvalidReviewResponseError | None = None
+
+    def pause(self, error: InvalidReviewResponseError) -> None:
+        """Do not defer outages, terminal rejections or uncheckpointed failures."""
+        if not self.durable or not error.recoverable:
+            raise error
+        self.error = self.error or error
+
+    async def generate(self, request: AIRequest) -> AIResult:
+        """Stop queued writers and follow-up calls without cancelling active peers."""
+        if self.error is not None:
+            raise _BatchPaused
+        return await self.target.generate(request)
+
+    async def collect(self, work: Awaitable[AIResult]) -> AIResult | None:
+        """Shield admitted peers only while a saved review can be resumed."""
+        try:
+            return await work
+        except InvalidReviewResponseError as error:
+            self.pause(error)
+        except _BatchPaused:
+            pass
+        return None
+
+    async def aclose(self) -> None:
+        """The caller retains ownership of the underlying provider."""
+
+    def checked(self, results: list[AIResult | None]) -> list[AIResult]:
+        """Propagate the original interruption before any baseline is assembled."""
+        if self.error is not None:
+            raise self.error
+        if any(r is None for r in results):
+            raise RuntimeError("Missing story review result")
+        return [r for r in results if r is not None]
+
+
+class _LinkedStoryReviews:
+    """Run a deferred review as soon as an accepted story points to it."""
+
+    def __init__(self, limit: int, work: _StoryBatch) -> None:
+        """Track references and completed checks for this baseline only."""
+        self.work = work
+        self.limit = limit
+        self.required: set[str] = set()
+        self.deferred: dict[str, Callable[[], Awaitable[AIResult]]] = {}
+        self.updated: dict[str, AIResult] = {}
+
+    async def follow(self, result: AIResult, *, settled: bool) -> None:
+        """Follow links from final results, including those introduced by repairs."""
+        if not settled:
+            # Every story already has a mandatory local check in this mode.
+            return
+        batch = [result]
+        while batch:
+            targets = {}
+            for row in batch:
+                item = row.output
+                for key in _OUTCOME_ID.findall(item.model_dump_json()):
+                    if key == item.requirement_id:
+                        continue
+                    self.required.add(key)
+                    # Claim the check before yielding. Two owners may finish together.
+                    if key in self.deferred:
+                        targets[key] = self.deferred.pop(key)
+            if not targets:
+                break
+
+            # The closures share the writer semaphore. Await them here so a
+            # failure or cancellation drains the whole group before returning.
+            async def check(
+                target: Callable[[], Awaitable[AIResult]],
+            ) -> AIResult | None:
+                """Apply the same recovery policy inside a linked group."""
+                return await self.work.collect(target())
+
+            results = await run_independent(
+                (partial(check, target) for target in targets.values()),
+                limit=self.limit,
+            )
+            batch = self.work.checked(results)
+            self.updated.update(zip(targets, batch, strict=True))
+
+    def merge(self, results: list[AIResult]) -> list[AIResult]:
+        """Keep plan order and account for each reviewed replacement once."""
+        return [self.updated.get(r.output.requirement_id, r) for r in results]
+
+
+def _assemble_stories(
+    snapshot: StoryPlan, results: list[AIResult]
+) -> RequirementsBaselineOutput:
+    """Combine drafted stories in plan order with the reviewed priorities."""
+    return RequirementsBaselineOutput(
+        requirements=[
+            result.output.model_copy(
+                update={
+                    "priority": story.priority,
+                    "priority_recommendation": story.priority_recommendation,
+                }
+            )
+            for story, result in zip(snapshot.stories, results, strict=True)
+        ],
+        assumptions=snapshot.assumptions,
+        open_questions=snapshot.open_questions,
+    )
+
+
+def _inventory_request(
+    request: AIRequest, plan_request: AIRequest, answer_keys: dict[str, str]
+) -> tuple[AIRequest, AIRequest]:
+    """Keep unpublished story ideas in the planner only, bound to the exact evidence."""
     inventory_request = plan_request
     if answer_keys:
         labels = render_prompt(
@@ -899,18 +2092,124 @@ async def generate_stories(
         inventory_request = replace(
             plan_request, messages=(*plan_request.messages, AIMessage("user", labels))
         )
-    initial = await generate_chunk(
-        provider,
-        inventory_request,
-        fallback_sources=request.sources,
-        validate=partial(validate_plan, answer_keys=answer_keys),
-        storage=storage,
-        checkpoint_scope=checkpoint_scope,
+    if keys := section_keys_for(request.sources):
+        labels = render_prompt(
+            "requirements/story_generation_messages",
+            "inventory_section_keys",
+            keys=json.dumps(keys, ensure_ascii=False),
+        )
+        inventory_request = replace(
+            inventory_request,
+            messages=(*inventory_request.messages, AIMessage("user", labels)),
+        )
+    canonical = inventory_request
+    preview = preparing_package.get()
+    if (
+        preview
+        and preview.stories
+        and not request.recovery
+        and request.sources == (preview.evidence.source,)
+    ):
+        guidance = render_prompt(
+            "requirements/story_generation_messages",
+            "settled_stories",
+            stories=json.dumps(preview.stories, ensure_ascii=False),
+        )
+        inventory_request = replace(
+            inventory_request,
+            messages=(*inventory_request.messages, AIMessage("user", guidance)),
+        )
+    return inventory_request, canonical
+
+
+def _peer_context(
+    snapshot: StoryPlan,
+    story: PlannedStory,
+    handoff: StoryEvidence,
+    sources: tuple[AISource, ...],
+    full_sources: tuple[AISource, ...],
+    *,
+    baseline_review: bool,
+    has_decisions: bool,
+) -> dict[str, str]:
+    """Prefer handoff summaries only where the evidence slice saved room."""
+    peers = _writer_peers(snapshot, story)
+    peers.update(
+        (row.requirement_id, row.title)
+        for row in snapshot.stories
+        if row.requirement_id in handoff.peers
     )
-    planning_results = [initial]
-    plan = StoryPlan.model_validate(initial.output)
+    if (
+        baseline_review
+        # For decision-bearing plans, keep handoffs only for explicitly
+        # linked peers. The formal answers stay with their own readers.
+        and (not has_decisions or story.related_story_ids)
+        and not snapshot.open_questions
+        and not snapshot.assumptions
+        and len(sources) == 1
+        and sources != full_sources
+    ):
+        # A sliced writer cannot see exceptions owned by a different story.
+        # Substitute short handoff summaries only within the saved input bytes.
+        summaries = {
+            item.requirement_id: item.outcome
+            for item in snapshot.stories
+            if item.requirement_id in peers
+        }
+        saved = len(full_sources[0].content.encode()) - len(sources[0].content.encode())
+        if len(json.dumps(summaries, ensure_ascii=False).encode()) <= min(saved, 4096):
+            peers = summaries
+    return peers
+
+
+def _example_assignment(
+    cases: set[str], handoff: StoryEvidence, answer_rules: tuple[str, ...] = ()
+) -> str:
+    """Distinguish executable case assignments from adjacent examples."""
+    prompts = []
+    if cases:
+        prompts.append(
+            render_prompt(
+                "requirements/story_generation_messages",
+                "writer_cases",
+                cases=json.dumps(sorted(cases)),
+            )
+        )
+    if handoff.peers:
+        prompts.append(
+            render_prompt(
+                "requirements/story_generation_messages",
+                "handoff_cases",
+                cases=json.dumps(sorted(handoff.cases - cases)),
+                peers=json.dumps(sorted(handoff.peers)),
+            )
+        )
+    if answer_rules:
+        # Long decisions already have their full text in the protected sections.
+        # Never excerpt a rule mid-condition to fit the reminder.
+        rules = json.dumps(answer_rules, ensure_ascii=False)
+        if len(rules.encode()) <= 4096:
+            prompts.append(
+                render_prompt(
+                    "requirements/story_generation_messages",
+                    "writer_answers",
+                    rules=rules,
+                )
+            )
+    return "\n".join(prompts)
+
+
+async def _plan_checkpoint(
+    provider: AIProvider,
+    plan_request: AIRequest,
+    plan: StoryPlan,
+    validate_plan: Callable[[StoryPlan], object],
+    storage: ArtifactStorage | None,
+    checkpoint_scope: str | None,
+) -> tuple[str | None, StoryPlan, bool, str]:
+    """Restore a verified plan revision bound to the exact initial plan and request."""
     checkpoint = None
-    first_attempt = 0
+    resumed_plan = False
     feedback = ""
     if storage is not None and checkpoint_scope is not None:
         digest = request_digest(
@@ -929,10 +2228,174 @@ async def generate_stories(
                 revision = _PlanRevision.model_validate_json(payload)
                 validate_plan(revision.plan)
                 plan = revision.plan
-                first_attempt = revision.attempt
+                resumed_plan = True
                 feedback = revision.feedback
             except KeyError, ValueError, AttributeError, ProviderUnavailableError:
                 pass
+    return checkpoint, plan, resumed_plan, feedback
+
+
+async def _draft_pair(
+    first: PlannedStory,
+    second: PlannedStory,
+    paired: AIRequest,
+    *,
+    batch: _StoryBatch,
+    slots: asyncio.Semaphore,
+    validate: Callable[..., None],
+    storage: ArtifactStorage | None,
+    checkpoint_scope: str | None,
+) -> dict[str, AIResult]:
+    """Keep a valid sibling when one story needs a separate correction."""
+    expected = {first.requirement_id: first, second.requirement_id: second}
+
+    async with slots:
+        try:
+            result = await generate_chunk(
+                batch,
+                paired,
+                attempts=1,
+                storage=storage,
+                checkpoint_scope=checkpoint_scope,
+            )
+        except ProviderUnavailableError as error:
+            if (
+                error.retry_stopped
+                or error.retry_after_seconds
+                or error.error_code not in _RETRYABLE_CHUNK_ERRORS
+            ):
+                raise
+            return {}
+    output = result.output
+    ids = [item.requirement_id for item in output.requirements]
+    if (
+        output.assumptions
+        or output.open_questions
+        or len(set(ids)) != len(ids)
+        or not set(ids) <= expected.keys()
+    ):
+        return {}
+    valid = {}
+    for item in output.requirements:
+        try:
+            validate(item, story=expected[item.requirement_id])
+        except ProviderUnavailableError:
+            continue
+        valid[item.requirement_id] = replace(
+            result.shared_copy() if valid else result, output=item
+        )
+    return valid
+
+
+async def generate_stories(
+    provider: AIProvider,
+    request: AIRequest,
+    progress: ProgressReporter | None = None,
+    *,
+    storage: ArtifactStorage | None = None,
+    checkpoint_scope: str | None = None,
+    allow_speculation: bool = True,
+    baseline_review: bool = False,
+    dual_review: bool = False,
+    review_notes: tuple[AIMessage, ...] = (),
+) -> AIResult:
+    """Plan all capabilities and expand their stories concurrently."""
+    started = perf_counter()
+    request = replace(
+        request, messages=tuple(m for m in request.messages if m.role == "user")
+    )
+    closed_context = context_has_no_open_items(request.sources)
+    decisions = {
+        key: (question, answer)
+        for message in request.messages
+        for key, question, answer in message.decision_records
+    }
+    answer_keys = {
+        f"ANS{i}": key
+        for i, key in enumerate(decisions, 1)
+        if len(key) == 36 and f"ANS{i}" not in decisions
+    }
+
+    draft_sources_for_plan = compact_sources(request.sources)
+    rule_index, headings = _plan_headings(request)
+    if rule_index is None:
+        rule_index = statement_headings(draft_sources_for_plan)
+    worksheet = _worksheet_links(draft_sources_for_plan)
+    validate_plan = partial(
+        _validate_plan,
+        decisions=decisions,
+        closed_context=closed_context,
+        section_keys=section_keys_for(request.sources),
+        statements=rule_index,
+        worksheet_ids=frozenset(worksheet),
+        headings=headings,
+    )
+
+    # The production caller guarantees two independent semantic checks on
+    # the assembled baseline. A custom caller or uncertain evidence keeps
+    # the ordinary story-by-story path.
+    combined = (
+        dual_review
+        and baseline_review
+        and bool(decisions)
+        and _settled_context(request, review_notes)
+    )
+    inventory = small_story_inventory(request)
+    claim_ids = explicit_context_ids(request.sources)
+    plan_prompt = _planning_instruction(claim_ids)
+    # Compact citations in place. The rule identities stay identical for plan
+    # patches and retries with the original, unabridged citations.
+    full_plan_sources = numbered_plan_sources(request.sources, headings=rule_index)
+    evidence_contract = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
+    bounded = bounded_context_draft(
+        request,
+        min(20_000, gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES)
+        if decisions
+        else gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES,
+        allow_open=bool(decisions),
+    )
+    plan_request = replace(
+        request,
+        sources=compact_sources(full_plan_sources),
+        system_instruction=render_prompt(
+            "requirements/story_generation_messages",
+            "for_this_planning_step",
+            request_system_instruction=evidence_contract,
+            plan_prompt=plan_prompt,
+        ),
+        response_schema=StoryPlan,
+        prompt_version="story-plan-v23",
+        thinking_level="high"
+        if not (inventory or bounded or combined)
+        and gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "high"
+        else request.thinking_level,
+    )
+
+    inventory_request, canonical = _inventory_request(
+        request, plan_request, answer_keys
+    )
+    preview = preparing_package.get()
+    # Private suggestions guide the planner only. They are absent after a
+    # restart, so use the canonical inventory contract for the validated plan.
+    # Every reuse still validates assignment and runs the independent plan gate.
+    initial = await generate_chunk(
+        provider,
+        inventory_request,
+        fallback_sources=full_plan_sources,
+        validate=partial(validate_plan, answer_keys=answer_keys),
+        storage=storage,
+        checkpoint_scope=checkpoint_scope,
+        checkpoint_request=canonical,
+    )
+    # A published Context version can still be revised. For decision-heavy
+    # tables, share only the plan until the approved inputs match exactly.
+    if preview and preview.hold_writers:
+        await preview.approval.wait()
+    planning_results = [initial]
+    plan = StoryPlan.model_validate(initial.output)
+    checkpoint, plan, resumed_plan, feedback = await _plan_checkpoint(
+        provider, plan_request, plan, validate_plan, storage, checkpoint_scope
+    )
 
     async def verify_plan(
         on_patch: Callable[[StoryPlan], object] | None = None,
@@ -940,24 +2403,34 @@ async def generate_stories(
         """Check capability coverage and repair gaps before accepting the plan."""
         nonlocal plan, feedback
         previous_plan = plan_failure = None
-        for attempt in range(first_attempt, 3):
+        # The checkpoint records progress in an earlier invocation. Charging
+        # its attempts again can replay a cached rejection forever. Recheck the
+        # saved plan first. A third patch is reserved for a new routing gap
+        # exposed by earlier repairs. A fourth review must accept that patch.
+        edited: set[str] = set()
+        for attempt in range(4):
             report_progress(
                 progress,
                 stage="requirements",
                 step="reviewing_scope",
                 message="Checking capability completeness alongside story drafting"
-                if parallel
+                if parallel and jobs
                 else "Checking capability completeness before drafting stories",
             )
             if (
                 inventory
-                and not attempt
+                and not (resumed_plan or attempt)
                 and _verified_inventory(plan, request.sources[0], inventory)
             ):
                 # Only the preliminary review is redundant. The full written stories
                 # still require independent semantic review against the original.
                 break
-            review_request = replace(plan_request, sources=request.sources)
+            review_request = replace(
+                plan_request,
+                sources=full_plan_sources
+                if any(row.context_statement_ids for row in plan.stories)
+                else request.sources,
+            )
             if feedback:
                 review_request = replace(
                     review_request,
@@ -990,23 +2463,44 @@ async def generate_stories(
                         storage,
                     )
                 if review is None:
+                    # Ownership was checked locally. The independent baseline
+                    # reviews will require proof for every source and decision.
+                    focused = (
+                        combined
+                        and not (resumed_plan or attempt or feedback)
+                        and _reconciled_plan(
+                            plan, request.sources[0], claim_ids, headings
+                        )
+                    )
                     review = await review_artifact(
                         provider,
                         review_request,
                         plan,
                         require_candidate_quotes=True,
+                        enforce_source_inventory=not focused,
                         retry_invalid_response=True,
                         resume_coverage=True,
                         repair_quote_at_claimed_field=True,
                         storage=storage,
-                        focus=render_prompt(
+                        include_generation_contract=False,
+                        review_instruction=evidence_contract
+                        + "\n\n"
+                        + render_prompt(
                             "requirements/story_generation_messages",
-                            "review_capability_inventory_before_story_expansion_compare",
+                            "review_story_boundaries"
+                            if focused
+                            else (
+                                "review_capability_inventory_before_story_expansion_compare"
+                            ),
                         ),
                     )
             except QualityReviewError as error:
-                if attempt == 2:
+                scope = _repair_scope(plan, error)
+                if attempt == 3 or (
+                    attempt == 2 and not _new_routing_gap(error, scope, edited)
+                ):
                     raise
+                edited.update(scope)
                 report_progress(
                     progress,
                     stage="requirements",
@@ -1015,7 +2509,6 @@ async def generate_stories(
                 )
                 planning_results.extend(error.usage)
                 previous_plan, plan_failure = plan, error
-                scope = _repair_scope(plan, error)
                 feedback = error.repair_detail
             else:
                 planning_results.append(review)
@@ -1024,7 +2517,7 @@ async def generate_stories(
             context = {
                 "titles": {item.requirement_id: item.title for item in plan.stories},
                 "editable_stories": [
-                    item.model_dump()
+                    item.model_dump(exclude_defaults=True)
                     for item in plan.stories
                     if item.requirement_id in scope
                 ],
@@ -1038,16 +2531,15 @@ async def generate_stories(
                 plan_request,
                 recovery=True,
                 response_schema=StoryPlanPatch,
-                thinking_level=(
-                    gemini_config.GEMINI_THINKING_LEVEL
-                    if len(scope) <= 3 and all(key.startswith("REQ-") for key in scope)
-                    else gemini_config.GEMINI_REVIEW_THINKING_LEVEL
-                ),
+                thinking_level="high"
+                if gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "high"
+                and (len(scope) > 3 or not all(k.startswith("REQ-") for k in scope))
+                else request.thinking_level,
                 prompt_version="story-plan-patch-v3",
                 system_instruction=render_prompt(
                     "requirements/story_generation_messages",
                     "patch_instruction",
-                    request_system_instruction=planning_contract,
+                    request_system_instruction=evidence_contract,
                 ),
                 messages=(
                     *plan_request.messages,
@@ -1056,7 +2548,9 @@ async def generate_stories(
                         text=render_prompt(
                             "requirements/story_generation_messages",
                             "repair_the_capability_inventory_before_expansion_preserve",
-                            candidate=json.dumps(context, ensure_ascii=False),
+                            candidate=json.dumps(
+                                context, ensure_ascii=False, separators=(",", ":")
+                            ),
                             error_detail=feedback,
                         ),
                     ),
@@ -1074,7 +2568,7 @@ async def generate_stories(
             patch = await generate_chunk(
                 provider,
                 patch_request,
-                fallback_sources=request.sources,
+                fallback_sources=full_plan_sources,
                 validate=validate_patch,
             )
             planning_results.append(patch)
@@ -1107,13 +2601,7 @@ async def generate_stories(
     # A single request budget covers planning, drafting and local reviews.
     limit = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
     local_review = bool(decisions) and len(plan.stories) > 1 and limit > 1
-    context_id = (
-        str(request.sources[0].artifact_id)
-        if local_review
-        and len(request.sources) == 1
-        and request.sources[0].category == "context_package"
-        else None
-    )
+    context_id = _writer_context_id(request, local_review)
     inherited = bool(plan.assumptions) and unchanged_assumptions(
         request.sources, plan.assumptions
     )
@@ -1121,20 +2609,23 @@ async def generate_stories(
         bounded = bounded_context_draft(
             request, gemini_config.GEMINI_EVIDENCE_CHUNK_BYTES, allow_open=True
         )
+
+    def assigned(snapshot: StoryPlan) -> bool:
+        """Only draft ahead of review once every explicit claim has an owner."""
+        return claim_ids <= {
+            key for row in snapshot.stories for key in _CLAIM_ID.findall(row.outcome)
+        }
+
     parallel = (
         allow_speculation
         and not request.recovery
-        and not first_attempt
-        and len(plan.stories) > 1
-        and limit > 1
-        and not plan.open_questions
-        and claim_ids
-        <= {key for row in plan.stories for key in _OUTCOME_ID.findall(row.outcome)}
-        and (not plan.assumptions or inherited)
-        and not any(story.unresolved_decisions for story in plan.stories)
+        and not resumed_plan
+        and _may_overlap_writers(plan, limit, inherited)
+        and (baseline_review or assigned(plan))
         and (local_review or (bounded and closed_context))
     )
     initial_plan = plan
+    jobs: dict[tuple, asyncio.Task[AIResult | None]] = {}
     if not parallel:
         plan = await verify_plan()
     completed: set[str] = set()
@@ -1143,13 +2634,71 @@ async def generate_stories(
 
     slots = asyncio.Semaphore(limit)
 
+    writer_instruction = _writer_instruction(request, evidence_contract, context_id)
+
+    # Parse this stage's immutable Context copy once across writers and plan
+    # corrections. Recompute routing and ownership against each current plan.
+    # Citation compaction only changes suffixes. The approved source and its
+    # compact prompt copy have the same line offsets and rule identities.
+
+    def headings_for(sources: tuple[AISource, ...]) -> dict[int, tuple[str, int]]:
+        """Reuse the approved coordinates only on the equivalent prompt copy."""
+        if rule_index is not None and sources == draft_sources_for_plan:
+            return rule_index
+        return statement_headings(sources)
+
+    cached_headings = cache(headings_for)
+    indexed_plan = None
+    handoffs = {}
+    answer_sections = (
+        _answer_sections(draft_sources_for_plan[0])
+        if decisions and len(draft_sources_for_plan) == 1
+        else {}
+    )
+
     def writer_request(story: PlannedStory, snapshot: StoryPlan) -> AIRequest:
-        """Identify the exact story, answers, dependency titles and source slice."""
-        assigned_ids = claim_ids.intersection(_OUTCOME_ID.findall(story.outcome))
+        """Carry handoff rules across slices without forwarding unrelated answers."""
+        nonlocal indexed_plan, handoffs
+        if indexed_plan is not snapshot:
+            handoffs = shared_evidence(
+                snapshot,
+                draft_sources_for_plan[0].content if rule_index else "",
+                rule_index,
+            )
+            indexed_plan = snapshot
+        handoff = handoffs[story.requirement_id]
+        assigned_ids = claim_ids.intersection(_CLAIM_ID.findall(story.outcome))
+        cases = assigned_ids & worksheet.keys()
+        sources = _story_sources(
+            draft_sources_for_plan,
+            snapshot,
+            story,
+            worksheet=worksheet,
+            handoff=handoff,
+            answer_sections=answer_sections,
+            headings_for=cached_headings,
+        )
+        peers = _peer_context(
+            snapshot,
+            story,
+            handoff,
+            sources,
+            draft_sources_for_plan,
+            baseline_review=baseline_review,
+            has_decisions=bool(decisions),
+        )
         messages = (
             scoped_messages(request, set(story.answer_ids))
             if local_review
             else request.messages
+        )
+        answer_rules = tuple(
+            dict.fromkeys(
+                rule
+                for key in story.answer_ids
+                for section in answer_sections.get(key, {}).values()
+                for rule in section
+            )
         )
         if snapshot.assumptions or snapshot.open_questions:
             # These fields participate in the request and checkpoint keys.
@@ -1163,18 +2712,7 @@ async def generate_stories(
             )
         return replace(
             request,
-            system_instruction=(
-                render_prompt(
-                    "requirements/story_generation_messages",
-                    "this_call_expands_one_preassigned_story_apply",
-                    request_system_instruction=request.system_instruction,
-                    context_reference=render_prompt(
-                        "requirements/story_generation_messages", "context_reference"
-                    )
-                    if context_id
-                    else "",
-                )
-            ),
+            system_instruction=writer_instruction,
             messages=(
                 *messages,
                 AIMessage(
@@ -1182,26 +2720,80 @@ async def generate_stories(
                     text=(
                         render_prompt(
                             "requirements/story_generation_messages",
-                            "expand_only_this_planned_story_into_complete",
+                            "story_assignment",
                             story_model_dump_json=story.model_dump_json(
-                                exclude_defaults=True
+                                exclude_defaults=True,
+                                exclude={
+                                    "context_statement_ids",
+                                    "related_story_ids",
+                                    "shared_decisions",
+                                },
                             ),
-                            assigned_ids=json.dumps(sorted(assigned_ids)),
+                            assigned_ids=json.dumps(sorted(assigned_ids - cases)),
+                            case_assignment=_example_assignment(
+                                cases, handoff, answer_rules
+                            ),
                             plan_stories=json.dumps(
-                                {
-                                    item.requirement_id: item.title
-                                    for item in snapshot.stories
-                                }
+                                peers, ensure_ascii=False, separators=(",", ":")
                             ),
                         )
                     ),
                 ),
             ),
             response_schema=RequirementOutput,
-            sources=_story_sources(draft_sources_for_plan, snapshot, story),
+            sources=sources,
         )
 
-    async def expand(story: PlannedStory, writing: AIRequest, total: int) -> AIResult:
+    # Writers may get ahead of the plan. Do not spend a review on a draft
+    # until its inputs survive plan verification. Never hold a slot while waiting.
+    approved = (
+        asyncio.Event() if parallel and local_review and baseline_review else None
+    )
+
+    settled = bool(
+        baseline_review
+        and local_review
+        and context_id
+        and closed_context
+        and not resumed_plan
+        and _settled_context(request, review_notes if combined else ())
+    )
+    batch = _StoryBatch(provider, storage is not None and checkpoint_scope is not None)
+    linked = _LinkedStoryReviews(limit, batch)
+
+    draft_pair = partial(
+        _draft_pair,
+        batch=batch,
+        slots=slots,
+        validate=partial(
+            _validate_expanded_story,
+            request=request,
+            closed_context=closed_context,
+            local_review=local_review,
+            context_id=context_id,
+        ),
+        storage=storage,
+        checkpoint_scope=checkpoint_scope,
+    )
+
+    async def expand(
+        story: PlannedStory,
+        writing: AIRequest,
+        total: int,
+        shared: asyncio.Task[dict[str, AIResult]] | None = None,
+    ) -> AIResult | None:
+        """Let admitted peers checkpoint work before a recoverable review retry."""
+        work = write_and_check(story, writing, total, shared)
+        if parallel and approved is None:
+            return await work
+        return await batch.collect(work)
+
+    async def write_and_check(
+        story: PlannedStory,
+        writing: AIRequest,
+        total: int,
+        shared: asyncio.Task[dict[str, AIResult]] | None = None,
+    ) -> AIResult:
         """Expand one planned capability without changing its assigned identity."""
         nonlocal announced
         if not announced:
@@ -1213,33 +2805,45 @@ async def generate_stories(
                 message=f"Drafting {total} user {'story' if total == 1 else 'stories'}",
             )
 
-        def validate(output: BaseModel) -> None:
-            """Keep the assigned requirement identity during story expansion."""
-            item = RequirementOutput.model_validate(output)
-            if item.requirement_id != story.requirement_id:
-                error = ProviderUnavailableError("provider_invalid_response")
-                error.detail = (
-                    f"Keep the assigned requirement ID {story.requirement_id}."
-                )
-                raise error
-            if closed_context:
-                require_no_new_owner_decisions(stories=(item,))
-            if local_review:
-                if context_id and item.source_references == ["CTX"]:
-                    item.source_references = [context_id]
-                check_story(item, request)
+        validate = partial(
+            _validate_expanded_story,
+            story=story,
+            request=request,
+            closed_context=closed_context,
+            local_review=local_review,
+            context_id=context_id,
+        )
 
-        async with slots:
-            result = await generate_chunk(
-                provider,
-                replace(writing, sources=writer_sources(writing.sources)),
-                routine=not story.unresolved_decisions
-                and (closed_context or local_review),
-                fallback_sources=request.sources,
-                validate=validate,
-                storage=storage,
-                checkpoint_scope=checkpoint_scope,
-            )
+        # The reviewer and patcher need the assignment and original decisions,
+        # but instructions to write an entire first draft conflict with both.
+        guidance = AIMessage(
+            "user",
+            render_prompt(
+                "requirements/story_generation_messages",
+                "expand_only_this_planned_story_into_complete",
+            ),
+        )
+        result = (await shared).get(story.requirement_id) if shared else None
+        if result is None:
+            async with slots:
+                result = await generate_chunk(
+                    batch,
+                    replace(
+                        writing,
+                        sources=writer_sources(writing.sources),
+                        messages=(
+                            *writing.messages[:-1],
+                            guidance,
+                            writing.messages[-1],
+                        ),
+                    ),
+                    routine=not story.unresolved_decisions
+                    and (closed_context or local_review),
+                    fallback_sources=request.sources,
+                    validate=validate,
+                    storage=storage,
+                    checkpoint_scope=checkpoint_scope,
+                )
         completed.add(story.requirement_id)
         report_progress(
             progress,
@@ -1249,57 +2853,122 @@ async def generate_stories(
         )
         if local_review:
             calls = [result]
-            try:
+
+            async def review() -> AIResult:
+                """Review one planned story within the shared concurrency budget."""
                 async with slots:
-                    result = await _review_story(
-                        provider,
+                    return await _review_story(
+                        batch,
                         writing,
                         story,
                         calls,
                         validate,
                         storage,
                         checkpoint_scope,
+                        progress=progress,
+                        propose_scenarios=baseline_review
+                        and closed_context
+                        and not story.unresolved_decisions
+                        and not plan.open_questions
+                        and not plan.assumptions,
                     )
+
+            try:
+                if approved is not None:
+                    await approved.wait()
+                if (
+                    combined
+                    and len(plan.stories) >= 3
+                    and not plan.assumptions
+                    and not plan.open_questions
+                    and not story.unresolved_decisions
+                    and story.related_story_ids is not None
+                    and not (
+                        {"unsettled_scope", "incomplete_coverage", "unbound_evidence"}
+                        & local_review_reasons(story, result.output, plan, decisions)
+                    )
+                    and result.output.priority != "decision_required"
+                    and all(
+                        d.status == "specified"
+                        for d in result.output.implementation_details
+                    )
+                    and all(
+                        sc.coverage_status == "specified"
+                        for sc in result.output.acceptance_scenarios
+                    )
+                ):
+                    # Each statement and decision goes to the coverage reviewer.
+                    # Dependencies, grants and counterexamples belong with the
+                    # complete scenario graph, which a single writer cannot see.
+                    return result
+                if (
+                    settled
+                    and not (combined and len(plan.stories) >= 3)
+                    and story.requirement_id not in linked.required
+                    and writing.sources == draft_sources_for_plan
+                    and not local_review_reasons(story, result.output, plan, decisions)
+                ):
+                    linked.deferred[story.requirement_id] = review
+                else:
+                    result = await review()
+                    if batch.error is None:
+                        await linked.follow(result, settled=settled)
             except asyncio.CancelledError, ProviderUnavailableError:
                 # A superseded review still consumed the calls it completed.
                 planning_results.extend(calls)
                 raise
         return result
 
-    def assemble(
-        snapshot: StoryPlan, results: list[AIResult]
-    ) -> RequirementsBaselineOutput:
-        """Combine drafted stories in plan order with the reviewed priorities."""
-        return RequirementsBaselineOutput(
-            requirements=[
-                result.output.model_copy(
-                    update={
-                        "priority": story.priority,
-                        "priority_recommendation": story.priority_recommendation,
-                    }
-                )
-                for story, result in zip(snapshot.stories, results, strict=True)
-            ],
-            assumptions=snapshot.assumptions,
-            open_questions=snapshot.open_questions,
-        )
-
     if parallel:
-        jobs: dict[tuple, asyncio.Task[AIResult]] = {}
 
-        def writers(snapshot: StoryPlan) -> list[asyncio.Task[AIResult]]:
+        def writers(
+            snapshot: StoryPlan, *, verified: bool = False
+        ) -> list[asyncio.Task[AIResult | None]]:
             """Reuse only identical writer inputs after the plan review."""
-            ordered = []
-            for story in snapshot.stories:
-                writing = writer_request(story, snapshot)
+            if not verified and not assigned(snapshot):
+                return []
+            by_id = {}
+            requests = [
+                (story, writer_request(story, snapshot)) for story in snapshot.stories
+            ]
+            if not verified and snapshot is initial_plan and baseline_review:
+                requests = _initial_writers(
+                    requests,
+                    draft_sources_for_plan,
+                    limit,
+                    assumptions=bool(snapshot.assumptions),
+                    settled=settled or (not decisions and not request.messages[1:]),
+                    decisions=bool(decisions),
+                    combined=combined,
+                )
+            pairs = {}
+            if (
+                combined
+                and settled
+                and len(requests) >= 4
+                and len(requests) > limit
+                and not snapshot.assumptions
+            ):
+                ready = [(s, w) for s, w in requests if w.work_key() not in jobs]
+                for first, left, second, right, paired in _pair_writers(
+                    ready, draft_sources_for_plan[0], worksheet
+                ):
+                    task = asyncio.create_task(draft_pair(first, second, paired))
+                    pairs[left.work_key()] = pairs[right.work_key()] = task
+            for story, writing in requests:
                 key = writing.work_key()
                 if key not in jobs:
                     completed.discard(story.requirement_id)
                     jobs[key] = asyncio.create_task(
-                        expand(story, writing, len(snapshot.stories))
+                        expand(story, writing, len(snapshot.stories), pairs.get(key))
                     )
-                ordered.append(jobs[key])
-            return ordered
+                by_id[story.requirement_id] = jobs[key]
+            # Scheduling priority must never determine assembly order.
+            return [
+                by_id[s.requirement_id]
+                for s in snapshot.stories
+                if s.requirement_id in by_id
+            ]
 
         try:
             # Reserve a slot for the review. Its result may supersede queued
@@ -1307,27 +2976,16 @@ async def generate_stories(
             async with slots:
                 active = writers(initial_plan)
                 plan = await verify_plan(writers)
-            if plan is not initial_plan:
-                active = writers(plan)
+            # Ready reviewers can start before later batches of writers. On
+            # a changed plan, first discard every superseded writer below.
+            if approved is not None and plan is initial_plan:
+                approved.set()
+            if plan is not initial_plan or len(active) != len(plan.stories):
+                active = writers(plan, verified=True)
                 obsolete = set(jobs.values()).difference(active)
-                for job in obsolete:
-                    job.cancel()
-                for outcome in await asyncio.gather(*obsolete, return_exceptions=True):
-                    if isinstance(outcome, AIResult):
-                        planning_results.append(outcome)
-                    elif isinstance(outcome, ProviderUnavailableError) and (
-                        outcome.error_code
-                        in {
-                            "provider_invalid_response",
-                            "provider_output_truncated",
-                            "provider_timeout",
-                        }
-                    ):
-                        # Discard only failures local to a superseded request.
-                        # Budget, quota and infrastructure errors still propagate.
-                        continue
-                    elif not isinstance(outcome, asyncio.CancelledError):
-                        raise outcome
+                await _drain_superseded(obsolete, planning_results)
+            if approved is not None and plan is not initial_plan:
+                approved.set()
             results = await asyncio.gather(*active)
         finally:
             for job in jobs.values():
@@ -1344,8 +3002,12 @@ async def generate_stories(
             ),
             limit=2 * limit if local_review else limit,
         )
-    output = assemble(plan, results)
+    results = linked.merge(batch.checked(results))
+    output = _assemble_stories(plan, results)
     assembled = _combine([*planning_results, *results], output, started)
+    assembled = replace(
+        assembled, rule_owners=review_owners(request, plan, dual_review)
+    )
     # Parallel writers cannot see one another's edges. Reconcile once before
     # independent review so a graph correction does not consume a review turn.
     try:
@@ -1367,6 +3029,148 @@ async def generate_stories(
         )
     # The service checkpoints this exact baseline before the full comparison.
     return assembled
+
+
+def _planning_instruction(claim_ids: set[str]) -> str:
+    """Attach the explicit inventory only when the source supplies named claims."""
+    if not claim_ids:
+        return _PLAN_PROMPT
+    return (
+        _PLAN_PROMPT
+        + "\n"
+        + render_prompt(
+            "requirements/story_generation_messages",
+            "assigned_claims",
+            ids=json.dumps(sorted(claim_ids)),
+        )
+    )
+
+
+def _writer_context_id(request: AIRequest, local_review: bool) -> str | None:
+    """Alias only one approved source and only when its owner can be verified."""
+    if (
+        local_review
+        and len(request.sources) == 1
+        and request.sources[0].category == "context_package"
+    ):
+        return str(request.sources[0].artifact_id)
+    return None
+
+
+def _writer_instruction(
+    request: AIRequest, evidence_contract: str, context_id: str | None
+) -> str:
+    """Avoid resending planning instructions while preserving caller contracts."""
+    contract = request.system_instruction
+    if contract == load_agent_prompt(AgentPromptName.REQUIREMENTS):
+        contract = (
+            evidence_contract
+            + "\n\n"
+            + render_prompt("requirements/story_generation_messages", "story_writer")
+        )
+    return render_prompt(
+        "requirements/story_generation_messages",
+        "this_call_expands_one_preassigned_story_apply",
+        request_system_instruction=contract,
+        context_reference=render_prompt(
+            "requirements/story_generation_messages", "context_reference"
+        )
+        if context_id
+        else "",
+    )
+
+
+def _may_overlap_writers(plan: StoryPlan, limit: int, inherited: bool) -> bool:
+    """Only settled assignments can start ahead of the independent plan review."""
+    return (
+        len(plan.stories) > 1
+        and limit > 1
+        and not plan.open_questions
+        and (not plan.assumptions or inherited)
+        and not any(story.unresolved_decisions for story in plan.stories)
+    )
+
+
+def _plan_headings(
+    request: AIRequest,
+) -> tuple[dict[int, tuple[str, int]] | None, frozenset[str]]:
+    """Establish the available headings and verified rule aliases for this plan."""
+    index = (
+        statement_headings(request.sources, request.context_rules)
+        if request.context_rules
+        else None
+    )
+    headings = frozenset(
+        line[3:]
+        for source in request.sources
+        if source.category == "context_package" and isinstance(source.content, str)
+        for line in source.content.splitlines()
+        if line.startswith("## ")
+    )
+    return index, headings
+
+
+def review_owners(
+    request: AIRequest, plan: StoryPlan, enabled: bool = True
+) -> tuple[tuple[int, str], ...]:
+    """Use exact row aliases and explicit case ownership, including older plans."""
+    if not enabled or not request.sources:
+        return ()
+    headings = statement_headings(request.sources, request.context_rules)
+    content = request.sources[0].content
+    if (
+        plan.open_questions
+        or plan.assumptions
+        or not headings
+        or not isinstance(content, str)
+    ):
+        return ()
+    lines = content.splitlines()
+    cases = {}
+    for _, number in headings.values():
+        text = lines[number - 1].removeprefix("- **Supported:** ")
+        if match := WORKSHEET_CASE.match(text):
+            cases[match[1]] = number
+    owners = set()
+    handoffs = shared_evidence(plan, content, headings)
+    assigned = {
+        alias for story in plan.stories for alias in story.context_statement_ids
+    }
+    # A blanket heading assignment must not send every worksheet case to
+    # every reader. Keep declared owners, explicit handoffs and every actual
+    # candidate mention (added during review). Unknown ownership stays broad.
+    declared_cases = {
+        cases[key]
+        for row in plan.stories
+        for key in _CLAIM_ID.findall(row.outcome)
+        if key in cases
+    }
+    # Older plans supply section readers without individual rule aliases.
+    # Shared and unassigned rules still go through the global review.
+    for story in plan.stories:
+        handoff = handoffs[story.requirement_id]
+        owners.update(
+            (headings[uid][1], story.requirement_id)
+            for uid in handoff.rules | handoff.references
+            if uid in headings
+        )
+        owners.update(
+            (cases[key], story.requirement_id) for key in handoff.cases if key in cases
+        )
+        for alias, (heading, number) in headings.items():
+            if (
+                alias not in assigned
+                and heading in story.context_sections
+                and number not in declared_cases
+            ):
+                owners.add((number, story.requirement_id))
+        for alias in story.context_statement_ids:
+            if alias in headings:
+                owners.add((headings[alias][1], story.requirement_id))
+        for case in _CLAIM_ID.findall(story.outcome):
+            if case in cases:
+                owners.add((cases[case], story.requirement_id))
+    return tuple(sorted(owners))
 
 
 class _CaseConsistency(BaseModel):
@@ -1415,6 +3219,7 @@ async def review_case_groups(
         assigned.setdefault(key.partition("-SC-")[0], set()).add(key)
     instruction = load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
     positions: dict[str, set[int]] = {owner: set() for owner in assigned}
+    read_design = case_design_index()
     subjects = {}
     for index, case in enumerate(baseline.cases):
         for owner in case.requirement_ids:
@@ -1465,6 +3270,7 @@ async def review_case_groups(
                         if scoped_patch or s.category not in SUPPLEMENTAL_DOCUMENTS
                     ),
                     {owner},
+                    read_design=read_design,
                 ),
             )
             output = baseline
@@ -1655,25 +3461,58 @@ def _case_batches(
     return groups
 
 
+def _case_assignments(
+    batches: list[tuple[str, ...]],
+    scenarios: dict[str, set[str]],
+    sources: tuple[AISource, ...],
+    width: int,
+) -> list[tuple[tuple[str, ...], set[str]]]:
+    """Split a long story only when the available slots can cover the result."""
+    jobs = [
+        (batch, set().union(*(scenarios[key] for key in batch))) for batch in batches
+    ]
+    if len(jobs) > width or len(jobs) < 2:
+        return jobs
+    largest, ids = max(jobs, key=lambda job: len(job[1]))
+    if len(largest) != 1 or len(ids) <= 16:
+        return jobs
+    baseline = [s.content for s in sources if s.category == "requirement_baseline"]
+    if len(baseline) != 1 or not isinstance(baseline[0], str):
+        return jobs
+    # Keep the owner and its shared rules visible to both writers. Only the
+    # assigned scenarios change. The joint review sees the complete set.
+    rows = [row for row in scenario_conditions(baseline[0]) if row[0] in ids]
+    if len(rows) != len(ids) or {row[0] for row in rows} != ids:
+        return jobs
+    sizes = [sum(len(value.encode()) for value in row) for row in rows]
+    total = sum(sizes)
+    midpoint = min(range(1, len(rows)), key=lambda i: abs(total - 2 * sum(sizes[:i])))
+    left = {row[0] for row in rows[:midpoint]}
+    rest = [job for job in jobs if job[0] != largest]
+    if len(jobs) == width:
+        # Repack whole stories into the remaining slots, largest first.
+        small = sorted(
+            (owner for owners, _ in rest for owner in owners),
+            key=lambda key: (-len(scenarios[key]), key),
+        )
+        rest = [((), set()) for _ in range(width - 2)]
+        for owner in small:
+            i = min(range(len(rest)), key=lambda i: len(rest[i][1]))
+            owners, assigned = rest[i]
+            if len(owners) >= 3 or len(assigned) + len(scenarios[owner]) > 16:
+                return jobs
+            rest[i] = (owners + (owner,), assigned | scenarios[owner])
+        if any(not owners for owners, _ in rest):
+            return jobs
+    proposed = [(largest, left), (largest, ids - left), *rest]
+    if max(len(batch) for _, batch in proposed) >= len(ids):
+        return jobs
+    return sorted(proposed, key=lambda job: -len(job[1]))
+
+
 def case_evidence(sources: tuple[AISource, ...]) -> tuple[AISource, ...]:
-    """Index repeated citations without removing steps, scenarios or legacy views."""
-    result = []
-    for source in sources:
-        if (
-            source.category == "data_flow_design"
-            and source.media_type == "application/json"
-            and isinstance(source.content, str)
-        ):
-            try:
-                graph = DataFlowDesign.model_validate_json(source.content)
-                if not any(
-                    view.scenario_ids for view in graph.workflows
-                ) and graph.model_dump(mode="json") == json.loads(source.content):
-                    source = replace(source, content=indexed_flow_prompt(graph))
-            except ValidationError, RecursionError:
-                pass
-        result.append(source)
-    return compact_flow_sources(tuple(result), include_er=True)
+    """Share the design projection while retaining legacy case-specific views."""
+    return design_prompt_sources(sources, preserve_case_views=True)
 
 
 def case_review_sources(
@@ -1688,34 +3527,40 @@ def case_review_sources(
             key for key in scenarios if key.partition("-SC-")[0] in owners
         } == checklist:
             return _case_sources(sources, owners)
-    full = flow_prompt_sources(
-        compact_flow_sources(case_evidence(sources), include_flow=True)
-    )
+    full = case_evidence(sources)
     # Cross-story review needs the full set of scenarios. Reuse the same
     # lossless field layout as the writers without applying owner filtering.
     return tuple(compact_scenario_rows(s, keep_headings=True) for s in full)
 
 
 def _case_sources(
-    sources: tuple[AISource, ...], owners: set[str]
+    sources: tuple[AISource, ...],
+    owners: set[str],
+    *,
+    assigned: set[str] | None = None,
+    read_design: Callable | None = None,
 ) -> tuple[AISource, ...]:
     """Keep shared evidence first for caching. Never remove a graph step or rule."""
-    packed = case_evidence(case_design_sources(sources, owners))
+    scoped = case_design_sources(
+        sources,
+        owners,
+        observe=True,
+        read=read_design or case_design_index(),
+    )
+    packed = case_evidence(tuple(_assigned_workflows(s, owners) for s in scoped))
     stable = []
-    assigned = []
-    for original, source in zip(packed, scope_scenarios(packed, owners), strict=True):
-        if source.category == "data_flow_design":
-            source = _assigned_workflows(source, owners)
+    variable = []
+    for original, source in zip(
+        scoped, scope_scenarios(packed, owners, assigned=assigned), strict=True
+    ):
         # Scope the original headings first. Keep full scenario values and
         # share only the repeated field labels on the outgoing prompt copy.
         source = compact_scenario_rows(source, keep_headings=True)
         if source != original or not source.cacheable:
-            assigned.append(replace(source, cacheable=False))
+            variable.append(replace(source, cacheable=False))
         else:
             stable.append(source)
-    return flow_prompt_sources(
-        compact_flow_sources(tuple(stable) + tuple(assigned), include_flow=True)
-    )
+    return tuple(stable) + tuple(variable)
 
 
 def _assigned_workflows(source: AISource, owners: set[str]) -> AISource:
@@ -1759,7 +3604,9 @@ def _assigned_workflows(source: AISource, owners: set[str]) -> AISource:
             return source
         data["workflows"] = keep
         return replace(
-            source, content=json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+            source,
+            content=json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+            cacheable=False,
         )
     except ValueError, TypeError, KeyError, AttributeError, RecursionError:
         return source
@@ -1796,6 +3643,7 @@ async def generate_cases(
             originals=inputs,
         )
     unique_fields = _unique_case_fields(inputs)
+    read_design = case_design_index()
     scenarios_by_requirement: dict[str, set[str]] = {}
     for scenario_id in scenario_ids:
         requirement_id, _, _ = scenario_id.partition("-SC-")
@@ -1803,12 +3651,9 @@ async def generate_cases(
 
     completed = 0
 
-    async def expand(owners: tuple[str, ...]) -> AIResult:
+    async def expand(owners: tuple[str, ...], expected: set[str]) -> AIResult:
         """Draft a bounded batch and keep every case under its own story."""
         nonlocal completed
-        expected = set().union(
-            *(scenarios_by_requirement.get(key, set()) for key in owners)
-        )
         remaining = expected.copy()
 
         def validate(output: BaseModel) -> None:
@@ -1867,7 +3712,9 @@ async def generate_cases(
                     sources=(
                         sources
                         if len(active_owners) == len(owners)
-                        else _case_sources(inputs, set(active_owners))
+                        else _case_sources(
+                            inputs, set(active_owners), read_design=read_design
+                        )
                     ),
                     recovery=request.recovery or remaining != expected,
                 ),
@@ -1878,7 +3725,12 @@ async def generate_cases(
                 checkpoint_scope=checkpoint_scope,
             )
 
-        sources = _case_sources(inputs, set(owners))
+        sources = _case_sources(
+            inputs,
+            set(owners),
+            assigned=None if request.recovery else expected,
+            read_design=read_design,
+        )
         group_started = perf_counter()
         result = await draft_missing()
         for case in result.output.cases:
@@ -1892,13 +3744,13 @@ async def generate_cases(
                 ),
                 group_started,
             )
-        completed += len(owners)
+        completed += len(expected)
         report_progress(
             progress,
             stage="test_cases",
             step="drafting_cases",
             message=(
-                f"Prepared test cases for {completed} of {len(requirement_ids)} stories"
+                f"Prepared tests for {completed} of {len(scenario_ids)} scenarios"
             ),
         )
         return result
@@ -1913,7 +3765,13 @@ async def generate_cases(
         and len(scenario_ids) <= 32
         and simple_case_design(request, requirement_ids),
     )
-    results = await run_independent(partial(expand, batch) for batch in batches)
+    assignments = _case_assignments(
+        batches,
+        scenarios_by_requirement,
+        inputs,
+        0 if request.recovery else gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY,
+    )
+    results = await run_independent(partial(expand, *job) for job in assignments)
     cases = sorted(
         (case for result in results for case in result.output.cases),
         key=lambda case: case.requirement_ids[0],
@@ -2332,7 +4190,7 @@ async def _repair_dependencies(
         ),
         messages=(*messages, _dependency_message(baseline, findings, None)),
         response_schema=DependencyPatch,
-        thinking_level=gemini_config.GEMINI_THINKING_LEVEL,
+        thinking_level=gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
         prompt_version="story-dependencies-v2",
     )
     checkpoint = None
@@ -2435,6 +4293,46 @@ def _case_repair_groups(
     return [group for _, group in sorted(groups, key=lambda entry: min(entry[1]))]
 
 
+async def _verify_unchanged_case(
+    provider: AIProvider,
+    request: AIRequest,
+    candidate: TestCaseBaselineOutput,
+    review: ScopedRepairReview,
+    storage: ArtifactStorage | None,
+) -> AIResult:
+    """Require independent, step-bound evidence before retaining a disputed case."""
+    case = candidate.cases[0]
+    steps = {"EXECUTION": {f"/cases/0/steps/{i}" for i in range(len(case.steps))}}
+    if case.business_uat:
+        steps["WALKTHROUGH"] = {
+            f"/cases/0/business_uat/steps/{i}"
+            for i in range(len(case.business_uat.steps))
+        }
+    return await review_artifact(
+        provider,
+        replace(
+            request,
+            prompt_version=request.prompt_version + "-disputed-case",
+            sources=_case_sources(request.sources, set(case.requirement_ids)),
+        ),
+        candidate,
+        include_generation_contract=False,
+        enforce_source_inventory=False,
+        require_candidate_quotes=True,
+        required_coverage_ids=set(steps),
+        field_index=ReviewFieldIndex({}, steps),
+        review_instruction=load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
+        + "\n\n"
+        + render_prompt(
+            "test_cases/story_case_messages",
+            "verify_unchanged_case",
+            findings=review.model_dump_json(),
+        ),
+        storage=storage,
+        thinking_level=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+    )
+
+
 async def _repair_case_group(
     provider: AIProvider,
     request: AIRequest,
@@ -2447,6 +4345,8 @@ async def _repair_case_group(
     isolated: bool,
 ) -> AIResult:
     """Validate a single group against the immutable baseline before merging."""
+    started = perf_counter()
+    full_request = request
     affected = [
         case
         for case in baseline.cases
@@ -2502,6 +4402,20 @@ async def _repair_case_group(
         }
     )
     reserved = {case.case_id for case in baseline.cases} - original.keys()
+    disputed = (
+        isinstance(review, ScopedRepairReview)
+        and len(original) == 1
+        and original.keys() == findings.keys()
+        and bool(review.findings)
+        and not review.decision_checks
+        and not review.coverage
+        and all(
+            item.item_key in original
+            and item.location == item.item_key
+            and item.severity == "material"
+            for item in review.findings
+        )
+    )
 
     def validate(output: BaseModel) -> None:
         """Keep changed cases and scenario links within the assigned ownership."""
@@ -2511,10 +4425,11 @@ async def _repair_case_group(
         ids = {case.case_id for case in patch.cases}
         # Some replies echo the current case alongside an addition. Keep the
         # original row and validate only actual edits, without hiding duplicate
-        # IDs, out-of-scope cases, retirements or an entirely unchanged reply.
+        # IDs, out-of-scope cases or retirements. An unchanged disputed row
+        # must pass a separate evidence check, including on checkpoint hits.
         edits = [case for case in patch.cases if case != original.get(case.case_id)]
         if (
-            not edits
+            (not edits and not (disputed and patch.cases == affected))
             or len(ids) != len(patch.cases)
             or patch.retirements
             or ids & reserved
@@ -2550,7 +4465,33 @@ async def _repair_case_group(
                     )
                     raise error
 
-    return await generate_chunk(
+    # A disputed case can reappear after a worker restart or after a reviewer
+    # rephrases its instruction. Record only the writer's unchanged decision.
+    # It cannot serve as proof that the disputed action exists.
+    disputed_key = None
+    if disputed and storage is not None and checkpoint_scope:
+        digest = request_digest(
+            full_request,
+            provider,
+            scope=checkpoint_scope,
+            case=affected[0].model_dump(mode="json"),
+            anchors=review.defect_anchors(),
+        )
+        disputed_key = f"baseline-chunks/{digest}.disputed.json"
+        previous = await read_draft(
+            storage,
+            disputed_key,
+            replace(request, response_schema=TestCaseBaselineOutput),
+        )
+        if (
+            previous is not None
+            and previous.output.cases == affected
+            and not previous.output.retirements
+        ):
+            return await _verify_disputed_patch(
+                provider, full_request, previous, review, storage, started
+            )
+    result = await generate_chunk(
         provider,
         replace(
             request,
@@ -2585,6 +4526,656 @@ async def _repair_case_group(
         storage=storage,
         checkpoint_scope=checkpoint_scope,
     )
+    if disputed and result.output.cases == affected:
+        if disputed_key and storage is not None:
+            await save_draft(storage, disputed_key, result.output)
+        return await _verify_disputed_patch(
+            provider, full_request, result, review, storage, started
+        )
+    return result
+
+
+async def _verify_disputed_patch(
+    provider: AIProvider,
+    request: AIRequest,
+    result: AIResult,
+    review: ScopedRepairReview,
+    storage: ArtifactStorage | None,
+    started: float,
+) -> AIResult:
+    """An independently rejected unchanged case needs new evidence to proceed."""
+    try:
+        checked = await _verify_unchanged_case(
+            provider, request, result.output, review, storage
+        )
+    except QualityReviewError as error:
+        error.retry_stopped = True
+        raise
+    return _combine([result, checked], result.output, started)
+
+
+class StoryFieldEdit(StructuredOutput):
+    """Replace one explicitly assigned text field."""
+
+    requirement_id: str = Field(pattern=r"^REQ-[0-9]{3,}$")
+    location: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+
+
+class StoryDetailPatch(StructuredOutput):
+    """A single correction across the affected requirements."""
+
+    edits: list[StoryFieldEdit] = Field(min_length=1)
+
+
+class ScenarioAddition(StructuredOutput):
+    """One missing acceptance example. The host owns its ID and coverage status."""
+
+    requirement_id: str = Field(pattern=r"^REQ-[0-9]{3,}$")
+    finding_number: int = Field(strict=True, ge=1)
+    scenario_type: RequirementScenarioType
+    coverage_rationale: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    given: str = Field(min_length=1)
+    when: str = Field(min_length=1)
+    then: str = Field(min_length=1)
+
+
+class StoryAppendPatch(StoryDetailPatch):
+    """Keep field changes and new examples in the same atomic correction."""
+
+    edits: list[StoryFieldEdit]
+    append_scenarios: list[ScenarioAddition] = Field(min_length=1)
+
+
+def _editable_rows(
+    baseline: RequirementsBaselineOutput,
+) -> dict[str, tuple[str, BaseModel, str]]:
+    """Index only existing, specified text fields. Never resolve arbitrary pointers."""
+    rows: dict[str, tuple[str, BaseModel, str]] = {}
+    for index, story in enumerate(baseline.requirements):
+        owner = story.requirement_id
+        for i, detail in enumerate(story.implementation_details):
+            if detail.status == "specified":
+                path = f"/requirements/{index}/implementation_details/{i}/detail"
+                rows[path] = (owner, detail, "detail")
+        for i, scenario in enumerate(story.acceptance_scenarios):
+            if (
+                scenario.coverage_status == "specified"
+                and scenario.scenario_id.startswith(owner + "-SC-")
+            ):
+                for field in ("given", "when", "then", "coverage_rationale"):
+                    path = f"/requirements/{index}/acceptance_scenarios/{i}/{field}"
+                    rows[path] = (owner, scenario, field)
+    return rows
+
+
+def _repair_pointer(path: str) -> str:
+    """Normalize escaped JSON pointers, including collection-level findings."""
+    return candidate_pointer(
+        path.replace(r"\/", "/"), RequirementsBaselineOutput.__name__
+    )
+
+
+def _finding_paths(
+    finding: ReviewFinding, collection: str | None = None
+) -> tuple[str, ...]:
+    """Bind a finding to its exact primary and related correction pointers."""
+    related = re.findall(
+        r"(?<![\w/])/?requirements/[\w/-]*", finding.correction.replace(r"\/", "/")
+    )
+    primary = _repair_pointer(finding.location)
+    if collection and primary == finding.item_key:
+        primary = collection
+    return (primary, *map(_repair_pointer, related))
+
+
+def _worksheet_cases(sources: tuple[AISource, ...]) -> dict[str, str]:
+    """Use the original worksheet row and its generated cell labels as one case."""
+    inventory = source_need_inventory(sources)
+    cases = {}
+    for source in sources:
+        if source.category != "context_package" or not isinstance(source.content, str):
+            continue
+        for line in source.content.splitlines():
+            if not case_fields(line):
+                continue
+            case = line.removeprefix("- **Supported:** ").partition(": ")[0]
+            labels = (case, *_case_labels(line))
+            if inventory.get(case) != line or any(label in cases for label in labels):
+                return {}
+            cases.update(dict.fromkeys(labels, case))
+    return cases
+
+
+def _worksheet_case(finding: ReviewFinding, cases: dict[str, str]) -> str | None:
+    """Resolve the claim using its exact case, row or cell evidence key."""
+    subject = COVERAGE_ID.match(finding.evidence)
+    return cases.get(subject[1]) if subject else None
+
+
+def detail_patch_targets(
+    baseline: RequirementsBaselineOutput,
+    findings: dict[str, BaseModel],
+    *,
+    sources: tuple[AISource, ...] = (),
+) -> dict[str, str]:
+    """Batch fully bound owners. Keep structural changes with the affected story."""
+    owners = {
+        r.requirement_id: f"/requirements/{i}"
+        for i, r in enumerate(baseline.requirements)
+    }
+    if len(owners) != len(baseline.requirements):
+        return {}
+    rows = _editable_rows(baseline)
+    row_owners = {
+        path.rpartition("/")[0]: owner for path, (owner, _, _) in rows.items()
+    }
+    cases = _worksheet_cases(sources)
+    targets = {}
+    for key, review in findings.items():
+        if isinstance(review, StoryOwnershipConflict):
+            continue
+        if (
+            key not in owners
+            or not isinstance(review, ScopedRepairReview)
+            or not review.findings
+            or any(check.status != "consistent" for check in review.decision_checks)
+            or any(f.item_key not in {None, key} for f in review.findings)
+        ):
+            return {}
+        if any(f.item_key is None for f in review.findings):
+            # A location-only finding can be routed to its story, but lacks
+            # the independent owner confirmation needed for a field edit.
+            continue
+        # Worksheet reviewers can cite the owner when the entire example is
+        # absent. Require a bound case and an explicit request for a scenario.
+        collection = f"{owners[key]}/acceptance_scenarios"
+        owner_gaps = [f for f in review.findings if _repair_pointer(f.location) == key]
+        if any(
+            not _worksheet_case(f, cases)
+            or not re.search(
+                r"\b(?:add|append|create)\b[^.\n]*\bscenario\b", f.correction, re.I
+            )
+            for f in owner_gaps
+        ):
+            continue
+        locations = {collection, key} if owner_gaps else {collection}
+        verdicts = [
+            check
+            for check in review.coverage
+            if _repair_pointer(check.candidate_location) in locations
+        ]
+        gaps = [f for f in review.findings if _repair_pointer(f.location) in locations]
+        append = (
+            bool(gaps)
+            and all(check.status == "missing" for check in verdicts)
+            and {check.evidence for check in verdicts} == {f.evidence for f in gaps}
+        )
+        # A title change or an unlocated defect still needs broader repair.
+        if any(
+            not (path := _finding_paths(f, collection)[0]).startswith("/requirements/")
+            or (
+                path.rpartition("/")[0] == owners.get(key)
+                and path.rpartition("/")[2] in RequirementOutput.model_fields
+                and not (append and path == collection)
+            )
+            for f in review.findings
+        ):
+            continue
+        # Reject the entire batch on malformed or cross-owner pointers.
+        paths = dict.fromkeys(
+            (
+                path
+                for finding in review.findings
+                for path in _finding_paths(finding, collection)
+            ),
+            key,
+        )
+        collections = {
+            f"{owners[key]}/{name}"
+            for name in ("implementation_details", "acceptance_scenarios")
+        }
+        # A whole existing row or a description needs the story writer.
+        # Broaden only that owner and still reject invalid or foreign paths.
+        description = f"{owners[key]}/description"
+        whole_rows = {path for path in paths if row_owners.get(path) == key}
+        if any(
+            path not in rows or rows[path][0] != key
+            for path in paths.keys() - collections - {description} - whole_rows
+        ):
+            return {}
+        if whole_rows or description in paths:
+            continue
+        if paths.keys() & collections and (
+            not append or f"{owners[key]}/implementation_details" in paths
+        ):
+            continue
+        targets.update(paths)
+        if any(
+            check.status != "covered"
+            and not (append and _repair_pointer(check.candidate_location) == key)
+            and targets.get(_repair_pointer(check.candidate_location)) != key
+            for check in review.coverage
+        ):
+            return {}
+    return targets
+
+
+def _append_scenarios(
+    candidate: RequirementsBaselineOutput, additions: list[ScenarioAddition]
+) -> None:
+    """Allocate IDs in finding order and reject duplicate executable examples."""
+    stories = {row.requirement_id: row for row in candidate.requirements}
+    for addition in sorted(additions, key=lambda row: row.finding_number):
+        story = stories[addition.requirement_id]
+        scenarios = story.acceptance_scenarios
+        number = max(int(s.scenario_id.rsplit("-", 1)[1]) for s in scenarios) + 1
+        scenario = RequirementScenarioOutput(
+            scenario_id=f"{story.requirement_id}-SC-{number:02d}",
+            coverage_status="specified",
+            **addition.model_dump(exclude={"requirement_id", "finding_number"}),
+        )
+        if any(_example_steps(scenario) == _example_steps(row) for row in scenarios):
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = (
+                "Add a distinct executable example for each missing scenario."
+            )
+            raise error
+        scenarios.append(scenario)
+
+
+def _example_steps(row: RequirementScenarioOutput) -> tuple[str, ...]:
+    """Compare executable steps independently of generated titles and spacing."""
+    return tuple(
+        " ".join(text.casefold().split()) for text in (row.given, row.when, row.then)
+    )
+
+
+async def _repair_detail_fields(
+    provider: AIProvider,
+    request: AIRequest,
+    baseline: RequirementsBaselineOutput,
+    findings: dict[str, BaseModel],
+    targets: dict[str, str],
+    storage: ArtifactStorage | None,
+    checkpoint_scope: str | None,
+    review_sources: tuple[AISource, ...],
+) -> AIResult:
+    """Repair all assigned fields together against the complete original evidence."""
+    rows = _editable_rows(baseline)
+    stories = {story.requirement_id: story for story in baseline.requirements}
+    # Several corrections can address the same scenario. Send its complete
+    # setup and outcome once with the exact list of editable field paths.
+    fields = {}
+    for path, owner in targets.items():
+        if path not in rows:
+            story = stories[owner]
+            fields[path] = {
+                "requirement_id": owner,
+                "locations": [path],
+                "story": story.title,
+                "existing_scenarios": [
+                    [row.scenario_id, row.title] for row in story.acceptance_scenarios
+                ],
+            }
+            continue
+        parent = path.rpartition("/")[0]
+        if parent not in fields:
+            fields[parent] = {
+                "requirement_id": owner,
+                "row": rows[path][1].model_dump(),
+                "locations": [],
+            }
+        fields[parent]["locations"].append(path)
+    # A narrower Given can make an unchanged Then correct. It cannot resolve
+    # a separate finding or an occurrence on another row.
+    obligations: dict[tuple[int, str], set[str]] = {}
+    issues = {
+        f.model_dump_json(): f for review in findings.values() for f in review.findings
+    }
+    cases = _worksheet_cases(review_sources or request.sources)
+    collections = {owner: path for path, owner in targets.items() if path not in rows}
+    feedback = {}
+    for i, finding in enumerate(issues.values(), start=1):
+        paths = _finding_paths(finding, collections.get(finding.item_key))
+        primary = paths[0]
+        if case := _worksheet_case(finding, cases):
+            group = feedback.setdefault(
+                (primary, case),
+                {
+                    "item_key": targets[primary],
+                    "location": primary,
+                    "worksheet_case": case,
+                    "findings": [],
+                },
+            )
+            group["findings"].append(
+                finding.model_dump(include={"evidence", "issue", "correction"})
+            )
+        else:
+            feedback[i] = {**finding.model_dump(), "location": primary}
+        for path in paths:
+            if path in rows:
+                obligations.setdefault((i, path.rpartition("/")[0]), set()).add(path)
+
+    feedback_rows = list(feedback.values())
+    append_targets = {
+        i: row["item_key"]
+        for i, row in enumerate(feedback_rows, start=1)
+        if row["location"] not in rows
+    }
+    assigned_cases = {
+        i: row["worksheet_case"]
+        for i, row in enumerate(feedback_rows, start=1)
+        if i in append_targets and "worksheet_case" in row
+    }
+    output = None
+
+    def validate(patch: BaseModel) -> None:
+        """Apply to a private snapshot only after all assigned changes are present."""
+        nonlocal output
+        additions = (
+            patch.append_scenarios if isinstance(patch, StoryAppendPatch) else []
+        )
+        if (
+            isinstance(patch, StoryDetailPatch)
+            and len(additions) == len(append_targets)
+            and {a.finding_number: a.requirement_id for a in additions}
+            == append_targets
+            and all(
+                a.finding_number not in assigned_cases
+                or re.search(
+                    rf"(?<![\w-]){re.escape(assigned_cases[a.finding_number])}(?![\w-])",
+                    a.model_dump_json(),
+                )
+                for a in additions
+            )
+            and len({edit.location for edit in patch.edits}) == len(patch.edits)
+            and all(
+                e.location in rows and targets.get(e.location) == e.requirement_id
+                for e in patch.edits
+            )
+        ):
+            changed = {
+                edit.location
+                for edit in patch.edits
+                for _, row, field in (rows[edit.location],)
+                if edit.text.split() != getattr(row, field).split()
+            }
+            if (obligations or append_targets) and all(
+                changed & paths for paths in obligations.values()
+            ):
+                candidate = baseline.model_copy(deep=True)
+                editable = _editable_rows(candidate)
+                for edit in patch.edits:
+                    _, row, field = editable[edit.location]
+                    setattr(row, field, edit.text)
+                _append_scenarios(candidate, additions)
+                output = candidate
+                return
+        error = ProviderUnavailableError("provider_invalid_response")
+        error.detail = (
+            "Use only assigned locations, once each with the original owner. "
+            "Correct every finding in every affected row."
+        )
+        raise error
+
+    instruction = render_prompt(
+        "requirements/story_generation_messages",
+        "repair_detail_fields",
+        fields=json.dumps(
+            list(fields.values()), ensure_ascii=False, separators=(",", ":")
+        ),
+        findings=json.dumps(feedback_rows, ensure_ascii=False, separators=(",", ":")),
+    )
+    if append_targets:
+        instruction += "\n" + render_prompt(
+            "requirements/story_generation_messages",
+            "append_missing_scenarios",
+            assignments=json.dumps(append_targets),
+            revision=hashlib.sha256(baseline.model_dump_json().encode()).hexdigest(),
+        )
+    # The patch instruction and schema fix every editable location. Keep the
+    # evidence contract, without asking the editor to plan a new baseline.
+    full_sources = request.sources
+    if request.system_instruction == load_agent_prompt(AgentPromptName.REQUIREMENTS):
+        request = replace(
+            request,
+            system_instruction=load_agent_prompt(
+                AgentPromptName.SHARED_EVIDENCE_CONTRACT
+            ),
+            sources=compact_sources(full_sources),
+        )
+    result = await generate_chunk(
+        provider,
+        replace(
+            request,
+            recovery=True,
+            messages=(*request.messages, AIMessage("user", instruction)),
+            response_schema=StoryAppendPatch if append_targets else StoryDetailPatch,
+        ),
+        validate=validate,
+        fallback_sources=full_sources,
+        storage=storage,
+        checkpoint_scope=checkpoint_scope,
+    )
+    assert output is not None
+    return replace(result, output=output)
+
+
+class OwnerRule(StructuredOutput):
+    """A missing rule on one of the disputed stories."""
+
+    requirement_id: str
+    rule: RequirementImplementationDetailOutput
+
+
+class OwnerCorrection(StructuredOutput):
+    """Change only the disputed evidence, without copying whole stories."""
+
+    edits: list[StoryFieldEdit]
+    additions: list[RequirementScenarioOutput]
+    new_rules: list[OwnerRule] = Field(default_factory=list)
+
+    def apply(
+        self, baseline: RequirementsBaselineOutput, owners: set[str], request: AIRequest
+    ) -> StoryRevision:
+        """Require an editable field or a new, unique example on an allowed owner."""
+        candidate = baseline.model_copy(deep=True)
+        fields = _editable_rows(candidate)
+        for i, story in enumerate(candidate.requirements):
+            fields[f"/requirements/{i}/description"] = (
+                story.requirement_id,
+                story,
+                "description",
+            )
+        changed = set()
+        seen = set()
+        for edit in self.edits:
+            if edit.location in seen or edit.location not in fields:
+                raise ProviderUnavailableError("provider_invalid_response")
+            owner, row, field = fields[edit.location]
+            if owner not in owners or owner != edit.requirement_id:
+                raise ProviderUnavailableError("provider_invalid_response")
+            if getattr(row, field).split() == edit.text.split():
+                raise ProviderUnavailableError("provider_invalid_response")
+            setattr(row, field, edit.text)
+            changed.add(owner)
+            seen.add(edit.location)
+        stories = {s.requirement_id: s for s in candidate.requirements}
+        for addition in self.new_rules:
+            owner = addition.requirement_id
+            rule = addition.rule
+            if (
+                owner not in owners
+                or rule.status != "specified"
+                or not rule.detail.strip()
+            ):
+                raise ProviderUnavailableError("provider_invalid_response")
+            rules = stories[owner].implementation_details
+            if any(r.detail.split() == rule.detail.split() for r in rules):
+                raise ProviderUnavailableError("provider_invalid_response")
+            rules.append(rule)
+            changed.add(owner)
+        for example in self.additions:
+            owner = example.scenario_id.partition("-SC-")[0]
+            if owner not in owners or example.coverage_status != "specified":
+                raise ProviderUnavailableError("provider_invalid_response")
+            scenarios = stories[owner].acceptance_scenarios
+            if any(
+                row.scenario_id == example.scenario_id
+                or _example_steps(row) == _example_steps(example)
+                for row in scenarios
+            ):
+                raise ProviderUnavailableError("provider_invalid_response")
+            scenarios.append(example)
+            changed.add(owner)
+        if not changed:
+            raise ProviderUnavailableError("provider_invalid_response")
+        revised = [s for s in candidate.requirements if s.requirement_id in changed]
+        for story in revised:
+            check_story(story, request)
+        return StoryRevision(requirements=revised)
+
+
+async def _reconcile_story_owners(
+    provider: AIProvider,
+    request: AIRequest,
+    baseline: RequirementsBaselineOutput,
+    conflict: StoryOwnershipConflict,
+    storage: ArtifactStorage | None,
+    checkpoint_scope: str | None,
+) -> AIResult:
+    """Review competing owners together and restrict edits to their original IDs."""
+    candidates = {
+        row.requirement_id: row
+        for row in baseline.requirements
+        if row.requirement_id in conflict.owners
+    }
+    feedback = conflict.model_dump()
+    feedback["coverage"] = [
+        row for row in feedback["coverage"] if row["status"] != "covered"
+    ]
+    names = {
+        path: f"{row.scenario_id}.{field}"
+        for path, (_, row, field) in _editable_rows(baseline).items()
+        if isinstance(row, RequirementScenarioOutput)
+    }
+    for kind, key in (
+        ("findings", "location"),
+        ("coverage", "candidate_location"),
+        ("decision_checks", "candidate_location"),
+    ):
+        for row in feedback[kind]:
+            row[key] = names.get(row[key], row[key])
+    # The model still resolves competing owners together. For conflicts
+    # confined to existing text or missing examples, lock all other fields.
+    editable = _editable_rows(baseline)
+    paths = {path for finding in conflict.findings for path in _finding_paths(finding)}
+    collections = set()
+    for i, story in enumerate(baseline.requirements):
+        if story.requirement_id not in candidates:
+            continue
+        root = f"/requirements/{i}"
+        collections.update(
+            {
+                f"{root}/description",
+                f"{root}/implementation_details",
+                f"{root}/acceptance_scenarios",
+            }
+        )
+        collections.update(
+            f"{root}/implementation_details/{j}"
+            for j, row in enumerate(story.implementation_details)
+            if row.status == "specified"
+        )
+        collections.update(
+            f"{root}/acceptance_scenarios/{j}"
+            for j, row in enumerate(story.acceptance_scenarios)
+            if row.coverage_status == "specified"
+        )
+    scoped = bool(paths) and all(
+        path in collections or (path in editable and editable[path][0] in candidates)
+        for path in paths
+    )
+    instruction = render_prompt(
+        "requirements/story_generation_messages",
+        "reconcile_story_owners",
+        stories=json.dumps(
+            [row.model_dump() for row in candidates.values()],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ),
+        findings=_compact_feedback(feedback),
+        output=render_prompt(
+            "requirements/story_generation_messages",
+            "owner_correction" if scoped else "owner_replacement",
+            positions=json.dumps(
+                {
+                    i: row.requirement_id
+                    for i, row in enumerate(baseline.requirements)
+                    if row.requirement_id in candidates
+                }
+            ),
+        ),
+    )
+    if scoped:
+        result = await generate_chunk(
+            provider,
+            replace(
+                request,
+                recovery=True,
+                response_schema=OwnerCorrection,
+                messages=(*request.messages, AIMessage("user", instruction)),
+            ),
+            validate=lambda patch: patch.apply(baseline, set(candidates), request),
+            storage=storage,
+            checkpoint_scope=checkpoint_scope,
+        )
+        return replace(
+            result, output=result.output.apply(baseline, set(candidates), request)
+        )
+
+    def validate(output: BaseModel) -> None:
+        """Reject unrelated changes and missing or duplicate story identities."""
+        edit = StoryRevision.model_validate(output)
+        ids = {row.requirement_id for row in edit.requirements}
+        if (
+            not ids
+            or len(ids) != len(edit.requirements)
+            or not ids <= candidates.keys()
+            or edit.remove_requirement_ids
+            or edit.assumptions is not None
+            or edit.open_questions is not None
+            or all(row == candidates[row.requirement_id] for row in edit.requirements)
+        ):
+            error = ProviderUnavailableError("provider_invalid_response")
+            error.detail = "Return only changed stories from the supplied owners."
+            raise error
+        for row in edit.requirements:
+            check_story(row, request)
+            existing = {
+                sc.scenario_id
+                for sc in candidates[row.requirement_id].acceptance_scenarios
+            }
+            if not existing <= {sc.scenario_id for sc in row.acceptance_scenarios}:
+                error = ProviderUnavailableError("provider_invalid_response")
+                error.detail = "Keep each existing scenario ID on its original story."
+                raise error
+
+    return await generate_chunk(
+        provider,
+        replace(
+            request,
+            recovery=True,
+            response_schema=StoryRevision,
+            messages=(*request.messages, AIMessage("user", instruction)),
+        ),
+        validate=validate,
+        storage=storage,
+        checkpoint_scope=checkpoint_scope,
+    )
 
 
 async def repair_baseline(
@@ -2596,6 +5187,8 @@ async def repair_baseline(
     storage: ArtifactStorage | None = None,
     checkpoint_scope: str | None = None,
     supplemental_ids: frozenset[str] = frozenset(),
+    detail_targets: dict[str, str] | None = None,
+    review_sources: tuple[AISource, ...] = (),
 ) -> AIResult:
     """Repair against one snapshot and merge the edits in order."""
     started = perf_counter()
@@ -2646,7 +5239,11 @@ async def repair_baseline(
                                     "repair_only",
                                     key=key,
                                     key_model_dump_json=items[key].model_dump_json(),
-                                    review_model_dump_json=review.model_dump_json(),
+                                    review_model_dump_json=(
+                                        _compact_feedback(review.model_dump())
+                                        if isinstance(review, ScopedRepairReview)
+                                        else review.model_dump_json()
+                                    ),
                                 ),
                             ),
                         ),
@@ -2658,12 +5255,53 @@ async def repair_baseline(
                     checkpoint_scope=checkpoint_scope,
                 )
 
-            patches = await run_independent(
-                partial(repair_story, key, review) for key, review in findings.items()
-            )
-            items.update(
-                (patch.output.requirement_id, patch.output) for patch in patches
-            )
+            # A single ambiguous location must not force unrelated owners to
+            # rewrite their stories. Both paths work on the same snapshot.
+            field_owners = set((detail_targets or {}).values())
+            jobs = [
+                partial(
+                    _reconcile_story_owners,
+                    provider,
+                    request,
+                    baseline,
+                    review,
+                    storage,
+                    checkpoint_scope,
+                )
+                if isinstance(review, StoryOwnershipConflict)
+                else partial(repair_story, key, review)
+                for key, review in findings.items()
+                if key not in field_owners
+            ]
+            if detail_targets:
+                jobs.append(
+                    partial(
+                        _repair_detail_fields,
+                        provider,
+                        replace(request, sources=full_sources),
+                        baseline,
+                        {key: r for key, r in findings.items() if key in field_owners},
+                        detail_targets,
+                        storage,
+                        checkpoint_scope,
+                        review_sources,
+                    )
+                )
+            patches = await run_independent(jobs)
+            for patch in patches:
+                if isinstance(patch.output, StoryRevision):
+                    items.update(
+                        (story.requirement_id, story)
+                        for story in patch.output.requirements
+                    )
+                elif isinstance(patch.output, RequirementsBaselineOutput):
+                    items.update(
+                        (story.requirement_id, story)
+                        for story in patch.output.requirements
+                        if story.requirement_id in field_owners
+                    )
+                else:
+                    items[patch.output.requirement_id] = patch.output
             output = baseline.model_copy(update={"requirements": list(items.values())})
     else:
         groups = _case_repair_groups(baseline.cases, findings)
@@ -2702,4 +5340,10 @@ async def repair_baseline(
         )
         output = baseline.model_copy(update={"cases": cases})
     result = _combine([prior, *patches], output, started)
-    return replace(result, latency_ms=result.latency_ms + prior.latency_ms)
+    # Patches change content inside existing IDs. Keep the original routing
+    # hints for the next review, including after a pre-review dependency fix.
+    return replace(
+        result,
+        latency_ms=result.latency_ms + prior.latency_ms,
+        rule_owners=prior.rule_owners,
+    )

@@ -57,7 +57,7 @@ class MappingValidationRepairTests(unittest.IsolatedAsyncioTestCase):
         if schema is ArtifactQualityReview:
             return _agent_result(self.correct, "r")
         self.assertTrue(req.recovery)
-        self.assertEqual(req.thinking_level, gemini_config.GEMINI_THINKING_LEVEL)
+        self.assertEqual(req.thinking_level, gemini_config.GEMINI_DESIGN_THINKING_LEVEL)
         if schema is MappingBatch:
             fields = json.loads(req.sources[-1].content)["sources"][0]["fields"]
             self.assertEqual([f["name"] for f in fields], ["consent_status"])
@@ -110,6 +110,9 @@ class MappingValidationRepairTests(unittest.IsolatedAsyncioTestCase):
         )
 
         async def review(provider, request, candidate, **options):
+            self.assertEqual(
+                options["thinking_level"], gemini_config.GEMINI_REVIEW_THINKING_LEVEL
+            )
             self.assertEqual(options["required_coverage_ids"], {"REQ-001", "REQ-002"})
             self.assertNotIn("review_rows", options)
             self.assertEqual(candidate.mappings[0], self.correct.mappings[0])

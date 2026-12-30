@@ -4,11 +4,16 @@ These schemas separate capability coverage from comparisons between unresolved
 business decisions and the executable behavior asserted by a generated artifact.
 """
 
+import re
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, StrictInt
 
-from core.v1.services.agents.runtime.schemas import StructuredOutput
+from core.v1.services.agents.runtime.schemas import (
+    RequirementImplementationDetailOutput,
+    RequirementScenarioOutput,
+    StructuredOutput,
+)
 
 
 class ReviewFinding(StructuredOutput):
@@ -93,6 +98,109 @@ class ArtifactQualityReview(StructuredOutput):
     findings: list[ReviewFinding]
 
 
+class StatementMatch(StructuredOutput):
+    """An explicit positive judgment bound to one published statement."""
+
+    evidence: str = Field(min_length=1)
+    ref: str = Field(min_length=1)
+
+
+class ReviewGap(ReviewFinding):
+    """One negative verdict supplies both the coverage row and the finding."""
+
+    status: Literal["missing", "conflict", "unsupported"]
+
+
+class ContextGap(ReviewGap):
+    """A discrepancy in a published Context section."""
+
+    location: str = Field(
+        min_length=1,
+        description=(
+            "One exact section heading, or ContextPackageOutput for a global issue."
+        ),
+    )
+
+
+def _story_pointer(ref: str) -> str:
+    """Expand exact rule or outcome coordinates before field and owner checks."""
+    if re.fullmatch(r"P(0|[1-9][0-9]*)", ref):
+        return f"/requirements/{ref[1:]}/description"
+    match = re.fullmatch(r"([DXGWT])(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", ref)
+    if not match:
+        return ref
+    if match[1] == "X":
+        return f"/requirements/{match[2]}/exclusions/{match[3]}"
+    if match[1] != "D":
+        field = {"G": "given", "W": "when", "T": "then"}[match[1]]
+        return f"/requirements/{match[2]}/acceptance_scenarios/{match[3]}/{field}"
+    return f"/requirements/{match[2]}/implementation_details/{match[3]}/detail"
+
+
+class IndexedReview(StructuredOutput):
+    """Avoid retyping quotations and duplicating discrepancies in long reviews."""
+
+    gaps: list[ReviewGap]
+    matches: list[StatementMatch]
+    decision_checks: list[DecisionCheck]
+
+    def expand(self, *, pointers: bool = False) -> ArtifactQualityReview:
+        """Keep positive and negative judgments explicit for the normal gate."""
+        return ArtifactQualityReview(
+            coverage=[
+                *(
+                    CoverageCheck(
+                        evidence=row.evidence,
+                        candidate_location="ref" if pointers else row.ref,
+                        candidate_reference=_story_pointer(row.ref)
+                        if pointers
+                        else None,
+                        status="covered",
+                        explanation="Matched",
+                    )
+                    for row in self.matches
+                ),
+                *(
+                    CoverageCheck(
+                        evidence=gap.evidence,
+                        candidate_location=gap.location,
+                        status=gap.status,
+                        explanation=gap.issue,
+                    )
+                    for gap in self.gaps
+                ),
+            ],
+            decision_checks=self.decision_checks,
+            findings=[
+                ReviewFinding.model_validate(gap.model_dump(exclude={"status"}))
+                for gap in self.gaps
+            ],
+        )
+
+
+class StoryScenarioReview(IndexedReview):
+    """A proposed fix is separate from the verdict on the original story."""
+
+    corrected_index: StrictInt | None = Field(default=None, ge=0)
+    corrected_detail: str | None = Field(default=None, min_length=1)
+    new_details: list[RequirementImplementationDetailOutput] = Field(
+        default_factory=list
+    )
+    acceptance_scenarios: list[RequirementScenarioOutput] = Field(default_factory=list)
+
+
+class IndexedContextReview(IndexedReview):
+    """Use section-specific locations for Context findings."""
+
+    gaps: list[ContextGap]
+
+
+class PassageReview(IndexedContextReview):
+    """Explicit positive verdicts on original text selected by the draft."""
+
+    confirmed_lines: list[StrictInt]
+
+
 class SubjectVerdict(StructuredOutput):
     """Judge one indexed claim whose exact location the host already knows."""
 
@@ -151,3 +259,38 @@ class ScopedRepairReview(StructuredOutput):
     coverage: list[CoverageCheck]
     decision_checks: list[DecisionCheck]
     findings: list[ReviewFinding]
+
+    def defect_anchors(self) -> tuple:
+        """Identify the disputed evidence independently of the repair wording.
+
+        Use with an exact candidate and approved-input identity. This is
+        only a convergence check. It cannot certify or reuse a verdict.
+        """
+        coverage = sorted(
+            (row.evidence, row.candidate_location, row.status)
+            for row in self.coverage
+            if row.status != "covered"
+        )
+        decisions = sorted(
+            (
+                row.pending_decision,
+                row.candidate_location,
+                row.status,
+                row.candidate_assertion,
+            )
+            for row in self.decision_checks
+            if row.status != "consistent"
+        )
+        findings = sorted(
+            (
+                row.item_key or "",
+                row.location,
+                row.evidence,
+                row.severity,
+                row.confidence,
+                tuple(sorted(row.repair_source_ids or ())),
+                getattr(row, "status", ""),
+            )
+            for row in self.findings
+        )
+        return (coverage, decisions, findings)

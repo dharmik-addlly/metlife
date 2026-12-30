@@ -1775,11 +1775,14 @@ body[data-drawer-closing="true"] {
   position: relative;
   isolation: isolate;
 }
-.content-loading-boundary {
-  position: relative;
-  isolation: isolate;
-  min-width: 0;
-  min-height: 0;
+/* Let the fullscreen loader's fixed positioning and each page's minimum height win. */
+@layer components {
+  .content-loading-boundary {
+    position: relative;
+    isolation: isolate;
+    min-width: 0;
+    min-height: 0;
+  }
 }
 .content-loading-boundary__content {
   display: flex;

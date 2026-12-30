@@ -74,6 +74,17 @@ const dataDesignProgressSteps = {
   data_model: "model",
 };
 
+// The stream can advance before the approval snapshot refreshes. Use its stage
+// for navigation and progress only; never infer an artifact's approval status.
+export function withDesignProgress(state, run, steps) {
+  if (!run || !isActiveRun(run)) return state;
+  const latest = steps.findLast((entry) => entry.stage);
+  if (!latest || !Object.hasOwn(dataDesignProgressSteps, latest.stage) ||
+      latest.sequence <= (run.event_sequence ?? 0) || latest.stage === run.current_stage) return state;
+  const runs = state.runs.map((item) => item === run ? { ...run, current_stage: latest.stage } : item);
+  return { ...state, runs };
+}
+
 export function dataDesignRunStep(run, artifacts = {}) {
   if (["start_requirements", "decide_requirements", "refresh_context", "decide_context_package", "retry_current_step"].includes(run?.action)) {
     return dataDesignProgressSteps[run.current_stage] ?? null;
@@ -139,8 +150,10 @@ export function describeRun(run) {
   return run.message ?? "Work is queued.";
 }
 
+export const needsRecheck = (artifact) => Boolean(artifact?.review_incomplete || artifact?.review_findings?.length);
+
 export const isApproved = (artifact) =>
-  Boolean(artifact?.approvals?.length) && artifact.approvals.every((approval) => approval.status === "approved");
+  !needsRecheck(artifact) && Boolean(artifact?.approvals?.length) && artifact.approvals.every((approval) => approval.status === "approved");
 
 export function workingRoute(state) {
   const run = state?.runs?.find((entry) => entry.action !== "chat" && isActiveRun(entry));

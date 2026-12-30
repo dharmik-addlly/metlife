@@ -5,19 +5,15 @@ bounds from the initial wire schema; the original Pydantic model still
 validates every returned value and retains all application limits.
 """
 
+from copy import deepcopy
+from functools import lru_cache
+
 from pydantic import BaseModel
 
 
-def compact_schema(
-    schema: type[BaseModel],
-    *,
-    coverage_location: str | None = None,
-    coverage_subject_ids: tuple[str, ...] = (),
-    fixture_review: bool = False,
-    revision_binding: tuple[str, str] | None = None,
-    flow_source_ids: tuple[str, ...] = (),
-) -> dict | None:
-    """Adapt the transport grammar without changing the local validation model."""
+@lru_cache(maxsize=128)
+def _transport_schema(schema: type[BaseModel]) -> tuple[dict, bool]:
+    """Compile only the static grammar. Request bindings belong to a private copy."""
     changed = False
 
     def visit(value: object) -> object:
@@ -44,7 +40,30 @@ def compact_schema(
             return [visit(child) for child in value]
         return value
 
-    result = visit(schema.model_json_schema())
+    return visit(schema.model_json_schema()), changed
+
+
+def compact_schema(
+    schema: type[BaseModel],
+    *,
+    coverage_location: str | None = None,
+    coverage_subject_ids: tuple[str, ...] = (),
+    fixture_review: bool = False,
+    revision_binding: tuple[str, str] | None = None,
+    flow_source_ids: tuple[str, ...] = (),
+) -> dict | None:
+    """Adapt the transport grammar without changing the local validation model."""
+    template, changed = _transport_schema(schema)
+    if not (
+        changed
+        or flow_source_ids
+        or revision_binding
+        or coverage_subject_ids
+        or coverage_location is not None
+        or fixture_review
+    ):
+        return None
+    result = deepcopy(template)
     if flow_source_ids and isinstance(result, dict):
         # A one-character transcription error otherwise invalidates the
         # merged graph. Only constrain new citations. Keep locator checks

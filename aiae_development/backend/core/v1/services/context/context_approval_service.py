@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.v1.services.agents.claim import require_session_claim
 from core.v1.services.context.context_evidence import (
     ContextEvidence,
     UnderstandingState,
@@ -235,6 +236,7 @@ class ContextApprovalService:
                 current_stage=LifecycleStage(system.current_stage),
                 conversation_status=ConversationStatus(locked_conversation.status),
             )
+            await require_session_claim(session, system_id)
             await session.commit()
             return response
         except BaseException:

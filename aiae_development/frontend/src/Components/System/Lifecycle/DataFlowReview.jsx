@@ -7,6 +7,7 @@ import "./dataFlowReview.css";
 import Dropdown from "../../../util/Dropdown";
 import DiagramWorkspace from "../../../util/DiagramWorkspace";
 import LifecycleActions from "./LifecycleActions";
+import { needsRecheck } from "./stages";
 
 function outcomeStyle(label) {
   if (/\b(successful|succeeded)\b[.!]?$/i.test(label) || /^grant\s+(?:application\s+)?access\b/i.test(label)) {
@@ -226,8 +227,26 @@ function FlowGraph({ nodes, edges, firstId, bounds, horizontal, reverse }) {
     </ReactFlow>;
 }
 
-export default function DataFlowReview({ value }) {
+function FlowFindings({ artifact, stepsById }) {
+  const findings = artifact.review_findings ?? [];
+  return <details open className="shrink-0 border-b border-warning-200 bg-warning-50 text-sm">
+    <summary tabIndex={0} className="cursor-pointer px-4 py-2.5 font-semibold text-warning-700">
+      Saved draft · {artifact.review_incomplete ? "Review interrupted" :
+        <>Resolve {findings.length} {findings.length === 1 ? "issue" : "issues"}<span className="hidden sm:inline"> before approval</span></>}
+    </summary>
+    <ol aria-label="Unresolved data flow issues" className="max-h-28 list-decimal space-y-3 overflow-y-auto overscroll-contain pr-4 pb-3 pl-9 leading-5 text-ink [overflow-wrap:anywhere] sm:max-h-[min(12rem,22dvh)]">
+      {findings.map(({ item_key, issue, correction }, index) => <li key={index}>
+        {item_key && <p className="font-medium">{[item_key, stepsById.get(item_key)?.name].filter(Boolean).join(" · ")}</p>}
+        <p>{issue}</p>
+        {correction && <p className="mt-1 text-ink-2"><strong>Suggested fix</strong> · {correction}</p>}
+      </li>)}
+    </ol>
+  </details>;
+}
+
+export default function DataFlowReview({ value, artifact }) {
   const [direction, setDirection] = useState("vertical");
+  const onHold = needsRecheck(artifact);
   const stepsById = new Map(value.steps.map((step) => [step.step_id, step]));
   const start = stepsById.get(value.start_step_id) ?? value.steps[0];
   const { entries: workflows, boundaries } = workflowCatalog(
@@ -251,7 +270,7 @@ export default function DataFlowReview({ value }) {
     {!graph.nodes.length ? <p className="card p-5 text-sm text-ink-2">This version has no data flow steps.</p> :
       <DiagramWorkspace title="Workflow diagram"
         toolbarActions={() => <LifecycleActions />}
-        canvasClassName="flex overflow-hidden"
+        canvasClassName={onHold ? "flex flex-col overflow-y-auto [&_.flow-canvas]:min-h-[180px]" : "flex overflow-hidden"}
         controls={<>
           {workflows.length > 0 && <div className="flex min-w-0 flex-1 basis-[250px] items-center gap-2 sm:max-w-[390px]">
             <span className="shrink-0 text-xs font-medium text-ink-2">Workflow</span>
@@ -269,6 +288,7 @@ export default function DataFlowReview({ value }) {
           </div>
 
         </>}>
+        {onHold && <FlowFindings artifact={artifact} stepsById={stepsById} />}
         <FlowCanvas key={`${workflow}:${direction}`} graph={graph} firstId={firstId} workflows={workflows} horizontal={horizontal} reverse={reverse} />
       </DiagramWorkspace>}
     {graph.missingCount > 0 && <p className="hint">Some connections have no saved destination in this version.</p>}

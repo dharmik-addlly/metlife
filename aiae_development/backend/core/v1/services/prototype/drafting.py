@@ -56,6 +56,7 @@ from core.v1.services.prototype.draft_cache import _simple_screen_plan, reviewed
 from core.v1.services.prototype.revision_scope import (
     affected_screens,
     keep_screen_plan,
+    retain_protected_markup,
     validate_markup_scope,
     validate_plan_scope,
 )
@@ -463,6 +464,12 @@ async def draft_prototype(
             """Validate generated markup against the approved prototype plan."""
             nonlocal browser_evidence, browser_image, warned_assignment
             browser_evidence = ()
+            if prior_application is not None and affected is not None:
+                screens = [screen.screen_id for screen in plan.screens]
+                protected = set(screens) - affected
+                value.html = retain_protected_markup(
+                    prior_application.html, value.html, protected
+                )
             if previous_plan is None and not evidence.review_messages:
                 value.html = complete_scoped_actions(
                     plan, refresh_decision_control(value.html)
@@ -496,6 +503,15 @@ async def draft_prototype(
                             browser_image=browser_image,
                             **({"checks": checks} if checks else {}),
                             **({"shared_transitions": shared} if shared else {}),
+                            **(
+                                {
+                                    "screen_roles": {
+                                        s.screen_id: s.roles for s in plan.screens
+                                    }
+                                }
+                                if entry_transitions and transitions
+                                else {}
+                            ),
                             **browser_cache,
                         )
                     else:
@@ -532,20 +548,21 @@ async def draft_prototype(
                     ),
                     *verified_navigation[key],
                 )
-            if prior_application is not None and affected is not None:
-                screens = [screen.screen_id for screen in plan.screens]
-                protected = set(screens) - affected
-                if validate_markup_scope(prior_application.html, value.html, protected):
-                    await verify_shared_revision(
-                        prior_application.html,
-                        value.html,
-                        screens,
-                        protected,
-                        sign_in=entry_transitions[0] if entry_transitions else None,
-                        journeys=journeys,
-                        browser_image=browser_image,
-                        **browser_cache,
-                    )
+            if (
+                prior_application is not None
+                and affected is not None
+                and validate_markup_scope(prior_application.html, value.html, protected)
+            ):
+                await verify_shared_revision(
+                    prior_application.html,
+                    value.html,
+                    screens,
+                    protected,
+                    sign_in=entry_transitions[0] if entry_transitions else None,
+                    journeys=journeys,
+                    browser_image=browser_image,
+                    **browser_cache,
+                )
 
         async def route_gap(
             value: PrototypeApplication, failure: QualityReviewError
@@ -602,6 +619,7 @@ async def draft_prototype(
                     (
                         "Put the real button or link for each listed action",
                         "The syntax repair was invalid.",
+                        "Preserve the exact HTML containers for unrelated screens:",
                     )
                 ),
                 initial_candidate=base,

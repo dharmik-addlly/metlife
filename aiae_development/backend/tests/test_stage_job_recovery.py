@@ -1,6 +1,8 @@
 """Verify durable recovery through a real lifecycle graph with a scripted provider."""
 
 import asyncio
+import hashlib
+import unittest
 from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -12,18 +14,26 @@ from sqlalchemy.orm import with_loader_criteria
 
 from config.v1.agent_run_config import agent_run_config
 from core.v1.integrations.gemini.provider import GeminiAIProvider
+from core.v1.services.agents.graph.streaming import _failed_generation
 from core.v1.services.agents.jobs.service import AgentRunService
 from core.v1.services.agents.jobs.store import AgentRunStore
 from core.v1.services.agents.jobs.worker import AgentRunWorker
 from core.v1.services.agents.runtime.budget import Ledger, ProjectBudget
-from core.v1.services.agents.runtime.quality_review import InvalidReviewResponseError
+from core.v1.services.agents.runtime.quality_review import (
+    ArtifactQualityReview,
+    InvalidReviewResponseError,
+    QualityReviewError,
+    merge_group_reviews,
+)
 from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
+    ClarificationDecisionOutput,
     ClarificationQuestionOutput,
     ContextPackageOutput,
 )
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
 from core.v1.services.context.clarification_service import ClarificationService
+from core.v1.services.context.context_package_service import ContextPackageService
 from core.v1.services.lifecycle import load_lifecycle_summary
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
@@ -108,6 +118,87 @@ def isolated_stage_worker(fixture):
     return worker, progress_events
 
 
+def rejected_review(candidate="a" * 64):
+    error = QualityReviewError(
+        ArtifactQualityReview(
+            coverage=[
+                dict(
+                    evidence="Source",
+                    candidate_location="Scope",
+                    status="missing",
+                    explanation="A condition was omitted.",
+                )
+            ],
+            decision_checks=[],
+            findings=[
+                dict(
+                    location="Scope",
+                    issue="A condition was omitted.",
+                    evidence="Private source excerpt",
+                    correction="Restore the omitted condition.",
+                    severity="material",
+                    confidence="high",
+                )
+            ],
+        )
+    )
+    error.rejected_candidate_hash = candidate
+    return error
+
+
+class ReviewCheckpointTests(unittest.TestCase):
+    def test_review_needs_an_identified_candidate_and_blocking_correction(self):
+        self.assertFalse(rejected_review(None).can_repair_checkpoint)
+        for field, value in (
+            ("severity", "minor"),
+            ("confidence", "low"),
+            ("issue", " "),
+            ("location", " "),
+            ("correction", " "),
+        ):
+            with self.subTest(field=field):
+                failure = rejected_review()
+                setattr(failure.review.findings[0], field, value)
+                self.assertFalse(failure.can_repair_checkpoint)
+
+    def test_combined_review_binds_full_draft_and_preserves_stops(self):
+        draft = _package_result("Complete package").output
+        digest = hashlib.sha256(draft.model_dump_json().encode()).hexdigest()
+        for stopped in (False, True):
+            first = rejected_review()
+            first.retry_stopped = stopped
+            with self.assertRaises(QualityReviewError) as caught:
+                merge_group_reviews(
+                    [first, rejected_review()], draft, 0, include_first_coverage=True
+                )
+            self.assertEqual(caught.exception.rejected_candidate_hash, digest)
+            self.assertEqual(caught.exception.can_repair_checkpoint, not stopped)
+
+    def test_only_matching_generation_failures_allow_checkpoint_repair(self):
+        owner, task_id = str(uuid4()), str(uuid4())
+        task = SimpleNamespace(name="data_mapping_agent", id=task_id, error="failure")
+        snapshot = SimpleNamespace(
+            tasks=[task],
+            interrupts=(),
+            metadata={"aiae_workflow_correlation_id": owner},
+        )
+        self.assertEqual(
+            _failed_generation(snapshot, review_repair=True),
+            (owner, task.name, task_id),
+        )
+        for node in (
+            "data_mapping_gate",
+            "data_flow_agent",
+            "prototype_agent",
+            "build_agent",
+            "build_delivery",
+        ):
+            with self.subTest(node=node), patch.object(task, "name", node):
+                self.assertIsNone(_failed_generation(snapshot, review_repair=True))
+        snapshot.metadata["aiae_transition_kind"] = "cancelled"
+        self.assertIsNone(_failed_generation(snapshot, review_repair=True))
+
+
 class StageJobRecoveryTests(AgentLifecycleCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
@@ -158,13 +249,14 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(thread.view_key, "context")
         self.assertEqual(len(self.provider.requests), 1)
 
-    def test_only_a_settled_single_preference_skips_follow_up(self):
+    def test_single_preference_routing_uses_mechanism_instead_of_wording(self):
         for fields, optional, expected in (
             ({"custom_answer": "Low by default"}, True, False),
             ({"selected_answers": ["Low"]}, True, False),
             ({"custom_answer": "Low by default"}, False, True),
             ({"not_sure": True}, True, True),
-            ({"custom_answer": "TBD"}, True, True),
+            ({"custom_answer": "TBD"}, True, False),
+            ({"custom_answer": "未定"}, True, False),
             ({"artifact_ids": [uuid4()]}, True, True),
         ):
             with self.subTest(fields=fields, optional=optional):
@@ -253,7 +345,7 @@ class StageJobRecoveryTests(AgentLifecycleCase):
                 "a",
             ),
             _agent_result(
-                ClarificationBatchOutput(questions=[window, optional]),
+                ClarificationBatchOutput(questions=[approver]),
                 "b",
             ),
             _agent_result(ClarificationBatchOutput(questions=[regional]), "c"),
@@ -308,6 +400,16 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         await self.execute(first)
         self.assertEqual(first.status, "waiting_human", first.error_code)
         batch, questions = await latest_questions()
+        self.provider.results[0].output.decision_reviews = [
+            ClarificationDecisionOutput(
+                question_id=str(questions[window.question]), status="resolved"
+            ),
+            ClarificationDecisionOutput(
+                question_id=str(questions[approver.question]),
+                status="unknown",
+                follow_up_number=1,
+            ),
+        ]
         await answer(
             batch,
             [
@@ -325,6 +427,13 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(set(questions), {approver.question})
         self.assertNotIn("context_package_completed", self.progress_events)
 
+        self.provider.results[0].output.decision_reviews = [
+            ClarificationDecisionOutput(
+                question_id=str(questions[approver.question]),
+                status="partial",
+                follow_up_number=1,
+            ),
+        ]
         await answer(
             follow_up,
             [
@@ -338,6 +447,11 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         self.assertEqual(set(questions), {regional.question})
         self.assertNotIn("context_package_completed", self.progress_events)
 
+        self.provider.results[0].output.decision_reviews = [
+            ClarificationDecisionOutput(
+                question_id=str(questions[regional.question]), status="resolved"
+            ),
+        ]
         await answer(
             narrower,
             [
@@ -357,7 +471,8 @@ class StageJobRecoveryTests(AgentLifecycleCase):
             for request in self.provider.requests
             if request.response_schema is ClarificationBatchOutput
         ]
-        self.assertIn("observable acceptance outcome", clarification[0])
+        self.assertIn("same observable behavior", clarification[0])
+        self.assertIn("privately try to write an acceptance test", clarification[0])
         for recheck in clarification[1:]:
             self.assertIn("including downstream requirements and tests", recheck)
             self.assertIn("Leave routine design choices to engineering", recheck)
@@ -563,6 +678,74 @@ class StageJobRecoveryTests(AgentLifecycleCase):
         )
         self.assertEqual(events.count("stage_retry_scheduled"), 1)
         self.assertEqual(self.progress_events.count("waiting_for_approval"), 1)
+
+    async def test_actionable_review_retries_the_bound_node_before_approval(self):
+        run = await self.submit()
+        service = "core.v1.services.context.context_package_service"
+        with (
+            patch(f"{service}._INVALID_RESPONSE_ATTEMPTS", 1),
+            patch(f"{service}._audit_package", side_effect=rejected_review()),
+        ):
+            await self.execute(run)
+        self.assertEqual(
+            (run.status, run.current_step), ("queued", "stage_retry_scheduled")
+        )
+        command, node, task = run.request_payload["_recovery_origin"]
+        self.assertEqual(command, str(run.correlation_id))
+        self.assertEqual(node, "context_package_agent")
+        self.assertTrue(task)
+        self.assertNotIn("waiting_for_approval", self.progress_events)
+        event = await self.session.scalar(
+            select(AgentRunEvent).where(
+                AgentRunEvent.run_id == run.id,
+                AgentRunEvent.event_type == "stage_retry_scheduled",
+            )
+        )
+        self.assertEqual(event.payload["failure_category"], "evidence_review")
+        self.assertNotIn("Private source excerpt", str(event.payload))
+        self.assertNotIn("Restore the omitted condition", str(run.request_payload))
+        await self.execute(run)
+        self.assertEqual((run.status, run.attempt_count), ("waiting_human", 2))
+        self.assertEqual(
+            sum(
+                r.response_schema is ContextPackageOutput
+                for r in self.provider.requests
+            ),
+            1,
+        )
+        self.assertEqual(self.progress_events.count("waiting_for_approval"), 1)
+
+    async def test_review_recovery_stops_even_when_the_candidate_changes(self):
+        run = await self.submit()
+        with patch.object(
+            ContextPackageService,
+            "generate",
+            side_effect=[rejected_review(), rejected_review("b" * 64)],
+        ):
+            await self.execute(run)
+            self.assertEqual(run.status, "queued")
+            await self.execute(run)
+        self.assertEqual((run.status, run.attempt_count), ("failed", 2))
+        self.assertNotIn("waiting_for_approval", self.progress_events)
+        self.assertFalse(await self.worker.run_once())
+
+    async def test_review_recovery_rejects_changed_task_id(self):
+        run = await self.submit()
+        with patch.object(
+            ContextPackageService, "generate", side_effect=rejected_review()
+        ):
+            await self.execute(run)
+        self.assertEqual(run.status, "queued")
+        command, node, _ = run.request_payload["_recovery_origin"]
+        run.request_payload = {
+            **run.request_payload,
+            "_recovery_origin": [command, node, str(uuid4())],
+        }
+        await self.session.commit()
+        with patch.object(ContextPackageService, "generate") as generate:
+            await self.execute(run)
+        self.assertEqual(run.status, "failed")
+        generate.assert_not_called()
 
     async def test_reclaimed_worker_cannot_publish_its_late_context(self):
         from model.database.v1 import Artifact

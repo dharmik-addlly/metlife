@@ -7,12 +7,14 @@ assembled package before its independent evidence review.
 import hashlib
 import json
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import replace
 from time import perf_counter
+from uuid import UUID
 
 from pydantic import Field, ValidationError
 
+from config.v1.metiq_config import gemini_config
 from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
@@ -29,93 +31,37 @@ from core.v1.services.agents.runtime.schemas import (
     ContextPackageOutput,
     ContextPackageSectionOutput,
     ContextPackageStatementOutput,
+    SourceInventoryItem,
     StructuredOutput,
 )
 from core.v1.services.agents.runtime.structured_response import StructuredResponseError
+from core.v1.services.context.provisional_cases import result_tables
+from core.v1.services.context.source_context_builder import SourceContext
+from core.v1.services.context.source_inventory import (
+    InvalidInventoryEvidence,
+    inventory_rows,
+    owning_paths,
+    restore_table_rows,
+)
+from core.v1.storage.artifact_storage import ArtifactStorage
 from utils.v1.errors import ProviderUnavailableError
 
 _MAX_EDITS = 40
 CASE_REPAIR_BATCH_SIZE = 16
-_CASE_ID = re.compile(r"[A-Z][A-Z0-9_]*(?:-[A-Z0-9]+)*[0-9]+")
-_CASE_PREFIX = re.compile(r"^([A-Z][A-Z0-9_]*(?:-[A-Z0-9]+)*[0-9]+)(?=$|[\s:.)])")
-_CASE_AND_RULE = re.compile(r"^([A-Z]+-?\d+)[A-Z][A-Z0-9_]*-\d")
-_RULE_REFERENCE = re.compile(r"[A-Z][A-Z0-9_]*-\d+(?:/\d+)*")
-_CASE_HEADERS = {
-    "acceptance case",
-    "acceptance case id",
-    "acceptance criterion id",
-    "acceptance criteria id",
-    "case id",
-    "case and rule",
-    "scenario id",
-    "test case id",
-    "test id",
-}
 
 
-def acceptance_cases(sources: tuple[AISource, ...]) -> dict[str, str]:
-    """Read individually named cases from explicit source tables."""
-    cases = {}
-    for source in sources:
-        if not isinstance(source.content, str):
-            continue
-        header = None
-        pending_id = None
-        fence = None
-        for line in source.content.splitlines():
-            row = line.strip()
-            if row.startswith(("```", "~~~")):
-                marker = row[:3]
-                fence = None if fence == marker else marker if fence is None else fence
-                header = None
-                pending_id = None
-                continue
-            if fence:
-                continue
-            separator = "\t" if "\t" in row else "|"
-            cells = [
-                part.strip().strip("`") for part in row.strip("|").split(separator)
-            ]
-            if len(cells) < 2:
-                if header == "case and rule" and _CASE_ID.fullmatch(row):
-                    # A DOCX cell can place the case ID above its linked rule.
-                    pending_id = row
-                else:
-                    header = None
-                    pending_id = None
-                continue
-            if all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
-                continue
-            if cells[0].casefold() in _CASE_HEADERS:
-                header = cells[0].casefold()
-                pending_id = None
-                continue
-            if not header or not any(cells[1:]):
-                continue
-            identifier = cells[0]
-            if pending_id is not None:
-                pending, pending_id = pending_id, None
-                if _RULE_REFERENCE.fullmatch(identifier):
-                    identifier = pending
-                    row = f"{pending} {row}"
-            elif header == "case and rule" and (
-                match := _CASE_AND_RULE.match(identifier)
-            ):
-                identifier = match[1]
-            if _CASE_ID.fullmatch(identifier):
-                cases.setdefault(identifier, row)
-    return cases
+def acceptance_cases(
+    sources: tuple[AISource, ...], items: Sequence[SourceInventoryItem] = ()
+) -> dict[str, str]:
+    """Read identified cases from the same verified inventory used for review."""
+    return inventory_rows(sources, items, cases_only=True)
 
 
-def present_case_ids(package: ContextPackageOutput) -> set[str]:
+def present_case_ids(
+    package: ContextPackageOutput, identifiers: Collection[str]
+) -> set[str]:
     """Only an independently addressable statement satisfies one case ID."""
-    return {
-        match[1]
-        for section in package.sections
-        for statement in section.statements
-        if statement.classification == "supported"
-        if (match := _CASE_PREFIX.match(statement.text.strip()))
-    }
+    return set(owning_paths(package, identifiers, cases_only=True))
 
 
 def validate_case_append(
@@ -124,7 +70,7 @@ def validate_case_append(
     ids: tuple[str, ...],
 ) -> None:
     """Require exactly the assigned additions and preserve existing statements."""
-    uncovered = set(ids) - present_case_ids(after)
+    uncovered = set(ids) - present_case_ids(after, ids)
     if uncovered:
         raise ValueError(
             "Give each assigned case its own supported statement: "
@@ -146,12 +92,38 @@ def validate_case_append(
 
 
 _BULLET = re.compile(r"- \*\*(Supported|Assumption|Open item):\*\* (.+)")
-_CITATION = re.compile(r" \[(?:[^\[\]\\]|\\.)+ \| ([0-9a-f-]{36})\]$")
+_CITATION_BODY = r"(?:[^\[\]\\]|\\.)+ \| ([0-9a-f-]{36})"
+_CITATION = re.compile(rf" \[{_CITATION_BODY}\]$")
+_LITERAL_REFERENCE = re.compile(
+    rf"(^| )(\[|&(?:amp;)*#x5B;)((?:source \d+|{_CITATION_BODY})\])"
+)
+
+
+def statement_citations(text: str, *, restore: bool = False) -> str:
+    """Keep literal citation suffixes distinct from appended source references."""
+    # Markdown displays the entity as an opening bracket. Escape the entity
+    # itself by one level so that even pre-encoded labels round-trip exactly.
+    end = len(text)
+    tail = []
+    for match in reversed(list(_LITERAL_REFERENCE.finditer(text))):
+        if match.end() != end:
+            break
+        bracket = match[2]
+        if restore:
+            bracket = "[" if bracket == "&#x5B;" else bracket.replace("&amp;", "&", 1)
+        else:
+            bracket = "&#x5B;" if bracket == "[" else bracket.replace("&", "&amp;", 1)
+        tail.append(match[1] + bracket + match[3])
+        end = match.start()
+    return text[:end] + "".join(reversed(tail))
 
 
 def saved_package(markdown: str) -> ContextPackageOutput | None:
     """Read generated bullets only. Never silently omit unfamiliar content."""
     body, register, entries = markdown.partition("\n## Source register\n")
+    # Extra blank lines before headings have no business meaning. Preserve
+    # every nonempty line and keep rejecting malformed statements.
+    body = re.sub(r"\n{3,}(?=## )", "\n\n", body)
     if not register or not body.startswith("# Context Package\n\n## "):
         return None
     aliases = {}
@@ -188,7 +160,7 @@ def saved_package(markdown: str) -> ContextPackageOutput | None:
                 return None
             statements.append(
                 ContextPackageStatementOutput(
-                    text=text,
+                    text=statement_citations(text, restore=True),
                     classification=match[1].lower().replace(" ", "_"),
                     source_references=refs[::-1],
                 )
@@ -213,6 +185,9 @@ class PackageRevision(StructuredOutput):
     """Let the model choose the minimal evidence-backed corrections."""
 
     edits: list[StatementEdit] = Field(min_length=1, max_length=_MAX_EDITS)
+    source_inventory: list[SourceInventoryItem] = Field(
+        default_factory=list, exclude_if=lambda items: not items
+    )
 
 
 class PackageRefresh(PackageRevision):
@@ -252,8 +227,11 @@ def apply_revision(
                 del statements[matches[0]]
             else:
                 statements[matches[0]] = edit.statement
-    if candidate == package:
+    if revision.edits and candidate == package:
         raise ValueError("Revision must correct the observed finding.")
+    candidate.source_inventory = list(
+        dict.fromkeys((*package.source_inventory, *revision.source_inventory))
+    )
     return candidate
 
 
@@ -270,17 +248,98 @@ def _apply_oversized_revision(
     ):
         raise error
     data = json.loads(error.raw_response)
-    if not isinstance(data, dict) or data.keys() != {"edits"}:
+    if (
+        not isinstance(data, dict)
+        or data.keys() - {"edits", "source_inventory"}
+        or "edits" not in data
+    ):
         raise error
     edits = data["edits"]
     if not isinstance(edits, list) or not _MAX_EDITS < len(edits) <= 3 * _MAX_EDITS:
         raise error
     for offset in range(0, len(edits), _MAX_EDITS):
         revision = PackageRevision.model_validate(
-            {"edits": edits[offset : offset + _MAX_EDITS]}, strict=True
+            {**data, "edits": edits[offset : offset + _MAX_EDITS]}, strict=True
         )
         package = apply_revision(package, revision)
     return package
+
+
+class RejectedLabel(StructuredOutput):
+    """Explain why the selected text is not an independent obligation ID."""
+
+    position: int = Field(ge=0)
+    identifier: str = Field(min_length=1, max_length=240)
+    reason: str = Field(min_length=1, max_length=600)
+
+
+class InventoryCorrection(StructuredOutput):
+    """Return evidence replacements in the exact requested order."""
+
+    source_inventory: list[SourceInventoryItem]
+    non_identifiers: list[RejectedLabel] = Field(default_factory=list)
+
+
+async def repair_inventory(
+    provider: AIProvider,
+    request: AIRequest,
+    result: AIResult,
+    error: InvalidInventoryEvidence,
+) -> AIResult:
+    """Correct only bad source quotes. The caller revalidates the assembled draft."""
+    items = list(result.output.source_inventory)
+    if rows := restore_table_rows(request.sources, items, error.positions):
+        output = result.output.model_copy(update={"source_inventory": rows})
+        return replace(
+            result,
+            output=output,
+            response_hash=hashlib.sha256(output.model_dump_json().encode()).hexdigest(),
+        )
+    rejected = [items[i] for i in error.positions]
+    message = json.dumps([row.model_dump() for row in rejected], ensure_ascii=False)
+    if len(message.encode()) > gemini_config.GEMINI_MAX_GROUNDING_BYTES:
+        raise error
+    repair = await provider.generate(
+        replace(
+            request,
+            system_instruction=render_prompt(
+                "context/package_revision_messages", "correct_inventory_quotes"
+            ),
+            messages=(AIMessage(role="user", text=message),),
+            response_schema=InventoryCorrection,
+            recovery=True,
+        )
+    )
+    if not isinstance(repair.output, InventoryCorrection):
+        raise error
+    corrected = repair.output.source_inventory
+    dismissed = set()
+    for label in repair.output.non_identifiers:
+        if (
+            label.position >= len(rejected)
+            or label.position in dismissed
+            or rejected[label.position].identifier != label.identifier
+            or not label.reason.strip()
+        ):
+            raise error
+        dismissed.add(label.position)
+    positions = [p for i, p in enumerate(error.positions) if i not in dismissed]
+    if [(items[p].identifier, items[p].kind) for p in positions] != [
+        (r.identifier, r.kind) for r in corrected
+    ]:
+        raise error
+    for position, row in zip(positions, corrected, strict=True):
+        items[position] = row
+    # Discard only model-retracted inventory labels. Keep the actual claims
+    # unchanged for independent comparison against the complete source set.
+    for i in sorted(dismissed, reverse=True):
+        del items[error.positions[i]]
+    output = result.output.model_copy(update={"source_inventory": items})
+    return replace(
+        result,
+        output=output,
+        response_hash=hashlib.sha256(output.model_dump_json().encode()).hexdigest(),
+    )
 
 
 async def repair_draft_fields(
@@ -372,7 +431,11 @@ def _valid_replacements(error: StructuredResponseError) -> PackageRevision:
     ):
         raise error
     data = json.loads(error.raw_response)
-    if not isinstance(data, dict) or data.keys() != {"edits"}:
+    if (
+        not isinstance(data, dict)
+        or data.keys() - {"edits", "source_inventory"}
+        or "edits" not in data
+    ):
         raise error
     edits = data["edits"]
     if not isinstance(edits, list) or not 1 <= len(edits) <= _MAX_EDITS:
@@ -398,7 +461,80 @@ def _valid_replacements(error: StructuredResponseError) -> PackageRevision:
             continue
     if not valid or len(valid) == len(edits):
         raise error
-    return PackageRevision(edits=valid)
+    return PackageRevision.model_validate({**data, "edits": valid}, strict=True)
+
+
+async def answer_revision_request(
+    request: AIRequest,
+    package: ContextPackageOutput,
+    storage: ArtifactStorage | None,
+    context: SourceContext,
+    questions: dict[UUID, str],
+) -> AIRequest:
+    """Avoid sending acceptance rows twice when the provisional draft owns them."""
+    if (
+        not storage
+        or context.sources_skipped
+        or request.sources != context.sources
+        or not any(s.display_name.lower().endswith(".xlsx") for s in request.sources)
+    ):
+        return request
+    from core.v1.services.context.clarification_follow_up import (
+        selected_lines,
+        worksheet_excerpt,
+    )
+    from core.v1.services.context.context_records import read_clarification_record
+
+    record = await read_clarification_record(storage, context)
+    if not record or not (selected := selected_lines(record, questions)):
+        return request
+    tables = result_tables(request.sources)
+    statements = {
+        row.model_dump_json()
+        for section in package.sections
+        for row in section.statements
+    }
+    sources = []
+    for source in request.sources:
+        ref = str(source.artifact_id)
+        original = [table for (key, _), table in tables.items() if key == ref]
+        if original and all(
+            item in package.source_inventory and row.model_dump_json() in statements
+            for table in original
+            for item, row in zip(
+                table.source_inventory, table.sections[0].statements, strict=True
+            )
+        ):
+            excerpt = worksheet_excerpt(source, selected.get(ref, {}))
+            if excerpt and len(excerpt) < len(source.content):
+                source = replace(source, content=excerpt, cacheable=False)
+        sources.append(source)
+    return replace(request, sources=tuple(sources))
+
+
+def _revision_anchors(package: ContextPackageOutput) -> str:
+    """Present every exact edit anchor once, sharing citation lists across rows."""
+    original = package.statement_json()
+    if len(original) < 12_000:
+        return original
+    references: dict[tuple[str, ...], int] = {}
+    sections = []
+    for section in package.sections:
+        rows = []
+        for row in section.statements:
+            key = references.setdefault(tuple(row.source_references), len(references))
+            rows.append([row.text, row.classification, key])
+        sections.append({"heading": section.heading, "statements": rows})
+    compact = json.dumps(
+        {
+            "columns": ["exact old_text", "classification", "source_list_index"],
+            "source_lists": list(references),
+            "sections": sections,
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return compact if len(compact) < len(original) else original
 
 
 async def revise_package(
@@ -410,6 +546,7 @@ async def revise_package(
     *,
     visible: ContextPackageOutput | None = None,
     allow_unchanged: bool = False,
+    single_attempt: bool = False,
     on_partial: Callable[
         [AIResult, ProviderUnavailableError],
         Awaitable[tuple[ContextPackageOutput, str]],
@@ -436,7 +573,7 @@ async def revise_package(
                     text=render_prompt(
                         "context/package_revision_messages",
                         "current_package",
-                        package_model_dump_json=view.model_dump_json(),
+                        package_model_dump_json=_revision_anchors(view),
                         findings=detail,
                         max_edits=_MAX_EDITS,
                     ),
@@ -468,11 +605,7 @@ async def revise_package(
                     for edit in revision.edits
                 ):
                     raise ValueError("Replace only the listed rejected statements.")
-                candidate = (
-                    package
-                    if allow_unchanged and not revision.edits
-                    else apply_revision(package, revision)
-                )
+                candidate = apply_revision(package, revision)
             except StructuredResponseError as error:
                 if on_partial and any(
                     issue.get("path", [])[:1] == ["edits"] and len(issue["path"]) > 1
@@ -499,7 +632,13 @@ async def revise_package(
                     candidate.model_dump_json().encode()
                 ).hexdigest(),
             )
-            validate(assembled)
+            try:
+                validate(assembled)
+            except InvalidInventoryEvidence as exc:
+                if attempt or incomplete is not None:
+                    raise
+                assembled = await repair_inventory(provider, request, assembled, exc)
+                validate(assembled)
             if incomplete is not None:
                 raise incomplete
             return assembled
@@ -525,9 +664,15 @@ async def revise_package(
                     if attempt == 2:
                         raise
                     continue
-            if attempt == 2 or (
-                isinstance(error, ProviderUnavailableError)
-                and error.error_code != "provider_invalid_response"
+            if single_attempt and isinstance(error, ValueError):
+                raise ProviderUnavailableError("provider_invalid_response") from error
+            if (
+                single_attempt
+                or attempt == 2
+                or (
+                    isinstance(error, ProviderUnavailableError)
+                    and error.error_code != "provider_invalid_response"
+                )
             ):
                 raise
             revision_request = replace(

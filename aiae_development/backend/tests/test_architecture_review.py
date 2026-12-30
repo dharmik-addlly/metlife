@@ -38,6 +38,7 @@ from core.v1.services.delivery_stages.architecture_profile import (
     workspace_architecture_policy,
 )
 from core.v1.services.delivery_stages.architecture_review import (
+    _claim_sources,
     _passed_locations,
     align_proposed_protocols,
     apply_architecture_revision,
@@ -45,12 +46,14 @@ from core.v1.services.delivery_stages.architecture_review import (
     architecture_draft_request,
     architecture_repair_request,
     architecture_sources_for_prompt,
+    check_permissions,
     control_edit,
     review_architecture_claims,
     review_control_edit,
 )
 from core.v1.services.delivery_stages.schemas import (
     ArchitectureDesign,
+    ArchitectureEvidence,
     ArchitectureEvidenceRevision,
     ArchitectureOmission,
     ArchitectureRevision,
@@ -126,6 +129,134 @@ def finding(source_ids):
 
 
 class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
+    def test_local_claim_scope_preserves_dependencies_quotes_and_shared_controls(self):
+        draft = azure_architecture()
+        coverage = draft.coverage[0]
+        for key in ("REQ-002", "REQ-003", "REQ-004"):
+            draft.coverage.append(
+                coverage.model_copy(update={"requirement_id": key, "node_ids": []})
+            )
+        baseline = replace(
+            source("requirement_baseline"),
+            content=(
+                "## REQ-001 · Intake\n- **Type:** functional\nUses REQ-002.\n"
+                "## REQ-002 · Storage\n- **Type:** functional\nKeep identity.\n"
+                "## REQ-003 · Reporting\n- **Type:** functional\nSeparate reports.\n"
+                "## REQ-004 · Permissions\n- **Type:** control\nNo exports.\n"
+            ),
+        )
+        cite = f"[BRD | {uuid4()}]"
+        context = replace(
+            source("context_package"),
+            content=(
+                "# Context Package\n\n## Intake\n\n"
+                f"- **Supported:** Intake uses a local store. {cite}\n\n"
+                "## Reports\n\n"
+                f"- **Supported:** Separate reports. {cite}\n\n"
+                "## Source register\n"
+                f"- Source: {cite}\n"
+            ),
+        )
+        mapping = replace(
+            source("data_mapping_feasibility"),
+            content=json.dumps(
+                {
+                    "format": "Packed",
+                    "evidence": {
+                        "target_entities": ["Lead"],
+                        "mappings": ["Internal field"],
+                        "design_rationale": "Approved sources.",
+                        "unmapped_fields": [],
+                        "unresolved_questions": ["Confirm owner."],
+                        "feature_feasibility": {
+                            "columns": ["requirement_id", "status"],
+                            "rows": [["REQ-001", "Offline only."]],
+                        },
+                    },
+                }
+            ),
+        )
+        item = draft.views[0].nodes[0]
+        item.evidence = [
+            "REQ-001",
+            ArchitectureEvidence(
+                reference_id=str(context.artifact_id),
+                quote="Intake uses a local store.",
+            ),
+            ArchitectureEvidence(
+                reference_id=str(mapping.artifact_id), quote="Offline only."
+            ),
+        ]
+        original = request(baseline, context, mapping)
+        scoped = _claim_sources(original, draft, [item], global_check=True)
+        self.assertIn("Keep identity.", scoped[0].content)
+        self.assertIn("No exports.", scoped[0].content)
+        self.assertNotIn("Separate reports.", scoped[0].content)
+        self.assertIn("Intake uses a local store.", scoped[1].content)
+        self.assertNotIn("Separate reports.", scoped[1].content)
+        self.assertIn("Offline only.", scoped[2].content)
+        self.assertIn("Confirm owner.", scoped[2].content)
+        self.assertNotIn("Internal field", scoped[2].content)
+        self.assertEqual(
+            _claim_sources(original, draft, [item], global_check=False),
+            original.sources,
+        )
+        item.evidence.append("REQ-999")
+        self.assertEqual(
+            _claim_sources(original, draft, [item], global_check=True),
+            original.sources,
+        )
+
+    def test_approved_dependency_cases_keep_linked_and_direct_examples(self):
+        draft = azure_architecture()
+        draft.coverage.append(
+            draft.coverage[0].model_copy(
+                update={"requirement_id": "REQ-002", "node_ids": []}
+            )
+        )
+        baseline = replace(
+            source("requirement_baseline"),
+            content=(
+                "## REQ-001 · Intake\n- **Type:** functional\nUses REQ-002.\n"
+                "### REQ-001-SC-01 · Intake case\nKeep direct.\n"
+                "## REQ-002 · Storage\n- **Type:** functional\nKeep identity.\n"
+                "### REQ-002-SC-01 · Storage case\nRepeated example.\n"
+                "### REQ-002-SC-02 · Rejection case\nKeep linked.\n"
+                "- **Exclusions:** No exports.\n"
+            ),
+        )
+        graph = {
+            "steps": {
+                "columns": ["step_id", "actor", "transitions", "requirement_ids"],
+                "rows": [["STEP-001", "Operator", [], ["REQ-001", "REQ-002"]]],
+            },
+            "scenario_paths": {
+                "columns": ["scenario_id", "result_step_ids"],
+                "rows": [
+                    [key, ["STEP-001"]]
+                    for key in ("REQ-001-SC-01", "REQ-002-SC-01", "REQ-002-SC-02")
+                ],
+            },
+        }
+        flow = replace(
+            source("data_flow_design"), content=json.dumps({"evidence": graph})
+        )
+        original = replace(
+            request(baseline, flow),
+            messages=(AIMessage("user", "Keep REQ-002-SC-02."),),
+        )
+        item = draft.views[0].nodes[0]
+        scoped = _claim_sources(original, draft, [item], global_check=True)
+        self.assertNotIn("Repeated example.", scoped[0].content)
+        for term in ("Keep identity.", "No exports.", "Keep direct.", "Keep linked."):
+            self.assertIn(term, scoped[0].content)
+        graph["scenario_paths"]["rows"][1][1] = ["UNKNOWN"]
+        invalid = replace(flow, content=json.dumps({"evidence": graph}))
+        scoped = _claim_sources(
+            request(baseline, invalid), draft, [item], global_check=True
+        )
+        self.assertEqual(scoped[0], baseline)
+
     async def test_mixed_review_binds_components_and_verifies_requirement_quotes(self):
         design = large_design()
         design.views[1].nodes = design.views[1].nodes[:2]
@@ -484,6 +615,68 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertNotIn("technology_stack", provider.requests[-1].messages[-1].text)
 
+    async def test_control_pointers_bind_exact_text_without_repeating_grants(self):
+        draft = large_design()
+        draft.views[0].controls = [
+            f"Only the assigned approver can view item {i}." for i in range(8)
+        ]
+        provider = LifecycleProvider([])
+        usage = []
+        with patch.object(provider, "generate", wraps=provider.generate) as send:
+            await check_permissions(provider, request(), draft, None, usage)
+        req = send.await_args.args[0]
+        inventory = json.loads(req.messages[-1].text.split("Coverage subjects: ")[1])
+        self.assertEqual(
+            inventory["ARCH-INFRASTRUCTURE-CONTROL-001"], "/views/0/controls/0"
+        )
+        for index, text in enumerate(draft.views[0].controls):
+            row = usage[0].output.coverage[index]
+            self.assertEqual(row.candidate_location, f"/views/0/controls/{index}")
+            self.assertEqual(row.candidate_quote, text)
+            self.assertNotIn(text, req.messages[-1].text)
+
+    async def test_permissions_reuse_requires_unchanged_controls_and_evidence(self):
+        draft = large_design()
+        draft.views[0].controls = ["Only approved staff can export records."]
+        draft.unresolved_inputs = ["Who approves exports?"]
+        original = draft.model_copy(deep=True)
+        provider = LifecycleProvider([])
+        storage = MemoryArtifactStorage()
+        evidence = request(source("requirement_baseline"), source("source_document"))
+        sent = []
+        generate = provider.generate
+
+        async def capture(req):
+            sent.append(req)
+            return await generate(req)
+
+        async def check(current=evidence):
+            self.assertIsNone(
+                await check_permissions(provider, current, draft, storage, [])
+            )
+
+        with patch.object(provider, "generate", side_effect=capture):
+            await check()
+            self.assertEqual(draft, original)
+            draft.views[1].edges[0].label = "Updated connection"
+            await check()
+            self.assertEqual(len(sent), 1)
+            candidate = json.loads(sent[0].sources[-1].content)
+            self.assertEqual(sent[0].sources[:-1], evidence.sources)
+            self.assertEqual(candidate["unresolved_inputs"], draft.unresolved_inputs)
+            for view, saved in zip(candidate["views"], draft.views, strict=True):
+                self.assertFalse(view["nodes"] or view["edges"])
+                self.assertEqual(view["controls"], saved.controls)
+            draft.views[0].controls[0] = "All users can export records."
+            await check()
+            draft.unresolved_inputs.clear()
+            await check()
+            draft.decisions.append("Exports require renewed consent.")
+            await check()
+            await check(replace(evidence, messages=(AIMessage("user", "No exports."),)))
+            await check(request(*evidence.sources, source("business_rules")))
+            self.assertEqual(len(sent), 6)
+
     async def test_no_ai_design_runs_infrastructure_permissions_and_global_together(
         self,
     ):
@@ -512,8 +705,13 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
             if "required_coverage_ids" in kwargs:
                 started.add("global")
                 self.assertIn(prior, args[1].sources)
+                self.assertEqual(args[2].views[0].nodes, infra.nodes)
+                self.assertEqual(args[2].views[0].edges, infra.edges)
+                self.assertEqual(args[2].technology_stack, draft.technology_stack)
             elif isinstance(args[2], ArchitectureDesign):
                 self.assertEqual(args[1].sources, (baseline, original))
+                self.assertFalse(args[2].views[0].nodes or args[2].views[0].edges)
+                self.assertEqual(args[2].views[1].not_applicable, ai.not_applicable)
                 self.assertEqual(kwargs["thinking_level"], "high")
                 self.assertTrue(kwargs["resume_coverage"])
                 self.assertIn(
@@ -818,6 +1016,39 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
             (packed_context, packed),
         )
 
+    def test_repeated_er_citations_are_reversible_and_local_to_the_source(self):
+        er = model_result().output
+        reference = str(uuid4())
+        field = er.entities[0].fields[0]
+        er.entities[0].fields = [
+            field.model_copy(
+                update={"name": f"code{i}", "source_references": [reference]}
+            )
+            for i in range(16)
+        ]
+        source_er = replace(
+            source("entity_relationship_design"),
+            media_type="application/json",
+            content=er.model_dump_json(),
+        )
+        (packed,) = architecture_sources_for_prompt((source_er,))
+        data = json.loads(packed.content)
+        self.assertEqual(packed.content.count(reference), 1)
+        self.assertEqual(source_er.content, er.model_dump_json())
+        self.assertEqual(architecture_sources_for_prompt((packed,)), (packed,))
+        fields = data["evidence"]["entities"][0]["fields"]
+        for expected, row in zip(er.entities[0].fields, fields["rows"], strict=True):
+            restored = dict(zip(fields["columns"], row, strict=True))
+            restored["source_references"] = [
+                data["citation_key"][key] for key in restored["source_references"]
+            ]
+            self.assertEqual(restored, expected.model_dump(mode="json"))
+        # An existing alias in the original evidence must never acquire new meaning.
+        er.entities[0].fields[0].rationale = "Retain original reference [ref-1]."
+        collision = replace(source_er, content=er.model_dump_json())
+        (safe,) = architecture_sources_for_prompt((collision,))
+        self.assertNotIn("citation_key", json.loads(safe.content))
+
     async def test_mixed_flow_rows_round_trip_and_invalidate_older_drafts(self):
         graph = flow_result().output.business_flow()
         graph.steps[0].actor = None
@@ -913,6 +1144,43 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
                     content=json.dumps(raw),
                 )
                 self.assertEqual(architecture_sources_for_prompt((flow,)), (flow,))
+
+    def test_prompt_shares_unanimous_status_without_losing_any_approved_case(self):
+        scenarios = [
+            f"### REQ-001-SC-{i:02d} · Positive · Grant {i}\n\n"
+            "- **Coverage status:** specified\n"
+            f"- **Coverage rationale:** Policy {i}\n"
+            "- **Given:** A current grant\n"
+            "- **When:** A reviewer saves\n"
+            f"- **Then:** Record {i} exactly once.\n"
+            for i in range(1, 17)
+        ]
+        text = "# Requirement Story Baseline\n## REQ-001 · Access\n" + "".join(
+            scenarios
+        )
+        baseline = replace(source("requirement_baseline"), content=text)
+        (packed,) = architecture_sources_for_prompt((baseline,))
+        self.assertIn(
+            "All scenario rows have Coverage status specified", packed.content
+        )
+        self.assertEqual(
+            [
+                json.loads(line)
+                for line in packed.content.splitlines()
+                if line.startswith("[")
+            ],
+            [
+                [
+                    f"Policy {i}",
+                    "A current grant",
+                    "A reviewer saves",
+                    f"Record {i} exactly once.",
+                ]
+                for i in range(1, 17)
+            ],
+        )
+        self.assertEqual(architecture_sources_for_prompt((packed,)), (packed,))
+        self.assertEqual(baseline.content, text)
 
     def test_prompt_shares_scenario_labels_preserving_boundaries_and_citations(self):
         template = (
@@ -1170,6 +1438,12 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         async def respond(req):
             nonlocal active, peak
             if req.response_schema in (ArtifactQualityReview, SubjectReview):
+                # Count all active checks. The shared review competes for
+                # the same two slots as both local reviewers.
+                active += 1
+                peak = max(peak, active)
+                await asyncio.sleep(0)
+                active -= 1
                 candidate = json.loads(req.sources[-1].content)
                 if "views" in candidate:
                     self.assertIs(req.response_schema, ArtifactQualityReview)
@@ -1186,10 +1460,6 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(candidate["nodes"][0], {"out_of_scope": True})
                         self.assertIn("node_id", candidate["nodes"][12])
                         self.assertIn("source", candidate["edges"][11])
-                    active += 1
-                    peak = max(peak, active)
-                    await asyncio.sleep(0)
-                    active -= 1
                     batches.append(
                         next(
                             json.loads(m.text.split("Coverage subjects: ")[1])
@@ -1314,6 +1584,43 @@ class ArchitectureReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await check(baseline), 0)
         self.assertEqual(
             await check(replace(baseline, content="Updated requirements")), 2
+        )
+
+    async def test_queued_cross_review_starts_early_and_keeps_finding_order(self):
+        draft = large_design()
+        calls = []
+
+        async def review(*args, **kwargs):
+            label = args[2].kind if args else "shared"
+            calls.append(label)
+            await asyncio.sleep(0)
+            rejection = finding(None)
+            rejection.findings[0].issue = label
+            raise QualityReviewError(rejection)
+
+        with (
+            patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 2),
+            patch(
+                "core.v1.services.delivery_stages.architecture_review.review_artifact",
+                side_effect=review,
+            ),
+            self.assertRaises(QualityReviewError) as failure,
+        ):
+            await review_architecture_claims(
+                LifecycleProvider([]),
+                request(),
+                draft,
+                architecture_review_subjects(draft),
+                None,
+                [],
+                "Check design",
+                {},
+                cross_review=review,
+            )
+        self.assertEqual(calls[0], "shared")
+        self.assertEqual(
+            [f.issue for f in failure.exception.review.findings],
+            [v.kind for v in draft.views if v.nodes] + ["shared"],
         )
 
     async def test_global_and_local_reviews_overlap_and_merge_all_findings(self):

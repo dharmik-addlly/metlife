@@ -78,6 +78,11 @@ async def workflow_metrics(
     stages = defaultdict(
         lambda: {
             "model_requests": 0,
+            "background_requests": 0,
+            "foreground_requests": 0,
+            "cancelled_requests": 0,
+            "prepared_results_reused": 0,
+            "model_elapsed_ms": None,
             "failed_requests": 0,
             "model_latency_ms": 0,
             **model_activity([]),
@@ -114,6 +119,14 @@ async def workflow_metrics(
             total("queue_ms"),
             func.count().filter(payload["recovery"].astext == "true"),
             func.count().filter(payload["repeated_input"].astext == "true"),
+            func.count().filter(
+                func.coalesce(
+                    payload["background"].astext == "true",
+                    payload["node"].astext.startswith("prepare_", autoescape=True),
+                    raw_stage == "prepare_context",
+                )
+            ),
+            func.count().filter(payload["error_code"].astext == "request_cancelled"),
             func.jsonb_agg(
                 func.jsonb_build_array(payload["started_at"], payload["completed_at"])
             ).filter(
@@ -136,11 +149,16 @@ async def workflow_metrics(
         queued,
         recoveries,
         repeats,
+        background,
+        cancelled,
         spans,
     ) in model_totals:
         stage = stages[canonical_stage(raw)]
         if kind == "model_request":
             stage["model_requests"] += count
+            stage["background_requests"] += background
+            stage["foreground_requests"] += count - background
+            stage["cancelled_requests"] += cancelled
             stage["model_queue_ms"] += int(queued)
             stage["model_recovery_requests"] += recoveries
             stage["model_repeated_inputs"] += repeats
@@ -157,11 +175,16 @@ async def workflow_metrics(
             stage["review_items"] += int(items)
             stage["covered_items"] += int(covered)
             stage["material_findings"] += int(findings)
+        elif kind == "reuse":
+            stage["prepared_results_reused"] += count
         else:
             stage["step_latency_ms"] += int(latency)
 
     for name, spans in intervals.items():
         stages[name].update(model_activity(spans))
+        stages[name]["model_elapsed_ms"] = max(end for _, end in spans) - min(
+            start for start, _ in spans
+        )
 
     artifact_counts = await session.execute(
         select(Artifact.kind, func.count())
@@ -243,6 +266,11 @@ async def workflow_metrics(
         )
     )
     for item in items:
+        if item["kind"] == "model_request":
+            item.setdefault(
+                "background",
+                item.get("node", item["stage"]).startswith("prepare_"),
+            )
         item["stage"] = canonical_stage(item["stage"])
     decisions = (
         await session.execute(
@@ -294,9 +322,17 @@ async def workflow_metrics(
         }
         for row in rows
     ]
-    jobs = await session.scalars(
+    conversation = dict(
+        partition_by=AgentRun.conversation_id,
+        order_by=(AgentRun.created_at, AgentRun.id),
+    )
+    jobs = await session.execute(
         page(
-            select(AgentRun)
+            select(
+                AgentRun,
+                func.lag(AgentRun.status).over(**conversation),
+                func.lag(AgentRun.completed_at).over(**conversation),
+            )
             .where(
                 AgentRun.system_id == system_id,
                 AgentRun.system_version_id == version_id,
@@ -310,6 +346,12 @@ async def workflow_metrics(
             "action": run.action,
             "status": run.status,
             "attempts": run.attempt_count,
+            "human_wait_ms": round((run.created_at - prior_end).total_seconds() * 1000)
+            if run.conversation_id
+            and prior_status == "waiting_human"
+            and prior_end
+            and prior_end <= run.created_at
+            else None,
             "claim_wait_ms": max(
                 0, round((run.started_at - run.created_at).total_seconds() * 1000)
             )
@@ -328,7 +370,7 @@ async def workflow_metrics(
             if run.started_at
             else None,
         }
-        for run in jobs
+        for run, prior_status, prior_end in jobs
     ]
     return {
         "system_id": str(system_id),
@@ -351,7 +393,10 @@ async def workflow_metrics(
         "quality_note": (
             "Review coverage measures model-reviewed evidence coverage. "
             "Accuracy needs an independent labeled baseline. "
-            "Summed call latency may overlap during parallel work."
+            "Summed call latency may overlap during parallel work. "
+            "Model elapsed time spans the first start to the last finish, "
+            "including gaps. Human wait is the interval from a waiting run's "
+            "completion to the next submission in the same conversation."
         ),
     }
 
@@ -381,7 +426,8 @@ async def project_token_usage(
     await ConversationScopeService.load_visible(session, principal, system_id)
     observations = _resolved_observations(system_id)
     payload = observations.c.payload
-    stage = payload["stage"].astext
+    raw_stage = payload["stage"].astext
+    stage = case((raw_stage == "prepare_context", "context"), else_=raw_stage)
     phase = case(
         (stage.in_(("context", "requirements")), "Requirements"),
         (stage.in_(("data_design", "solution_design")), "Design"),
@@ -414,6 +460,9 @@ async def project_token_usage(
             payload["step"].astext.in_(
                 (
                     "ArtifactQualityReview",
+                    "IndexedReview",
+                    "StoryCounterexamples",
+                    "PermissionReview",
                     "BuildReview",
                     "VerificationControlReview",
                     "CorrectiveReview",
@@ -426,7 +475,14 @@ async def project_token_usage(
     )
     model = func.coalesce(payload["model"].astext, "unknown")
     measures = []
-    for field in ("input_tokens", "cached_input_tokens", "output_tokens", "latency_ms"):
+    for field in (
+        "input_tokens",
+        "cached_input_tokens",
+        "output_tokens",
+        "reasoning_tokens",
+        "provider_total_tokens",
+        "latency_ms",
+    ):
         value = cast(payload[field].astext, BigInteger)
         measures.extend(
             (

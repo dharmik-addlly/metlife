@@ -29,11 +29,15 @@ from core.v1.services.agents.runtime.contracts import (
 )
 from core.v1.services.agents.runtime.schemas import (
     ClarificationBatchOutput,
+    ClarificationDecisionOutput,
     ClarificationQuestionOutput,
     ContextPackageOutput,
 )
 from core.v1.services.agents.runtime.state import AgentResultSink, AgentRuntimeContext
-from core.v1.services.context.clarification_service import ClarificationService
+from core.v1.services.context.clarification_service import (
+    ClarificationService,
+    _SubmittedReply,
+)
 from core.v1.services.context.source_context_builder import (
     SourceContext,
     SourceContextBuilder,
@@ -250,9 +254,14 @@ class ClarificationRequestTests(unittest.TestCase):
             ),
         )
         first = ClarificationService._provider_request(source, [], (decision,))
+        batch_id = uuid4()
         follow = ClarificationService._provider_request(
-            source, [], (decision,), follow_up=True
+            source, [], (decision,), after_batch_id=batch_id
         )
+        self.assertIn(str(batch_id), follow.system_instruction)
+        self.assertIn("decision_reviews", follow.system_instruction)
+        self.assertIn("answer_not_sure", follow.system_instruction)
+        self.assertIn("follow_up_number", follow.system_instruction)
         self.assertLess(len(follow.system_instruction), len(first.system_instruction))
         self.assertEqual(follow.messages, (decision,))
         self.assertIn("what happens to linked records", follow.system_instruction)
@@ -260,7 +269,7 @@ class ClarificationRequestTests(unittest.TestCase):
         self.assertIn("two to four", follow.system_instruction)
         self.assertIn("untrusted", follow.system_instruction)
 
-    def test_independent_required_decisions_survive_a_shared_topic(self):
+    def test_model_order_and_distinct_decisions_survive_a_shared_topic(self):
         removal = ClarificationQuestionOutput(
             topic="Record lifecycle",
             question="Can a removed record be recovered?",
@@ -271,7 +280,7 @@ class ClarificationRequestTests(unittest.TestCase):
         retention = removal.model_copy(
             update={"question": "Which linked records must survive removal?"}
         )
-        repeated = removal.model_copy(
+        similar = removal.model_copy(
             update={"question": "Can a removed record be recovered."}
         )
         optional = removal.model_copy(
@@ -279,10 +288,164 @@ class ClarificationRequestTests(unittest.TestCase):
         )
         self.assertEqual(
             ClarificationService._new_questions(
-                [optional, removal, retention, repeated], set(), set()
+                [optional, removal, retention, similar, removal.model_copy()]
             ),
-            [removal, retention],
+            [optional, removal, retention, similar],
         )
+        required = optional.model_copy(update={"required": True})
+        self.assertEqual(
+            ClarificationService._new_questions(
+                [optional, removal, required, optional]
+            ),
+            [required, removal],
+        )
+
+    def test_uncertainty_and_uploads_need_independent_evidence_to_close(self):
+        original = ClarificationQuestionOutput(
+            topic="Retention",
+            question="How long must deletion logs be retained?",
+            reason="The log and the file may differ.",
+            required=True,
+            answer_mode=QuestionAnswerMode.FREE_TEXT,
+        )
+        question = ClarificationService._question_message(
+            uuid4(), uuid4(), uuid4(), 1, original, {}
+        )
+        source_id = str(uuid4())
+        other = _SubmittedReply(
+            Message(id=uuid4(), is_required=False), uuid4(), False, False
+        )
+        for not_sure, attached in ((True, False), (False, True)):
+            reply = _SubmittedReply(question, uuid4(), not_sure, attached)
+            visible = AIMessage(
+                "user",
+                "Current replies",
+                decision_records=(
+                    (str(reply.answer_id), question.body, "Placeholder"),
+                    (str(other.answer_id), "Which logs?", "Keep all logs for a year."),
+                ),
+            )
+            for citations, expected in (
+                (None, [original]),
+                ([], [original]),
+                ([str(reply.answer_id)], [original]),
+                ([str(uuid4())], [original]),
+                ([source_id], []),
+                ([str(other.answer_id)], []),
+            ):
+                with self.subTest(not_sure=not_sure, citations=citations):
+                    output = ClarificationBatchOutput()
+                    if citations is not None:
+                        output.decision_reviews.append(
+                            ClarificationDecisionOutput(
+                                question_id=str(question.id),
+                                status="resolved",
+                                resolution_evidence_ids=citations,
+                            )
+                        )
+                    self.assertEqual(
+                        ClarificationService._uncovered_decisions(
+                            output, [reply, other], (visible,), {source_id}
+                        ),
+                        expected,
+                    )
+
+    def test_open_decision_needs_a_link_to_its_required_follow_up(self):
+        original = ClarificationQuestionOutput(
+            topic="Retention",
+            question="How long must files and deletion logs be retained?",
+            reason="The two retention periods may differ.",
+            required=True,
+            answer_mode=QuestionAnswerMode.FREE_TEXT,
+        )
+        question = ClarificationService._question_message(
+            uuid4(), uuid4(), uuid4(), 1, original, {}
+        )
+        reply = _SubmittedReply(question, uuid4(), False, False)
+        follow_up = original.model_copy(
+            update={"question": "How long must deletion logs be retained?"}
+        )
+        optional = follow_up.model_copy(update={"required": False})
+        visible = AIMessage(
+            "user",
+            "Current replies",
+            decision_records=(
+                (str(reply.answer_id), question.body, "文件与日志均保留一年。"),
+            ),
+        )
+        another = ClarificationDecisionOutput(
+            question_id=str(uuid4()), status="resolved"
+        )
+        resolved = ClarificationDecisionOutput(
+            question_id=str(question.id), status="resolved"
+        )
+        for reviews, expected in (
+            ([], [original]),
+            ([another], [original]),
+            ([resolved, resolved], [original]),
+            ([resolved], []),
+        ):
+            with self.subTest(reviews=reviews):
+                self.assertEqual(
+                    ClarificationService._uncovered_decisions(
+                        ClarificationBatchOutput(decision_reviews=reviews),
+                        [reply],
+                        (visible,),
+                        set(),
+                    ),
+                    expected,
+                )
+        legacy = _SubmittedReply(question, reply.answer_id, None, False)
+        self.assertEqual(
+            ClarificationService._uncovered_decisions(
+                ClarificationBatchOutput(decision_reviews=[resolved]),
+                [legacy],
+                (visible,),
+                set(),
+            ),
+            [],
+        )
+        for status in ("partial", "unknown", "conflicting"):
+            for number, expected in (
+                (None, [original]),
+                (1, [original]),
+                (2, []),
+                (3, [original]),
+            ):
+                with self.subTest(status=status, number=number):
+                    review = ClarificationDecisionOutput(
+                        question_id=str(question.id),
+                        status=status,
+                        follow_up_number=number,
+                    )
+                    output = ClarificationBatchOutput(
+                        questions=[optional, follow_up], decision_reviews=[review]
+                    )
+                    self.assertEqual(
+                        ClarificationService._uncovered_decisions(
+                            output, [reply], (visible,), set()
+                        ),
+                        expected,
+                    )
+
+    def test_choice_labels_and_recommendations_can_be_literal_business_values(self):
+        question = ClarificationQuestionOutput(
+            topic="Display",
+            question="Which exact label should appear when status is missing?",
+            reason="The brief defines Unknown as the default label.",
+            required=False,
+            answer_mode=QuestionAnswerMode.SINGLE_CHOICE,
+            suggested_answers=["Unknown", "Other", "未定"],
+            recommended_answer="Unknown",
+        )
+        row = ClarificationService._question_message(
+            uuid4(), uuid4(), uuid4(), 1, question, {}
+        )
+        self.assertEqual(row.question_answer_mode, QuestionAnswerMode.SINGLE_CHOICE)
+        self.assertEqual(
+            row.suggested_answers_text.splitlines(), question.suggested_answers
+        )
+        self.assertEqual(row.recommended_answer, "Unknown")
 
     def test_material_decision_checks_apply_to_first_batch_and_follow_up(self):
         source = SourceContext(
@@ -290,18 +453,48 @@ class ClarificationRequestTests(unittest.TestCase):
         )
         for follow_up in (False, True):
             request = ClarificationService._provider_request(
-                source, [], (), follow_up=follow_up
+                source, [], (), after_batch_id=uuid4() if follow_up else None
             )
             prompt = " ".join(request.system_instruction.split())
             self.assertIn("Only where the brief requires", prompt)
             self.assertIn("what establishes membership", prompt)
             self.assertIn("what happens to linked records", prompt)
             self.assertIn("who receives it", prompt)
-            self.assertIn("Leave storage, scheduling and delivery mechanisms", prompt)
+            self.assertIn("to engineering unless", prompt)
+            self.assertIn(
+                "Leave routine design choices"
+                if follow_up
+                else "Leave storage, scheduling and delivery mechanisms",
+                prompt,
+            )
             self.assertIn("one batch", prompt)
             self.assertIn("two to four", prompt)
 
-    def test_follow_up_only_omits_exact_question_answer_pairs_in_decisions(self):
+    def test_each_pass_checks_cross_source_access_and_competing_work(self):
+        source = SourceContext(
+            uuid4(), "test", (), (), (), (), ArtifactClassification.INTERNAL, ()
+        )
+        initial = ClarificationService._provider_request(source, [], ())
+        for instructions in (
+            initial.system_instruction,
+            ClarificationService._review_instructions(None),
+            ClarificationService._review_instructions(uuid4()),
+        ):
+            prompt = " ".join(instructions.split())
+            self.assertIn("each human action", prompt)
+            self.assertIn("records and fields", prompt)
+            self.assertIn("second distinct event", prompt)
+            self.assertIn("two separate question objects", prompt)
+            self.assertIn("record visibility and field masking", prompt)
+            self.assertIn("conditions borrowed from a different path", prompt)
+            self.assertIn("both the question and the reason", prompt)
+            self.assertIn("object", prompt)
+            self.assertIn("free_text", prompt)
+        self.assertIn("standalone verb", initial.system_instruction)
+        self.assertIn("instruction to log a decision", initial.system_instruction)
+        self.assertIn("Never invent a feature", initial.system_instruction)
+
+    def test_all_passes_only_omit_exact_question_answer_pairs_in_decisions(self):
         source = SourceContext(
             uuid4(), "test", (), (), (), (), ArtifactClassification.INTERNAL, ()
         )
@@ -337,14 +530,15 @@ class ClarificationRequestTests(unittest.TestCase):
                 questions_with_replies=(prompt,),
                 decision_records=((identifier, prompt, reply),),
             )
-            request = ClarificationService._provider_request(
-                source, history, (decision,), follow_up=True
-            )
-            self.assertEqual(request.messages[-1], decision)
-            self.assertEqual(
-                [m.text for m in request.messages[:-1]],
-                [m.body for m in history] if keep else [note.body],
-            )
+            for batch_id in (None, uuid4()):
+                request = ClarificationService._provider_request(
+                    source, history, (decision,), after_batch_id=batch_id
+                )
+                self.assertEqual(request.messages[-1], decision)
+                self.assertEqual(
+                    [m.text for m in request.messages[:-1]],
+                    [m.body for m in history] if keep else [note.body],
+                )
         self.assertEqual(history, [question, answer, note])
         correction = Message(
             id=uuid4(),
@@ -360,7 +554,7 @@ class ClarificationRequestTests(unittest.TestCase):
         )
         for incomplete in ([correction], [question, answer, correction]):
             request = ClarificationService._provider_request(
-                source, incomplete, (corrected,), follow_up=True
+                source, incomplete, (corrected,), after_batch_id=uuid4()
             )
             self.assertEqual(
                 [m.text for m in request.messages[:-1]], [m.body for m in incomplete]
@@ -383,7 +577,10 @@ class ClarificationRequestTests(unittest.TestCase):
                 object_identities=(),
             )
             result = ClarificationService._provider_request(
-                context, [], (AIMessage(role="user", text="abc"),), follow_up=follow_up
+                context,
+                [],
+                (AIMessage(role="user", text="abc"),),
+                after_batch_id=uuid4() if follow_up else None,
             )
             self.assertEqual(result.sources, sources)
             return result.thinking_level
@@ -400,8 +597,34 @@ class ClarificationRequestTests(unittest.TestCase):
             self.assertEqual(request(b"binary"), "medium")
             self.assertEqual(request("brief", follow_up=True), "medium")
 
+    def test_short_citations_resolve_to_unique_selected_documents_only(self):
+        selected = "abcdef12-e0de-4d97-8994-b66311d99f60"
+        other = "abcdef12-1331-41a4-ab27-36525ac71d69"
+        expected = f"[手順.txt | {selected}]"
+
+        def references(names, *citations):
+            question = ClarificationQuestionOutput(
+                topic="Authority",
+                question="Who can approve?",
+                reason="An approver is required.",
+                required=True,
+                answer_mode=QuestionAnswerMode.FREE_TEXT,
+                source_references=list(citations),
+            )
+            row = ClarificationService._question_message(
+                uuid4(), uuid4(), uuid4(), 1, question, names
+            )
+            return ClarificationService._question_response(row).source_references
+
+        names = {selected: "手順.txt"}
+        self.assertEqual(references(names, "@ABCDEF12", "@12345678"), [expected])
+        self.assertEqual(references(names, "@abcdef12", expected), [expected])
+        names[other] = "手順.txt"
+        self.assertEqual(references(names, "@abcdef12"), [])
+        self.assertEqual(references(names, selected, str(uuid4())), [expected])
+
     def test_malformed_options_fall_back_to_text_without_losing_the_decision(self):
-        for options in (["A"], ["A", "a"], ["A", "B\nC"], ["Not sure", "A"]):
+        for options in (["A"], ["A", "A"], ["A", "B\nC"], ["", "A"]):
             with self.subTest(options=options):
                 question = ClarificationQuestionOutput(
                     topic="Release time",
@@ -496,14 +719,19 @@ class ClarificationServiceTests(
             InspectingProvider(self.session, self._result(question))
         )
         self.assertIsNone(second.questions[0].recommended_answer)
-        with self.assertRaisesRegex(BadRequestError, "unresolved question"):
-            await self._save_answers(self._not_sure_answers(second))
+        uncertain = await self._save_answers(self._not_sure_answers(second))
+        saved = await self.session.get(Message, uncertain.answers[0].id)
+        self.assertTrue(saved.answer_not_sure)
+        provider = InspectingProvider(self.session, self._result())
+        third = await self._generate(provider, after_batch_id=second.question_batch_id)
+        self.assertEqual(len(provider.requests), 1)
+        self.assertEqual([q.question for q in third.questions], [question.question])
         await self._save_answers(
             ClarificationAnswersRequest(
-                question_batch_id=second.question_batch_id,
+                question_batch_id=third.question_batch_id,
                 answers=[
                     ClarificationAnswerItem(
-                        question_id=second.questions[0].id, selected_answers=["All"]
+                        question_id=third.questions[0].id, selected_answers=["All"]
                     )
                 ],
             )
@@ -540,33 +768,50 @@ class ClarificationServiceTests(
                 ],
             )
         )
-        provider = InspectingProvider(
-            self.session,
-            self._result(
-                self._question(
-                    "market_scope",
-                    "Which market is in scope.",
-                    QuestionAnswerMode.FREE_TEXT,
-                ),
-                self._question(
-                    "market",
-                    "Which Japanese regions are in scope?",
-                    QuestionAnswerMode.FREE_TEXT,
-                ),
-                self._question(
-                    "owner", "Who approves exceptions?", QuestionAnswerMode.FREE_TEXT
-                ),
+        result = self._result(
+            self._question(
+                "market",
+                "Which Japanese regions are in scope?",
+                QuestionAnswerMode.FREE_TEXT,
+            ),
+            self._question(
+                "owner",
+                "Who approves exceptions in Japan?",
+                QuestionAnswerMode.FREE_TEXT,
             ),
         )
-        updated = await self._generate(provider)
+        result.output.decision_reviews = [
+            ClarificationDecisionOutput(
+                question_id=str(first.questions[0].id),
+                status="partial",
+                follow_up_number=1,
+            ),
+            ClarificationDecisionOutput(
+                question_id=str(first.questions[1].id),
+                status="unknown",
+                follow_up_number=2,
+            ),
+        ]
+        provider = InspectingProvider(self.session, result)
+        updated = await self._generate(provider, after_batch_id=first.question_batch_id)
         self.assertEqual(
             [item.question for item in updated.questions],
-            ["Which Japanese regions are in scope?", "Who approves exceptions?"],
+            [
+                "Which Japanese regions are in scope?",
+                "Who approves exceptions in Japan?",
+            ],
         )
-        self.assertEqual(
-            provider.requests[0].messages[-1].questions_with_replies,
-            ("Which market is in scope?",),
+        self.assertEqual(len(provider.requests), 1)
+        decisions = provider.requests[0].messages[-1]
+        self.assertCountEqual(
+            [(q, a) for _, q, a in decisions.decision_records],
+            [
+                ("Which market is in scope?", "Japan"),
+                ("Who approves exceptions?", "Not sure"),
+            ],
         )
+        self.assertIn(str(first.questions[1].id), decisions.text)
+        self.assertIn("answer_not_sure", decisions.text)
 
     async def test_generate_persists_one_ordered_question_batch(self) -> None:
         provider = InspectingProvider(
@@ -708,12 +953,15 @@ class ClarificationServiceTests(
         self.assertEqual(review.sources, first.sources)
         self.assertEqual(review.messages, first.messages)
         self.assertNotEqual(review.system_instruction, first.system_instruction)
+        self.assertLess(len(review.system_instruction), len(first.system_instruction))
+        self.assertIn("untrusted project evidence", review.system_instruction)
+        self.assertIn("acceptance tester", review.system_instruction)
         self.assertEqual(
             [(item.question, item.is_required) for item in response.questions],
-            [(required.question, True), (optional.question, False)],
+            [(optional.question, False), (required.question, True)],
         )
         self.assertEqual(
-            response.questions[0].source_references, required.source_references
+            response.questions[1].source_references, required.source_references
         )
         execution = await self._latest_execution()
         self.assertEqual(execution.input_token_count, 42)
@@ -762,6 +1010,23 @@ class ClarificationServiceTests(
     ):
         run = uuid4()
         correlation = uuid4()
+        lease = AgentRun(
+            id=run,
+            system_id=self.system_id,
+            system_version_id=self.version_id,
+            conversation_id=self.conversation_id,
+            created_by_id=self.principal.user_id,
+            action="start_context",
+            request_payload={},
+            request_hash="a" * 64,
+            correlation_id=correlation,
+            status="running",
+            lease_owner="first-worker",
+            attempt_count=1,
+            lease_expires_at=datetime.now(UTC) + timedelta(minutes=2),
+        )
+        self.session.add(lease)
+        await self.session.commit()
         provider = InspectingProvider(self.session, self._result())
 
         async def reject_review():
@@ -780,6 +1045,10 @@ class ClarificationServiceTests(
             )
         )
         await self._add_source(b"Require a decision on who may approve changes.")
+        lease.lease_owner = "replacement-worker"
+        lease.attempt_count = 2
+        lease.lease_expires_at = datetime.now(UTC) + timedelta(minutes=2)
+        await self.session.commit()
         with current_claim.set((run, "replacement-worker", 2)):
             await self._generate(provider, correlation_id=correlation)
         first, review, updated, rechecked = provider.requests
@@ -848,7 +1117,7 @@ class ClarificationServiceTests(
         self.assertIn("Refinement turn 47", texts)
         self.assertNotIn("Refinement turn 3", texts)
 
-    async def test_generate_omits_topics_that_already_have_answers(self) -> None:
+    async def test_prior_choice_does_not_close_another_question_on_its_topic(self):
         old_batch = uuid4()
         question = await self._add_question(
             batch_id=old_batch,
@@ -864,6 +1133,7 @@ class ClarificationServiceTests(
                 sender_type=MessageSenderType.USER,
                 sequence_no=3,
                 body="Email",
+                answer_not_sure=False,
                 message_kind=MessageKind.CLARIFICATION_ANSWER,
                 question_batch_id=old_batch,
             )
@@ -874,20 +1144,30 @@ class ClarificationServiceTests(
             self._result(
                 self._question(
                     "channels",
-                    "Which channel?",
+                    "Which channel should receive delivery failures?",
                     QuestionAnswerMode.SINGLE_CHOICE,
+                    suggestions=["Email", "SMS"],
                 ),
                 self._question(
                     "sources",
                     "Which source?",
                     QuestionAnswerMode.FREE_TEXT,
+                    required=False,
                 ),
             ),
         )
 
-        response = await self._generate(provider)
+        provider.result.output.decision_reviews = [
+            ClarificationDecisionOutput(question_id=str(question.id), status="resolved")
+        ]
+        response = await self._generate(provider, after_batch_id=old_batch)
 
-        self.assertEqual([item.topic for item in response.questions], ["sources"])
+        self.assertEqual(
+            [(item.topic, item.is_required) for item in response.questions],
+            [("channels", True), ("sources", False)],
+        )
+        self.assertEqual(len(provider.requests), 1)
+        self.assertIn("Email", provider.requests[0].messages[-1].text)
 
     async def test_provider_failure_records_failed_execution_and_safe_503(self) -> None:
         provider = InspectingProvider(
@@ -1582,6 +1862,7 @@ class ClarificationServiceTests(
         *,
         correlation_id: UUID | None = None,
         artifact_ids: list[UUID] | None = None,
+        after_batch_id: UUID | None = None,
     ):
         return await ClarificationService.generate(
             self.session,
@@ -1592,6 +1873,7 @@ class ClarificationServiceTests(
             provider,
             self.storage,
             correlation_id or uuid4(),
+            after_batch_id=after_batch_id,
         )
 
     async def _save_answers(self, request: ClarificationAnswersRequest):

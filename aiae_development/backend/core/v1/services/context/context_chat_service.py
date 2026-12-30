@@ -38,6 +38,7 @@ from core.v1.services.agents.runtime.memory import CATEGORIES, summarize, terms
 from core.v1.services.agents.runtime.progress import ProgressReporter
 from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
+    ReviewSuggestion,
     SavedAnswerAssessment,
     StageChangeOutput,
 )
@@ -238,6 +239,67 @@ class _ChatGrounding:
         )
 
 
+def _review_request(
+    provider_request: AIRequest,
+    prompt_version: str,
+    review_intent: Literal["answer", "suggest"] | None,
+    explicit_save: bool,
+    assess_answer: bool,
+    replies: list[str],
+    candidates: dict[int, ReviewQuestion],
+) -> AIRequest:
+    """Choose one response contract for the current question or answer."""
+    if review_intent == "suggest":
+        provider_request = replace(
+            provider_request,
+            prompt_version=prompt_version,
+            response_schema=ReviewSuggestion,
+            system_instruction=render_prompt(
+                "context/context_chat_service_messages",
+                "suggest_review_answer",
+            ),
+        )
+    elif explicit_save:
+        directive = render_prompt(
+            "context/context_chat_service_messages",
+            "assess_saved_answer" if assess_answer else "save_review_answer",
+        )
+        if len(replies) > 1:
+            directive += "\n" + render_prompt(
+                "context/context_chat_service_messages", "review_batch"
+            )
+        provider_request = replace(
+            provider_request,
+            prompt_version=prompt_version,
+            response_schema=SavedAnswerAssessment
+            if assess_answer
+            else provider_request.response_schema,
+            system_instruction=provider_request.system_instruction + "\n\n" + directive,
+        )
+    elif candidates:
+        choices = [
+            {"question_ref": ref, "question": question.text}
+            for ref, question in candidates.items()
+        ]
+        provider_request = replace(
+            provider_request,
+            system_instruction=provider_request.system_instruction
+            + "\n\n"
+            + render_prompt(
+                "context/context_chat_service_messages",
+                "open_review_questions",
+            ),
+            messages=(
+                AIMessage(
+                    role="user",
+                    text=json.dumps(choices, ensure_ascii=False),
+                ),
+                *provider_request.messages,
+            ),
+        )
+    return provider_request
+
+
 class ContextChatService:
     """Generate advisory chat responses grounded in current Context evidence."""
 
@@ -435,15 +497,17 @@ class ContextChatService:
         prompt_version = gemini_config.GEMINI_CONTEXT_CHAT_PROMPT_VERSION
         if assess_answer:
             prompt_version += "-decision-v3"
-        elif review_evidence:
-            prompt_version += "-suggest-v2"
+        elif review_intent == "suggest":
+            prompt_version += "-suggest-v3"
         handle = await ExecutionService.start(
             session,
             system_id=system_id,
             system_version_id=conversation.system_version_id,
             run_type=_RUN_TYPE,
             agent_key=_AGENT_KEY,
-            step_key=_STEP_KEY,
+            step_key=f"{_STEP_KEY}.decision.{bound_kind}"
+            if assess_answer
+            else _STEP_KEY,
             input_hash=input_hash,
             source_selection_text=ExecutionService.encode_source_selection(
                 request.artifact_ids
@@ -533,55 +597,15 @@ class ContextChatService:
                 provider_request = ContextChatService._provider_request(
                     prepared_sources, grounding
                 )
-                if review_intent:
-                    directive = (
-                        render_prompt(
-                            "context/context_chat_service_messages",
-                            "assess_saved_answer"
-                            if assess_answer
-                            else "save_review_answer",
-                        )
-                        if explicit_save
-                        else render_prompt(
-                            "context/context_chat_service_messages",
-                            "suggest_review_answer",
-                        )
-                    )
-                    if len(replies) > 1:
-                        directive += "\n" + render_prompt(
-                            "context/context_chat_service_messages", "review_batch"
-                        )
-                    provider_request = replace(
-                        provider_request,
-                        prompt_version=prompt_version,
-                        response_schema=SavedAnswerAssessment
-                        if assess_answer
-                        else provider_request.response_schema,
-                        system_instruction=provider_request.system_instruction
-                        + "\n\n"
-                        + directive,
-                    )
-                elif candidates:
-                    choices = [
-                        {"question_ref": ref, "question": question.text}
-                        for ref, question in candidates.items()
-                    ]
-                    provider_request = replace(
-                        provider_request,
-                        system_instruction=provider_request.system_instruction
-                        + "\n\n"
-                        + render_prompt(
-                            "context/context_chat_service_messages",
-                            "open_review_questions",
-                        ),
-                        messages=(
-                            AIMessage(
-                                role="user",
-                                text=json.dumps(choices, ensure_ascii=False),
-                            ),
-                            *provider_request.messages,
-                        ),
-                    )
+                provider_request = _review_request(
+                    provider_request,
+                    prompt_version,
+                    review_intent,
+                    explicit_save,
+                    assess_answer,
+                    replies,
+                    candidates,
+                )
                 generate_stream = getattr(provider, "generate_stream", None)
                 if (
                     stream_answer is not None
@@ -604,7 +628,9 @@ class ContextChatService:
                     )
                     response_body = output.answer
                 else:
-                    output = ContextChatService._chat_output(result)
+                    output = ContextChatService._chat_output(
+                        result, replies[0] if review_intent == "suggest" else None
+                    )
                     response_body = ContextChatService._response_body(
                         output,
                         prepared_sources,
@@ -1172,8 +1198,25 @@ class ContextChatService:
         )
 
     @staticmethod
-    def _chat_output(result: AIResult) -> GroundedChatOutput:
+    def _chat_output(
+        result: AIResult, attachment: str | None = None
+    ) -> GroundedChatOutput:
         """Return valid structured chat output within the message size limit."""
+        if attachment and isinstance(result.output, ReviewSuggestion):
+            # Use the verified attachment, never a model-generated question label.
+            context = attachment.partition(RESPONSE_SEPARATOR)[0]
+            question = " ".join(REVIEW_HEADER.sub("", context).split())
+            suggestion = result.output
+            answer = " ".join(suggestion.proposed_answer.splitlines())
+            reason = " ".join(suggestion.reason.splitlines())
+            return GroundedChatOutput(
+                evidence_basis=suggestion.evidence_basis,
+                source_references=suggestion.source_references,
+                answer=(
+                    f"Question: {question}\nSuggested answer: {answer}\n\n"
+                    f"Reason: {reason}"
+                ),
+            )
         if not isinstance(result.output, GroundedChatOutput):
             raise ProviderUnavailableError("provider_invalid_response")
         if len(result.output.answer) > MAX_MESSAGE_BODY_LENGTH:

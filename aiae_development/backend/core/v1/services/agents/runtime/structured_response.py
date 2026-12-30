@@ -6,6 +6,7 @@ contain the contract identity, validation rule and redacted location.
 
 import hashlib
 import json
+import re
 from functools import cache
 from typing import Any
 
@@ -38,6 +39,24 @@ def validation_summary(error: BaseException) -> str | None:
     if getattr(error, "validation_locations", None):
         return error.message
     if hasattr(error, "review"):
+        # Only expose a validated, positional requirement reference. Raw
+        # findings, examples and corrections stay in restricted evidence.
+        for finding in getattr(error.review, "findings", ()):
+            match = re.fullmatch(
+                r"/requirements/([0-9]{1,6})/"
+                r"(implementation_details|acceptance_scenarios|description)"
+                r"(?:/[0-9]{1,6}(?:/(?:detail|given|when|then))?)?",
+                getattr(finding, "location", "") or "",
+            )
+            if match:
+                owner = f"REQ-{int(match[1]) + 1:03d}"
+                if owner == getattr(finding, "item_key", None):
+                    section = match[2].replace("_", " ")
+                    return (
+                        f"Review paused at {owner} ({section}). "
+                        "Check the approved conditions and expected outcomes "
+                        "before retrying this step."
+                    )
         return "The independent review found evidence or coverage gaps."
     if hasattr(error, "diagnostics"):
         return "The automated review returned an incomplete or invalid verdict."

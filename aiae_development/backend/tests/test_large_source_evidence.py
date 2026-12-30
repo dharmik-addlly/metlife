@@ -145,6 +145,8 @@ class MarkerEvidenceProvider(EvidenceProvider):
             text = request.sources[0].content
             assert isinstance(text, str)
             markers = sorted(set(re.findall(r"FACT-[0-9]{3}", text)))
+            if "Consent required." in text:
+                markers.append("Consent required.")
             return AIResult(
                 output=EvidenceFacts(
                     facts=[
@@ -200,32 +202,163 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         )
         self.storage = MemoryArtifactStorage()
 
+    def _distinct_context(self):
+        """Require a genuinely large ledger even after overlap removal."""
+        content = "Consent required.\n" + "\n".join(
+            f"{'context ' * 60}FACT-{number:03}" for number in range(30)
+        )
+        return replace(
+            self.context,
+            sources=(replace(self.context.sources[0], content=content),),
+            object_identities=(
+                replace(
+                    self.context.object_identities[0],
+                    checksum_sha256=hashlib.sha256(content.encode()).hexdigest(),
+                ),
+            ),
+        )
+
+    async def test_repeated_chunks_and_exact_facts_are_processed_once(self):
+        chunks = list(
+            LargeSourceEvidence._chunks(
+                self.content, self.config.GEMINI_EVIDENCE_CHUNK_BYTES
+            )
+        )
+        self.assertGreater(len(chunks), len(set(chunks)))
+        provider = EvidenceProvider()
+        args = (self.context, provider, self.storage, self.config)
+        result = await LargeSourceEvidence.prepare(*args, purpose="clarification")
+        self.assertEqual(
+            [request.sources[0].content for request in provider.requests],
+            list(dict.fromkeys(chunks)),
+        )
+        self.assertEqual(result.sources[0].passages, ("Consent required.",))
+        provider.requests.clear()
+        package = await LargeSourceEvidence.prepare(*args, purpose="context_package")
+        self.assertFalse(provider.requests)
+        self.assertEqual(result.sources, package.sources)
+        manifest = next(
+            json.loads(value)
+            for key, value in self.storage.values.items()
+            if key.endswith(".manifest.json")
+        )
+        self.assertEqual(manifest["completed_chunks"], list(range(1, len(chunks) + 1)))
+
+    async def test_same_quote_with_distinct_claims_and_topics_retains_all(self):
+        class AlternateReadings(EvidenceProvider):
+            async def generate(self, request):
+                response = await super().generate(request)
+                fact = response.output.facts[0]
+                response.output.facts.extend(
+                    [
+                        fact.model_copy(update={"claim": "Competing interpretation."}),
+                        fact.model_copy(update={"topic": "Exception"}),
+                    ]
+                )
+                return response
+
+        result = await LargeSourceEvidence.prepare(
+            self.context, AlternateReadings(), self.storage, self.config
+        )
+        text = result.sources[0].content
+        self.assertIn("Rules: Consent required.", text)
+        self.assertIn("Rules: Competing interpretation.", text)
+        self.assertIn("Exception: Consent required.", text)
+        self.assertEqual(text.count("Exact source quote:"), 3)
+
     async def test_original_need_and_case_rows_survive_lossy_digest(self):
         from core.v1.services.agents.runtime.quality_review import source_need_inventory
         from core.v1.services.context.package_revision import acceptance_cases
 
         rows = (
             "Requirement ID\tBusiness requirement\nBR-901\tBlock unknown permission.\n"
-            "Test ID\tOutcome\nT01\tNo message sent.\n\n"
+            "Test ID\tOutcome\nT01\tNo message sent.\n"
+            "Row 9\t再試行\t一件のみ\n\n"
             "Case and rule\tResult\nT02\nBR-901\tBlocked."
         )
+        distinct = " ".join(f"FACT-{number:03}" for number in range(30))
+        content = f"{distinct} {self.content}\n{rows}"
         context = replace(
             self.context,
-            sources=(
-                replace(self.context.sources[0], content=self.content + "\n" + rows),
-            ),
+            sources=(replace(self.context.sources[0], content=content),),
         )
-        result = await LargeSourceEvidence.prepare(
-            context, EvidenceProvider(), self.storage, self.config
+
+        class InventoryProvider(MarkerEvidenceProvider):
+            async def generate(self, request):
+                response = await super().generate(request)
+                if request.system_instruction.startswith("Extract project facts"):
+                    for kind, identifier, quote in (
+                        ("need", "BR-901", "BR-901\tBlock unknown permission."),
+                        ("case", "T01", "T01\tNo message sent."),
+                        ("case", "T02", "T02\nBR-901\tBlocked."),
+                    ):
+                        if quote in request.sources[0].content:
+                            response.output.facts.append(
+                                EvidenceFact(
+                                    topic="Policy",
+                                    claim="Model summary",
+                                    quote=quote,
+                                    kind=kind,
+                                    identifier=identifier,
+                                )
+                            )
+                return response
+
+        provider = InventoryProvider()
+        args = (context, provider, self.storage, self.config)
+        result = await LargeSourceEvidence.prepare(*args, purpose="clarification")
+        self.assertTrue(
+            any(
+                r.system_instruction.startswith("Condense verified facts")
+                for r in provider.requests
+            )
         )
         self.assertIn(
             "Block unknown permission",
-            source_need_inventory(result.sources, include_context_tables=True)[
-                "BR-901"
-            ],
+            source_need_inventory(result.sources, source_inventory=[])["BR-901"],
         )
+        self.assertIn("line 5003", result.sources[0].content)
+        self.assertIn("Row 9\t再試行\t一件のみ", result.sources[0].content)
+        self.assertIn("Test ID\tOutcome", result.sources[0].content)
+        provider.requests.clear()
+        package = await LargeSourceEvidence.prepare(*args, purpose="context_package")
+        self.assertTrue(
+            all(
+                not r.system_instruction.startswith("Extract project facts")
+                for r in provider.requests
+            )
+        )
+        self.assertEqual(
+            acceptance_cases(result.sources), acceptance_cases(package.sources)
+        )
+        provider.requests.clear()
+        cached = await LargeSourceEvidence.prepare(*args)
+        self.assertEqual(package.sources, cached.sources)
+        self.assertFalse(provider.requests)
         self.assertIn("No message sent", acceptance_cases(result.sources)["T01"])
         self.assertIn("Blocked.", acceptance_cases(result.sources)["T02"])
+
+    async def test_digest_claims_are_never_citable_as_original_passages(self):
+        from core.v1.services.agents.runtime.schemas import SourceInventoryItem
+        from core.v1.services.context.source_inventory import (
+            source_passages,
+            validate_inventory,
+        )
+
+        args = (self.context, EvidenceProvider(), self.storage, self.config)
+        for _ in range(2):
+            prepared = await LargeSourceEvidence.prepare(*args)
+            source = prepared.sources[0]
+            self.assertIn("Rules: Consent required.", source.content)
+            self.assertTrue(all(p in self.content for p in source_passages(source)))
+            item = SourceInventoryItem(
+                source_reference=str(source.artifact_id),
+                identifier="Rules",
+                kind="need",
+                quote="Rules: Consent required.",
+            )
+            with self.assertRaises(ProviderUnavailableError):
+                validate_inventory(prepared.sources, [item])
 
     async def test_flow_keeps_definitions_when_reusing_a_general_digest(self):
         rows = "A6 · Intake\tRead an enquiry\nG3 Review\tApprove or reject"
@@ -395,7 +528,7 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
             del args
             self.assertEqual(fallback_target, 550)
             events.append(f"digest:{source.display_name}")
-            return "bounded digest"
+            return replace(source, content="bounded digest")
 
         captured = []
         with (
@@ -717,10 +850,11 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(manifest["completed_chunks"], [])
 
     async def test_reuses_ledger_after_reduction_failure(self) -> None:
+        context = self._distinct_context()
         with self.assertRaises(ProviderUnavailableError):
             await LargeSourceEvidence.prepare(
-                self.context,
-                EvidenceProvider(invalid_reduction_only=True),
+                context,
+                MarkerEvidenceProvider(invalid_reduction_only=True),
                 self.storage,
                 self.config,
             )
@@ -730,9 +864,7 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         provider = EvidenceProvider()
-        await LargeSourceEvidence.prepare(
-            self.context, provider, self.storage, self.config
-        )
+        await LargeSourceEvidence.prepare(context, provider, self.storage, self.config)
         self.assertTrue(provider.requests)
         self.assertTrue(
             all(
@@ -744,12 +876,55 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_reduction_cannot_discard_all_verified_facts(self) -> None:
         with self.assertRaises(ProviderUnavailableError) as raised:
             await LargeSourceEvidence.prepare(
-                self.context,
-                EvidenceProvider(empty_reduction_only=True),
+                self._distinct_context(),
+                MarkerEvidenceProvider(empty_reduction_only=True),
                 self.storage,
                 self.config,
             )
         self.assertEqual(raised.exception.error_code, "source_evidence_incomplete")
+
+    async def test_larger_budget_recovers_the_full_ledger_without_model_calls(self):
+        context = self._distinct_context()
+        provider = MarkerEvidenceProvider()
+        args = (context, provider, self.storage)
+        tight = self.config.model_copy(
+            update={"GEMINI_MAX_PREPARED_SOURCE_BYTES": 1_200}
+        )
+        roomy = self.config.model_copy(
+            update={"GEMINI_MAX_PREPARED_SOURCE_BYTES": 10_000}
+        )
+        compact = await LargeSourceEvidence.prepare(*args, tight)
+        self.assertNotIn("FACT-029", compact.sources[0].content)
+        provider.requests.clear()
+        same = await LargeSourceEvidence.prepare(*args, tight)
+        self.assertEqual(compact.sources, same.sources)
+        expanded = await LargeSourceEvidence.prepare(*args, roomy)
+        self.assertIn("FACT-029", expanded.sources[0].content)
+        self.assertFalse(provider.requests)
+
+    async def test_verbatim_quotes_fit_even_when_escaped_copy_would_not(self):
+        quote = "A" + "\t" * 200 + "B"
+
+        class TabularProvider(EvidenceProvider):
+            async def generate(self, request):
+                response = await super().generate(request)
+                if request.system_instruction.startswith("Extract project facts"):
+                    response.output.facts = [
+                        EvidenceFact(topic="Table", claim=name, quote=quote)
+                        for name in ("Alpha", "Beta", "Gamma")
+                    ]
+                return response
+
+        context = replace(
+            self.context,
+            sources=(replace(self.context.sources[0], content=quote * 7),),
+        )
+        provider = TabularProvider(empty_reduction_only=True)
+        prepared = await LargeSourceEvidence.prepare(
+            context, provider, self.storage, self.config
+        )
+        self.assertEqual(len(provider.requests), 1)
+        self.assertEqual(prepared.sources[0].content.count(quote), 3)
 
     async def test_preserves_verified_ledger_without_reduction_when_budget_fits(
         self,
@@ -757,9 +932,9 @@ class LargeSourceEvidenceTests(unittest.IsolatedAsyncioTestCase):
         config = self.config.model_copy(
             update={"GEMINI_MAX_PREPARED_SOURCE_BYTES": 10_000}
         )
-        provider = EvidenceProvider(empty_reduction_only=True)
+        provider = MarkerEvidenceProvider(empty_reduction_only=True)
         prepared = await LargeSourceEvidence.prepare(
-            self.context,
+            self._distinct_context(),
             provider,
             self.storage,
             config,

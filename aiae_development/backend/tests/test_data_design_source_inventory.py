@@ -25,11 +25,17 @@ from core.v1.services.data_design.catalog_repair import (
     AuthorityRevision,
     CatalogRepair,
     CatalogRevision,
+    catalog_draft_request,
+    compact_catalog_sources,
     repair_authorities,
+    restore_catalog_references,
 )
 from core.v1.services.data_design.evidence import DataDesignEvidence
 from core.v1.services.data_design.generation import DataDesignGenerationService
-from core.v1.services.data_design.rendering import DataDesignValidationError
+from core.v1.services.data_design.rendering import (
+    DataDesignRenderer,
+    DataDesignValidationError,
+)
 from core.v1.services.data_design.revisions import SourceCatalogRevision
 from core.v1.services.data_design.schemas import (
     DataSourceCatalog,
@@ -138,6 +144,234 @@ class ChunkInventoryProvider(InventoryProvider):
 
 
 class DataDesignSourceInventoryTests(unittest.IsolatedAsyncioTestCase):
+    def test_catalog_draft_compacts_only_prompt_copies_and_restores_exact_ids(self):
+        citation = f"[policy.md | {uuid4()}]"
+        context = AISource(
+            uuid4(),
+            "context.md",
+            "context_package",
+            "text/markdown",
+            "".join(f"Decision {index} {citation}\n" for index in range(8)),
+        )
+        scenario = (
+            "### REQ-001-SC-01 · Save\n\n"
+            "- **Coverage status:** supported\n"
+            "- **Coverage rationale:** Preserve audit history.\n"
+            "- **Given:** A record\n- **When:** An update\n- **Then:** Save it.\n\n"
+        )
+        baseline = AISource(
+            uuid4(),
+            "scope.md",
+            "requirement_baseline",
+            "text/markdown",
+            "# Requirement Story Baseline\n"
+            + scenario
+            + scenario.replace("SC-01", "SC-02"),
+        )
+        raw = AISource(
+            uuid4(), "source.md", "source_document", "text/plain", "Save it."
+        )
+        request = AIRequest(
+            "Catalog",
+            (),
+            (context, baseline, raw),
+            DataSourceCatalog,
+            "test",
+            "v1",
+            "low",
+        )
+        sent = catalog_draft_request(request)
+        self.assertEqual(compact_catalog_sources(sent.sources), sent.sources)
+        self.assertLess(len(sent.sources[0].content), len(context.content))
+        self.assertIn(citation, sent.sources[0].content)
+        self.assertIn("Decision 7", sent.sources[0].content)
+        self.assertIn("REQ-001-SC-02", sent.sources[1].content)
+        self.assertIn("Preserve audit history.", sent.sources[1].content)
+        self.assertLess(len(sent.sources[1].content), len(baseline.content))
+        self.assertEqual(sent.sources[2], raw)
+        self.assertEqual(request.messages, ())
+        self.assertEqual(request.sources, (context, baseline, raw))
+        self.assertEqual(catalog_draft_request(sent), sent)
+        for number, source in enumerate(sent.sources, 1):
+            self.assertIn(f"@artifact-{number}", sent.messages[-1].text)
+            self.assertIn(str(source.artifact_id), sent.messages[-1].text)
+
+        row = draft("events", "event_id").sources[0]
+        row.source_references = ["@artifact-1", "scope.md §2"]
+        row.fields[0].source_references = ["@artifact-2", "@artifact-3"]
+        result = _agent_result(
+            DataSourceCatalog(sources=[row], unresolved_questions=[]), "draft"
+        )
+        restored = restore_catalog_references(result, sent)
+        actual = restored.output.sources[0]
+        self.assertEqual(
+            actual.source_references, [str(context.artifact_id), "scope.md §2"]
+        )
+        self.assertEqual(
+            actual.fields[0].source_references,
+            [str(baseline.artifact_id), str(raw.artifact_id)],
+        )
+        self.assertEqual(row.source_references[0], "@artifact-1")
+        self.assertEqual(
+            restored.response_hash,
+            hashlib.sha256(restored.output.model_dump_json().encode()).hexdigest(),
+        )
+        self.assertIs(restore_catalog_references(restored, sent), restored)
+        with self.assertRaises(DataDesignValidationError):
+            restore_catalog_references(
+                result, replace(sent, sources=sent.sources[::-1])
+            )
+        for bad in (
+            "@artifact-0",
+            "@artifact-4",
+            "wrong | @artifact-1",
+            "@artifact-1 #field",
+        ):
+            row.source_references = [bad]
+            with self.subTest(bad=bad), self.assertRaises(DataDesignValidationError):
+                restore_catalog_references(result, sent)
+
+    def test_literal_citation_labels_in_supplied_evidence_are_never_rebound(self):
+        source = AISource(
+            uuid4(), "records.md", "source_document", "text/plain", "Use @artifact-1"
+        )
+        request = AIRequest(
+            "Catalog", (), (source,), DataSourceCatalog, "test", "v1", "low"
+        )
+        self.assertEqual(catalog_draft_request(request), request)
+        row = draft("events", "event_id").sources[0]
+        row.source_references = ["records.md § @artifact-1"]
+        result = _agent_result(
+            DataSourceCatalog(sources=[row], unresolved_questions=[]), "draft"
+        )
+        self.assertIs(restore_catalog_references(result, request), result)
+
+    async def test_authority_uses_original_evidence_and_review_receives_expanded_ids(
+        self,
+    ):
+        quote = "Retain the source event for seven days."
+        reference = f"[input.md | {uuid4()}]"
+        source = AISource(
+            uuid4(),
+            "context.md",
+            "context_package",
+            "text/markdown",
+            f"{quote} {reference}\nSecond decision {reference}\n"
+            f"Third decision {reference}",
+        )
+        request = AIRequest(
+            "Catalog", (), (source,), DataSourceCatalog, "test", "v1", "low"
+        )
+        row = draft("events", "event_id").sources[0]
+        row.origin = "application_created"
+        row.creation_authority = quote
+        row.source_references = ["@artifact-1"]
+        row.fields[0].source_references = ["@artifact-1"]
+        initial = _agent_result(
+            DataSourceCatalog(sources=[row], unresolved_questions=[]), "draft"
+        )
+        provider = SimpleNamespace(generate=AsyncMock(return_value=initial))
+        evidence = DataDesignEvidence(
+            uuid4(), ArtifactClassification.INTERNAL, "test", (), None, (), None
+        )
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            return_value=initial,
+        ) as review:
+            result, _ = await DataDesignGenerationService._draft(
+                provider, request, evidence, SOURCES_SPEC, set(), (), None, None
+            )
+        provider.generate.assert_awaited_once()
+        self.assertNotEqual(
+            provider.generate.await_args.args[0].sources, request.sources
+        )
+        review.assert_awaited_once()
+        self.assertEqual(review.await_args.args[1].sources, request.sources)
+        self.assertEqual(review.await_args.args[2], result.output)
+        self.assertNotIn("@artifact-", result.output.model_dump_json())
+        DataDesignRenderer.reference_ids(result.output, request.sources)
+
+    async def test_authority_and_bad_field_ids_share_one_correction_before_review(self):
+        quote = "Store every audit event for later retrieval."
+        source = AISource(
+            uuid4(), "policy.md", "requirement_baseline", "text/plain", quote
+        )
+        fields = AISource(
+            uuid4(), "schema.md", "source_document", "text/plain", "event_id"
+        )
+        request = AIRequest(
+            "Catalog", (), (source, fields), DataSourceCatalog, "test", "v1", "low"
+        )
+        evidence = DataDesignEvidence(
+            uuid4(), ArtifactClassification.INTERNAL, "test", (), None, (), None
+        )
+        row = draft("events", "event_id").sources[0]
+        row.origin = "application_created"
+        row.creation_authority = "An unsupported paraphrase of the rules."
+        row.source_references = [str(uuid4())]
+        row.fields[0].source_references = [str(uuid4()), "schema.md §2"]
+        catalog = DataSourceCatalog(
+            sources=[row], unresolved_questions=["Confirm retention"]
+        )
+        initial = _agent_result(catalog, "draft")
+        patch_data = dict(
+            updates=[
+                dict(
+                    source_id="SRC-001",
+                    artifact_id=source.artifact_id,
+                    creation_authority=quote,
+                )
+            ],
+            references=[
+                dict(number=2, artifact_id=fields.artifact_id),
+                dict(number=1, artifact_id=source.artifact_id),
+            ],
+        )
+        revision = _agent_result(
+            AuthorityRevision.model_validate(patch_data), "revision"
+        )
+        provider = SimpleNamespace(generate=AsyncMock(side_effect=[initial, revision]))
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            return_value=initial,
+        ) as review:
+            result, _ = await DataDesignGenerationService._draft(
+                provider, request, evidence, SOURCES_SPEC, set(), (), None, None
+            )
+        self.assertEqual(provider.generate.await_count, 2)
+        review.assert_awaited_once()
+        self.assertEqual(review.await_args.args[2], result.output)
+        self.assertEqual(result.output.sources[0].creation_authority, quote)
+        self.assertEqual(
+            result.output.sources[0].source_references, [str(source.artifact_id)]
+        )
+        self.assertEqual(
+            result.output.sources[0].fields[0].source_references,
+            [str(fields.artifact_id), "schema.md §2"],
+        )
+        self.assertEqual(
+            result.output.unresolved_questions, catalog.unresolved_questions
+        )
+        self.assertNotEqual(row.fields[0].source_references[0], str(fields.artifact_id))
+        # A partial edit, repeated ordinal or unknown UUID cannot overwrite
+        # even the first valid target. The ordinary citation gate stays closed.
+        first, second = patch_data["references"]
+        for refs in (
+            [first],
+            [first, first],
+            [first, dict(second, artifact_id=uuid4())],
+        ):
+            bad = AuthorityRevision.model_validate(dict(patch_data, references=refs))
+            provider = SimpleNamespace(
+                generate=AsyncMock(return_value=_agent_result(bad, "bad"))
+            )
+            unrepaired = await repair_authorities(
+                provider, request, initial, request.sources
+            )
+            self.assertEqual(unrepaired.output.sources[0].fields, row.fields)
+            with self.assertRaises(DataDesignValidationError):
+                DataDesignRenderer.reference_ids(unrepaired.output, request.sources)
+
     def test_prepare_catalog_removes_only_unsubstantiated_field_boundary_noise(self):
         from core.v1.services.data_design.generation import _prepare_catalog
         from tests.test_data_design_lifecycle import data_sources_result

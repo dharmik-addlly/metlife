@@ -274,6 +274,19 @@ behavior as a gap. Use step IDs or scenario IDs for finding locations.
 Available field keys: {references}
 <!-- /prompt -->
 
+<!-- Purpose: Keep the full eligible field index while sending each step key once. -->
+<!-- prompt: grouped_flow_references -->
+For a covered item, copy the exact key including its @ suffix into
+candidate_location and one field listed under that key into candidate_reference.
+Leave candidate_quote null. Select by actual step ID and read the field before
+citing it. Never infer an array position from a step ID. A scenario may cite
+only steps on its selected route naming the parent requirement, and only its
+selected branch conditions. Cite an exclusion's own reason. Split compound
+claims across rows as needed. Report unsupported behavior as a gap. In findings
+use the actual step or scenario ID.
+Keys and eligible fields: {references}
+<!-- /prompt -->
+
 <!-- Purpose: Recheck rejected Context references without substituting a sibling rule. -->
 <!-- prompt: context_citation_patch -->
 Return one correction per coverage_index. Copy evidence exactly. Compare each
@@ -322,6 +335,8 @@ Field text by key: {fields}
 <!-- Purpose: Select a verifiable field inside the named story or scenario. -->
 <!-- prompt: requirement_citation_patch -->
 For each coverage_index, verify the original claim against its listed fields.
+Use the approved evidence when supplied. Any reference in the prior explanation
+is unverified. Choose an exact listed field, including the index of a list item.
 Keep evidence, status and explanation unchanged if supported. Select one listed
 pointer for this row as candidate_reference, use "ref" in candidate_location and
 null in candidate_quote. If no field supports the claim, mark it unsupported,

@@ -47,7 +47,7 @@ import ChatLogo from "../../util/ChatLogo";
 import { Spinner } from "../../util/Loader";
 import { GroundedReply } from "./Lifecycle/ReviewDocument";
 import { isTechnicalBuildPause } from "./Build/buildPresentation";
-import { dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, lifecycleViews } from "./Lifecycle/stages";
+import { dataDesignRunStep, isActiveRun, isApproved, isBuildExecution, lifecycleViews, needsRecheck } from "./Lifecycle/stages";
 import ProjectFileUpload from "./ProjectFileUpload";
 import ConversationReviewNotes, { ReviewNoteAttachments } from "./ConversationReviewNotes";
 import { reviewNoteTitles, supportsReviewNotes } from "./Lifecycle/reviewNotes";
@@ -905,6 +905,14 @@ const revisionEvents = {
   final_test_report: ["final_tests_completed", "final_tests_artifact_id"],
 };
 
+function reviewHold(artifact, kind) {
+  if (needsRecheck(artifact)) return "Draft saved · Approval on hold";
+  if (!artifact || artifact.approvals.length) return null;
+  if (kind === "build_candidate") return "Build checks failed";
+  if (kind === "final_test_report") return "Application tests did not pass";
+  return null;
+}
+
 function ChatChangeStatus({ system, runId, state, requirement }) {
   const user = useSelector(selectAuthUser);
   const dispatch = useDispatch();
@@ -949,10 +957,9 @@ function ChatChangeStatus({ system, runId, state, requirement }) {
   const artifact = latestMatches ? latest : versions.currentData?.find(({ artifact_id }) => artifact_id === resultId);
   const approved = isApproved(artifact);
   const superseded = artifact && latest && artifact.revision < latest.revision;
-  const failedChecks = artifact && !artifact.approvals.length &&
-    (view.kind === "build_candidate" ? "Build checks failed" : view.kind === "final_test_report" ? "Application tests did not pass" : null);
+  const failedChecks = reviewHold(artifact, view?.kind);
   const current = view && state?.current_stage === view.stage;
-  const canApprove = current && !failed && latestMatches && artifact.approvals.some((approval) =>
+  const canApprove = current && !failed && !failedChecks && latestMatches && artifact.approvals.some((approval) =>
     approval.status === "pending" && canApproveReview(approval, user, system.currentUserRoles));
   const reviewers = artifact ? pendingReviewers(artifact, system) : null;
   const approvingNow = approving.isLoading || Boolean(approvalId && !TERMINAL.has(approvalRun?.status));

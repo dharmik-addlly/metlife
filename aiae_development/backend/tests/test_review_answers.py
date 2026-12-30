@@ -134,6 +134,53 @@ class ReviewAnswerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DecisionContextTests(unittest.IsolatedAsyncioTestCase):
+    async def test_clarification_preserves_reply_identity_language_and_flags(self):
+        now = datetime.now(UTC)
+        session = AsyncMock()
+        batch = uuid4()
+        q1, q2, q3 = (str(uuid4()) for _ in range(3))
+        ids = [uuid4() for _ in range(3)]
+        attachment = uuid4()
+        text = "Who may approve this?"
+        session.execute.return_value = [
+            (ids[0], now, text, "未定", q1, True, batch, False, None),
+            (
+                uuid4(),
+                now - timedelta(days=1),
+                text,
+                "Old",
+                q1,
+                True,
+                batch,
+                False,
+                None,
+            ),
+            (ids[1], now, text, "Not sure", q2, True, batch, True, None),
+            (ids[2], now, text, "Attached", q3, False, batch, False, [attachment]),
+        ]
+        with patch.object(
+            decision_context, "load_project_review_answers", return_value=[]
+        ):
+            (evidence,) = await decision_context.load_decision_messages(
+                session, uuid4(), uuid4(), for_clarification=True
+            )
+        rows = json.loads(evidence.text.splitlines()[-1])
+        by_question = {row["question_id"]: row for row in rows}
+        self.assertEqual(set(by_question), {q1, q2, q3})
+        self.assertEqual(by_question[q1]["answer"], "未定")
+        self.assertFalse(by_question[q1]["answer_not_sure"])
+        self.assertTrue(by_question[q2]["answer_not_sure"])
+        self.assertEqual(by_question[q3]["attachment_ids"], [str(attachment)])
+        self.assertEqual({row["batch_id"] for row in rows}, {str(batch)})
+        self.assertEqual({r[0] for r in evidence.decision_records}, set(map(str, ids)))
+        self.assertFalse(evidence.questions_with_replies)
+
+    def test_clarification_never_prioritizes_replies_by_english_keywords(self):
+        records = [("1", str(uuid4()), "確認", "証" * 1000) for _ in range(18)]
+        (message,) = decision_context._clarification_evidence(records, {})
+        self.assertGreater(len(message.text.encode()), 48_000)
+        self.assertEqual(len(message.decision_records), len(records))
+
     async def test_uses_latest_substantive_answer_and_ignores_non_answers(self):
         session = AsyncMock()
         system_id, version_id = uuid4(), uuid4()

@@ -70,6 +70,12 @@ async def requirements_agent(
             context.storage,
             context.correlation_id,
             progress=runtime.stream_writer,
+            review_origin=(
+                context.data_review_origin[1]
+                if context.data_review_origin
+                and context.data_review_origin[0] == "requirements_agent"
+                else None
+            ),
         )
     context.results.set("requirements", response)
     return {
@@ -94,6 +100,12 @@ async def test_cases_agent(
         context.storage,
         context.correlation_id,
         progress=runtime.stream_writer,
+        review_origin=(
+            context.data_review_origin[1]
+            if context.data_review_origin
+            and context.data_review_origin[0] == "test_cases_agent"
+            else None
+        ),
     )
     context.results.set("test_cases", response)
     return {

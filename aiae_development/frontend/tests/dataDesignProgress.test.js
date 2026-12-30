@@ -7,10 +7,25 @@ import {
   nextConversationStep,
   latestStageRun,
   lifecycleViews,
+  withDesignProgress,
   workingRoute,
   lifecycleNavigation,
   retryStageCommand,
 } from "../src/Components/System/Lifecycle/stages.js";
+
+test("newer design progress routes the active run without changing approvals or accepting stale replay", () => {
+  const run = { action: "decide_data_design", data_design_step: "mapping", status: "running", event_sequence: 3 };
+  const state = { runs: [run], artifacts: { data_mapping_feasibility: { approvals: [{ status: "pending" }] } } };
+  const steps = [{ stage: "data_flow", sequence: 4 }];
+  const live = withDesignProgress(state, run, steps);
+  assert.equal(workingRoute(live), "data/flow");
+  assert.equal(workingRoute(state), "data/mapping");
+  assert.equal(live.artifacts, state.artifacts);
+  assert.equal(live.artifacts.data_mapping_feasibility.approvals[0].status, "pending");
+  assert.equal(withDesignProgress(state, run, [{ stage: "data_flow", sequence: 3 }]), state);
+  assert.equal(withDesignProgress(state, run, [...steps, { stage: "architecture", sequence: 5 }]), state);
+  assert.equal(workingRoute(withDesignProgress(live, live.runs[0], [{ stage: "data_model", sequence: 10 }])), "data/model");
+});
 
 test("a Field Mapping approval tracks Data Flow when generation starts", () => {
   const run = { action: "decide_data_design", status: "running", data_design_step: "mapping" };

@@ -24,6 +24,8 @@ Bind each rendered action to a handler with its role, precondition, state change
 and observable outcome. Share handlers and render repeated controls from data.
 Keep one in-memory application state for records, derived counts, role visibility
 and any approved application history. A successful action updates every affected view that shows the record.
+For connected previews use the runtime below for shared state and navigation.
+Bind screen actions once and read the current state inside each handler.
 Never show a success message when no state changed.
 After a successful write that navigates away, render its confirmation on the
 destination after the new view loads. Share alert and status rendering across
@@ -96,6 +98,19 @@ and show who acts next.
   DecompressionStream('deflate-raw') and DOMParser offline. Bound decompressed
   size and reject malformed files explicitly. Await parsing, discard stale
   results on reselection, and never substitute fixtures for a failed upload.
+- For repeat/conflict intake, share the current demo's intake between forms and
+  imports. If recovery fixtures are needed, use both runtime and intake controls.
+  Start with empty records and history for clean intake. Populate the recovery
+  records and linked state only after explicit setup selection. Reset all of it
+  together, including the identity index. Preserve real repeats in one demo.
+  Wire the selected setup into the record list, details, actions and metrics.
+  A recovery record must be reachable by the intended actor through the
+  reviewed steps. Keep its writes and history isolated from normal imports.
+  Never let a prior failure seed override a normal import of the same ID.
+  Compare all declared input fields before applying defaults or editing state,
+  using only approved normalization. Preserve original and conflicting evidence.
+  A withdrawal must take precedence over a conflict or repeat where required.
+  Cancel outstanding work for the verified subject and retain earlier receipts.
 - Explain the demo boundaries where they affect the journey. Demo sign-in selects
   a sample identity. Mock decisions and writes affect preview data. A browser reload
   restores the sample, so the preview can demonstrate a modeled pause/resume flow
@@ -201,6 +216,14 @@ Unicode. Keep host controls, internal IDs and test notes out of product copy.
 Put <!--aiae:layout--> in head before product CSS for hidden, focus, reduced
 motion, 44px phone actions and optional status spans with
 data-tone="warning|danger|success". Use the provided color pairs unchanged.
+For fresh previews put <!--aiae:shell--> after layout to reuse responsive
+styles for body, headings, labels, form controls, .app-shell, .card, .field,
+.btn, .btn-primary, .btn-danger, .btn-sm, .btn-row and .feedback with
+data-feedback="error|success". Use .top-bar and .nav-actions for a compact
+header. Customize --accent, --accent-hover, --accent-ink, --bg, --surface,
+--ink, --ink-muted, --border, --radius and --shell-width in product CSS.
+Write only project-specific overrides. For a distinct custom design omit the
+shell slot. Keep all navigation, permissions and state handling in the app.
 Hide private navigation AND its trigger until sign-in. Show each global action
 once. Collapse before translations wrap. Put phone account details in the menu.
 
@@ -247,6 +270,8 @@ Omit separate guided tours, scripted demos and test harnesses. Preserve stable
 selectors from the reviewed plan. Render exact text assertions in their own
 elements, with explanations and metadata alongside. Derive outcomes from the
 same state used by ordinary clicks and key presses.
+Keep the final asserted result visible at phone width. Wrap or stack the
+record, outcome and action together when a table would hide a required field.
 
 For each browser check, use the same selectors and field values. A "value"
 assertion reads the live control value. "idle_seconds" advances the browser
@@ -259,9 +284,36 @@ For repeated controls you may place these exact HTML comments once before
 the app script. AIAE inlines the selected functions into the offline file.
 Keep styling, authorization, filters and business rules in your app.
 
+- `<!--aiae:runtime-->` provides `previewRuntime({create, canVisit, render})`.
+  Call once after the screen markup. `create(mode)` returns fresh in-memory
+  records, session, draft state and helpers for the selected demo. Undefined mode
+  is the normal first load. `canVisit(state, id)` returns a boolean for the
+  current actor and selected record. Allow the public entry on initial load.
+  `render(state, id)` updates the affected views, menus, counts and messages.
+  It runs immediately, so use its arguments instead of referring to the runtime
+  variable in this callback. A null id means no permitted screen is available.
+  Read `runtime.state` inside callbacks. After an authorized action use
+  `runtime.refresh()` or `runtime.navigate(id)` to redraw, recheck access,
+  and update visibility. The latter returns false for denied or unknown IDs.
+  The runtime exposes only navigate to the host and handles heading focus,
+  scroll and aria-current. Bind clicks and submit handlers in the app.
+  Use `runtime.reset(mode)` only for an authorized isolated demo reset.
+  Recreate all scenario data inside create. With both controls, pass the
+  intake configuration as the runtime's `intake` option. The runtime passes a
+  fresh helper to `create(mode, intake)` on each reset. Store it in state and
+  use the current state in both input paths. Seed only the selected demo.
 - `<!--aiae:table-->` provides `previewTable(tbody, records, row => [textOrNode, ...], row => row.id)`. Replaces rows, sets data-key, treats strings as text. Pass DOM nodes for actions.
 - `<!--aiae:errors-->` provides `previewErrors(form, messagesByInputName)`. Use unique input IDs and matching elements with the ID plus "-error". Clears old errors, focuses the first invalid field and returns true when valid.
 - `<!--aiae:decision-->` provides `await previewDecision(dialog)`. Use a named native dialog with form method="dialog" and buttons with values "cancel" and "accept". Only accept returns true. Recheck permissions and selected version before applying the action.
+- `<!--aiae:intake-->` provides `previewIntake({fields, key, subject, withdrawn})`.
+  Supply every normalized scalar input name, the unique submission key, optional
+  verified subject field and optional withdrawal predicate. Seed existing originals
+  once with `intake.accept(row)`. After authorization and validation use that same
+  call for both entry paths. It returns `{kind, original, person, blocked}` with
+  kind new, repeat or conflict. Prioritize blocked before routing. Return the saved
+  result for repeats, retain conflicts from `intake.conflicts()` and pause affected
+  work. Call `intake.withdraw(person)` for authorized withdrawals. Update all linked
+  records and views in the app. Recreate the instance only on isolated demo reset.
 
 ## Before returning
 

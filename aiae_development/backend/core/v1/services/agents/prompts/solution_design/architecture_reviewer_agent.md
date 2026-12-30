@@ -3,6 +3,8 @@
 AIAE assigns build_profile_id from the configured Build profile. A missing
 identifier in a model draft is expected. Check compatibility with the supplied
 profile and flag unsupported claims about actual provisioning.
+When atomic eligibility and persistence are required, verify both occur in the same
+transaction or an evidenced equivalent. Challenge a concurrent change between them.
 Check responsibilities, dependencies and failure destinations against the approved
 flow. Trace each approval outcome to the next mandatory check, particularly
 when one queue handles several gates. Flag a shortcut that bypasses a required

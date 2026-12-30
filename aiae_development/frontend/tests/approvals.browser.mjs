@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const origin = "http://localhost:8000";
-const dist = fileURLToPath(new URL("../dist", import.meta.url));
+const dist = resolve(process.env.AIAE_BROWSER_DIST ?? fileURLToPath(new URL("../dist", import.meta.url)));
 const project = "728c27ff-e884-4133-9be3-70ef7e2fc9d4";
 const target = `/systems/${project}/requirements/review?version=2`;
 const person = { id: "reviewer", name: "Project Reviewer" };

@@ -434,7 +434,7 @@ def missing_route_declarations(
     try:
         expected = coding_api_operations(suite, active)
         declared = _router_paths(project.files) if expected else set()
-    except (SyntaxError, ValueError, RecursionError):
+    except SyntaxError, ValueError, RecursionError:
         return []
     return sorted(expected.keys() - declared) if declared else []
 
@@ -540,9 +540,11 @@ class PreparedCodingContract:
 
     @staticmethod
     def digest(suite: VerificationSuite) -> str:
+        """Fingerprint all verification inputs in their original order."""
         return hashlib.sha256(suite.model_dump_json().encode()).hexdigest()
 
     def matches(self, suite: VerificationSuite, active: set[str] | None) -> bool:
+        """Require both the same suite and the same active cases."""
         return self.case_ids == active and self.suite_digest == self.digest(suite)
 
 

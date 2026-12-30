@@ -174,6 +174,10 @@ class ProviderUnavailableError(DomainError):
     """Safe provider failure with an internal operational code."""
 
     status_code = 503
+    retry_after_seconds: int = 0
+    retry_locally: bool = False
+    first_frame_timeout: bool = False
+    retry_stopped: bool = False
     recovery_checkpoint_id: str | None = None
     # Original command, node and task ID when resuming another command's failure.
     recovery_origin: tuple[str, str, str] | None = None
@@ -183,6 +187,8 @@ class ProviderUnavailableError(DomainError):
     @property
     def recoverable(self) -> bool:
         """Whether another provider attempt could succeed with the same inputs."""
+        if self.retry_stopped:
+            return False
         return self.recoverable_response or self.error_code in {
             "provider_unavailable",
             "provider_timeout",
@@ -193,6 +199,8 @@ class ProviderUnavailableError(DomainError):
     @property
     def retryable_generation(self) -> bool:
         """Allow a fresh reply for transport or response-format failures."""
+        if self.retry_stopped:
+            return False
         return self.recoverable or (
             type(self) is ProviderUnavailableError
             and self.error_code

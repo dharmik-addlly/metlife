@@ -16,7 +16,9 @@ approved flow and requirements for how data is used.
   required flag, classification or evidence IDs in prose.
 - Use approved `mapping_ids` as field evidence. Omit `source_references` when they
   only duplicate those mappings. Keep references that support a different claim
-  or a field without an approved mapping.
+  or a field without an approved mapping. For field and relationship citations,
+  resolve [ref-N] through the originating document's citation_key. Return the
+  original reference. Never copy a temporary label or guess a missing reference.
 - Keep each entity purpose and relationship reason brief. In Model notes, explain
   only decisions the diagram cannot show. Record each applicable control once.
   In Workflow recovery, include only evidenced recovery records. Leave unrelated

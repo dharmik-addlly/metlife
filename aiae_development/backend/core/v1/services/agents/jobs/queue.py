@@ -7,7 +7,8 @@ another process to recover work after a crash without imposing a workflow deadli
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, case, or_, select, tuple_, update
+from sqlalchemy import ColumnElement, case, func, or_, select, tuple_, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.orm.util import AliasedClass
@@ -16,6 +17,21 @@ from core.v1.services.agents.claim import current_claim
 from core.v1.services.agents.jobs.build_runs import is_build_execution
 from core.v1.services.agents.jobs.store import AgentRunStore
 from model.database.v1 import AgentRun, System, SystemVersion
+
+
+async def _reconcile_abandoned(session: AsyncSession, run: AgentRun) -> bool:
+    """Release the run for a later poll if its former owner is still saving."""
+    try:
+        if run.cancel_requested_at is not None:
+            await AgentRunStore.finish_cancelled(session, run)
+        else:
+            await AgentRunStore.interrupt_executions(session, run)
+    except DBAPIError as error:
+        if getattr(error.orig, "sqlstate", None) != "55P03":  # lock_not_available
+            raise
+        await session.rollback()
+        return False
+    return True
 
 
 def _eligible(
@@ -73,7 +89,7 @@ class AgentRunQueue:
             )
         )
         if abandoned_cancellation is not None:
-            await AgentRunStore.finish_cancelled(session, abandoned_cancellation)
+            await _reconcile_abandoned(session, abandoned_cancellation)
             return None
         sibling = aliased(AgentRun)
         prior_work = (
@@ -172,6 +188,8 @@ class AgentRunQueue:
             await session.rollback()
             return None
         recovered = run.status == "running"
+        if recovered and not await _reconcile_abandoned(session, run):
+            return None
         recovering_build = (
             recovered
             and run.conversation_id is not None
@@ -227,7 +245,7 @@ class AgentRunQueue:
     @staticmethod
     async def release(session: AsyncSession, run: AgentRun, worker_id: str) -> None:
         """Allow immediate recovery after a graceful shutdown has drained work."""
-        await session.execute(
+        released = await session.scalar(
             update(AgentRun)
             .where(
                 AgentRun.id == run.id,
@@ -235,8 +253,20 @@ class AgentRunQueue:
                 AgentRun.lease_owner == worker_id,
                 AgentRun.attempt_count == run.attempt_count,
             )
-            .values(lease_expires_at=datetime.now(UTC))
+            .values(
+                lease_expires_at=func.least(
+                    AgentRun.lease_expires_at, datetime.now(UTC)
+                )
+            )
+            .returning(AgentRun)
+            .execution_options(populate_existing=True, synchronize_session=False)
         )
+        # The detached claim may lack the conversation bound during execution.
+        # Only a successful, fenced release may settle its unfinished rows.
+        if released is not None:
+            await AgentRunStore.interrupt_executions(
+                session, released, cancelled=released.cancel_requested_at is not None
+            )
         await session.commit()
 
     @staticmethod

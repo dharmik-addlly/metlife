@@ -17,6 +17,7 @@ from core.v1.services.agents.runtime.schemas import (
     GroundedChatOutput,
     RequirementChangeProposalOutput,
     ReviewAnswerOutput,
+    ReviewSuggestion,
     SavedAnswerAssessment,
     StageChangeOutput,
 )
@@ -527,6 +528,34 @@ class ChatChangesTests(RequirementsLifecycleCase):
         next_prompt = self.provider.requests[-1].messages[0].text
         self.assertNotIn('"question_ref": 1, "question":', next_prompt)
         self.assertIn('"question_ref": 2, "question":', next_prompt)
+
+    async def test_unverified_prerequisite_gets_an_editable_proposal_only(self):
+        await self.approve_context()
+        self.grant_roles(RoleKey.BUSINESS_OWNER)
+        await self.session.commit()
+        question = "Are access, billing and endpoint approval confirmed?"
+        decision = "Use offline mode until all prerequisites are verified."
+        suggestion = await self.chat(
+            f"Question 2 · Data flow version 1\n{question}\n\nDiscussion:\n"
+            "Suggest one answer to this question.",
+            output=ReviewSuggestion(
+                evidence_basis="conversation",
+                proposed_answer=decision.replace(" until", "\nuntil"),
+                reason="This keeps offline testing available.",
+            ),
+            intent="suggest",
+        )
+        request = self.provider.requests[-1]
+        self.assertIs(request.response_schema, ReviewSuggestion)
+        self.assertIn("When evidence is incomplete", request.system_instruction)
+        self.assertEqual(
+            suggestion.body,
+            f"Question: {question}\nSuggested answer: {decision}\n\n"
+            "Reason: This keeps offline testing available.",
+        )
+        original = await self.session.get(Message, suggestion.reply_to_message_id)
+        self.assertIsNone(original.review_answer_body)
+        self.assertIsNone(suggestion.change_run_id)
 
     async def test_questions_form_suggestion_does_not_save_and_answer_does(self):
         await self.approve_context()

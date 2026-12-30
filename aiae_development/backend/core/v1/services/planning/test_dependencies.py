@@ -620,13 +620,16 @@ def _audit_parts(
     """
     slots = gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY
     shared = sum(
-        len(s.content) for s in request.sources if s.category != "test_case_baseline"
+        len(s.content.encode()) if isinstance(s.content, str) else len(s.content)
+        for s in request.sources
+        if s.category != "test_case_baseline"
     )
+    text_size = len(text.encode())
     width = min(3, slots)
-    if shared > len(text):
+    if shared > text_size:
         width = (
             2
-            if review_with_plan and len(sections) >= 64 and shared <= len(text) * 1.25
+            if review_with_plan and len(sections) >= 64 and shared <= text_size * 1.25
             else 1
         )
         width = min(width, slots)
@@ -654,21 +657,18 @@ def _audit_parts(
             parts.append((replace(request, sources=sources), body))
         return parts
 
-    parts = partition(width)
     widest = min(slots, ceil(len(sections) / AUDIT_BATCH_SIZE))
-    if (
-        review_with_plan
-        and len(sections) >= 64
-        and slots >= 4
-        and all(
-            "- **Expected result:**" in part and "- **Requirements:**" in part
-            for part in sections.values()
-        )
-    ):
-        # Full structured tests carry independent outcomes. Bound parallelism
-        # and retain linked cases in the same audit even when groups are uneven.
-        return partition(4)
-    if not review_with_plan or len(sections) < 64 or widest <= width:
+    structured = all(
+        "- **Expected result:**" in part and "- **Requirements:**" in part
+        for part in sections.values()
+    )
+    if review_with_plan and structured:
+        # Limit the number of verdicts returned together even when the shared
+        # input is expensive. Keep the old four-way ceiling for structured cases.
+        widest = min(widest, 4)
+        width = max(width, min(widest, ceil(len(sections) / (4 * AUDIT_BATCH_SIZE))))
+    parts = partition(width)
+    if not review_with_plan or widest <= width:
         return parts
 
     fixed = (

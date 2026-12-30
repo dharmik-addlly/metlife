@@ -18,6 +18,7 @@ from core.v1.services.context.source_context_builder import (
     SourceObjectIdentity,
 )
 from core.v1.services.data_design.tabular_evidence import (
+    DocumentLayout,
     SheetLayout,
     WorkbookLayout,
     _profile,
@@ -143,13 +144,41 @@ class TabularCacheTests(unittest.IsolatedAsyncioTestCase):
             commit=AsyncMock(),
             get=AsyncMock(return_value=SimpleNamespace(object_key="original")),
         )
-        layout = WorkbookLayout(
-            sheets=[SheetLayout(sheet=name, header_row=1) for name in sheets]
+        layout = DocumentLayout(
+            profile_sufficient=True,
+            sheets=[SheetLayout(sheet=name, header_row=1) for name in sheets],
         )
         provider = SimpleNamespace(
             generate=AsyncMock(return_value=SimpleNamespace(output=layout))
         )
         return context, session, storage, provider
+
+    async def test_impossible_tables_keep_all_evidence_without_a_layout_call(self):
+        for rows in (
+            [],
+            [[None], ["name", "name"], ["a", "b"]],
+            [["One heading"], ["Title", "Description"]],
+            [["name", None, "date"], ["item", "key", "today"]],
+            [[42], ["name"]],
+        ):
+            with self.subTest(rows=rows):
+                data = workbook_bytes([["Valid"], [1]], rows or [[None]])
+                inputs = self.workbook_context("rules.xlsx", data, ("Records", "Notes"))
+                context, session, _, provider = inputs
+                for _ in range(2):
+                    prepared = await prepare_workbooks(*inputs)
+                    self.assertEqual(prepared.sources, context.sources)
+                provider.generate.assert_not_awaited()
+                session.get.assert_awaited_once()
+
+    async def test_ambiguous_purpose_and_late_overflow_still_require_full_checks(self):
+        data = workbook_bytes([[None], ["Valid"], *[[i] for i in range(10)], [1, 2]])
+        inputs = self.workbook_context("rules.xlsx", data, ("Records",))
+        provider = inputs[3]
+        provider.generate.return_value.output.sheets[0].header_row = 2
+        prepared = await prepare_workbooks(*inputs)
+        self.assertEqual(prepared.sources, inputs[0].sources)
+        provider.generate.assert_awaited_once()
 
     async def test_acceptance_plan_stays_document_on_fresh_and_cached_layouts(self):
         # A layout model can correctly locate every header and still mistake
@@ -164,6 +193,7 @@ class TabularCacheTests(unittest.IsolatedAsyncioTestCase):
         context, session, storage, provider = self.workbook_context(
             "acceptance_tests.xlsx", data, ("Records", "Notes")
         )
+        provider.generate.return_value.output.profile_sufficient = False
         for _ in range(2):
             prepared = await prepare_workbooks(context, session, storage, provider)
             self.assertEqual(prepared.sources, context.sources)
@@ -176,6 +206,24 @@ class TabularCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prepared.sources[0].category, "tabular_profile")
         self.assertNotIn("Opt out", prepared.sources[0].content)
         self.assertEqual(provider.generate.await_count, 2)
+
+    async def test_document_meaning_comes_from_the_layout_call(self):
+        for title, columns, sufficient in [
+            ("Test.xlsx", ["Scenario", "Expected result", "Actual result"], True),
+            ("Modèle.xlsx", ["Cas", "Règle", "Résultat"], False),
+        ]:
+            context, session, storage, provider = self.workbook_context(
+                title, workbook_bytes([columns, ["a", "b", "c"]]), ("Records",)
+            )
+            provider.generate.return_value.output.profile_sufficient = sufficient
+            prepared = await prepare_workbooks(context, session, storage, provider)
+            self.assertEqual(
+                prepared.sources[0].category == "tabular_profile", sufficient
+            )
+            provider.generate.assert_awaited_once()
+            self.assertIs(
+                provider.generate.await_args.args[0].response_schema, DocumentLayout
+            )
 
     async def test_independent_workbooks_overlap_but_database_reads_do_not(self):
         data = workbook_bytes([["ID"], [1]])

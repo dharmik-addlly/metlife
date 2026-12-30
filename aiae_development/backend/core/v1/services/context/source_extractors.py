@@ -23,6 +23,7 @@ from pptx import Presentation
 from pypdf import PdfReader
 
 from core.v1.services.agents.prompts import render_prompt
+from core.v1.services.context.sample_profiles import SampleScan
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 
 SUPPORTED_SOURCE_EXTENSIONS = frozenset(
@@ -90,6 +91,7 @@ def extract_source(
     *,
     max_output_characters: int,
     extract_pdf_text: bool = False,
+    sample: SampleScan | None = None,
 ) -> str | bytes:
     """Extract bounded content using the parser for the file extension."""
     extension = PurePath(filename).suffix.lower()
@@ -114,13 +116,13 @@ def extract_source(
         if extension in {".htm", ".html"}:
             return _html(data, max_output_characters)
         if extension == ".csv":
-            return _csv(data, max_output_characters)
+            return _csv(data, max_output_characters, sample)
         if extension == ".json":
             return _json(data, max_output_characters)
         if extension == ".docx":
             return _docx(data, max_output_characters)
         if extension == ".xlsx":
-            return _xlsx(data, max_output_characters)
+            return _xlsx(data, max_output_characters, sample)
         if extension == ".xls":
             return _xls(data, max_output_characters)
         if extension == ".pptx":
@@ -336,12 +338,14 @@ def _html(data: bytes, max_characters: int) -> str:
     return parser.build()
 
 
-def _csv(data: bytes, max_characters: int) -> str:
+def _csv(data: bytes, max_characters: int, sample: SampleScan | None = None) -> str:
     """Parse and re-render bounded CSV content row by row."""
     decoded = _bounded_normalize(_decode(data), max_characters)
     source = StringIO(decoded, newline="")
     output = _BoundedTextBuilder(max_characters)
-    for row in csv.reader(source):
+    for number, row in enumerate(csv.reader(source), 1):
+        if sample is not None:
+            sample.add(None, number, row)
         row_output = StringIO(newline="")
         csv.writer(row_output, lineterminator="").writerow(row)
         output.append(row_output.getvalue())
@@ -383,7 +387,7 @@ def _docx(data: bytes, max_characters: int) -> str:
     return output.build()
 
 
-def _xlsx(data: bytes, max_characters: int) -> str:
+def _xlsx(data: bytes, max_characters: int, sample: SampleScan | None = None) -> str:
     """Extract visible worksheets and stable row numbers from XLSX data."""
     workbook = load_workbook(BytesIO(data), read_only=True, data_only=False)
     try:
@@ -393,6 +397,8 @@ def _xlsx(data: bytes, max_characters: int) -> str:
                 continue
             sheet_output = _BoundedTextBuilder(max_characters)
             for row_number, row in enumerate(sheet.iter_rows(), start=1):
+                if sample is not None:
+                    sample.add(sheet.title, row_number, [cell.value for cell in row])
                 value = "\t".join(_display_value(cell.value) for cell in row).rstrip()
                 if value:
                     sheet_output.append(f"Row {row_number}\t{value}")

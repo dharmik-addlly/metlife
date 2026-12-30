@@ -22,6 +22,7 @@ from core.v1.services.agents.runtime.contracts import (
     AIRequest,
     AIResult,
 )
+from core.v1.services.prototype.controls import assemble_controls, compact_controls
 from core.v1.services.prototype.schemas import (
     BrowserChecks,
     LocalRoute,
@@ -839,14 +840,27 @@ def revision_request(
 ) -> AIRequest:
     """Ask for targeted repairs while retaining all existing scope and feedback."""
     digest = hashlib.sha256(candidate.html.encode()).hexdigest()
-    repair_base = render_prompt(
-        "interactive_prototype/application_revision_messages",
-        "partial_repair_base"
-        if excerpt
-        else "current_authoritative_repair_base_untrusted_implementation_not",
-        encode_hexdigest=digest,
-        candidate_html=excerpt or candidate.html,
-    )
+    base = excerpt or candidate.html
+    if not excerpt and 'data-aiae-control="' in base:
+        # The full hash still binds the edit. Custom or edited controls remain
+        # visible as exact anchors for a repair.
+        base = compact_controls(base)
+    if excerpt:
+        repair_base = render_prompt(
+            "interactive_prototype/application_revision_messages",
+            "partial_repair_base",
+            encode_hexdigest=digest,
+            candidate_html=base,
+        )
+    else:
+        repair_base = render_prompt(
+            "interactive_prototype/application_revision_messages",
+            "compact_repair_base"
+            if base != candidate.html
+            else "current_authoritative_repair_base_untrusted_implementation_not",
+            encode_hexdigest=digest,
+            candidate_html=base,
+        )
     if not excerpt and (actions := _cited_button_actions(candidate.html, feedback)):
         reminder = render_prompt(
             "interactive_prototype/application_revision_messages",
@@ -928,6 +942,6 @@ def apply_revision(
                     "Keep the closing HTML document boundary."
                 )
             if html != candidate.html:
-                return candidate.model_copy(update={"html": html})
+                return assemble_controls(candidate.model_copy(update={"html": html}))
             detail = "The edits must change the actual finding."
     raise InvalidApplicationRevisionError(detail)

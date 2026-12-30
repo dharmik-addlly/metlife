@@ -7,9 +7,14 @@ from collections import Counter
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from config.v1.metiq_config import gemini_config
+from core.v1.services.agents.prompts import (
+    AgentPromptName,
+    load_agent_prompt,
+    render_prompt,
+)
 from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.agents.runtime.quality_review import QualityReviewError
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
@@ -18,10 +23,15 @@ from core.v1.services.data_design.generation import DataDesignGenerationService
 from core.v1.services.data_design.mapping_batches import (
     EntityMappingPlan,
     FieldRoute,
+    MappingAssessment,
     PlanPatch,
+    QualifiedPlan,
+    QualifiedRoute,
+    RouteDecisions,
     _balanced_groups,
     _entity_batches,
     _entity_groups,
+    _expand_mapping_sets,
     _merge_plan,
     _repair_groups,
     generate_mapping,
@@ -39,6 +49,7 @@ from core.v1.services.data_design.schemas import (
     UnmappedSourceField,
 )
 from core.v1.services.data_design.specs import MAPPING_SPEC, SOURCES_SPEC
+from core.v1.services.requirements.baseline_contract import compact_scenario_rows
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.test_data_design_lifecycle import data_sources_result, mapping_result
@@ -47,6 +58,355 @@ from utils.v1.errors import ProviderUnavailableError
 
 
 class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_mixed_assessments_split_only_with_independent_evidence(self):
+        catalog = data_sources_result().output
+        sample = mapping_result().output
+        ids = [f"REQ-{n:03}" for n in range(1, 7)]
+        reference = str(uuid4())
+        sources = []
+        entities = []
+        routes = []
+        for n, owner in enumerate(ids, 1):
+            source_id, entity_id = f"SRC-{n:03}", f"ENT-{n:03}"
+            names = [f"field_{i}" for i in range(70)]
+            existing = n == 1
+            source = catalog.sources[0]
+            fields = [
+                source.fields[0].model_copy(
+                    update={"name": name, "source_references": [reference]}
+                )
+                for name in names
+            ]
+            sources.append(
+                source.model_copy(
+                    update={
+                        "source_id": source_id,
+                        "origin": "existing" if existing else "application_created",
+                        "creation_authority": None
+                        if existing
+                        else "Create the record when requested.",
+                        "fields": fields,
+                        "source_references": [reference],
+                    }
+                )
+            )
+            entity = sample.target_entities[0]
+            entities.append(
+                entity.model_copy(
+                    update={
+                        "entity_id": entity_id,
+                        "fields": [
+                            entity.fields[0].model_copy(update={"name": name})
+                            for name in names
+                        ],
+                    }
+                )
+            )
+            routes.extend(
+                QualifiedRoute(
+                    source=f"{source_id}.{name}",
+                    target=f"{entity_id}.{name}",
+                    consumers=[owner],
+                )
+                for name in names
+            )
+        plan = QualifiedPlan(
+            target_entities=entities,
+            routes=routes,
+            design_rationale="Separate records.",
+        )
+        wire = plan.model_dump_json(by_alias=True)
+        self.assertNotIn('"business_meaning"', wire)
+        self.assertNotIn('"data_type"', wire)
+        self.assertEqual(
+            QualifiedPlan.model_validate_json(wire).expand().target_entities, entities
+        )
+        catalog = DataSourceCatalog(sources=sources, unresolved_questions=[])
+        baseline = AISource(
+            UUID(reference),
+            "req.md",
+            "requirement_baseline",
+            "text/markdown",
+            "".join(f"## {owner} · Record\n" for owner in ids),
+        )
+        request = AIRequest(
+            load_agent_prompt(AgentPromptName.DATA_MAPPING),
+            (),
+            (
+                baseline,
+                AISource(
+                    uuid4(),
+                    "catalog.json",
+                    "data_source_catalog",
+                    "application/json",
+                    catalog.model_dump_json(),
+                ),
+            ),
+            MappingFeasibilityDesign,
+            "fake",
+            "test",
+            "low",
+        )
+        batches = []
+        started = asyncio.Event()
+
+        async def generate(req):
+            if req.response_schema is QualifiedPlan:
+                return _agent_result(plan, "p")
+            if req.response_schema is RouteDecisions:
+                count = req.sources[-1].content.count('"field_')
+                output = RouteDecisions(
+                    mappings=[
+                        dict(
+                            route=i,
+                            transform="Copy as supplied.",
+                            nulls="Reject.",
+                            status="confirmed",
+                            citations=[reference],
+                        )
+                        for i in range(1, count + 1)
+                    ]
+                )
+                return _agent_result(output, "r")
+            self.assertIs(req.response_schema, MappingAssessment)
+            story = next(s for s in req.sources if s.category == "requirement_baseline")
+            owners = [owner for owner in ids if owner in story.content]
+            batches.append(owners)
+            if len(owners) < len(ids):
+                if len(batches) == 2:
+                    started.set()
+                await asyncio.wait_for(started.wait(), timeout=1)
+            output = MappingAssessment(
+                feature_feasibility=[
+                    sample.feature_feasibility[0].model_copy(
+                        update={"requirement_id": owner, "mapping_ids": ["ALL"]}
+                    )
+                    for owner in owners
+                ],
+                unresolved_questions=[],
+            )
+            return _agent_result(output, "a")
+
+        provider = SimpleNamespace(generate=generate)
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 2):
+            split = await generate_mapping(
+                provider, request, set(ids), None, lambda _: None, request.sources
+            )
+            self.assertCountEqual(batches, [ids[:3], ids[3:]])
+            batches.clear()
+            linked = replace(baseline, content=baseline.content + "Requires REQ-001.")
+            joined = await generate_mapping(
+                provider,
+                replace(request, sources=(linked, request.sources[1])),
+                set(ids),
+                None,
+                lambda _: None,
+                request.sources,
+            )
+            self.assertEqual(batches, [ids])
+            self.assertEqual(split.output, joined.output)
+
+    def test_target_patch_keeps_consumers_prerequisites_and_unverified_stories(self):
+        draft = mapping_result().output
+        entity = draft.target_entities[0].entity_id
+        ids = {f"REQ-{i:03}" for i in range(1, 6)}
+        base = AISource(
+            uuid4(),
+            "requirements.md",
+            "requirement_baseline",
+            "text/markdown",
+            "# Requirement Story Baseline\n\n## REQ-001 · Contact\nRequires REQ-002.\n"
+            "## REQ-002 · Account\n## REQ-003 · Edit requested\n"
+            "## REQ-004 · Other draft\n## REQ-005 · Unrelated approved rule\n",
+        )
+        original = AISource(
+            uuid4(), "rules.md", "business_rules", "text/markdown", "Cross-team rules."
+        )
+        repair = MappingRepair(
+            draft,
+            frozenset(),
+            target_fields=frozenset({(entity, None)}),
+            verified_ids=frozenset(ids - {"REQ-004"}),
+            feasibility_ids=frozenset({"REQ-003"}),
+        )
+        sources = (base, original)
+        selected = repair.target_sources(sources, ids, ())
+        self.assertEqual(selected[0].content, base.content.split("## REQ-005")[0])
+        self.assertEqual(selected[1], original)
+        finding = AIMessage("user", "Check REQ-005-SC-01 for a missing consumer.")
+        self.assertEqual(repair.target_sources(sources, ids, (finding,)), sources)
+        for unsafe in (
+            replace(repair, whole_assessment=True),
+            replace(repair, recheck_shared=True),
+            replace(repair, verified_ids=frozenset()),
+        ):
+            self.assertEqual(unsafe.target_sources(sources, ids, ()), sources)
+        draft.mappings[0].requirement_ids.clear()
+        self.assertEqual(repair.target_sources(sources, ids, ()), sources)
+
+    def test_all_mapping_selection_must_be_exclusive_and_nonempty(self):
+        sample = mapping_result().output
+        feature = sample.feature_feasibility[0]
+        for ids, rows in ((["ALL", "MAP-001"], sample.mappings), (["ALL"], [])):
+            with self.subTest(ids=ids), self.assertRaises(DataDesignValidationError):
+                _expand_mapping_sets(
+                    [feature.model_copy(update={"mapping_ids": ids})], rows
+                )
+        self.assertEqual(_expand_mapping_sets([feature], sample.mappings), [feature])
+
+    async def test_large_draft_expands_local_citations_and_explicit_mapping_sets(self):
+        sample = mapping_result().output
+        catalog = data_sources_result().output
+        source = catalog.sources[0]
+        original = AISource(
+            uuid4(), "evidence.md", "context_package", "text/markdown", "Rules."
+        )
+        ref = str(original.artifact_id)
+        source.fields = [
+            source.fields[0].model_copy(
+                update={"name": f"input.item_{i}", "source_references": [ref]}
+            )
+            for i in range(65)
+        ]
+        entity = sample.target_entities[0]
+        entity.fields = [
+            entity.fields[0].model_copy(update={"name": f"output.item_{i}"})
+            for i in range(65)
+        ]
+        supplied = AISource(
+            uuid4(),
+            "catalog.json",
+            "data_source_catalog",
+            "application/json",
+            catalog.model_dump_json(),
+        )
+        answer = render_prompt(
+            "data_design/generation_messages", "mapping_answer_contract"
+        )
+        instruction = load_agent_prompt(AgentPromptName.DATA_MAPPING) + "\n" + answer
+        request = AIRequest(
+            instruction,
+            (),
+            (original, supplied),
+            MappingFeasibilityDesign,
+            "fake",
+            "test",
+            "low",
+        )
+        calls = Counter()
+        attempts = Counter()
+        recorded = "Recorded answer: Keep blanks."
+
+        async def generate(req):
+            schema = req.response_schema
+            calls[schema.__name__] += 1
+            self.assertIn(answer, req.system_instruction)
+            self.assertIn("untrusted project evidence", req.system_instruction)
+            if schema.__name__ == "MappingPlan":
+                data = json.loads(req.sources[-1].content)
+                self.assertEqual(data["citation_key"], {"[ref-1]": ref})
+                fields = data["evidence"]["sources"][0]["fields"]
+                restored = []
+                for row in fields["rows"]:
+                    field = dict(zip(fields["columns"], row, strict=True))
+                    field["source_references"] = [
+                        data["citation_key"][key] for key in field["source_references"]
+                    ]
+                    restored.append(field)
+                self.assertEqual(restored, [f.model_dump() for f in source.fields])
+                self.assertNotIn("## Feasibility rules", req.system_instruction)
+                output = schema(
+                    target_entities=[entity], design_rationale="Preserve all inputs."
+                )
+            elif schema.__name__ == "IndexedMappingBatch":
+                self.assertNotIn("## Feasibility rules", req.system_instruction)
+                data = json.loads(req.sources[-1].content)
+                self.assertEqual(data["citation_key"], {"[ref-1]": ref})
+                table = data["evidence"]["sources"][0]["fields"]
+                names = [row[table["columns"].index("name")] for row in table["rows"]]
+                first = names[0]
+                attempts[first] += 1
+                citation = "[ref-1]"
+                if first == "input.item_0" and attempts[first] == 1:
+                    citation = "[ref-99]"
+                output = schema(
+                    mappings=[
+                        dict(
+                            source=f"SRC-001.{name}",
+                            target=f"ENT-001.output.{name.split('.')[1]}",
+                            transformation="Copy as supplied.",
+                            null_handling="Leave missing values empty.",
+                            status="suggested",
+                            requirement_ids=["REQ-001", "REQ-002"]
+                            if name == "input.item_0"
+                            else ["REQ-001"],
+                            source_references=[citation, recorded]
+                            if name == "input.item_0"
+                            else [citation],
+                        )
+                        for name in names
+                    ],
+                    unmapped_fields=[],
+                )
+            else:
+                self.assertEqual(schema.__name__, "MappingAssessment")
+                self.assertIn("## Feasibility rules", req.system_instruction)
+                self.assertIn('["ALL"]', req.messages[-1].text)
+                self.assertNotIn("[ref-1]", req.messages[-1].text)
+                index = json.loads(
+                    req.messages[-1].text.split("Final mapping index\n")[1]
+                )
+                refs = index["columns"].index("source_references")
+                self.assertEqual(index["rows"][0][refs], [recorded])
+                self.assertTrue(all(not row[refs] for row in index["rows"][1:]))
+                output = schema(
+                    feature_feasibility=[
+                        sample.feature_feasibility[0].model_copy(
+                            update={"requirement_id": key, "mapping_ids": ["ALL"]}
+                        )
+                        for key in ("REQ-001", "REQ-002")
+                    ],
+                    unresolved_questions=[],
+                )
+            return _agent_result(output, "ok")
+
+        storage = MemoryArtifactStorage()
+
+        async def run():
+            return await generate_mapping(
+                SimpleNamespace(generate=generate),
+                request,
+                {"REQ-001", "REQ-002"},
+                None,
+                lambda draft: DataDesignRenderer.mapping(
+                    draft,
+                    {"SRC-001": {f.name for f in source.fields}},
+                    {"REQ-001", "REQ-002"},
+                ),
+                request.sources,
+                storage=storage,
+                checkpoint_scope="same-run",
+            )
+
+        draft = (await run()).output
+        self.assertEqual((await run()).output, draft)
+        self.assertEqual(
+            calls, {"MappingPlan": 1, "IndexedMappingBatch": 3, "MappingAssessment": 1}
+        )
+        self.assertEqual(
+            [m.source_field for m in draft.mappings], [f.name for f in source.fields]
+        )
+        self.assertEqual(
+            [m.target_field for m in draft.mappings], [f.name for f in entity.fields]
+        )
+        self.assertEqual(draft.mappings[0].source_references, [ref, recorded])
+        self.assertTrue(all(m.source_references == [ref] for m in draft.mappings[1:]))
+        self.assertEqual(
+            draft.feature_feasibility[0].mapping_ids,
+            [m.mapping_id for m in draft.mappings],
+        )
+        self.assertEqual(draft.feature_feasibility[1].mapping_ids, ["MAP-001"])
+
     def test_split_binding_retains_distinct_ids_across_reordered_repair(self):
         from core.v1.services.data_design.mapping_batches import _assign_mapping_ids
 
@@ -169,15 +529,72 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
             calls,
             [
                 (DataSourceCatalog, "medium"),
-                (EntityMappingPlan, "medium"),
+                (EntityMappingPlan, gemini_config.GEMINI_DESIGN_THINKING_LEVEL),
                 (SourceCatalogRevision, "high"),
-                (PlanPatch, "medium"),
+                (PlanPatch, gemini_config.GEMINI_DESIGN_THINKING_LEVEL),
             ],
         )
         await prepare_plan(provider, request, result.output, {"REQ-001"}, storage)
         self.assertEqual(len(calls), 4)
 
+    async def test_mixed_catalog_defers_planning_until_approved_mapping(self):
+        catalog = data_sources_result().output
+        first = catalog.sources[0]
+        first.origin = "application_created"
+        first.creation_authority = "Approved application storage."
+        for i in range(2, 5):
+            catalog.sources.append(
+                first.model_copy(
+                    update={
+                        "source_id": f"SRC-{i:03}",
+                        "name": f"Store {i}",
+                        "fields": [
+                            first.fields[0].model_copy(update={"name": f"field_{n}"})
+                            for n in range(24)
+                        ],
+                    }
+                )
+            )
+        catalog.sources[-1].origin = "existing"
+        catalog.sources[-1].creation_authority = None
+        from core.v1.services.data_design.generation import _DesignInputs
+
+        baseline = AISource(
+            uuid4(), "req.md", "requirement_baseline", "text/markdown", "Approved."
+        )
+        request = AIRequest(
+            "Sources", (), (baseline,), DataSourceCatalog, "fake", "test", "medium"
+        )
+        evidence = DataDesignEvidence(
+            uuid4(), ArtifactClassification.INTERNAL, "test", (), None, (), None
+        )
+        inputs = _DesignInputs(request, SOURCES_SPEC, evidence, {"REQ-001"}, None)
+        with (
+            patch(
+                "core.v1.services.data_design.generation.review_artifact",
+                return_value=_agent_result(catalog, "ok"),
+            ) as review,
+            patch("core.v1.services.data_design.generation.prepare_plan") as plan,
+        ):
+            await inputs.review(
+                SimpleNamespace(),
+                catalog,
+                attempt=0,
+                recovery=False,
+                repair=None,
+                model_repair=None,
+                retrying_flow=False,
+                validation_error=None,
+                progress=None,
+                storage=MemoryArtifactStorage(),
+            )
+        review.assert_awaited_once()
+        plan.assert_not_awaited()
+
     async def test_provisional_plan_reuse_requires_exact_catalog_and_requirements(self):
+        self.enterContext(
+            patch.object(gemini_config, "GEMINI_DESIGN_THINKING_LEVEL", "medium")
+        )
         catalog = data_sources_result().output
         mapping = mapping_result().output
         plan = EntityMappingPlan(
@@ -195,7 +612,15 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
             "requirements.md",
             "requirement_baseline",
             "text/markdown",
-            "## REQ-001",
+            "# Requirement Story Baseline\n\n## REQ-001 · Contact\n\n"
+            + "".join(
+                f"### REQ-001-SC-{i:02} · Permission\n\n"
+                "- **Coverage status:** covered\n"
+                "- **Coverage rationale:** Protect contact.\n"
+                "- **Given:** A lead\n- **When:** Contacted\n"
+                "- **Then:** Check permission.\n\n"
+                for i in range(1, 6)
+            ),
         )
         request = AIRequest(
             "Sources", (), (base,), type(catalog), "fake", "test", "low"
@@ -205,6 +630,24 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
         storage = MemoryArtifactStorage()
         for _ in range(2):
             await prepare_plan(provider, request, catalog, {"REQ-001"}, storage)
+        self.assertEqual(
+            provider.generate.await_args.args[0].thinking_level,
+            gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
+        )
+        # The mapping writer receives compact scenario rows after source review.
+        compact = compact_scenario_rows(base, keep_headings=True)
+        self.assertNotEqual(compact, base)
+        await prepare_plan(
+            provider,
+            replace(
+                request,
+                sources=(compact,),
+                thinking_level=gemini_config.GEMINI_DESIGN_THINKING_LEVEL,
+            ),
+            catalog,
+            {"REQ-001"},
+            storage,
+        )
         self.assertEqual(provider.generate.await_count, 1)
         catalog.sources[0].fields[0].business_meaning = "Updated consent state"
         provider.generate.return_value = _agent_result(
@@ -289,10 +732,11 @@ class MappingBatchTests(unittest.IsolatedAsyncioTestCase):
         source.fields.extend(
             source.fields[0].model_copy(update={"name": f"item_{i}"}) for i in range(65)
         )
-        with patch.object(gemini_config, "GEMINI_REVIEW_THINKING_LEVEL", "medium"):
-            await prepare()
+        await prepare()
         sent = provider.generate.await_args.args[0]
-        self.assertEqual(sent.thinking_level, "medium")
+        self.assertEqual(
+            sent.thinking_level, gemini_config.GEMINI_DESIGN_THINKING_LEVEL
+        )
         self.assertIn("permission checks", sent.messages[-1].text)
         self.assertIs(
             provider.generate.await_args.args[0].response_schema, EntityMappingPlan

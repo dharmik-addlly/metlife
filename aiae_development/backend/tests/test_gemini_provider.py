@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import unittest
 from collections.abc import Sequence
@@ -12,9 +13,11 @@ import httpx
 from google import genai
 from google.auth.credentials import Credentials
 from google.genai import types
+from google.genai.errors import ClientError, UnknownApiResponseError
 from google.oauth2.credentials import Credentials as AccessTokenCredentials
 from pydantic import BaseModel
 
+from config.v1.agent_run_config import agent_run_config
 from config.v1.metiq_config import GeminiConfig, gemini_config
 from core.v1.integrations.gemini.dependency import get_ai_provider
 from core.v1.integrations.gemini.provider import (
@@ -29,7 +32,13 @@ from core.v1.services.agents.prompts import (
     AgentPromptName,
     load_agent_prompt,
 )
-from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
+from core.v1.services.agents.runtime.contracts import (
+    AIMessage,
+    AIRequest,
+    AISource,
+    request_metrics,
+)
+from core.v1.services.agents.runtime.model_deadlines import connect_seconds
 from core.v1.services.agents.runtime.schemas import GroundedChatOutput
 from core.v1.services.telemetry.observations import (
     ObservedProvider,
@@ -211,30 +220,51 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scoped.sources, (first, projection, same_content, dynamic))
         self.assertFalse(scoped.sources[-1].cacheable)
 
-    async def test_generation_recovers_transient_http_failures_within_two_calls(self):
+    async def test_sdk_streams_once_and_leaves_retry_to_the_runtime(self):
+        # Real SDK and transport hooks, no external requests.
         answer = GroundedChatOutput(answer="Recovered", evidence_basis="documents")
-        success = {
-            "candidates": [{"content": {"parts": [{"text": answer.model_dump_json()}]}}]
-        }
+        frames = [
+            {
+                "candidates": [
+                    {"content": {"parts": [{"text": answer.model_dump_json()}]}}
+                ]
+            },
+            {
+                "candidates": [{"finishReason": "STOP"}],
+                "usageMetadata": {
+                    "promptTokenCount": 12,
+                    "candidatesTokenCount": 7,
+                    "thoughtsTokenCount": 5,
+                    "totalTokenCount": 24,
+                },
+            },
+        ]
+        success = "".join(f"data: {json.dumps(f)}\n\n" for f in frames)
         for statuses, expected in (
             ([503, 200], "success"),
             ([503, 503], "provider_unavailable"),
             ([503], "provider_unavailable"),
+            ([429], "provider_quota"),
+            ([504], "provider_timeout"),
             ([403], "provider_authentication"),
         ):
             with self.subTest(statuses=statuses):
                 respond = AsyncMock(
                     side_effect=[
                         httpx.Response(
+                            200,
+                            text=success,
+                            headers={"Content-Type": "text/event-stream"},
+                        )
+                        if status == 200
+                        else httpx.Response(
                             status,
-                            json=success
-                            if status == 200
-                            else {"error": {"code": status}},
+                            json={"error": {"code": status}},
+                            headers={"Retry-After": "19"} if len(statuses) == 1 else {},
                         )
                         for status in statuses
                     ]
                 )
-
                 async with httpx.AsyncClient(
                     transport=httpx.MockTransport(respond),
                     event_hooks={"request": [_observe_send]},
@@ -252,36 +282,208 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                         self.config, client_factory=FakeClientFactory(client)
                     )
                     journal = WorkflowObservations()
-                    request = self.request()
+                    # Exercise generation attempts in isolation from cache creation.
+                    request = replace(self.request(), sources=())
                     if statuses == [503]:
                         from tests.test_lifecycle_budget import FakeBudget
 
                         journal.budget = FakeBudget()
-                        request = replace(request, sources=request.sources[:1])
                     observed = ObservedProvider(provider, journal)
                     try:
-                        if expected == "success":
-                            result = await observed.generate(self.request())
-                            self.assertEqual(result.output.answer, "Recovered")
-                        else:
-                            with self.assertRaises(ProviderUnavailableError) as caught:
-                                await observed.generate(request)
-                            self.assertEqual(caught.exception.error_code, expected)
+                        with patch(
+                            "core.v1.services.agents.runtime.model_work.uniform",
+                            return_value=0,
+                        ):
+                            if expected == "success":
+                                result = await observed.generate(request)
+                                self.assertEqual(result.output.answer, "Recovered")
+                                self.assertEqual(result.input_token_count, 12)
+                                self.assertEqual(result.output_token_count, 7)
+                            else:
+                                with self.assertRaises(
+                                    ProviderUnavailableError
+                                ) as caught:
+                                    await observed.generate(request)
+                                self.assertEqual(caught.exception.error_code, expected)
                     finally:
                         await provider.aclose()
                     self.assertEqual(respond.await_count, len(statuses))
-                    (row,) = journal.rows
-                    self.assertEqual(row["generation_http_attempts"], len(statuses))
-                    self.assertEqual(row["sdk_sends"], 1)
+                    self.assertEqual(len(journal.rows), len(statuses))
+                    for row in journal.rows:
+                        self.assertEqual(row["generation_http_attempts"], 1)
+                        self.assertEqual(row["sdk_sends"], 1)
+                    row = journal.rows[-1]
+                    if expected == "success":
+                        self.assertEqual(row["reasoning_tokens"], 5)
+                        self.assertEqual(row["provider_total_tokens"], 24)
+                        self.assertGreaterEqual(row["first_frame_ms"], 0)
+                    if statuses in ([429], [503]):
+                        self.assertEqual(row["retry_after_seconds"], 19)
+                    if statuses == [504]:
+                        self.assertEqual(row["timeout_origin"], "upstream")
                     self.assertGreaterEqual(row["provider_ms"], 0)
                     self.assertEqual("validation_ms" in row, expected == "success")
                     self.assertNotIn("ordinary request", str(row))
-                    self.assertTrue(
-                        all(
-                            call.args[0].url.path.endswith(":generateContent")
-                            for call in respond.await_args_list
-                        )
+                    wire = respond.await_args.args[0]
+                    self.assertTrue(wire.url.path.endswith(":streamGenerateContent"))
+                    self.assertEqual(
+                        wire.extensions["timeout"]["connect"], connect_seconds()
                     )
+
+    async def test_connect_limit_preserves_tighter_http_timeouts(self):
+        request = httpx.Request("POST", "https://example.test")
+        request.extensions["timeout"] = {"connect": 0.001, "read": 30}
+        await _observe_send(request)
+        self.assertEqual(request.extensions["timeout"], {"connect": 0.001, "read": 30})
+
+    async def test_structured_generation_times_out_at_open_or_between_frames(self):
+        class StalledModels(FakeModels):
+            def __init__(self, origin):
+                super().__init__()
+                self.origin = origin
+                self.cleaned = asyncio.Event()
+
+            async def stall(self):
+                try:
+                    await asyncio.Future()
+                finally:
+                    self.cleaned.set()
+
+            async def generate_content_stream(self, **kwargs):
+                if self.origin == "first_frame":
+                    await self.stall()
+
+                async def frames():
+                    yield FakeResponse(parsed=None, text='{"answer":')
+                    await self.stall()
+
+                return frames()
+
+        for origin in ("first_frame", "idle"):
+            with self.subTest(origin=origin):
+                models = StalledModels(origin)
+                provider = GeminiAIProvider(
+                    self.config, client_factory=FakeClientFactory(FakeClient(models))
+                )
+                metrics = {}
+                token = request_metrics.set(metrics)
+                try:
+                    with (
+                        patch.object(
+                            agent_run_config, "AIAE_MODEL_FIRST_RESPONSE_SECONDS", 0.02
+                        ),
+                        patch.object(agent_run_config, "AIAE_MODEL_IDLE_SECONDS", 0.02),
+                        self.assertRaises(ProviderUnavailableError) as caught,
+                    ):
+                        await asyncio.wait_for(provider.generate(self.request()), 2)
+                finally:
+                    request_metrics.reset(token)
+                    await provider.aclose()
+                self.assertEqual(caught.exception.error_code, "provider_timeout")
+                self.assertEqual(metrics["timeout_origin"], origin)
+                self.assertEqual(
+                    caught.exception.first_frame_timeout, origin == "first_frame"
+                )
+                self.assertEqual(metrics["sdk_sends"], 1)
+                self.assertEqual(metrics.get("stream_frames", 0), int(origin == "idle"))
+                self.assertTrue(models.cleaned.is_set())
+
+    async def test_stream_requires_completion_even_when_prefix_is_valid_json(self):
+        async def frames():
+            yield FakeResponse(
+                parsed=None,
+                text='{"answer":"Valid","evidence_basis":"documents"}',
+                usage_metadata=FakeUsageMetadata(14, 3),
+            )
+
+        with self.assertRaises(ProviderUnavailableError) as failure:
+            await GeminiAIProvider._collect_stream(frames(), GroundedChatOutput, None)
+        self.assertEqual(failure.exception.diagnostics["category"], "incomplete")
+        self.assertEqual(failure.exception.output_token_count, 3)
+
+    async def test_visible_answer_prevents_cache_replay_on_midstream_rejection(self):
+        class InterruptedModels(FakeModels):
+            async def generate_content_stream(self, **kwargs):
+                async def frames():
+                    yield FakeResponse(
+                        parsed=None,
+                        text='{"evidence_basis":"documents","answer":"Started',
+                    )
+                    raise ClientError(404, {"error": {"message": "Cache expired"}})
+
+                return frames()
+
+        provider = GeminiAIProvider(
+            self.config,
+            client_factory=FakeClientFactory(FakeClient(InterruptedModels())),
+        )
+        visible = []
+        with (
+            patch.object(provider._prompt_cache, "get", return_value=("cached", 1)),
+            self.assertRaises(ProviderUnavailableError),
+        ):
+            await provider.generate_stream(self.request(), visible.append)
+        self.assertEqual(visible, ["Started"])
+        await provider.aclose()
+
+    async def test_adapter_distinguishes_network_timeout_from_bad_wire_response(self):
+        for exc, origin in (
+            (httpx.ConnectTimeout("private"), "connect"),
+            (httpx.ReadTimeout("private"), "http"),
+            (UnknownApiResponseError("private"), None),
+        ):
+            provider = GeminiAIProvider(
+                self.config, client_factory=client_factory_with_error(exc)
+            )
+            metrics = {}
+            token = request_metrics.set(metrics)
+            try:
+                with self.assertRaises(ProviderUnavailableError) as failure:
+                    await provider.generate(self.request())
+            finally:
+                request_metrics.reset(token)
+                await provider.aclose()
+            self.assertEqual(metrics.get("timeout_origin"), origin)
+            self.assertEqual(
+                failure.exception.error_code,
+                "provider_timeout" if origin else "provider_unavailable",
+            )
+            self.assertNotIn("private", str(failure.exception))
+            self.assertNotIn("private", str(metrics))
+
+    async def test_large_structured_stream_never_runs_chat_partial_parser(self):
+        payload = InvalidOutput(unexpected="註" * 90000)
+
+        class ArtifactModels(FakeModels):
+            async def generate_content_stream(self, **kwargs):
+                async def frames():
+                    for data, finish in (
+                        (payload.model_dump_json(), None),
+                        ("", types.FinishReason.STOP),
+                    ):
+                        yield types.GenerateContentResponse(
+                            candidates=[
+                                types.Candidate(
+                                    content=types.Content(
+                                        parts=[types.Part(text=data)]
+                                    ),
+                                    finish_reason=finish,
+                                )
+                            ]
+                        )
+
+                return frames()
+
+        provider = GeminiAIProvider(
+            self.config, client_factory=FakeClientFactory(FakeClient(ArtifactModels()))
+        )
+        with patch("core.v1.integrations.gemini.provider.from_json") as partial:
+            result = await provider.generate(
+                replace(self.request(), response_schema=InvalidOutput)
+            )
+        partial.assert_not_called()
+        self.assertEqual(result.output, payload)
+        await provider.aclose()
 
     async def test_request_without_history_has_a_user_task_after_sources(self):
         for sources in ((), self.request().sources):
@@ -317,15 +519,16 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         class StreamingModels(FakeModels):
             async def generate_content_stream(self, **_params):
                 async def frames():
-                    def create(text, *, thought=False):
+                    def create(text, *, thought=False, finish=None):
                         return types.GenerateContentResponse(
                             candidates=[
                                 types.Candidate(
+                                    finish_reason=finish,
                                     content=types.Content(
                                         parts=[
                                             types.Part(text=text, thought=thought),
                                         ]
-                                    )
+                                    ),
                                 ),
                             ]
                         )
@@ -335,7 +538,7 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                         '{"evidence_basis":"formal_records","answer":"Start with'
                     )
                     await release.wait()
-                    yield create(' Context.\\n- Review inputs."}')
+                    yield create(' Context.\\n- Review inputs."}', finish="STOP")
 
                 return frames()
 
@@ -366,7 +569,8 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
                 yield types.GenerateContentResponse(
                     candidates=[
                         types.Candidate(
-                            content=types.Content(parts=[types.Part(text=text)])
+                            content=types.Content(parts=[types.Part(text=text)]),
+                            finish_reason="STOP" if text.endswith("}") else None,
                         )
                     ]
                 )
@@ -375,7 +579,8 @@ class GeminiProviderTests(unittest.IsolatedAsyncioTestCase):
         response = await GeminiAIProvider._collect_stream(
             frames(), GroundedChatOutput, emitted.append
         )
-        self.assertEqual(response.parsed.evidence_basis, "out_of_scope")
+        output = GeminiAIProvider._validate_output(response, GroundedChatOutput)
+        self.assertEqual(output.evidence_basis, "out_of_scope")
         self.assertEqual(emitted, [])
 
     async def test_chunk_deadline_never_extends_the_provider_limit(self):

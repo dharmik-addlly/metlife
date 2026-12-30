@@ -1167,6 +1167,8 @@ async def _draft_verification(
                     # draft. A second timeout follows normal worker recovery.
                     if (
                         error.error_code != "provider_timeout"
+                        or error.retry_stopped
+                        or error.retry_after_seconds
                         or timeout_retried
                         or width < 2
                     ):

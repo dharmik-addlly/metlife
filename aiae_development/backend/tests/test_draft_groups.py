@@ -5,7 +5,7 @@ import unittest
 from dataclasses import replace
 from unittest.mock import AsyncMock
 
-from core.v1.services.agents.runtime.contracts import AIRequest
+from core.v1.services.agents.runtime.contracts import AIRequest, request_digest
 from core.v1.services.agents.runtime.draft_groups import repair_groups
 from core.v1.services.delivery_stages.schemas import ArchitectureDesign
 from tests.agent_stream_fakes import MemoryArtifactStorage
@@ -117,3 +117,13 @@ class RepairGroupsTests(unittest.IsolatedAsyncioTestCase):
             "fresh",
         )
         self.assertEqual(self.provider.generate.await_count, 4)
+
+    async def test_fixture_scopes_cannot_share_running_or_persisted_work(self):
+        request = self.requests[1]
+        first = replace(request, fixture_case_ids=("TC-001",))
+        second = replace(request, fixture_case_ids=("TC-002",))
+        requests = [request, first, second, first]
+        self.assertEqual(len({r.work_key() for r in requests}), 3)
+        self.assertEqual(len({request_digest(r, self.provider) for r in requests}), 3)
+        await repair_groups(self.provider, requests, self.storage, "fresh")
+        self.assertEqual(self.provider.generate.await_count, 3)

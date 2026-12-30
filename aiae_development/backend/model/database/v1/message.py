@@ -45,6 +45,7 @@ class Message(Base):
         suggested_answers_text: Newline-delimited suggested answer choices.
         recommended_answer: Optional proposed choice, separate from a saved reply.
         is_required: Whether the clarification question must be answered.
+        answer_not_sure: Explicit uncertainty selection, null for legacy rows.
         created_at: Timestamp when the record was created.
     """
 
@@ -94,6 +95,7 @@ class Message(Base):
     suggested_answers_text = Column(Text, nullable=True)
     recommended_answer = Column(Text, nullable=True)
     is_required = Column(Boolean, nullable=True)
+    answer_not_sure = Column(Boolean, nullable=True)
     requirement_change = Column(JSON, nullable=True)
     stage_change = Column(JSON, nullable=True)
     change_run_id = Column(

@@ -28,6 +28,7 @@ from core.v1.services.delivery_stages.validation import (
 from core.v1.services.prototype.browser_review import verify_shared_revision
 from core.v1.services.prototype.revision_scope import (
     affected_screens,
+    retain_protected_markup,
     validate_markup_scope,
     validate_plan_scope,
 )
@@ -352,6 +353,17 @@ class PromptContractTests(unittest.TestCase):
         )
         with self.assertRaises(ProviderUnavailableError):
             validate_markup_scope(html, changed, {"SCR-002"})
+        mixed = changed.replace(
+            'data-screen-id="SCR-001"', 'data-screen-id="SCR-001" class="updated"'
+        )
+        retained = retain_protected_markup(html, mixed, {"SCR-002"})
+        self.assertEqual(
+            retained,
+            html.replace(
+                'data-screen-id="SCR-001"', 'data-screen-id="SCR-001" class="updated"'
+            ),
+        )
+        self.assertFalse(validate_markup_scope(html, retained, {"SCR-002"}))
 
 
 @unittest.skipUnless(

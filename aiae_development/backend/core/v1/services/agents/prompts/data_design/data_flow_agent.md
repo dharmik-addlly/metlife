@@ -7,6 +7,12 @@ Use the approved context, requirements, source catalog, and mappings to establis
 scope. Compare ordered operations, approval rules and report or export boundaries with
 the original material. Apply a recorded approved resolution when one exists. A prior
 draft supplies context for editing only.
+Distinguish a decision to proceed under stated conditions from evidence that
+the conditions are met. Carry an outstanding prerequisite into the affected
+branch as a guard. State what evidence releases it and which actions remain
+available. Keep the recorded scope and timing. Ask only for a missing decision
+that prevents the current design. Do not reopen a settled decision just because
+an external check is pending.
 If a material rule is missing or sources disagree without an approved resolution,
 record the conflicting sources and decision needed in `unresolved_questions`. Use one
 answerable question per decision and omit duplicates. Stop only the dependent path.
@@ -22,6 +28,10 @@ pending record and ask for the missing authority source.
 For each record creation, including the creation branch of a combined save,
 use record_writes with operation create, entity_id and the exact field names
 set before saving, including generated values. Include the entity in output_ids.
+For an update, use operation update with the entity ID and only the changed
+fields. Include that entity in output_ids. Describe the condition and new state.
+If the same action creates a separate audit or history record, declare its
+creation separately with all mandatory fields.
 For permanent deletion use operation delete and the entity ID. Include the
 removed entity in output_ids. Do not treat an archive or ordinary edit as a
 deletion. Verify and save every required field at the relevant steps.
@@ -43,9 +53,9 @@ Give each named scenario a traceable route from its trigger through the applicab
 - Give each step an everyday name and identify the responsible role or system in
   `actor`. Use null when ownership is unstated. Group internal bookkeeping with
   the action it supports. Keep a distinct confirmation if the person actually sees it.
-  Write one short description of the effect. Put branch conditions on the edges.
-  Use rules and failure_handling only for additional constraints or recovery
-  details. Leave them empty when the transitions already say everything.
+  Describe the effect briefly. Route each failure alternative through an edge
+  condition. A shared fallback may cover all remaining failures with the same
+  result. Reserve rules and failure_handling for extra constraints or recovery.
 - Separate checks on input from record matching and permission checks. Keep consent,
   access, privacy, and audit obligations where they apply. Preserve exact limits,
   units, and boundaries. Show material failure conditions and what happens next.
@@ -71,12 +81,18 @@ Give each named scenario a traceable route from its trigger through the applicab
   exit. For recurring work, trace one occurrence to its evidenced end state.
 - Follow the evidenced order from intake and checks through normal routing, review
   task creation and the decision it enables, where those actions are in scope.
-  A failed prerequisite follows its own branch before the dependent action. A return
-  for correction repeats the checks affected by the correction before review resumes.
+  A failed prerequisite follows its own branch before the dependent action.
+  On correction, trace where the next check reads the revised facts. Declare
+  updates to the affected records separately from any audit entry. Reuse the
+  existing work when resuming it. If a change invalidates approval, show the
+  required verification and fresh approval before the effect.
 - For each effect that must occur once, show where a retry or restart reads the saved
   state and checks the same logical operation key. Show when the flow reuses an existing
   task or confirmed result, retries pending work, or handles an uncertain result per
   the evidence. Preserve any stated retry limit and exhaustion outcome.
+- When a final eligibility check and write must be atomic, name both inside
+  the same transaction, even if drawn as separate steps. Preserve the specified
+  behavior if another request changes eligibility before the write.
 - Trace screen access and exports separately. Show the evidenced actor, record set,
   filters and output of each. Surface missing approved mapping data on the dependent
   path instead of inventing fields or substituting a broader data set.

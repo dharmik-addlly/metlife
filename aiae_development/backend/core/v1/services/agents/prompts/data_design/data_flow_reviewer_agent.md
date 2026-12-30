@@ -51,6 +51,8 @@ journey views reach the promised business effect before any handoff.
 1. Challenge each consequential branch using applicable constraints and errors evidenced for that branch, such as boundary values, invalid inputs, access restrictions or absent data. Check which prerequisites
    prevent effects and whether recovery repeats any checks that may have changed.
    Flag treating a hold, attempt, or unresolved policy as success.
+   When atomicity is required, verify the final check and write share the same
+   transaction. Uniqueness alone does not prevent a stale eligibility decision.
 2. Check that each citation supports the behavior, including material data lineage
    and privacy or audit obligations. Flag conflicts hidden by a guessed value or
    choice, and non-data classifications that omit operational behavior.
@@ -58,11 +60,11 @@ journey views reach the promised business effect before any handoff.
    material condition, responsible party, or outcome. Do not require extra UI,
    controls, or implementation details absent from the evidence.
 
-Follow step IDs and labeled transitions. For each decision, check both the route
-that meets the condition and the route that skips it. Check exact thresholds and
+Trace success and each failure alternative through actual edge conditions.
+Failure notes alone cannot select an exit. Check exact thresholds and
 values on either side. Flag unconditional routing to a conditional review. Name
-the affected scenario, transition and expected destination. A shared path may
-serve several scenarios when their conditions and results match. Respect
+the affected scenario, transition and expected destination. Accept a shared
+fallback when it unambiguously routes the remaining cases. Respect
 justified non-data classifications.
 
 Where the technical design documents an in-scope agent workflow, compare its named agents, scenarios and gates to the actual diagram. Trace each route in priority order. Check which agent reads and writes each record and where the next agent or reviewer takes over. At each gate, follow every supported decision to its destination, including rework, hold and resume. Flag a gate that is only named in a queue, a decision described only in prose, or a path that bypasses a required review. A shared queue must preserve which gate is pending. Do not require agents absent from the sources.

@@ -44,9 +44,11 @@ from core.v1.services.data_design.schemas import (
     EntityRelationshipDesign,
     MappingBlocker,
     RecordWrite,
+    RecoveryRecord,
     Relationship,
 )
 from core.v1.services.data_design.specs import MODEL_SPEC
+from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.test_data_design_lifecycle import (
     data_sources_result,
@@ -196,6 +198,189 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(groups, [{0, 1, 2, 3}, {4}])
 
+    async def test_recovery_rule_change_reopens_owner_and_global_check(self):
+        model = self.model
+        model.unresolved_questions = []
+        model.entities = [
+            model.entities[0].model_copy(update={"entity_id": f"ENT-{i:03}"})
+            for i in range(1, 6)
+        ]
+        model.recovery_records = [
+            RecoveryRecord(
+                entity_id=entity.entity_id,
+                identity_fields=["consent_status"],
+                resume_trigger="Resume after recovery.",
+                recovery_rule="Preserve the recorded value.",
+            )
+            for entity in model.entities
+        ]
+        request = AIRequest(
+            "ER", (), (), EntityRelationshipDesign, "model", "v1", "medium"
+        )
+        storage = MemoryArtifactStorage()
+        seen = []
+
+        async def check(sent):
+            candidate = json.loads(sent.sources[-1].content)
+            visible = [i for i, row in enumerate(candidate["entities"]) if row]
+            records = [
+                index for index, row in enumerate(candidate["recovery_records"]) if row
+            ]
+            self.assertEqual(visible, records)
+            seen.append(visible)
+            rows = [
+                dict(
+                    evidence=model.entities[i].entity_id,
+                    status="covered",
+                    candidate_location=f"/entities/{i}/purpose",
+                    explanation="Verified.",
+                )
+                for i in visible
+            ]
+            if len(visible) == len(model.entities):
+                rows = [
+                    dict(
+                        evidence="REQ-001",
+                        status="covered",
+                        candidate_location="/design_rationale",
+                        candidate_quote=model.design_rationale,
+                        explanation="Verified.",
+                    )
+                ]
+            return _agent_result(
+                ArtifactQualityReview(coverage=rows, findings=[], decision_checks=[]),
+                "checked",
+            )
+
+        provider = SimpleNamespace(generate=check)
+
+        async def audit():
+            return await review_model(
+                provider,
+                request,
+                model,
+                mapping=self.mapping,
+                required_coverage_ids={"REQ-001"},
+                focus="Review",
+                storage=storage,
+                require_candidate_quotes=True,
+                enforce_source_inventory=False,
+            )
+
+        first = await audit()
+        self.assertEqual(len(seen), 3)
+        seen.clear()
+        model.recovery_records[-1].recovery_rule = "Retain previous and current values."
+        updated = await audit()
+        self.assertCountEqual(seen, [[0, 1, 2, 3, 4], [4]])
+        self.assertEqual(updated.output, first.output)
+        seen.clear()
+        await audit()
+        self.assertFalse(seen)
+        model.data_controls.append("Apply a shared limit.")
+        await audit()
+        self.assertEqual(len(seen), 3)
+
+    async def test_unmapped_entity_review_keeps_writers_and_linked_scenarios(self):
+        self.mapping.mappings = []
+        self.model.entities[0].fields[0].mapping_ids = []
+        self.model.unresolved_questions = []
+        self.flow.unresolved_questions = []
+        first, second = self.flow.steps
+        first.record_writes = [
+            RecordWrite(
+                entity_id="ENT-001", operation="create", fields=["consent_status"]
+            )
+        ]
+        second.input_ids = []
+        second.requirement_ids = ["REQ-002"]
+        linked, unrelated = self.flow.scenario_paths[:2]
+        linked.scenario_id = "REQ-002-SC-01"
+        unrelated.scenario_id = "REQ-002-SC-02"
+        unrelated.trigger_step_id = second.step_id
+        baseline = (
+            "## REQ-001 Consent\n### REQ-001-SC-01 · Positive · Create\n"
+            '["specified","owner case","given","when","then"]\n'
+            "## REQ-002 Visibility\nShared rule.\n"
+            "### REQ-002-SC-01 · Positive · Linked read\n"
+            '["specified","linked case","given","when","then"]\n'
+            "### REQ-002-SC-02 · Positive · Separate read\n"
+            '["specified","unrelated case","given","when","then"]\n'
+            "- **Exclusions:** do not change permissions.\n"
+        )
+        sources = (
+            AISource(
+                uuid4(),
+                "flow",
+                "data_flow_design",
+                "application/json",
+                self.flow.model_dump_json(),
+            ),
+            AISource(
+                uuid4(), "requirements", "requirement_baseline", "text/plain", baseline
+            ),
+        )
+        request = AIRequest(
+            "ER", (), sources, EntityRelationshipDesign, "m", "v1", "low"
+        )
+
+        async def evaluate():
+            seen = {}
+
+            async def check(provider, scoped, candidate, **kwargs):
+                if "review_rows" in kwargs:
+                    seen.update({s.category: s.content for s in scoped.sources})
+                else:
+                    self.assertIs(scoped, request)
+                return _agent_result(
+                    ArtifactQualityReview(
+                        coverage=[
+                            dict(
+                                evidence="ENT-001",
+                                status="covered",
+                                candidate_location="entities",
+                                explanation="Checked",
+                            )
+                        ],
+                        findings=[],
+                        decision_checks=[],
+                    ),
+                    "r",
+                )
+
+            with patch(
+                "core.v1.services.data_design.model_review.review_artifact",
+                side_effect=check,
+            ):
+                await review_model(
+                    SimpleNamespace(),
+                    request,
+                    self.model,
+                    mapping=self.mapping,
+                    flow=self.flow,
+                    required_coverage_ids={"REQ-001", "REQ-002"},
+                    focus="Check",
+                )
+            return seen
+
+        scoped = await evaluate()
+        self.assertIn("data_flow_design", scoped)
+        self.assertIn("STEP-001", scoped["data_flow_design"])
+        self.assertIn("consent_status", scoped["data_flow_design"])
+        for fact in (
+            "owner case",
+            "linked case",
+            "Separate read",
+            "Shared rule",
+            "Exclusions",
+        ):
+            self.assertIn(fact, scoped["requirement_baseline"])
+        self.assertNotIn("unrelated case", scoped["requirement_baseline"])
+        for ids, names in ((["REQ-999"], ["consent_status"]), (["REQ-001"], [])):
+            first.requirement_ids = ids
+            first.record_writes[0].fields = names
+            self.assertEqual((await evaluate())["requirement_baseline"], baseline)
+
     async def test_unreviewed_questions_are_saved_before_full_review(self):
         self.model.unresolved_questions.append("Which fields can the owner change?")
         sources = tuple(
@@ -290,34 +475,42 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
             decision_messages=(),
             review_messages=(),
         )
-        with (
-            patch(
-                "core.v1.services.data_design.generation.read_json", return_value=saved
-            ),
-            patch(
-                "core.v1.services.data_design.generation.review_artifact",
-                return_value=_agent_result(self.changed, "c"),
-            ) as review,
-        ):
-            result, _ = await DataDesignGenerationService._draft(
-                provider,
-                updated,
-                evidence,
-                MODEL_SPEC,
-                {"REQ-001"},
-                (),
-                None,
-                None,
-                storage=AsyncMock(),
-                blocked_checkpoint=key,
+        for same_run in (False, True):
+            provider.generate.reset_mock()
+            with (
+                patch(
+                    "core.v1.services.data_design.generation.read_json",
+                    return_value=saved,
+                ),
+                patch(
+                    "core.v1.services.data_design.generation.review_artifact",
+                    return_value=_agent_result(self.changed, "c"),
+                ) as review,
+            ):
+                result, _ = await DataDesignGenerationService._draft(
+                    provider,
+                    updated,
+                    evidence,
+                    MODEL_SPEC,
+                    {"REQ-001"},
+                    (),
+                    None,
+                    None,
+                    storage=AsyncMock(),
+                    blocked_checkpoint=None if same_run else key,
+                    review_checkpoint=key if same_run else None,
+                )
+            provider.generate.assert_awaited_once()
+            self.assertIs(
+                provider.generate.await_args.args[0].response_schema, DataModelRevision
             )
-        provider.generate.assert_awaited_once()
-        self.assertIs(
-            provider.generate.await_args.args[0].response_schema, DataModelRevision
-        )
-        self.assertEqual(result.output, self.changed)
-        review.assert_awaited_once()
-        self.assertEqual(review.await_args.args[2], self.changed)
+            self.assertEqual(result.output, self.changed)
+            review.assert_awaited_once()
+            self.assertEqual(review.await_args.args[2], self.changed)
+            self.assertIn(
+                "previous ER draft reported mapping blockers",
+                provider.generate.await_args.args[0].messages[-1].text,
+            )
 
     def test_mapping_reference_must_resolve_to_an_offered_field_of_the_owner(self):
         from core.v1.services.agents.runtime.quality_review_models import CoverageCheck

@@ -130,6 +130,8 @@ display and exports tied to their own supported record sets and permissions.
 Populate technology_stack for the proposed or approved production target and any selected backend feature package in the supplied verified inventory. Name the exact package and reference its consuming component.
 The application stack and build_profile_id are set by AIAE from the configured
 Build profile. Do not populate build_profile_id or invent application libraries.
+Where approved rules require atomic validation and persistence, identify the
+final check and write in the same transaction and how concurrent changes are handled.
 For material persistence and integration decisions, say which behavior isolated
 Build acceptance can verify with its provisioned environment. Keep deployment
 provisioning and engine-specific acceptance separate. Record any required capability

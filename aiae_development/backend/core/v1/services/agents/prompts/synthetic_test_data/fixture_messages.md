@@ -95,7 +95,8 @@ setup steps or column lists. Separate writers will fill the tables.
 <!-- prompt: table_batch -->
 Generate only the assigned tables, each exactly once. Use the approved columns
 and keys in the shared directory. Other writers supply related tables. Preserve
-each named precondition, variant and count. Use series for repeated values.
+all assigned fields, named preconditions, variants and counts. Unassigned
+tables may show only keys and linked fields. Use series for repeated values.
 Assigned entities {assigned}
 Shared directory {directory}
 <!-- /prompt -->

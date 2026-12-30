@@ -65,6 +65,46 @@ class AgentPromptTests(unittest.TestCase):
                 self.assertIn("untrusted project evidence", prompt.lower())
                 self.assertIn("output", prompt.lower())
 
+    def test_story_planning_and_repairs_preserve_shared_evidence(self):
+        prompts = "requirements/story_generation_messages"
+        for name, args in (
+            ("plan_prompt", {}),
+            ("review_capability_inventory_before_story_expansion_compare", {}),
+            ("patch_instruction", {"request_system_instruction": "Evidence"}),
+        ):
+            with self.subTest(name=name):
+                text = " ".join(render_prompt(prompts, name, **args).split()).lower()
+                self.assertIn("unassigned headings reach all writers", text)
+                self.assertIn("outcome", text)
+                self.assertIn("every reader", text)
+        review = render_prompt(
+            prompts, "review_capability_inventory_before_story_expansion_compare"
+        )
+        self.assertIn("one finding per affected story", " ".join(review.split()))
+
+    def test_design_preserves_atomic_checks_across_separate_diagram_steps(self):
+        for prompt in (
+            load_agent_prompt(AgentPromptName.DATA_FLOW),
+            load_agent_prompt(AgentPromptName.DATA_FLOW_REVIEWER),
+            render_prompt("data_design/generation_messages", "flow_state_review"),
+            load_agent_prompt(AgentPromptName.ARCHITECTURE),
+            load_agent_prompt(AgentPromptName.ARCHITECTURE_REVIEWER),
+        ):
+            self.assertIn("same transaction", " ".join(prompt.split()).lower())
+
+    def test_flow_checks_each_failure_alternative_against_an_actual_edge(self):
+        # One scenario can exercise several independent reasons to deny an
+        # action. A reachable denial node alone cannot prove all those routes.
+        for prompt in (
+            load_agent_prompt(AgentPromptName.DATA_FLOW),
+            load_agent_prompt(AgentPromptName.DATA_FLOW_REVIEWER),
+            render_prompt("data_design/generation_messages", "flow_graph"),
+            render_prompt("data_design/generation_messages", "flow_scenario_review"),
+        ):
+            text = " ".join(prompt.lower().split())
+            self.assertIn("each failure alternative", text)
+            self.assertIn("edge condition", text)
+
     def test_each_prompt_retains_its_schema_specific_contract(self) -> None:
         required = {
             AgentPromptName.ARTIFACT_QUALITY_REVIEW: (
@@ -214,6 +254,19 @@ class AgentPromptTests(unittest.TestCase):
         section = ContextPackageSectionOutput(heading="Assumptions")
 
         self.assertEqual(section.statements, [])
+
+    def test_context_drafts_keep_answered_limits_beyond_permission_scope(self) -> None:
+        draft = " ".join(load_agent_prompt(AgentPromptName.CONTEXT_PACKAGE).split())
+        grouped = render_prompt(
+            "context/context_package_service_messages",
+            "grouped_draft",
+            source_keys="{}",
+        )
+        self.assertIn("full limits in cited facts", draft)
+        self.assertIn("exact permitted and hidden field names and every view", draft)
+        self.assertIn(
+            "companion facts in the same supported block", " ".join(grouped.split())
+        )
 
     def test_unknown_or_unsafe_prompt_names_are_rejected(self) -> None:
         for name in ("unknown_agent", "../secret", "/tmp/secret"):

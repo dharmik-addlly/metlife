@@ -80,7 +80,7 @@ class ParallelPathTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_admit_wave_commits_once_or_rolls_back_every_sibling(self):
         session = SimpleNamespace(
-            add_all=Mock(), commit=AsyncMock(), rollback=AsyncMock()
+            info={}, add_all=Mock(), commit=AsyncMock(), rollback=AsyncMock()
         )
         keys = ["TASK-002", "TASK-003"]
         common = dict(

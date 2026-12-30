@@ -11,11 +11,10 @@ import json
 import re
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, replace
-from itertools import chain
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,9 +28,11 @@ from core.v1.services.agents.runtime.contracts import (
     AISource,
 )
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
-from core.v1.services.agents.runtime.quality_review import source_need_inventory
-from core.v1.services.agents.runtime.schemas import StructuredOutput
-from core.v1.services.context.package_revision import acceptance_cases
+from core.v1.services.agents.runtime.schemas import (
+    SourceInventoryItem,
+    StructuredOutput,
+)
+from core.v1.services.context.context_records import reuse_complete_documents
 from core.v1.services.context.pdf_evidence import extract_pdf_text
 from core.v1.services.context.source_context_builder import (
     SourceContext,
@@ -41,13 +42,14 @@ from core.v1.services.context.source_extractors import (
     SourceExtractionError,
     label_untrusted_text,
 )
+from core.v1.services.context.source_inventory import PreparedSource
 from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.json_cache import read_json, save_json
 from model.database.v1 import Artifact
 from utils.v1.enum import ArtifactExtractionStatus
 from utils.v1.errors import NotFoundError, ProviderUnavailableError
 
-_EVIDENCE_VERSION = "source-evidence-v4"
+_EVIDENCE_VERSION = "source-evidence-v5"
 _MAP_INVALID_RESPONSE_RETRIES = 2
 _MAP_EMPTY_FACT_RETRIES = 1
 _MAP_PROMPT = render_prompt("context/large_source_evidence_messages", "map_prompt")
@@ -87,31 +89,6 @@ _WORKFLOW_DEFINITION = re.compile(
     r"(?: *[·:–—-]| +[^\t|]+[\t|])|^(?:agent|gate|scenario|journey) *[:·]",
     re.I,
 )
-
-
-def _source_obligations(source: AISource) -> str:
-    """Keep identified source rows visible to the independent completeness check."""
-    needs = source_need_inventory((source,), include_context_tables=True)
-    cases = acceptance_cases((source,))
-    if not needs and not cases:
-        return ""
-    # Keep the original headers, separators and competing versions of a row.
-    rows = []
-    table = []
-    wanted = set(needs) | set(cases)
-    identified = set(needs.values()) | set(cases.values())
-    for line in chain(str(source.content).splitlines(), ("",)):
-        if "\t" in line or "|" in line or (table and line.strip() in cases):
-            table.append(line)
-            continue
-        if any(
-            row.strip() in identified
-            or re.split(r"[\t|]", row.strip(" |"), maxsplit=1)[0].strip(" *`") in wanted
-            for row in table
-        ):
-            rows.extend((*table, ""))
-        table = []
-    return label_untrusted_text("\n".join(rows)) + "\n" if rows else ""
 
 
 def _workflow_excerpt(text: str) -> str:
@@ -170,6 +147,18 @@ class EvidenceFact(StructuredOutput):
     topic: str = Field(min_length=1, max_length=80)
     claim: str = Field(min_length=1, max_length=500)
     quote: str = Field(min_length=1, max_length=500)
+    kind: Literal["need", "case"] | None = None
+    identifier: str | None = Field(default=None, min_length=1, max_length=240)
+
+    @model_validator(mode="after")
+    def check_identifier(self) -> Self:
+        """A tagged obligation must include its source's original identifier."""
+        if (self.kind is None) != (self.identifier is None) or (
+            self.identifier is not None
+            and (not self.identifier.isprintable() or self.identifier not in self.quote)
+        ):
+            raise ValueError("Copy the original identifier inside the source quote.")
+        return self
 
 
 class EvidenceFacts(StructuredOutput):
@@ -177,6 +166,89 @@ class EvidenceFacts(StructuredOutput):
 
     facts: list[EvidenceFact] = Field(default_factory=list, max_length=40)
     complete: bool
+
+
+class _Digest(StructuredOutput):
+    """Cache the exact quote boundaries as well as the material sent to the model."""
+
+    text: str
+    passages: list[str]
+    inventory: list[SourceInventoryItem]
+    reduced_from_bytes: int | None = Field(default=None, gt=0)
+
+    def checksum(self) -> str:
+        """Keep the checksum stable for complete ledgers without a reduction."""
+        return hashlib.sha256(
+            self.model_dump_json(exclude_none=True).encode()
+        ).hexdigest()
+
+    def as_source(self, source: AISource, purpose: EvidencePurpose) -> AISource:
+        """Only Context consumes typed evidence alongside the prepared content."""
+        if purpose not in {"clarification", "context_package"}:
+            return replace(source, content=self.text)
+        return PreparedSource(
+            artifact_id=source.artifact_id,
+            display_name=source.display_name,
+            category=source.category,
+            media_type=source.media_type,
+            content=self.text,
+            cacheable=source.cacheable,
+            passages=tuple(self.passages),
+            inventory=tuple(self.inventory),
+        )
+
+
+def _source_obligations(
+    source: AISource, facts: list[EvidenceFact]
+) -> tuple[str, list[SourceInventoryItem], list[str]]:
+    """Retain exact, located evidence and adjoining table rows for omission review."""
+    assert isinstance(source.content, str)
+    items = list(
+        dict.fromkeys(
+            SourceInventoryItem(
+                source_reference=str(source.artifact_id),
+                kind=fact.kind,
+                identifier=fact.identifier,
+                quote=fact.quote,
+            )
+            for fact in facts
+            if fact.kind and fact.identifier
+        )
+    )
+    if not items:
+        return "", [], []
+    text = source.content
+    labels = []
+    spans = []
+    for item in items:
+        offset = text.index(item.quote)
+        line = text.count("\n", 0, offset) + 1
+        labels.append(f"[{item.kind} {item.identifier}, line {line}]")
+        spans.append((offset, offset + len(item.quote)))
+
+    # Preserve the header, other rows and competing versions of an identified
+    # row. Delimiters only expand evidence, never classify an obligation.
+    spans.sort()
+    tables = []
+    index = 0
+    for table in re.finditer(r"(?:^[^\n]*[\t|][^\n]*(?:\n|$))+", text, re.M):
+        while index < len(spans) and spans[index][1] <= table.start():
+            index += 1
+        if index == len(spans):
+            break
+        if spans[index][0] < table.end():
+            tables.append(table.span())
+
+    # A multiline quote may span two tables. Keep original separators intact.
+    merged = []
+    for start, end in sorted(spans + tables):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    passages = [text[start:end].rstrip("\r\n") for start, end in merged]
+    excerpt = label_untrusted_text("\n".join([*labels, *passages])) + "\n"
+    return excerpt, items, passages
 
 
 async def _section_results[T](
@@ -257,8 +329,25 @@ class LargeSourceEvidence:
 
         # The caller has reloaded access, selection, scan state and object identities.
         # Only complete text is shared. A summary depends on the stage's purpose.
+        if purpose in {"clarification", "context_package"} and documents is None:
+            reused = await reuse_complete_documents(
+                storage, context, config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+            )
+            if reused:
+                try:
+                    for identity in context.object_identities:
+                        await SourceContextBuilder.verified_bytes(identity, storage)
+                except SourceExtractionError, NotFoundError, KeyError, OSError:
+                    raise ProviderUnavailableError(
+                        "source_evidence_incomplete"
+                    ) from None
+                documents = PreparedDocuments(
+                    context, reused, config.GEMINI_MAX_PREPARED_SOURCE_BYTES
+                )
+                if purpose == "clarification" and on_complete_text is not None:
+                    on_complete_text(documents)
         if (
-            purpose == "context_package"
+            purpose in {"context_package", "clarification"}
             and documents is not None
             and documents.selection == context
             and documents.byte_limit == config.GEMINI_MAX_PREPARED_SOURCE_BYTES
@@ -274,6 +363,7 @@ class LargeSourceEvidence:
         identities = {item.artifact_id: item for item in context.object_identities}
         materialized_ids: list[UUID] = []
         source_candidates = list(context.sources)
+        samples = {}
 
         def tracking(source: AISource, index: int) -> _EvidenceProgress:
             """Keep document numbers stable across extraction and summarization."""
@@ -285,9 +375,16 @@ class LargeSourceEvidence:
             """Read the file and measure PDF text before deciding to summarize."""
             identity = identities.get(source.artifact_id)
             if source.content == "" and identity is not None:
+                capture = (
+                    purpose == "clarification" and source.category == "data_sample"
+                )
                 try:
                     source = await SourceContextBuilder.materialize_deferred_source(
-                        source, identity, storage, config
+                        source,
+                        identity,
+                        storage,
+                        config,
+                        **({"samples": samples} if capture else {}),
                     )
                 except SourceExtractionError, NotFoundError, KeyError, OSError:
                     raise ProviderUnavailableError(
@@ -325,7 +422,9 @@ class LargeSourceEvidence:
                 if actual_size > config.GEMINI_MAX_PREPARED_SOURCE_BYTES:
                     break
             else:
-                prepared_context = replace(context, sources=tuple(source_candidates))
+                prepared_context = replace(
+                    context, sources=tuple(source_candidates), sample_profiles=samples
+                )
                 LargeSourceEvidence._report_ready_sources(
                     prepared_context, progress, progress_stage
                 )
@@ -381,8 +480,6 @@ class LargeSourceEvidence:
                 continue
             checksum = identities[source.artifact_id].checksum_sha256
             excerpt = _workflow_excerpt(source.content) if preserve_workflow else ""
-            if purpose in {"clarification", "context_package"}:
-                excerpt += _source_obligations(source)
             available = (
                 config.GEMINI_MAX_PREPARED_SOURCE_BYTES
                 - prepared_bytes
@@ -403,9 +500,11 @@ class LargeSourceEvidence:
                 source_progress,
                 fallback_target=available,
             )
-            digest = excerpt + digest
-            prepared.append(replace(source, content=digest))
-            prepared_bytes += LargeSourceEvidence._bytes(digest)
+            assert isinstance(digest.content, str)
+            prepared.append(
+                replace(digest, content=excerpt + digest.content) if excerpt else digest
+            )
+            prepared_bytes += LargeSourceEvidence._bytes(excerpt + digest.content)
             source_candidates[index - 1] = replace(source, content="")
             source_progress.emit(
                 step="reviewing_documents",
@@ -463,7 +562,7 @@ class LargeSourceEvidence:
         progress: _EvidenceProgress | None = None,
         *,
         fallback_target: int = 0,
-    ) -> str:
+    ) -> AISource:
         """Reuse a source digest or create it from a resumable fact ledger."""
         cache_settings = (
             f"{config.GEMINI_MODEL}:{config.GEMINI_THINKING_LEVEL}:"
@@ -476,31 +575,54 @@ class LargeSourceEvidence:
         )
         query = LargeSourceEvidence._safe_focus(focus)
         digest_settings = f"{purpose}:{query}"
+        context = purpose in {"clarification", "context_package"}
+        if context:
+            # Reuse verified map results, but rebuild older, possibly lossy
+            # reductions now that overlapping facts need less space.
+            digest_settings = "compact-v1:" + digest_settings
         if query:
             digest_settings = "user-focus-v2:" + digest_settings
         digest_suffix = hashlib.sha256(digest_settings.encode()).hexdigest()[:12]
         key = f"{stem}-{target}-{digest_suffix}.json"
-        cached = await read_json(storage, key, target * 4)
+        cached = await read_json(storage, key, target * 6)
+        assert isinstance(source.content, str)
         if (
             cached is not None
             and cached.get("checksum") == checksum
             and cached.get("version") == _EVIDENCE_VERSION
-            and isinstance(cached.get("digest"), str)
-            and LargeSourceEvidence._bytes(cached["digest"]) <= target
-            and cached.get("digest_sha256")
-            == hashlib.sha256(cached["digest"].encode()).hexdigest()
         ):
-            assert isinstance(source.content, str)
-            chunk_total = sum(
-                1
-                for _ in LargeSourceEvidence._chunks(
-                    source.content, config.GEMINI_EVIDENCE_CHUNK_BYTES
-                )
-            )
-            LargeSourceEvidence._report_chunks(
-                progress, source, chunk_total, chunk_total
-            )
-            return cached["digest"]
+            try:
+                digest = _Digest.model_validate(cached["digest"])
+            except KeyError, ValidationError:
+                pass
+            else:
+                if (
+                    LargeSourceEvidence._bytes(digest.text) <= target
+                    and cached.get("digest_sha256") == digest.checksum()
+                    # Another selection can leave more room for this document
+                    # even if the per-document target is unchanged.
+                    and (
+                        digest.reduced_from_bytes is None
+                        or digest.reduced_from_bytes > max(target, fallback_target)
+                    )
+                    and all(quote in source.content for quote in digest.passages)
+                    and all(
+                        row.source_reference == str(source.artifact_id)
+                        and row.identifier in row.quote
+                        and any(row.quote in excerpt for excerpt in digest.passages)
+                        for row in digest.inventory
+                    )
+                ):
+                    chunk_total = sum(
+                        1
+                        for _ in LargeSourceEvidence._chunks(
+                            source.content, config.GEMINI_EVIDENCE_CHUNK_BYTES
+                        )
+                    )
+                    LargeSourceEvidence._report_chunks(
+                        progress, source, chunk_total, chunk_total
+                    )
+                    return digest.as_source(source, purpose)
 
         ledger_key = f"{stem}.ledger.json"
         manifest_key = f"{stem}.manifest.json"
@@ -548,31 +670,39 @@ class LargeSourceEvidence:
             width = config.GEMINI_EVIDENCE_MAX_CONCURRENCY
             slots = asyncio.Semaphore(width)
             processed = 0
+            # Within this document only, identical excerpts have identical
+            # map requests. Account for every original offset in the manifest.
+            occurrences: dict[str, list[int]] = {}
+            for position, chunk in enumerate(chunks, 1):
+                occurrences.setdefault(chunk, []).append(position)
+            groups = list(occurrences.values())
 
             async def extract(index: int) -> list[EvidenceFact]:
-                """Extract evidence for a chunk and advance shared progress."""
+                """Extract one distinct excerpt and advance shared progress."""
                 nonlocal processed
-                completed.discard(index + 1)
+                positions = groups[index]
+                first = positions[0]
+                completed.difference_update(positions)
                 result = await LargeSourceEvidence._load_or_extract_chunk(
                     source,
-                    chunks[index],
-                    chunk_hashes[index],
-                    f"{stem}.part-{index + 1:05}.json",
+                    chunks[first - 1],
+                    chunk_hashes[first - 1],
+                    f"{stem}.part-{first:05}.json",
                     provider,
                     storage,
                     config,
                     slots,
                 )
-                completed.add(index + 1)
+                completed.update(positions)
                 processed += 1
-                if processed % width == 0 or processed == len(chunks):
+                if processed % width == 0 or processed == len(groups):
                     LargeSourceEvidence._report_chunks(
                         progress, source, len(completed), len(chunks)
                     )
                 return result
 
             try:
-                facts_by_chunk = await _section_results(len(chunks), width, extract)
+                results = await _section_results(len(groups), width, extract)
             except Exception:
                 await LargeSourceEvidence._save_manifest(
                     storage,
@@ -583,7 +713,9 @@ class LargeSourceEvidence:
                     "extracting",
                 )
                 raise
-            facts = [fact for chunk in facts_by_chunk for fact in chunk]
+            # Keep the shared ledger in source order for other consumers.
+            by_chunk = dict(zip(occurrences, results, strict=True))
+            facts = [fact for chunk in chunks for fact in by_chunk[chunk]]
             await save_json(
                 storage,
                 ledger_key,
@@ -626,24 +758,57 @@ class LargeSourceEvidence:
                 completed,
                 "reducing",
             )
-        # No second model pass is needed if the full verified ledger fits
-        # without using the allowance reserved for the remaining sources.
-        digest = LargeSourceEvidence._render(facts)
-        if not digest or LargeSourceEvidence._bytes(digest) > max(
-            target, fallback_target
+        excerpt, inventory, passages = "", [], []
+        if context:
+            excerpt, inventory, passages = _source_obligations(source, facts)
+            # Overlapping excerpts can yield the same fact. Keep every
+            # differing interpretation, topic or original passage.
+            distinct = {
+                (fact.topic, fact.claim, fact.quote): fact
+                for fact in facts
+                if fact.kind is None
+            }
+            facts = list(distinct.values())
+        reserved = LargeSourceEvidence._bytes(excerpt)
+        available = max(target, fallback_target) - reserved
+        if available < 0 or (available == 0 and facts):
+            raise ProviderUnavailableError("source_evidence_too_dense")
+        # Do not compress a complete ledger if the remaining allowance covers it.
+        rendered = LargeSourceEvidence._render(facts, verbatim=context)
+        rendered_size = LargeSourceEvidence._bytes(rendered)
+        if (
+            context
+            and rendered_size > available
+            and any(fact.claim == fact.quote for fact in facts)
         ):
-            digest = await LargeSourceEvidence._reduce(
-                source, facts, target, purpose, focus, provider, config
+            # A verbatim claim already appears in its own verified quotation.
+            # Keep every topic, competing claim and original passage before
+            # considering a lossy, purpose-specific model reduction.
+            rendered = LargeSourceEvidence._render(facts, verbatim=True, compact=True)
+            rendered_size = LargeSourceEvidence._bytes(rendered)
+        reduced_from_bytes = None
+        if rendered_size > available:
+            reduced_from_bytes = reserved + rendered_size
+            facts = await LargeSourceEvidence._reduce(
+                source, facts, min(target, available), purpose, focus, provider, config
             )
-        if LargeSourceEvidence._bytes(digest) <= target:
+            rendered = LargeSourceEvidence._render(facts, verbatim=context)
+        text = excerpt + rendered
+        digest = _Digest(
+            text=text or "No material facts were extracted from this source.",
+            passages=passages + [fact.quote for fact in facts],
+            inventory=inventory,
+            reduced_from_bytes=reduced_from_bytes,
+        )
+        if LargeSourceEvidence._bytes(digest.text) <= target:
             await save_json(
                 storage,
                 key,
                 {
                     "checksum": checksum,
                     "version": _EVIDENCE_VERSION,
-                    "digest": digest,
-                    "digest_sha256": hashlib.sha256(digest.encode()).hexdigest(),
+                    "digest": digest.model_dump(),
+                    "digest_sha256": digest.checksum(),
                 },
             )
         await LargeSourceEvidence._save_manifest(
@@ -654,7 +819,7 @@ class LargeSourceEvidence:
             completed,
             "complete",
         )
-        return digest
+        return digest.as_source(source, purpose)
 
     @staticmethod
     def _listed_source_rows(text: str) -> list[EvidenceFact]:
@@ -861,7 +1026,7 @@ class LargeSourceEvidence:
         invalid_quote = False
         for fact in output.facts:
             quote = LargeSourceEvidence._anchor_quote(chunk, fact.quote)
-            if quote is None:
+            if quote is None or (fact.identifier and fact.identifier not in quote):
                 invalid_quote = True
                 break
             anchored.append(fact.model_copy(update={"quote": quote}))
@@ -946,16 +1111,14 @@ class LargeSourceEvidence:
         focus: str | None,
         provider: AIProvider,
         config: GeminiConfig,
-    ) -> str:
+    ) -> list[EvidenceFact]:
         """Compress a source ledger while preserving verified source quotes."""
-        if not facts:
-            return "No material facts were extracted from this source."
         known_quotes = {fact.quote for fact in facts}
         current = facts
         while True:
             rendered = LargeSourceEvidence._render(current)
             if LargeSourceEvidence._bytes(rendered) <= target:
-                return rendered
+                return current
             next_facts: list[EvidenceFact] = []
             batches = LargeSourceEvidence._fact_batches(
                 current, config.GEMINI_EVIDENCE_CHUNK_BYTES
@@ -1040,10 +1203,15 @@ class LargeSourceEvidence:
         )
 
     @staticmethod
-    def _render(facts: list[EvidenceFact]) -> str:
-        """Render facts as bounded prompt evidence with exact quotes."""
+    def _render(
+        facts: list[EvidenceFact], *, verbatim: bool = False, compact: bool = False
+    ) -> str:
+        """Keep each final Context passage copyable with exact whitespace."""
         return "\n".join(
-            f"- {fact.topic}: {fact.claim} Exact source quote: {fact.quote!r}"
+            f"- {fact.topic}: Exact source quote: '{fact.quote}'"
+            if compact and verbatim and fact.claim == fact.quote
+            else f"- {fact.topic}: {fact.claim} Exact source quote: "
+            + (f"'{fact.quote}'" if verbatim else repr(fact.quote))
             for fact in facts
         )
 

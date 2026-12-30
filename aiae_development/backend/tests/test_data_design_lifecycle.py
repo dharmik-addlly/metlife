@@ -58,11 +58,13 @@ from core.v1.services.delivery_stages.schemas import (
     ArchitectureRevision,
 )
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
+from core.v1.services.lifecycle.review_draft import FLOW_REVIEW_PENDING, RECHECK_FLOW
+from core.v1.services.lifecycle.summary import load_review_versions
 from core.v1.services.requirements.approved_revision import RequirementAddition
 from core.v1.services.system import SystemService
 from core.v1.services.workspace import AccessService
 from model.api.v1.context import RetryCurrentStepAction
-from model.api.v1.data_design import StartDataDesignAction
+from model.api.v1.data_design import DecideDataDesignAction, StartDataDesignAction
 from model.api.v1.requirements import DecideRequirementsAction
 from model.api.v1.system import SystemMemberCreateRequest, SystemUpdateRequest
 from model.api.v1.workspace import WorkspaceMemberCreateRequest
@@ -323,6 +325,235 @@ def model_result():
 
 class DataDesignLifecycleTests(RequirementsLifecycleCase):
     """Exercise the actual agent graph, persistence and role based decisions."""
+
+    async def test_unresolved_flow_preserves_latest_draft_and_rechecks_revision(self):
+        thread = await self._complete_requirements()
+        await SystemService.update(
+            self.session,
+            self.principal,
+            self.system.id,
+            SystemUpdateRequest(review_gates={"data_flow": False}),
+            uuid4(),
+        )
+        flow = flow_result(self.requirement_baseline_id)
+
+        def revision(text):
+            changed = flow.output.steps[0].model_copy(update={"description": text})
+            return _agent_result(
+                DataFlowRevision(steps=[changed], remove_step_ids=[]), "p"
+            )
+
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow,
+                revision("Read consent and validate it before contact."),
+                revision(
+                    "Check consent and record who granted permission before contact."
+                ),
+                model_result(),
+            ]
+        )
+        started = await self._stream(
+            {"action": "start_data_design", "conversation_id": str(thread)}
+        )
+        mapping = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        error = QualityReviewError(
+            ArtifactQualityReview(
+                coverage=[
+                    dict(
+                        evidence="REQ-001",
+                        candidate_location="STEP-001",
+                        status="missing",
+                        explanation="Missing guard",
+                    )
+                ],
+                decision_checks=[],
+                findings=[
+                    dict(
+                        item_key="STEP-001",
+                        location="STEP-001",
+                        issue="Missing guard",
+                        evidence="private review quote",
+                        correction="Record who granted permission.",
+                        severity="material",
+                        confidence="high",
+                    )
+                ],
+            )
+        )
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact", side_effect=error
+        ) as review:
+            pending = await self._decide_data(thread, "mapping", mapping)
+        self.assertEqual(review.await_count, 2)
+        self.assertEqual(
+            parse_sse(pending.text)[-1][0],
+            "waiting_for_data_flow_approval",
+            pending.text,
+        )
+        flow_id = self._event_data(pending, "data_flow_completed")[
+            "data_design_artifact_id"
+        ]
+        approval = await self.session.scalar(
+            select(Approval).where(Approval.subject_id == UUID(flow_id))
+        )
+        self.assertFalse(approval.review_optional)
+        self.assertEqual(approval.scope_text, FLOW_REVIEW_PENDING)
+        versions = await load_review_versions(
+            self.session, self.system.id, approval.system_version_id, "data_flow_design"
+        )
+        self.assertEqual(versions[0]["review_findings"][0]["issue"], "Missing guard")
+        self.assertNotIn("private review quote", str(versions))
+        self.assertFalse(versions[0]["review_incomplete"])
+        from core.v1.services.data_design import DataDesignDecisionService
+        from model.api.v1.data_design import DataDesignDecisionRequest
+        from utils.v1.errors import ConflictError
+
+        for by_policy in (True, False):
+            with self.assertRaisesRegex(ConflictError, "before approval"):
+                await DataDesignDecisionService.decide(
+                    self.session,
+                    self.principal,
+                    self.system.id,
+                    thread,
+                    DataDesignDecisionRequest(
+                        artifact_id=flow_id, step="flow", decision="approve"
+                    ),
+                    uuid4(),
+                    by_policy=by_policy,
+                )
+            await self.session.refresh(self.system)
+        await self.session.refresh(self.conversation)
+        await self.session.refresh(approval)
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            wraps=review_artifact,
+        ) as audit:
+            corrected = await self._stream(
+                {
+                    "action": "decide_data_design",
+                    "conversation_id": str(thread),
+                    "step": "flow",
+                    "artifact_id": flow_id,
+                    "decision": "request_changes",
+                    "comment": RECHECK_FLOW,
+                    "revise_after_request": True,
+                }
+            )
+        self.assertEqual(
+            parse_sse(corrected.text)[-1][0],
+            "waiting_for_data_model_approval",
+            corrected.text,
+        )
+        self.assertTrue(
+            any(isinstance(c.args[2], DataFlowDesign) for c in audit.await_args_list)
+        )
+        patches = [
+            r for r in self.provider.requests if r.response_schema is DataFlowRevision
+        ]
+        self.assertIn("Record who granted permission.", str(patches[-1].messages))
+        self.assertNotIn(
+            "Record who granted permission.",
+            str(audit.await_args_list[0].args[1].messages),
+        )
+        self.assertIn(
+            "Read consent and validate it before contact.", str(patches[-1].messages)
+        )
+        versions = await load_review_versions(
+            self.session, self.system.id, approval.system_version_id, "data_flow_design"
+        )
+        self.assertNotIn("review_findings", versions[0])
+        self.assertIn("review_findings", versions[1])
+
+    async def test_flow_outage_resumes_then_exposes_the_draft_for_review_only(self):
+        from tests.test_stage_job_recovery import isolated_stage_worker
+
+        thread = await self._complete_requirements()
+        self.provider = LifecycleProvider(
+            [
+                data_sources_result(),
+                mapping_result(),
+                flow_result(self.requirement_baseline_id),
+            ]
+        )
+        started = await self._stream(
+            {"action": "start_data_design", "conversation_id": str(thread)}
+        )
+        mapping = self._event_data(started, "data_mapping_completed")[
+            "data_design_artifact_id"
+        ]
+        worker, events = isolated_stage_worker(self)
+        submission = await AgentRunService.submit(
+            self.session,
+            self.principal,
+            self.system.id,
+            DecideDataDesignAction(
+                action="decide_data_design",
+                conversation_id=thread,
+                step="mapping",
+                artifact_id=mapping,
+                decision="approve",
+            ),
+            uuid4(),
+        )
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            side_effect=ProviderUnavailableError("provider_timeout"),
+        ) as audit:
+            await worker.run_once()
+            run = await self.session.get(
+                AgentRun, submission.id, populate_existing=True
+            )
+            self.assertEqual(run.status, "queued", run.current_message)
+            await worker.run_once()
+            await self.session.refresh(run)
+        self.assertEqual(run.status, "waiting_human", run.current_message)
+        self.assertEqual(events.count("data_design_approval_recorded"), 1)
+        self.assertEqual(events.count("waiting_for_data_flow_approval"), 1)
+        self.assertEqual(audit.await_count, 2)
+        self.assertEqual(
+            audit.await_args_list[0].args[2], audit.await_args_list[1].args[2]
+        )
+        versions = await load_review_versions(
+            self.session, self.system.id, run.system_version_id, "data_flow_design"
+        )
+        self.assertTrue(versions[0]["review_incomplete"])
+        with patch(
+            "core.v1.services.data_design.generation.review_artifact",
+            wraps=review_artifact,
+        ) as recheck:
+            result = await self._stream(
+                {
+                    "action": "decide_data_design",
+                    "conversation_id": str(thread),
+                    "step": "flow",
+                    "artifact_id": str(versions[0]["artifact_id"]),
+                    "decision": "request_changes",
+                    "comment": RECHECK_FLOW,
+                    "revise_after_request": True,
+                }
+            )
+        self.assertEqual(
+            parse_sse(result.text)[-1][0], "waiting_for_data_flow_approval", result.text
+        )
+        self.assertEqual(recheck.await_count, 1)
+        self.assertEqual(recheck.await_args.args[2], audit.await_args_list[0].args[2])
+        self.assertEqual(
+            sum(
+                r.response_schema in {DataFlowRevision, DataFlowDesign}
+                for r in self.provider.requests
+            ),
+            1,
+        )
+        versions = await load_review_versions(
+            self.session, self.system.id, run.system_version_id, "data_flow_design"
+        )
+        self.assertNotIn("review_findings", versions[0])
+        self.assertEqual(len(versions), 2)
 
     def test_flow_repair_keeps_nullable_fields_and_other_steps(self):
         original = flow_result().output

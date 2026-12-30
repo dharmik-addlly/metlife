@@ -123,6 +123,7 @@ async def verify_rendered_navigation(
     browser_image: str | None = None,
     checks: list[dict] | None = None,
     shared_transitions: list[tuple[str, str]] | None = None,
+    screen_roles: dict[str, list[str]] | None = None,
     storage: ArtifactStorage | None = None,
     cache_scope: str = "",
 ) -> tuple[AISource, ...]:
@@ -135,6 +136,7 @@ async def verify_rendered_navigation(
             "journeys": journeys or [],
             "checks": checks or [],
             "shared_transitions": shared_transitions or [],
+            **({"screen_roles": screen_roles} if screen_roles is not None else {}),
         },
         browser_image=browser_image,
         storage=storage,
