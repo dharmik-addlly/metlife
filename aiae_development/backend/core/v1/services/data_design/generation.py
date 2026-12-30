@@ -81,6 +81,7 @@ from core.v1.services.data_design.flow_review import (
     flow_patch_prompt,
     flow_repair_detail,
     owner_route_locks,
+    require_editable_flow_rows,
     required_route_ids,
     review_flow,
     shared_route_focus,
@@ -99,6 +100,11 @@ from core.v1.services.data_design.flow_views import (
     draft_graph,
     retain_valid_views,
     select_views,
+)
+from core.v1.services.data_design.flow_write_history import recover_generated_write
+from core.v1.services.data_design.flow_write_repair import (
+    bind_generated_write,
+    verified_generated_write,
 )
 from core.v1.services.data_design.mapping_batches import (
     can_plan_entities,
@@ -124,7 +130,8 @@ from core.v1.services.data_design.model_draft import (
 )
 from core.v1.services.data_design.model_integrity import (
     FlowRevisionRequired,
-    creation_gaps,
+    apply_generated_write,
+    creation_issues,
     deletion_gaps,
 )
 from core.v1.services.data_design.model_inventory import MappingInventory
@@ -746,7 +753,11 @@ def _design_review(
         request,
         # A previous verdict guides the writer only. Independent checks see the
         # same approved evidence, allowing reuse for unchanged scenario paths.
-        messages=(*evidence.decision_messages, *evidence.review_messages)
+        messages=(
+            *evidence.decision_messages,
+            *evidence.review_messages,
+            *evidence.generated_write_messages,
+        )
         if step is DataDesignStep.FLOW
         else evidence.generation_messages,
         sources=tuple(
@@ -1101,6 +1112,30 @@ def _start_revision(
     read_only: set[str] | None = None,
 ) -> tuple[AIRequest, BaseModel | None, AIResult | None]:
     """Patch explicit changes, otherwise check whether the old design still works."""
+    if isinstance(prior, DataFlowDesign) and evidence.generated_write is not None:
+        candidate = apply_generated_write(prior, evidence.generated_write)
+        if candidate is not None:
+            if not evidence.review_messages:
+                # Recheck this exact correction against the current evidence.
+                # Older machine findings never stand in for a fresh review.
+                return (
+                    request,
+                    None,
+                    AIResult(
+                        candidate,
+                        "local-validation",
+                        request.model,
+                        0,
+                        0,
+                        0,
+                        hashlib.sha256(
+                            candidate.model_dump_json().encode()
+                        ).hexdigest(),
+                    ),
+                )
+            # The owner also requested an edit. Seed the verified create and
+            # give the normal revision writer the remaining instructions.
+            prior = candidate
     changed_coverage = (
         isinstance(prior, MappingFeasibilityDesign)
         and {row.requirement_id for row in prior.feature_feasibility} != requirement_ids
@@ -1325,12 +1360,7 @@ async def _revise_design(
         if isinstance(edit, RoutePlanRevision):
             edit.require_routes(path_ids, allow_related=mixed_repair)
         if read_only and isinstance(edit, FlowViewRevision):
-            changed = set(edit.remove_step_ids) | {step.step_id for step in edit.steps}
-            changed.update(row.step_id for row in edit.step_edits)
-            if outside := read_only & changed:
-                raise DataDesignValidationError(
-                    f"Keep read-only steps unchanged: {sorted(outside)}."
-                )
+            require_editable_flow_rows(draft, edit, read_only)
         if model_scope and isinstance(edit, DataModelRevision):
             require_local_edit(edit, draft, model_scope)
         if isinstance(draft, (DataSourceCatalog, MappingFeasibilityDesign)):
@@ -1466,6 +1496,15 @@ class _DesignUsage(ProviderMeter):
         self.calls = self.inputs = self.outputs = 0
         self.cached: int | None = None
         self.explicit = False
+
+    @property
+    def concurrency_limit(self) -> int:
+        """Honor the observed provider's live limit when overlapping flow reviews."""
+        return getattr(
+            self.provider,
+            "concurrency_limit",
+            gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY,
+        )
 
     async def generate(self, request: AIRequest) -> AIResult:
         """Record each completed provider response before returning it."""
@@ -1807,7 +1846,7 @@ class _DesignInputs:
         graph: DataFlowDesign,
         storage: ArtifactStorage | None,
         retrying: bool,
-    ) -> Callable[[], None] | None:
+    ) -> Callable[[asyncio.Semaphore | None], None] | None:
         """Overlap independent checks only on fresh, unbudgeted large designs."""
         if (
             storage is None
@@ -1829,6 +1868,7 @@ class _DesignInputs:
             replace(self.review_request, recovery=False),
             graph,
             storage,
+            review_evidence=self.evidence,
             **self.review_options,
         )
 
@@ -1854,24 +1894,37 @@ class _DesignInputs:
                 AgentPromptName.DATA_FLOW_REVIEWER
             ) + shared_route_focus(output)
             assert self.mapping_inventory is not None
-            focus = self.mapping_inventory.review_focus(output)
+            focus = self.mapping_inventory.review_focus(
+                output, self.evidence.generated_write
+            )
             if self.split_flow:
                 options["write_focus"] = focus
                 options["progress"] = progress
                 options["retrying"] = retrying_flow
                 options["early_checks"] = self.early_checks
                 options["decision_messages"] = self.evidence.decision_messages
+                options["review_evidence"] = self.evidence
                 if (
                     self.owner_target in self.requested_paths
                     and self.evidence.prior_reviewed
+                    and self.evidence.generated_write is None
                     and not self.evidence.flow_repair_messages
                 ):
                     options["reviewed_parent"] = self.prior
                     options["selected_scenario"] = self.owner_target
+                elif (
+                    self.evidence.generated_write
+                    and self.evidence.prior_reviewed
+                    and not self.evidence.review_messages
+                    and not self.evidence.flow_repair_messages
+                ):
+                    options["reviewed_parent"] = self.prior
             else:
                 if focus:
                     options["focus"] += "\n\n" + focus
-                options["field_index"] = flow_fields(output)
+                options["field_index"] = flow_fields(
+                    output, generated_write=self.evidence.generated_write
+                )
         reviewer = review_flow if self.split_flow else review_artifact
         active_review = self.review_request
         if model_repair is not None:
@@ -2177,6 +2230,7 @@ class DataDesignGenerationService:
         progress: ProgressReporter | None = None,
         source_artifact_ids: list[UUID] | None = None,
         mapping_blocker: str | None = None,
+        generated_write_reference: dict | None = None,
         blocked_model_reference: str | None = None,
         review_origin: UUID | None = None,
     ) -> DataDesignArtifactResponse:
@@ -2200,10 +2254,15 @@ class DataDesignGenerationService:
             output_kind=spec.kind,
             progress=progress,
             source_artifact_ids=source_artifact_ids,
+            check_reviewed_parent=bool(
+                step is DataDesignStep.FLOW
+                and mapping_blocker
+                and generated_write_reference
+            ),
         )
         claim = session.info.get("agent_run_claim")
-        if step is DataDesignStep.FLOW and evidence.prior is None:
-            # Reserve the real identity so a draft can cite the exact flow.
+        if step is DataDesignStep.FLOW:
+            # Bind passing reviews and draft citations to the published revision.
             evidence = replace(evidence, output_artifact_id=uuid4())
         if (
             claim
@@ -2218,20 +2277,29 @@ class DataDesignGenerationService:
             if saved is not None:
                 return saved
         if step is DataDesignStep.FLOW and mapping_blocker:
+            generated_write = await verified_generated_write(
+                evidence, storage, generated_write_reference
+            )
             evidence = replace(
                 evidence,
-                review_messages=(
-                    *evidence.review_messages,
-                    AIMessage(
-                        "user",
-                        render_prompt(
-                            "data_design/generation_messages",
-                            "repair_flow_writes",
-                            blocker=mapping_blocker,
+                generated_write=generated_write,
+                prior_reviewed=evidence.prior_reviewed and generated_write is not None,
+            )
+            if generated_write is None:
+                evidence = replace(
+                    evidence,
+                    review_messages=(
+                        *evidence.review_messages,
+                        AIMessage(
+                            "user",
+                            render_prompt(
+                                "data_design/generation_messages",
+                                "repair_flow_writes",
+                                blocker=mapping_blocker,
+                            ),
                         ),
                     ),
-                ),
-            )
+                )
         if step is DataDesignStep.MAPPING and mapping_blocker:
             evidence = replace(
                 evidence,
@@ -2340,10 +2408,35 @@ class DataDesignGenerationService:
             requirement_ids.update(
                 await session.scalars(items.with_only_columns(WorkItem.item_key))
             )
+        raw_sources = raw_context.sources if raw_context else ()
+        if step is DataDesignStep.FLOW and evidence.prior and not mapping_blocker:
+
+            def historical_checkpoint(
+                original: DataDesignEvidence, origin: UUID
+            ) -> str:
+                request = _design_request(MODEL_SPEC, original, raw_sources, None)
+                return _review_checkpoint_key(
+                    provider,
+                    request,
+                    original,
+                    requirement_ids,
+                    set(),
+                    origin,
+                    DataDesignStep.MODEL,
+                )
+
+            change = await recover_generated_write(
+                session,
+                system_id,
+                conversation_id,
+                evidence,
+                storage,
+                historical_checkpoint,
+            )
+            if change is not None:
+                evidence = replace(evidence, generated_write=change)
         await session.commit()
-        request = _design_request(
-            spec, evidence, raw_context.sources if raw_context else (), source_inventory
-        )
+        request = _design_request(spec, evidence, raw_sources, source_inventory)
         allow_question_draft = False
         if step is DataDesignStep.MODEL:
             system = await session.get(System, system_id)
@@ -2919,7 +3012,7 @@ class DataDesignGenerationService:
                         }
                     ), rendered
                 if step is DataDesignStep.MODEL and not result.output.mapping_blockers:
-                    gaps = creation_gaps(
+                    gaps = creation_issues(
                         result.output,
                         flow,
                         {
@@ -2928,9 +3021,38 @@ class DataDesignGenerationService:
                         },
                     )
                     if gaps:
-                        raise FlowRevisionRequired(
-                            "Correct and approve the creation steps. " + " ".join(gaps)
+                        error = FlowRevisionRequired(
+                            "Correct and approve the creation steps. "
+                            + " ".join(g.message for g in gaps)
                         )
+                        if (
+                            rendered is not None
+                            and saved is not None
+                            and review_checkpoint
+                            and len(gaps) == 1
+                            and gaps[0].generated_write
+                        ):
+                            # A resumed ER checkpoint can acquire restored bindings.
+                            # Pin the validated version so the receiving worker can
+                            # verify its digest even after another interruption.
+                            current_output = result.output.model_dump(mode="json")
+                            if saved.get("output") != current_output:
+                                await save_json(
+                                    storage,
+                                    review_checkpoint,
+                                    {
+                                        **saved,
+                                        "output": current_output,
+                                        "response_hash": result.response_hash,
+                                    },
+                                )
+                            error.generated_write_reference = bind_generated_write(
+                                evidence,
+                                result.output,
+                                review_checkpoint,
+                                gaps[0].generated_write,
+                            )
+                        raise error
                     if questions:
                         raise ModelValidationError(
                             "Resolve the required deletion rules before final review. "
@@ -2944,6 +3066,7 @@ class DataDesignGenerationService:
                 if (
                     step is DataDesignStep.FLOW
                     and evidence.prior_reviewed
+                    and evidence.generated_write is None
                     and inputs.previous_flow is not None
                     and not inputs.owner_target
                     and isinstance(prior, DataFlowDesign)
@@ -3343,7 +3466,7 @@ class DataDesignGenerationService:
                 sources=flow_sources,
                 missing_roles=inventory.missing_roles(output),
             )
-            inventory.check_required(output)
+            inventory.check_required(output, evidence.generated_write)
             return rendered
         categories = {
             DataDesignStep.MAPPING: {"data_source_catalog"},

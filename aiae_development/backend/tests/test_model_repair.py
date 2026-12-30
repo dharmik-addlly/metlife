@@ -16,15 +16,28 @@ from core.v1.services.agents.runtime.quality_review import (
     _resolve_field_reference,
 )
 from core.v1.services.agents.runtime.quality_review_models import ArtifactQualityReview
-from core.v1.services.data_design.evidence import design_prompt_sources
+from core.v1.services.data_design.evidence import (
+    DataDesignEvidence,
+    EvidenceItem,
+    design_prompt_sources,
+)
+from core.v1.services.data_design.flow_write_history import _verified_change
+from core.v1.services.data_design.flow_write_repair import verified_generated_write
 from core.v1.services.data_design.generation import (
     DataDesignGenerationService,
     _apply_design_revision,
+    _design_request,
+    _design_review,
     _revise_design,
     _start_revision,
 )
 from core.v1.services.data_design.model_draft import QuestionDraft
-from core.v1.services.data_design.model_integrity import creation_gaps, deletion_gaps
+from core.v1.services.data_design.model_integrity import (
+    FlowRevisionRequired,
+    creation_gaps,
+    creation_issues,
+    deletion_gaps,
+)
 from core.v1.services.data_design.model_repair import (
     ModelRepair,
     blocked_model_key,
@@ -49,7 +62,7 @@ from core.v1.services.data_design.schemas import (
     RecoveryRecord,
     Relationship,
 )
-from core.v1.services.data_design.specs import MODEL_SPEC
+from core.v1.services.data_design.specs import FLOW_SPEC, MODEL_SPEC
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.test_data_design_lifecycle import (
@@ -58,6 +71,7 @@ from tests.test_data_design_lifecycle import (
     mapping_result,
     model_result,
 )
+from utils.v1.enum import ArtifactClassification
 
 
 class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
@@ -68,7 +82,7 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
         self.flow = flow_result().output
         self.catalog = data_sources_result().output.model_dump()
         self.catalog["sources"][0].update(
-            origin="application_created", creation_authority=["REQ-001"]
+            origin="application_created", creation_authority="REQ-001"
         )
         field = self.model.entities[0].fields[0].model_dump()
         field.update(
@@ -131,6 +145,162 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(deletion_gaps(self.changed, self.flow)), 1)
         link.source_references = ["REQ-001-SC-02: remove dependent copies on deletion."]
         self.assertEqual(deletion_gaps(self.changed, self.flow), [])
+
+    async def test_generated_write_requires_pinned_checkpoint_and_approved_inputs(
+        self,
+    ):
+        entity = self.changed.entities[0]
+        generated = entity.fields[-1]
+        generated.required = True
+        self.flow = self.flow.business_flow()
+        self.flow.steps[0].record_writes = [
+            RecordWrite(
+                entity_id=entity.entity_id,
+                operation="create",
+                fields=[entity.fields[0].name],
+            )
+        ]
+
+        def item(kind, content):
+            identifier = uuid4()
+            source = AISource(identifier, kind, kind, "text/plain", content)
+            return EvidenceItem(identifier, uuid4(), "sha", source)
+
+        inputs = (
+            item("data_source_catalog", json.dumps(self.catalog)),
+            item("data_mapping_feasibility", self.mapping.model_dump_json()),
+            item("context_package", "Approved context"),
+            item("requirement_baseline", "REQ-001"),
+        )
+        prior = item("data_flow_design", self.flow.model_dump_json())
+        evidence = DataDesignEvidence(
+            uuid4(),
+            ArtifactClassification.INTERNAL,
+            "test",
+            (*inputs, prior),
+            None,
+            (),
+            None,
+        )
+        request = AIRequest(
+            "ER",
+            (),
+            tuple(i.source for i in evidence.inputs),
+            MODEL_SPEC.schema,
+            "fake",
+            "v1",
+            "low",
+        )
+        key = f"data-design/review/{uuid4()}/model/{'a' * 64}.json"
+        provider = SimpleNamespace(
+            generate=AsyncMock(return_value=_agent_result(self.changed, "draft"))
+        )
+        storage = MemoryArtifactStorage()
+        with self.assertRaises(FlowRevisionRequired) as raised:
+            await DataDesignGenerationService._draft(
+                provider,
+                request,
+                evidence,
+                MODEL_SPEC,
+                {"REQ-001"},
+                (),
+                None,
+                None,
+                storage=storage,
+                review_checkpoint=key,
+            )
+        ref = raised.exception.generated_write_reference
+        self.assertIsNotNone(ref)
+        receiver = replace(evidence, inputs=inputs, prior=prior)
+        change = await verified_generated_write(receiver, storage, ref)
+        self.assertIsNotNone(change)
+        self.assertEqual(
+            (change.step_id, change.entity_id, change.field, change.source_id),
+            ("STEP-001", "ENT-001", generated.name, "SRC-001"),
+        )
+
+        message = AIMessage("user", raised.exception.message)
+        stale_note = AIMessage("user", "Review suggestion: remove the proposed key.")
+        _, revision_base, result = _start_revision(
+            replace(request, response_schema=FLOW_SPEC.schema),
+            replace(
+                receiver, generated_write=change, flow_repair_messages=(stale_note,)
+            ),
+            self.flow,
+            {"REQ-001"},
+            False,
+        )
+        self.assertIsNone(revision_base)
+        self.assertEqual(result.input_token_count + result.output_token_count, 0)
+        expected = self.flow.model_copy(deep=True)
+        expected.steps[0].record_writes[0].fields.append(generated.name)
+        self.assertEqual(result.output, expected)
+        # Independent reviews of state, permissions and scenarios also need the
+        # exact reason this application-owned extension was proposed.
+        typed = replace(
+            receiver, generated_write=change, flow_repair_messages=(stale_note,)
+        )
+        request = _design_request(FLOW_SPEC, typed, (), None)
+        reviewer, _ = _design_review(
+            FLOW_SPEC.step, request, typed, request.sources, {"REQ-001"}
+        )
+        for active in (request, reviewer):
+            guidance = " ".join(m.text for m in active.messages)
+            for value in (generated.name, "SRC-001", "STEP-001", entity.entity_id):
+                self.assertIn(value, guidance)
+        self.assertNotIn(stale_note, reviewer.messages)
+        with self.assertRaises(DataDesignValidationError) as missing:
+            DataDesignGenerationService._render(
+                FLOW_SPEC, self.flow, typed, {"REQ-001"}
+            )
+        self.assertIn(generated.name, missing.exception.detail)
+        # Stale machine advice cannot replace an owner's independent change.
+        owner = AIMessage("user", "Also change the handoff description.")
+        mixed = replace(
+            typed, review_messages=(owner,), flow_repair_messages=(stale_note,)
+        )
+        edit, base, shortcut = _start_revision(
+            _design_request(FLOW_SPEC, mixed, (), None),
+            mixed,
+            self.flow,
+            {"REQ-001"},
+            False,
+        )
+        self.assertIsNone(shortcut)
+        self.assertEqual(base, expected)
+        self.assertIn(owner, edit.messages)
+        self.assertIn(stale_note, edit.messages)
+        self.assertNotIn(generated.name, self.flow.steps[0].record_writes[0].fields)
+        self.assertEqual(await verified_generated_write(mixed, storage, ref), change)
+        for stale in (
+            replace(receiver, system_version_id=uuid4()),
+            replace(receiver, prior=replace(prior, object_id=uuid4())),
+            replace(
+                receiver,
+                inputs=(replace(inputs[0], checksum_sha256="new"), *inputs[1:]),
+            ),
+            replace(receiver, decision_messages=(message,)),
+        ):
+            self.assertIsNone(await verified_generated_write(stale, storage, ref))
+        self.assertIsNone(await verified_generated_write(receiver, storage, None))
+        self.assertIsNone(
+            await verified_generated_write(
+                receiver, storage, {**ref, "binding": "0" * 64}
+            )
+        )
+        saved = json.loads(storage.values[key])
+        saved["output"]["entities"][0]["fields"][-1]["rationale"] += " Changed."
+        storage.values[key] = json.dumps(saved).encode()
+        self.assertIsNone(await verified_generated_write(receiver, storage, ref))
+        self.flow.steps[0].record_writes[0].fields = []
+        self.assertIsNone(
+            creation_issues(self.changed, self.flow, {})[0].generated_write
+        )
+        self.flow.steps[0].record_writes = []
+        self.flow.steps[0].description = "Create a new lead."
+        self.assertIsNone(
+            creation_issues(self.changed, self.flow, {})[0].generated_write
+        )
 
     async def test_parallel_entity_reviews_cannot_override_a_failed_global_check(self):
         model = self.model
@@ -809,3 +979,48 @@ class ModelRepairTests(unittest.IsolatedAsyncioTestCase):
         review.assert_awaited_once()
         self.assertIn(sources[-1], review.await_args.args[1].sources)
         self.assertEqual(review.await_args.args[2], self.changed)
+
+    def test_historical_flow_write_requires_the_same_generated_field_and_owner(self):
+        parent = self.flow.business_flow()
+        entity = self.changed.entities[0]
+        original, generated = entity.fields[0].name, entity.fields[-1].name
+        entity.fields[-1].required = True
+        parent.steps[0].record_writes = [
+            RecordWrite(
+                entity_id=entity.entity_id, operation="create", fields=[original]
+            )
+        ]
+        corrected = parent.model_copy(deep=True)
+        corrected.steps[0].record_writes[0].fields.append(generated)
+
+        def recover(current, correction=corrected):
+            return _verified_change(
+                self.changed,
+                self.catalog,
+                self.mapping.model_dump(),
+                parent,
+                correction,
+                current,
+            )
+
+        for graph in (parent, corrected):
+            saved = graph.model_dump()
+            change = recover(graph)
+            self.assertIsNotNone(change)
+            self.assertEqual(change.field, generated)
+            self.assertEqual(graph.model_dump(), saved)
+        self.assertIsNone(recover(parent, correction=parent))
+        for write in (
+            RecordWrite(
+                entity_id=entity.entity_id, operation="update", fields=[original]
+            ),
+            RecordWrite(
+                entity_id=entity.entity_id, operation="create", fields=["unknown"]
+            ),
+        ):
+            changed = corrected.model_copy(deep=True)
+            changed.steps[0].record_writes = [write]
+            self.assertIsNone(recover(changed))
+        self.catalog["sources"][0]["origin"] = "existing"
+        with self.assertRaises(ModelValidationError):
+            recover(corrected)

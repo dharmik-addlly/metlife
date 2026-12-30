@@ -22,6 +22,7 @@ import StatusIndicator from "../../../util/StatusIndicator";
 import VersionHistory from "./VersionHistory";
 import EmptyState from "../../../util/EmptyState";
 import Drawer from "../../../util/Drawer";
+import { useToast } from "../../ToastNotifications";
 import BuildViewTabs from "../Build/BuildViewTabs";
 import { selectAuthUser } from "../../../features/auth/authSlice";
 import { getErrorMessage, unwrapApi } from "../../../features/auth/authUtils";
@@ -176,6 +177,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const [reviseCase] = useReviseTestCaseMutation();
   const [editPlanTask] = useEditPlanTaskMutation();
   const [submitWorkingDraft, submittingDraft] = useSubmitRequirementWorkingDraftMutation();
+  const { notify } = useToast();
   const isMapping = view.kind === "data_mapping_feasibility";
   const fitDiagram = ["data_flow_design", "entity_relationship_design", "architecture_design"].includes(view.kind);
   const sourceRun = state.runs.find((run) => run.action === "start_data_design");
@@ -193,6 +195,7 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
     skip: !workingCopyAvailable,
   });
   const workingChanges = workingDraft.currentData?.changes ?? [];
+  const titleOnly = workingChanges.length > 0 && workingChanges.every((change) => change.title_only);
   const showWorkingDraft = workingCopyAvailable && params.get("draft") === artifactId;
   const toggleWorkingDraft = (open) => setParams((current) => {
     if (open) {
@@ -285,8 +288,14 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const showLoader = loadingOutput || loadingHistory || loadingDraft;
   const loaderTitle = loadingHistory ? "Loading version history…" : loadingDraft ? "Loading working draft…" : `Loading ${view.title.toLowerCase()}…`;
   const approvalRun = state.runs.find((run) => run.id === approvalRunId);
-  const reviewContent = isRequirements && showWorkingDraft && workingDraft.currentData?.content
-    ? workingDraft.currentData.content : saved?.data;
+  const reviewContent = useMemo(() => {
+    if (!isRequirements) return saved?.data;
+    if (showWorkingDraft && workingDraft.currentData?.content) return workingDraft.currentData.content;
+    const titles = artifact?.requirement_titles;
+    if (!titles || typeof saved?.data !== "string") return saved?.data;
+    return saved?.data.replace(/^## (REQ-\d+) · [^\n]+/gm,
+      (heading, key) => titles[key] ? `## ${key} · ${titles[key]}` : heading);
+  }, [isRequirements, showWorkingDraft, workingDraft.currentData?.content, saved?.data, artifact?.requirement_titles]);
 
   const connectedId = useConnectedRun(system.id);
   const reviewAnswers = useGetReviewAnswersQuery({ systemId: system.id, artifactId }, {
@@ -448,7 +457,8 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const changeTargets = useMemo(() => revisionTargets(view.kind, saved?.data), [view.kind, saved?.data]);
 
   const saveRequirement = async (row, patch) => {
-    await editRequirement({ systemId: system.id, artifactId, requirementId: row.id, patch }).unwrap();
+    await editRequirement({ systemId: system.id, artifactId, requirementId: row.id,
+      patch: { ...patch, original_title: row.name } }).unwrap();
     toggleWorkingDraft(true);
   };
 
@@ -459,7 +469,13 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
   const submitDraft = async () => {
     setError("");
     try {
-      await submitWorkingDraft({ systemId: system.id, artifactId }).unwrap();
+      const result = await submitWorkingDraft({ systemId: system.id, artifactId,
+        changeIds: workingChanges.map((change) => change.change_id) }).unwrap();
+      if (result.renamed?.length) {
+        toggleWorkingDraft(false);
+        notify({ level: "success", category: "System", title: "Requirement titles saved",
+          detail: "No downstream updates needed." });
+      }
     } catch (cause) {
       setError(getErrorMessage(cause, "Could not submit the working draft."));
     }
@@ -684,9 +700,10 @@ export default function LifecycleStage({ system, state, view, files, filesLoadin
       </div>
 
       {showWorkingDraft && workingChanges.length > 0 && <footer className="shrink-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-card border-t border-line bg-surface px-4 py-3">
-        <p className="hint">Submit these changes together as Version {artifact.revision + 1}.</p>
+        <p className="hint">{titleOnly && !changes ? "Save the updated titles in this version. No downstream updates needed."
+          : `Submit these changes together as Version ${artifact.revision + 1}.`}</p>
         {canEditRequirements && <button type="button" className="btn btn--primary" disabled={busy || submittingDraft.isLoading}
-          onClick={submitDraft}>{busy || submittingDraft.isLoading ? "Submitting…" : "Submit for review"}</button>}
+          onClick={submitDraft}>{busy || submittingDraft.isLoading ? "Submitting…" : titleOnly && !changes ? "Save titles" : "Submit for review"}</button>}
       </footer>}
       {artifact && !isDataSources && !showWorkingDraft && (artifact.approvals.length > 0 || view.next || isHandover) && (
         <footer className="shrink-0 z-10 rounded-b-card border-t border-line bg-surface px-4 py-3">

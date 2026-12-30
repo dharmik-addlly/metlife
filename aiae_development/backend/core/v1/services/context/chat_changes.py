@@ -110,6 +110,45 @@ _REVIEW_ACTIONS = {
 }
 
 
+def requirement_rename(
+    text: str, titles: dict[str, str]
+) -> tuple[str, str, str] | None:
+    """Recognize only a standalone rename with one exact saved target."""
+    match = re.fullmatch(
+        r"(?:please +)?(?:rename +(?:the +)?(?:title of +)?(?:requirement +)?"
+        r"(?P<name>.+?)|(?P<old>.+?)\.? +rename +this) +to +(?P<new>.+?)\.?",
+        text.strip(),
+        re.I,
+    )
+    if not match:
+        return None
+    name = (match["name"] or match["old"]).strip(" \"'“”")
+    new = match["new"].strip()
+    if new[:1] in {'"', "'", "“"}:
+        if new[-1:] != ("”" if new[0] == "“" else new[0]):
+            return None
+        new = new[1:-1].strip()
+    elif re.search(
+        r"[.;:!?\r\n\"]|\b(?:then|also|but|without|while|so that)\b"
+        r"|\band +(?:change|update|add|remove|modify|set|revise|delete|rename|"
+        r"make|require|include|use|keep|ensure|allow|prevent|disable|enable)\b",
+        new,
+        re.I,
+    ):
+        return None
+    if not new:
+        return None
+    keys = [
+        key
+        for key, title in titles.items()
+        if key.casefold() == name.casefold() or title.casefold() == name.casefold()
+    ]
+    if len(keys) != 1:
+        return None
+    key = keys[0]
+    return key, titles[key], new
+
+
 def confirms_change(text: str) -> bool:
     """Recognize an unambiguous short confirmation of the latest proposal."""
     return bool(_CONFIRM.fullmatch(_CONTEXT_REQUEST.sub("", text.strip())))

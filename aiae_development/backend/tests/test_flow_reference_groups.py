@@ -11,7 +11,12 @@ from core.v1.services.agents.runtime.quality_review import (
 )
 from core.v1.services.agents.runtime.quality_review_models import ReviewCoveragePatch
 from core.v1.services.data_design.flow_review import flow_fields
-from core.v1.services.data_design.schemas import DataFlowDesign
+from core.v1.services.data_design.model_integrity import GeneratedCreationField
+from core.v1.services.data_design.schemas import (
+    DataFlowDesign,
+    DataFlowScenarioExclusion,
+    RecordWrite,
+)
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.test_data_design_lifecycle import flow_result
@@ -101,6 +106,101 @@ class FlowReferenceGroupsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row.candidate_reference, self.valid)
         self.assertEqual(row.candidate_location, "/steps/0/rules/1")
         self.assertEqual(row.candidate_quote, self.graph.steps[0].rules[1])
+
+    async def test_global_exclusion_requires_its_own_case_and_independent_parent(self):
+        self.graph.non_flow_scenarios = [
+            DataFlowScenarioExclusion(scenario_id=f"REQ-001-SC-{i}", reason=reason)
+            for i, reason in [
+                (20, "External acceptance log"),
+                (21, "Release documentation"),
+            ]
+        ]
+        change = GeneratedCreationField(
+            step_id="STEP-001",
+            entity_id="ENT-001",
+            field="record_id",
+            source_id="SRC-001",
+        )
+        self.graph.steps[0].record_writes = [
+            RecordWrite(
+                entity_id="ENT-001",
+                operation="create",
+                fields=["existing", "record_id"],
+            )
+        ]
+        index = flow_fields(self.graph, generated_write=change)
+        reasons = [key for key in index.references if "/reason@" in key]
+        writes = [ref for ref in index.references if "/record_writes/" in ref]
+        self.assertEqual(len(writes), 1)
+        self.assertNotIn(writes[0], flow_fields(self.graph).references)
+        parent = dict(evidence="REQ-001", candidate_reference=writes[0])
+        valid = dict(
+            evidence="REQ-001: REQ-001-SC-20 acceptance log is external",
+            candidate_reference=reasons[0],
+        )
+
+        async def run(rows):
+            async def generate(request):
+                self.calls.append(request)
+                return _agent_result(
+                    dict(
+                        coverage=[
+                            dict(
+                                status="covered",
+                                explanation="Checked against the approved requirement",
+                                candidate_location="ref",
+                                **row,
+                            )
+                            for row in rows
+                        ],
+                        decision_checks=[],
+                        findings=[],
+                    ),
+                    "r",
+                )
+
+            return await review_artifact(
+                SimpleNamespace(generate=generate),
+                AIRequest("Flow", (), (), DataFlowDesign, "fake", "global", "low"),
+                self.graph,
+                field_index=index,
+                required_coverage_ids={"REQ-001"},
+                require_candidate_quotes=True,
+                enforce_source_inventory=False,
+                retry_invalid_response=False,
+            )
+
+        result = await run([parent, valid])
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(
+            result.output.coverage[0].candidate_location,
+            "/steps/0/record_writes/0/fields/1",
+        )
+        self.assertEqual(result.output.coverage[0].candidate_quote, "record_id")
+        self.assertIn(
+            reasons[0].replace("/reason@", "@"),
+            " ".join(m.text for m in self.calls[0].messages),
+        )
+        self.assertEqual(
+            result.output.coverage[1].candidate_location, "/non_flow_scenarios/0/reason"
+        )
+        self.assertEqual(
+            result.output.coverage[1].candidate_quote, "External acceptance log"
+        )
+        for rows in (
+            [valid],
+            [parent, dict(valid, candidate_reference=reasons[1])],
+            [parent, dict(valid, evidence="REQ-001")],
+            [
+                parent,
+                dict(
+                    valid, evidence="REQ-002: REQ-001-SC-20 acceptance log is external"
+                ),
+            ],
+            [parent, dict(valid, candidate_reference=reasons[0] + "stale")],
+        ):
+            with self.subTest(rows=rows), self.assertRaises(InvalidReviewResponseError):
+                await run(rows)
 
     async def test_group_requires_exact_digest_and_on_route_field(self):
         for location, field in (

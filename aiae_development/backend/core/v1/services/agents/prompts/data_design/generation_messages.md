@@ -17,7 +17,17 @@ Cover applicable authentication, agent, approval, operations and recovery
 views and include an overview. Keep distinct journey IDs and entry branches.
 Assign every governed requirement and scenario. Only exclude an external
 scenario or non-data requirement with a specific reason. Use the supplied
-FlowOutline schema. Section writers will add field-level writes and citations.
+outline schema. Section writers will add field-level writes and citations.
+<!-- /prompt -->
+
+<!-- Purpose: Decode planning references in a large workflow. -->
+<!-- prompt: compact_outline -->
+Return the complete plan using the short keys in the supplied schema. Represent
+each step ID by its integer suffix everywhere (STEP-012 becomes 12). In case
+references retain both digit strings, including leading zeros: REQ-003-SC-07
+becomes "003.07". Keep requirement and entity IDs in full. Copy each branch
+condition exactly wherever a guard or required view selects it. Preserve all
+write guards, creations, authority comparisons, exclusions and unresolved questions.
 <!-- /prompt -->
 
 <!-- Purpose: Freeze the shared topology and ownership before independent drafting. -->
@@ -235,6 +245,18 @@ precise evidence reference per distinct claim unless more are needed.
 Step IDs: {steps}
 Scenario IDs: {cases}
 Shared plan, related operations and neighboring steps: {graph}
+<!-- /prompt -->
+
+<!-- Purpose: Encode complete section responses with shorter references. -->
+<!-- prompt: compact_part -->
+Use integer step suffixes (STEP-012 becomes 12) for id, start, via, ends and
+links.step. Keep all IDs inside inputs, outputs, entity and fields in full,
+including STEP references. Keep both digit strings of each case (REQ-003-SC-07
+becomes "003.07"). Encode each cited artifact UUID as its source number below
+and copy the exact locator into at. Use start, via and ends for the trigger,
+ordered required steps and results. Include additional independent runs under
+runs and shared case attributions under links.
+Source number to artifact ID: {sources}
 <!-- /prompt -->
 
 <!-- Purpose: Fix invalid landmarks while preserving the approved graph. -->
@@ -1016,7 +1038,12 @@ Check the complete graph and all business views against original evidence and
 decisions. Verify the connections across workflows, shared decisions, handoffs,
 independent triggers, approval boundaries, landing screens and alternate exits.
 Check that every material decision appears in a relevant view. Require one
-coverage verdict for each requested parent requirement with an exact citation.
+coverage verdict with an exact citation starting with each requested parent ID.
+Mentioning a parent later in a sibling’s row does not cover that parent.
+For a separate claim about an external scenario, lead its evidence row with
+the exact scenario ID and cite its own exclusion reason. Check whether the
+approved scenario belongs outside the application. Each parent's runtime
+behavior still needs its own coverage row and evidence.
 For reports, reconcile every specified measure with its inputs, population,
 exclusions, aggregation, rounding and result. Flag missing measures or rules
 even when the screen and metric names exist.

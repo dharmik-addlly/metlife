@@ -670,6 +670,25 @@ def _new_routing_gap(
     )
 
 
+def _closed_context_patch(patch: StoryPlanPatch) -> StoryPlanPatch:
+    """Exclude owner requests that the approved package cannot authorize."""
+    if not patch.open_questions and not any(
+        row.unresolved_decisions for row in patch.stories
+    ):
+        return patch
+    return patch.model_copy(
+        update={
+            "open_questions": None,
+            "stories": [
+                row.model_copy(update={"unresolved_decisions": []})
+                if row.unresolved_decisions
+                else row
+                for row in patch.stories
+            ],
+        }
+    )
+
+
 def _merge_plan(plan: StoryPlan, patch: StoryPlanPatch, scope: set[str]) -> StoryPlan:
     """Keep stable IDs and reject unrelated edits before any model review."""
     stories = {story.requirement_id: story for story in plan.stories}
@@ -2604,7 +2623,7 @@ async def generate_stories(
                 if gemini_config.GEMINI_REVIEW_THINKING_LEVEL == "high"
                 and (len(scope) > 3 or not all(k.startswith("REQ-") for k in scope))
                 else request.thinking_level,
-                prompt_version="story-plan-patch-v3",
+                prompt_version="story-plan-patch-v4",
                 system_instruction=render_prompt(
                     "requirements/story_generation_messages",
                     "patch_instruction",
@@ -2626,13 +2645,19 @@ async def generate_stories(
                 ),
             )
 
-            def validate_patch(
-                output: BaseModel, base: StoryPlan = plan, targets: set[str] = scope
-            ) -> None:
-                """Verify the entire patched plan."""
-                validate_plan(
-                    _merge_plan(base, StoryPlanPatch.model_validate(output), targets)
-                )
+            def validate_patch(output: BaseModel, targets: set[str] = scope) -> None:
+                """Keep the exact merged plan that passed every local check."""
+                nonlocal plan, previous_plan
+                candidate = StoryPlanPatch.model_validate(output)
+                if closed_context:
+                    candidate = _closed_context_patch(candidate)
+                merged = _merge_plan(plan, candidate, targets)
+                validate_plan(merged)
+                if candidate is not output:
+                    # Check the repaired outcome against all evidence before
+                    # expanding a plan that proposed an unsupported dependency.
+                    previous_plan = None
+                plan = merged
 
             patch = await generate_chunk(
                 provider,
@@ -2641,7 +2666,6 @@ async def generate_stories(
                 validate=validate_patch,
             )
             planning_results.append(patch)
-            plan = _merge_plan(plan, patch.output, scope)
             # Use the same bounded writer queue during the independent recheck.
             # Only the accepted plan selects results for assembly below.
             if storage is not None and checkpoint is not None:

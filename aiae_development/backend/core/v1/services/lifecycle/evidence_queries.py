@@ -4,6 +4,7 @@ Queries load approved inputs, artifact objects, and review comments for an exact
 version. The stage rules define the inputs and reviewer roles for each deliverable.
 """
 
+import re
 from collections.abc import Collection
 from uuid import UUID
 
@@ -21,6 +22,33 @@ from utils.v1.enum import (
 )
 from utils.v1.errors import ConflictError
 from utils.v1.review_gates import required_roles as required_roles
+
+
+async def requirement_titles(
+    session: AsyncSession, version_id: UUID, revisions: set[int]
+) -> dict[int, dict[str, str]]:
+    """Return the display labels for each exact revision."""
+    titles: dict[int, dict[str, str]] = {}
+    if revisions:
+        rows = await session.execute(
+            select(WorkItem.item_revision, WorkItem.item_key, WorkItem.title).where(
+                WorkItem.system_version_id == version_id,
+                WorkItem.item_type == "requirement",
+                WorkItem.item_revision.in_(revisions),
+            )
+        )
+        for revision, key, title in rows:
+            titles.setdefault(revision, {})[key] = title
+    return titles
+
+
+def display_titles(markdown: str, titles: dict[str, str]) -> str:
+    """Project labels onto headings only, preserving the original evidence bytes."""
+    return re.sub(
+        r"(?m)^## (REQ-[0-9]{3,}) · [^\n]+",
+        lambda m: f"## {m[1]} · {titles[m[1]]}" if m[1] in titles else m[0],
+        markdown,
+    )
 
 
 def approved_requirement_items(

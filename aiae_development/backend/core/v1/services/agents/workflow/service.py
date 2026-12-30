@@ -308,7 +308,10 @@ class AgentWorkflowService(
                 )
             elif isinstance(payload, DecideDataDesignAction):
                 updates = await graph.prepare_data_design_decision_stream(
-                    invocation.state, payload, runtime
+                    invocation.state,
+                    payload,
+                    runtime,
+                    **({"reclaim_revision": True} if reclaim_handoff else {}),
                 )
             elif isinstance(payload, StartDataDesignAction):
                 updates = await graph.prepare_data_sources_stream(

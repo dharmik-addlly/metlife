@@ -204,7 +204,10 @@ export const contextApi = baseApi.injectEndpoints({
         url: `/systems/${systemId}/requirements/${artifactId}/working-draft/submit`, method: "POST",
         ...(changeIds && { data: { change_ids: changeIds } }),
       }),
-      invalidatesTags: (result, _error, { systemId }) => result ? [{ type: "Lifecycle", id: systemId }] : [],
+      invalidatesTags: (result, _error, { systemId, artifactId }) => result ? [
+        { type: "Lifecycle", id: systemId },
+        ...(result.renamed ? [{ type: "Artifact", id: `working-draft:${artifactId}` }] : []),
+      ] : [],
     }),
 
     createAgentRun: builder.mutation({

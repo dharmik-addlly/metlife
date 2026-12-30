@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from core.v1.services.agents.prompts import render_prompt
 from core.v1.services.agents.runtime.contracts import AISource
+from core.v1.services.data_design.model_integrity import GeneratedCreationField
 from core.v1.services.data_design.rendering import DataDesignValidationError
 from core.v1.services.data_design.schemas import DataFlowDesign
 
@@ -154,7 +155,9 @@ class MappingInventory:
                 )
         return checks
 
-    def check_required(self, flow: DataFlowDesign) -> None:
+    def check_required(
+        self, flow: DataFlowDesign, generated: GeneratedCreationField | None = None
+    ) -> None:
         """Check each mutation before spending model calls on views and reviews."""
         errors = [
             f"{w.step_id} creates {w.entity_id} without required fields "
@@ -163,6 +166,24 @@ class MappingInventory:
             for w in self.creations(flow)
             if w.missing
         ]
+        if generated is not None:
+            writes = [
+                w
+                for step in flow.steps
+                if step.step_id == generated.step_id
+                for w in step.record_writes
+                if w.entity_id == generated.entity_id
+            ]
+            if (
+                len(writes) != 1
+                or writes[0].operation != "create"
+                or generated.field not in writes[0].fields
+            ):
+                errors.append(
+                    f"{generated.step_id}: declare {generated.field} in the create "
+                    f"of {generated.entity_id}. The bound ER proposal assigns this "
+                    f"local value to the writer on {generated.source_id}."
+                )
         for step in flow.steps:
             for write in step.record_writes:
                 if write.entity_id not in self.fields:
@@ -177,23 +198,31 @@ class MappingInventory:
         if errors:
             raise DataDesignValidationError("\n".join(errors))
 
-    def review_focus(self, flow: DataFlowDesign) -> str:
+    def review_focus(
+        self, flow: DataFlowDesign, generated: GeneratedCreationField | None = None
+    ) -> str:
         """Send unresolved ownership to the global reviewer, never assume a source."""
         notes = []
         for write in self.creations(flow):
             # A partly mapped record may also have local, generated fields. Keep
             # its ordinary checks and call out actual gaps, not every generated ID.
-            unowned = write.entity_id not in self.confirmed
-            if not (
-                (write.unbound and unowned) or write.extensions or write.conditional
+            extensions = write.extensions
+            if generated and (write.step_id, write.entity_id) == (
+                generated.step_id,
+                generated.entity_id,
             ):
+                # The shared ER message accounts only for this proposed field.
+                # Every other extension still needs independent lineage review.
+                extensions = extensions - {generated.field}
+            unowned = write.entity_id not in self.confirmed
+            if not ((write.unbound and unowned) or extensions or write.conditional):
                 continue
             notes.append(
                 [
                     write.step_id,
                     write.entity_id,
                     len(write.unbound),
-                    len(write.extensions),
+                    sorted(extensions),
                     sorted(write.owners),
                     sorted(write.conditional),
                 ]

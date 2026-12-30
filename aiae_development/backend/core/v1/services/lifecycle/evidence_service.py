@@ -27,8 +27,10 @@ from core.v1.services.lifecycle.evidence_queries import (
     approved_inputs,
     deliverable_inputs,
     deliverable_stage,
+    display_titles,
     latest_artifact_object,
     latest_artifact_objects,
+    requirement_titles,
     review_comments,
 )
 from core.v1.storage.artifact_storage import ArtifactStorage
@@ -253,6 +255,12 @@ class ArtifactEvidenceService:
             if include_decisions
             else ()
         )
+        titles = {}
+        if prior_row and output_kind == "requirement_baseline":
+            revision = prior_row[0].artifact_revision
+            titles = (await requirement_titles(session, version_id, {revision})).get(
+                revision, {}
+            )
         await session.commit()
         return await ArtifactEvidenceService._read_snapshot(
             storage,
@@ -260,6 +268,7 @@ class ArtifactEvidenceService:
             (artifact, artifact_object),
             additional_rows,
             output_kind=output_kind,
+            prior_titles=titles,
             fingerprint=fingerprint,
             comments=comments,
             prior_row=prior_row,
@@ -358,6 +367,7 @@ class ArtifactEvidenceService:
         comments: tuple[Message, ...] = (),
         prior_row: tuple[Artifact, ArtifactObject] | None = None,
         revalidate_prior: bool = False,
+        prior_titles: dict[str, str] | None = None,
     ) -> ApprovedEvidence:
         """Verify and index the selected artifact objects in canonical prompt order."""
         artifact, artifact_object = primary
@@ -387,6 +397,8 @@ class ArtifactEvidenceService:
         prior = None
         if prior_row is not None and prior_text is not None:
             prior_artifact, prior_object = prior_row
+            if prior_titles:
+                prior_text = display_titles(prior_text, prior_titles)
             prior = PriorEvidence(
                 artifact_id=prior_artifact.id,
                 object_id=prior_object.id,

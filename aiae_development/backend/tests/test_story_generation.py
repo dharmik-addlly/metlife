@@ -2076,6 +2076,64 @@ class StoryGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(retries), 1)
         self.assertIn('"requirement_id":"REQ-001"', retries[0].messages[-2].text)
 
+    async def test_closed_context_patch_preserves_the_fix_without_new_decisions(self):
+        context = AISource(
+            uuid4(),
+            "Context Package",
+            "context_package",
+            "text/markdown",
+            "- **Supported:** Tasks are ordered high to low by priority.",
+        )
+        provider = StoryProvider()
+        original = provider.generate
+        reviews = []
+
+        async def generate(request):
+            result = await original(request)
+            if request.response_schema is ArtifactQualityReview:
+                reviews.append(json.loads(request.sources[-1].content))
+                if len(reviews) == 1:
+                    result.output.findings.append(
+                        ReviewFinding(
+                            location="/stories/1/outcome",
+                            issue="Priority order is missing.",
+                            evidence="Tasks are ordered high to low by priority.",
+                            correction="Include the priority order.",
+                            severity="material",
+                            confidence="high",
+                        )
+                    )
+            elif request.response_schema is StoryPlanPatch:
+                result.output.stories.append(
+                    PlannedStory.model_validate(
+                        {
+                            **reviews[0]["stories"][1],
+                            "outcome": "Tasks are ordered high to low by priority.",
+                            "unresolved_decisions": ["How should ties be broken?"],
+                        }
+                    )
+                )
+                result.output.open_questions = ["How should ties be broken?"]
+            return result
+
+        provider.generate = generate
+        result = await generate_stories(
+            provider, replace(self.request(), sources=(context,))
+        )
+        self.assertEqual(len(reviews), 2)
+        self.assertEqual(reviews[1]["stories"][0], reviews[0]["stories"][0])
+        self.assertEqual(
+            reviews[1]["stories"][1]["outcome"],
+            "Tasks are ordered high to low by priority.",
+        )
+        self.assertFalse(reviews[1]["stories"][1].get("unresolved_decisions"))
+        self.assertEqual(reviews[1]["open_questions"], [])
+        self.assertEqual(result.output.open_questions, [])
+        self.assertEqual(
+            [call.response_schema for call in provider.requests[:4]],
+            [StoryPlan, ArtifactQualityReview, StoryPlanPatch, ArtifactQualityReview],
+        )
+
     async def test_missing_reference_capability_is_repaired_before_story_expansion(
         self,
     ):

@@ -346,7 +346,7 @@ class GeminiAIProvider:
                         if source.category != "data_flow_design"
                     )
                     if request.response_schema.__name__
-                    in {"FlowPart", "FlowGraph", "DataFlowDesign"}
+                    in {"FlowPart", "CompactFlowPart", "FlowGraph", "DataFlowDesign"}
                     else (),
                 )
                 or request.response_schema

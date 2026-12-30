@@ -956,11 +956,26 @@ def _field_owners(locations: dict[str, object]) -> dict[str, set[str]]:
 
 
 def _requirement_quote_path(
-    check: CoverageCheck, matches: list[str], owners: dict[str, set[str]]
+    check: CoverageCheck, locations: dict[str, object], owners: dict[str, set[str]]
 ) -> str | None:
-    """Recover a missing handle only for a uniquely quoted requirement field."""
-    if check.candidate_location != "ref" or check.candidate_reference is not None:
+    """Recover a bare or prefixed ref only when its quote identifies one field."""
+    location, reference = check.candidate_location, check.candidate_reference
+    if reference and not reference.startswith("/ref/requirements/"):
         return None
+    if (
+        location != "ref"
+        and not location.startswith("/ref/requirements/")
+        and reference != "/ref" + location
+    ):
+        return None
+    quote = " ".join((check.candidate_quote or "").split())
+    if not quote:
+        return None
+    matches = [
+        path
+        for path, value in locations.items()
+        if isinstance(value, str) and quote in " ".join(value.split())
+    ]
     if (
         len(matches) != 1
         or not matches[0].startswith("/requirements/")
@@ -968,11 +983,17 @@ def _requirement_quote_path(
     ):
         return None
     path = matches[0]
+    if location not in {"ref", path, "/ref" + path}:
+        return None
+    if reference and reference != "/ref" + path:
+        return None
     subject = COVERAGE_ID.match(check.evidence)
     if subject and subject[1].startswith("REQ-"):
         roots = owners.get(subject[1], set())
         if not any(path.startswith(root + "/") for root in roots):
             return None
+    if reference:
+        check.candidate_reference = path
     return path
 
 
@@ -1287,7 +1308,24 @@ class _CoverageValidation:
         case_names: dict[str, str],
     ) -> None:
         """Resolve each subject and executable proof against the current candidate."""
+        # An external case may be discussed alongside its parent in the graph
+        # review. Its classification cannot prove the parent's runtime behavior.
+        excluded_cases = (
+            {
+                ref.partition("/")[0]
+                for ref, path in field_refs.items()
+                if path.startswith("/non_flow_scenarios/")
+            }
+            if candidate_type == "DataFlowDesign"
+            else set()
+        )
         for index, check in enumerate(review.coverage):
+            if (
+                excluded_cases
+                and (named := re.match(r"^(REQ-\d+):\s*(\1-SC-\d+)\b", check.evidence))
+                and named[2] in excluded_cases
+            ):
+                check.evidence = check.evidence[named.start(2) :]
             if candidate_type == "DataFlowDesign" and check.candidate_reference:
                 # Rejoin the exact two pieces from the compact flow index before
                 # the usual quote, owner and selected-branch checks.
@@ -1528,6 +1566,9 @@ class _CoverageValidation:
                 _resolve_field_reference(check, field_refs, locations, owners)
             return
         requirements = isinstance(output, RequirementsBaselineOutput)
+        if requirements and (path := _requirement_quote_path(check, locations, owners)):
+            # Recovered fields still need the normal owner and scope checks.
+            check.candidate_location = path
         if check.candidate_reference is not None and not _resolve_field_reference(
             check, field_refs, locations, owners, requirements=requirements
         ):
@@ -1625,7 +1666,13 @@ class _CoverageValidation:
                 return
         if location is not None and field_index:
             allowed = field_index.paths(check)
-            if allowed is not None and location not in allowed:
+            # A reason proves only the named external classification. An unknown
+            # subject has no eligible route and cannot claim another case's reason.
+            if (allowed is not None and location not in allowed) or (
+                type(output).__name__ == "DataFlowDesign"
+                and location.startswith("/non_flow_scenarios/")
+                and not allowed
+            ):
                 self.invalid_indices.add(index)
                 self.invalid.append(
                     f"{check.evidence}: cite a field on the selected route"
@@ -1647,11 +1694,6 @@ class _CoverageValidation:
             if quote
             else []
         )
-        if isinstance(output, RequirementsBaselineOutput):
-            recovered = _requirement_quote_path(check, matches, owners)
-            if recovered is not None:
-                check.candidate_location = recovered
-                return
         self.invalid_indices.add(index)
         self.invalid.append(
             f"{check.evidence}: cite an exact quote from its candidate location"
@@ -1746,6 +1788,10 @@ class _CitationScope:
             for row in patch.corrections:
                 if self.patch_index and row.status != "covered":
                     continue
+                if self.candidate_type == "RequirementsBaselineOutput" and (
+                    path := _requirement_quote_path(row, self.locations, self.owners)
+                ):
+                    row.candidate_location = path
                 if (
                     self.candidate_type == "RequirementsBaselineOutput"
                     and row.candidate_reference
@@ -2576,7 +2622,16 @@ def _review_fields(
 
     if field_index and required_coverage_ids:
         # Each pass may cite only its own steps, selected branches and exclusions.
-        return field_index.scoped_references(required_coverage_ids)
+        keys = required_coverage_ids
+        if type(output).__name__ == "DataFlowDesign" and output.non_flow_scenarios:
+            # Offer external-case reasons alongside the requested parent. The
+            # validator still binds each reason solely to the exact scenario ID.
+            keys = keys | {
+                row.scenario_id
+                for row in output.non_flow_scenarios
+                if row.scenario_id.partition("-SC-")[0] in keys
+            }
+        return field_index.scoped_references(keys)
     return field_refs
 
 

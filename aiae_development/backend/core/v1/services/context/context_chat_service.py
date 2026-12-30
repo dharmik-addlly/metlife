@@ -9,7 +9,7 @@ import asyncio
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from hashlib import sha256
 from time import perf_counter
@@ -54,6 +54,7 @@ from core.v1.services.context.chat_changes import (
     previous_proposal,
     queue_chat_change,
     record_related_changes,
+    requirement_rename,
 )
 from core.v1.services.context.input_fingerprint import InputFingerprint
 from core.v1.services.context.large_source_evidence import LargeSourceEvidence
@@ -85,6 +86,7 @@ from core.v1.services.conversation.review_reply import (
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.evidence_queries import (
     deliverable_stage,
+    display_titles,
     latest_artifact_object,
     latest_artifact_objects,
     required_roles,
@@ -101,6 +103,7 @@ from core.v1.services.lifecycle.summary import (
     load_lifecycle_summary,
     load_revision_impact,
 )
+from core.v1.services.requirements.title_edits import rename_requirement
 from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
@@ -135,6 +138,7 @@ from utils.v1.section_access import (
     is_project_conversation,
     is_project_wide_conversation,
     project_conversation_section,
+    require_section_editor,
 )
 
 _RUN_TYPE = "context_chat"
@@ -174,6 +178,8 @@ class _ChatGrounding:
     clarification_record: _GroundingRecord | None = None
     project_record: _GroundingRecord | None = None
     deliverables: tuple[tuple[str, UUID], ...] = ()
+    approved_revisions: dict[UUID, int] = field(default_factory=dict)
+    requirement_titles: dict[str, str] = field(default_factory=dict)
     recall: tuple[_GroundingRecord, ...] = ()
 
     @property
@@ -476,8 +482,19 @@ class ContextChatService:
             and not review_body
             and confirms_change(human_turn.body)
         )
+        rename = None
+        if (
+            can_intend_change
+            and not review_intent
+            and not change_selection
+            and not request.artifact_ids
+            and discussion_stage != "context"
+        ):
+            rename = requirement_rename(human_turn.body, grounding.requirement_titles)
         local_model = (
-            "local-artifact-comparison"
+            "local-requirement-rename"
+            if rename
+            else "local-artifact-comparison"
             if compare is not None
             else "local-confirmation"
             if confirmation
@@ -543,6 +560,11 @@ class ContextChatService:
                     answer="Which change should I make?", evidence_basis="conversation"
                 )
                 response_body = output.answer
+            elif rename:
+                output = GroundedChatOutput(
+                    answer="Rename requirement.", evidence_basis="formal_records"
+                )
+                response_body = output.answer
             elif local_model == "local-review-answer":
                 output = GroundedChatOutput(
                     answer="Answer saved.", evidence_basis="conversation"
@@ -583,6 +605,7 @@ class ContextChatService:
                         or review_section_kind,
                         review_artifact_id=question_scope,
                         review_evidence=review_evidence,
+                        requirement_titles=grounding.requirement_titles,
                     )
                     if questions and question_scope:
                         saved = await list_review_answers(
@@ -884,6 +907,29 @@ class ContextChatService:
                 should_apply = bool(proposal or stage_change)
                 if not should_apply and not status_reply:
                     response_body = "Which change should I make? Name the item to edit."
+            # The conversation section supplies context. The proposed artifact
+            # owns the review, including when a user confirms an earlier proposal.
+            if (
+                stage_change
+                and not assess_answer
+                and stage_change.kind
+                in {
+                    "data_flow_design",
+                    "entity_relationship_design",
+                    "architecture_design",
+                }
+                and stage_change.artifact_id in current_grounding.approved_revisions
+            ):
+                title = REVIEW_TITLES[stage_change.kind]
+                revision = current_grounding.approved_revisions[
+                    stage_change.artifact_id
+                ]
+                response_body = (
+                    f"{title} Version {revision} is already approved. "
+                    "I left the diagram unchanged."
+                )
+                stage_change = None
+                should_apply = False
             elif not explicit_save and not should_apply and (proposal or stage_change):
                 proposed = proposal or stage_change
                 reply_text = (
@@ -897,6 +943,33 @@ class ContextChatService:
                     prepared_sources,
                     grounding,
                 )
+            if rename:
+                key, old_title, new_title = rename
+                try:
+                    async with session.begin_nested():
+                        require_section_editor(
+                            locked_scope, principal, "requirement_baseline"
+                        )
+                        artifact = await session.get(
+                            Artifact, deliverables["requirement_baseline"]
+                        )
+                        if not await rename_requirement(
+                            session,
+                            principal,
+                            artifact,
+                            key,
+                            old_title,
+                            new_title,
+                            correlation_id,
+                        ):
+                            raise ConflictError(
+                                "Resolve the review in Business requirements first."
+                            )
+                    response_body = (
+                        f"Renamed {key} to “{new_title}”. No downstream updates needed."
+                    )
+                except DomainError as error:
+                    response_body = f"I couldn’t rename {key}. {error.message}"
             if (
                 is_project_conversation(locked_conversation.view_key)
                 and should_apply
@@ -1037,6 +1110,8 @@ class ContextChatService:
         project_record = None
         clarification_record = None
         deliverables = ()
+        approved_revisions = {}
+        requirement_titles = {}
         if is_project_conversation(conversation.view_key):
             summary = await load_lifecycle_summary(
                 session,
@@ -1050,6 +1125,19 @@ class ContextChatService:
             deliverables = tuple(
                 (kind, artifact["artifact_id"])
                 for kind, artifact in summary["artifacts"].items()
+            )
+            approved_revisions = {
+                artifact["artifact_id"]: artifact["revision"]
+                for artifact in summary["artifacts"].values()
+                if artifact["approvals"]
+                and all(item["status"] == "approved" for item in artifact["approvals"])
+                and not artifact.get("review_incomplete")
+                and not artifact.get("review_findings")
+            }
+            requirement_titles = (
+                summary["artifacts"]
+                .get("requirement_baseline", {})
+                .get("requirement_titles", {})
             )
             project_record = _GroundingRecord(
                 id=conversation.system_id,
@@ -1157,6 +1245,8 @@ class ContextChatService:
             project_record=project_record,
             clarification_record=clarification_record,
             deliverables=deliverables,
+            approved_revisions=approved_revisions,
+            requirement_titles=requirement_titles,
             history=tuple(
                 ContextChatService._history_record(message)
                 for message in history_messages
@@ -1755,6 +1845,7 @@ async def _lifecycle_sources(
     section: str | None = None,
     review_artifact_id: UUID | None = None,
     review_evidence: _ReviewEvidence | None = None,
+    requirement_titles: dict[str, str] | None = None,
 ) -> tuple[tuple[AISource, ...], tuple[ReviewQuestion, ...]]:
     """Use bounded excerpts from the saved lifecycle outputs for this version."""
     deliverables = tuple(
@@ -1818,6 +1909,8 @@ async def _lifecycle_sources(
             questions = saved_questions(artifact.kind, artifact.artifact_revision, raw)
         if limit < 1000:
             return None, questions
+        if artifact.kind == "requirement_baseline" and requirement_titles:
+            raw = display_titles(raw.decode("utf-8"), requirement_titles).encode()
         return AISource(
             artifact_id=artifact.id,
             display_name=artifact.original_filename or artifact.kind.replace("_", " "),

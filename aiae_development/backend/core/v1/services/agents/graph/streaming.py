@@ -33,6 +33,7 @@ from core.v1.services.agents.runtime.state import (
     BuildRetryOrigin,
     ContextAgentState,
 )
+from core.v1.services.data_design.decision import DataDesignDecisionService
 from core.v1.services.lifecycle.evidence_queries import (
     approved_input,
     require_current_draft,
@@ -712,9 +713,81 @@ class AgentGraphStreaming:
         expected_state: ContextAgentState,
         request: DecideDataDesignAction,
         runtime_context: AgentRuntimeContext,
+        *,
+        reclaim_revision: bool = False,
     ) -> AsyncIterator[dict[str, object]]:
-        """Prepare a validated resume for one Data Design approval gate."""
+        """Resume a Data Design decision or its already accepted automatic edit."""
         graph = self._require_graph()
+        if (
+            reclaim_revision
+            and request.revise_after_request
+            and runtime_context.agent_run_id
+        ):
+            require_initial_scope(expected_state, runtime_context)
+            snapshot = await graph.aget_state(graph_config(expected_state))
+            require_checkpoint_scope(
+                snapshot.values,
+                expected_state,
+                runtime_context,
+                allow_actor_change=True,
+            )
+            state = snapshot.values
+            step = request.step.value
+            gate_phase = f"waiting_for_data_{step}_approval"
+            metadata = snapshot.metadata or {}
+            owner = metadata.get("aiae_head_command", metadata.get(_RECOVERY_COMMAND))
+            at_original_gate = (
+                state.get("phase") == gate_phase
+                and state.get("data_design_artifact_id") == str(request.artifact_id)
+            )
+            # An untouched human gate belongs to the preceding command. Once
+            # claimed, only the worker for that physical head may continue it.
+            if (
+                not at_original_gate
+                or metadata.get("aiae_transition_kind") in {"started", "cancelled"}
+            ) and owner != str(runtime_context.correlation_id):
+                raise ConflictError("A newer workflow has superseded this revision.")
+            # Before the gate publishes, its usual validated decision path is safe.
+            if not at_original_gate:
+                if (
+                    state.get("data_design_step") != step
+                    or len(snapshot.tasks) != 1
+                    or metadata.get("aiae_transition_kind") == "failed"
+                ):
+                    raise ConflictError(
+                        "The recorded Data Design revision has changed."
+                    )
+                current_id = (
+                    await DataDesignDecisionService.revision_checkpoint_artifact(
+                        runtime_context.session,
+                        runtime_context.principal,
+                        UUID(expected_state["system_id"]),
+                        UUID(expected_state["system_version_id"]),
+                        UUID(expected_state["conversation_id"]),
+                        request,
+                        runtime_context.correlation_id,
+                        state.get("approval_id"),
+                    )
+                )
+                node = snapshot.tasks[0].name
+                revising = (
+                    state.get("phase") == "data_design_revising"
+                    and node == f"data_{step}_agent"
+                    and state.get("data_design_artifact_id") == str(request.artifact_id)
+                )
+                at_gate = (
+                    state.get("phase") == gate_phase
+                    and node == f"data_{step}_gate"
+                    and state.get("data_design_artifact_id") == str(current_id)
+                    and current_id != request.artifact_id
+                )
+                if at_gate and snapshot.interrupts:
+                    return _checkpoint_update({"__interrupt__": snapshot.interrupts})
+                if (revising or at_gate) and not snapshot.interrupts:
+                    return self._updates(graph, None, snapshot.config, runtime_context)
+                raise ConflictError(
+                    "The interrupted Data Design revision cannot resume here."
+                )
         config, command = await prepare_data_design_decision_resume(
             graph, expected_state, request, runtime_context
         )

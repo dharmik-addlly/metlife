@@ -10,6 +10,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.v1.services.agents.jobs.build_runs import build_runs, is_build_execution
+from core.v1.services.lifecycle.evidence_queries import requirement_titles
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.lifecycle.review_draft import review_metadata
 from model.database.v1 import (
@@ -124,6 +125,11 @@ async def artifact_review_records(
 ) -> list[dict]:
     """Return workflow links and decisions for the requested artifact revisions."""
     artifact_ids = [artifact.id for artifact in artifacts]
+    titles = await requirement_titles(
+        session,
+        version_id,
+        {a.artifact_revision for a in artifacts if a.kind == "requirement_baseline"},
+    )
     executions = {
         execution.output_artifact_id: execution
         for execution in await session.scalars(
@@ -217,6 +223,8 @@ async def artifact_review_records(
             and execution is not None
         ):
             record.update(review_metadata(execution.result_summary))
+        if artifact.kind == "requirement_baseline":
+            record["requirement_titles"] = titles.get(artifact.artifact_revision, {})
         if artifact.kind == "data_source_catalog" and execution is not None:
             selection = execution.source_selection_text
             if selection is not None and "," not in selection:

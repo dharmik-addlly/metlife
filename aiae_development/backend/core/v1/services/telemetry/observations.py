@@ -619,6 +619,11 @@ class ObservedProvider:
         self._health = defaultdict(ModelHealth)
         self.route_identity = getattr(provider, "route_identity", None)
 
+    @property
+    def concurrency_limit(self) -> int:
+        """Expose the current admission limit to callers scheduling optional work."""
+        return self._slots.limit
+
     async def generate(self, request: AIRequest) -> AIResult:
         """Share structured work across callers within this node only."""
         return await self._work.run(

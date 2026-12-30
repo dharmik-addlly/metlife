@@ -28,6 +28,7 @@ from core.v1.services.context.artifact_comparison import (
 from core.v1.services.context.chat_changes import (
     bind_proposal_selection,
     may_request_change,
+    requirement_rename,
 )
 from core.v1.services.context.package_revision import (
     PackageRevision,
@@ -62,6 +63,34 @@ from utils.v1.enum import MessageKind, ReviewGate, RoleKey
 
 
 class ChangeIntentTests(TestCase):
+    def test_only_standalone_renames_use_the_title_path(self):
+        titles = {"REQ-002": "Administrator password and username setup CLI"}
+        self.assertEqual(
+            requirement_rename(
+                "Administrator password and username setup CLI.  "
+                "rename this to admin password and username setup cli",
+                titles,
+            ),
+            ("REQ-002", titles["REQ-002"], "admin password and username setup cli"),
+        )
+        self.assertEqual(
+            requirement_rename('Rename REQ-002 to "Admin setup"', titles),
+            ("REQ-002", titles["REQ-002"], "Admin setup"),
+        )
+        for message in (
+            "Rename REQ-002 to Admin setup and require 12 characters",
+            'Rename REQ-002 to "Admin setup" and update the password rule',
+            "Rename REQ-002 to Admin setup. Change the username policy.",
+            "Rename the diagram to Admin setup",
+        ):
+            self.assertIsNone(requirement_rename(message, titles))
+        self.assertIsNone(
+            requirement_rename(
+                "Rename Administrator password and username setup CLI to Admin setup",
+                {**titles, "REQ-003": titles["REQ-002"]},
+            )
+        )
+
     def test_redirected_proposal_keeps_its_full_review_scope(self):
         selected = {
             "artifact_id": str(uuid4()),

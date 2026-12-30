@@ -14,6 +14,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from functools import cached_property, partial
 from time import perf_counter
+from uuid import UUID
 
 from pydantic import ValidationError
 
@@ -38,11 +39,14 @@ from core.v1.services.agents.runtime.contracts import (
 from core.v1.services.agents.runtime.evidence_scope import repair_sources
 from core.v1.services.agents.runtime.progress import ProgressReporter, report_progress
 from core.v1.services.agents.runtime.quality_review import (
+    ARTIFACT_REVIEW_VERSION,
     COVERAGE_ID,
     ArtifactQualityReview,
+    CoverageCheck,
     QualityReviewError,
     ReviewFieldIndex,
     ReviewFinding,
+    _candidate_locations,
     candidate_pointer,
     review_artifact,
 )
@@ -50,6 +54,7 @@ from core.v1.services.agents.runtime.recovery import progress as repair_progress
 from core.v1.services.data_design.complexity import routine_flow
 from core.v1.services.data_design.evidence import (
     FLOW_SCENARIO_SECTIONS,
+    DataDesignEvidence,
     compact_review_mapping,
     flow_prompt_sources,
     flow_table_prompt,
@@ -60,12 +65,18 @@ from core.v1.services.data_design.evidence import (
 from core.v1.services.data_design.flow_scope import flow_section_evidence
 from core.v1.services.data_design.flow_views import (
     INLINE_SCENARIOS,
+    FlowViewRevision,
     GraphAndRouteError,
     RoutePlanError,
     scenario_regions,
 )
+from core.v1.services.data_design.model_integrity import (
+    GeneratedCreationField,
+    apply_generated_write,
+)
 from core.v1.services.data_design.rendering import (
     DataDesignRenderer,
+    DataDesignValidationError,
     WorkflowValidationError,
 )
 from core.v1.services.data_design.schemas import DataFlowDesign, DataFlowStep
@@ -268,6 +279,29 @@ def _step_at(graph: DataFlowDesign, location: str) -> DataFlowStep | None:
     return step
 
 
+_STEP_SEPARATOR = re.compile(r"\s*,\s*|\s+/\s+")
+
+
+def _compound_step_location(location: str) -> bool:
+    """Distinguish typed lists and review references from free-form owner labels."""
+    path = candidate_pointer(location.strip(), "DataFlowDesign")
+    return bool(
+        re.match(r"(?:STEP-[0-9]{3}\b|/steps/[0-9]+\b)", path)
+        and ("@" in path or _STEP_SEPARATOR.search(path))
+    )
+
+
+def _located_steps(graph: DataFlowDesign, location: str) -> list[DataFlowStep]:
+    """Accept a complete list of current locations. A spaced slash separates IDs."""
+    steps = []
+    for pointer in _STEP_SEPARATOR.split(location.strip()):
+        step = _step_at(graph, pointer)
+        if step is None:
+            return []
+        steps.append(step)
+    return steps
+
+
 def _explicit_findings(review: ArtifactQualityReview) -> list[ReviewFinding]:
     """The repair payload already includes the rejected checks verbatim."""
     inferred = {
@@ -292,6 +326,22 @@ def _explicit_findings(review: ArtifactQualityReview) -> list[ReviewFinding]:
     ]
 
 
+def _coverage_gap(
+    review: ArtifactQualityReview, finding: ReviewFinding
+) -> CoverageCheck | None:
+    """Match only the unique coverage row which produced this blocking finding."""
+    matches = [
+        row
+        for row in review.coverage
+        if row.status != "covered"
+        and row.candidate_location == finding.location
+        and row.evidence == finding.evidence
+        and row.explanation == finding.issue
+        and row.coverage_correction == finding.correction
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _unassigned_locations(
     graph: DataFlowDesign, review: ArtifactQualityReview
 ) -> list[str] | None:
@@ -301,30 +351,74 @@ def _unassigned_locations(
     for finding in review.findings:
         if finding.item_key:
             continue
-        if finding.location != "ref":
+        row = _coverage_gap(review, finding)
+        if finding.location != "ref" and not (row and row.candidate_reference):
             locations.append(finding.location)
             continue
-        matches = [
-            row
-            for row in review.coverage
-            if row.status != "covered"
-            and row.candidate_location == finding.location
-            and row.explanation == finding.issue
-            and row.evidence == finding.evidence
-            and row.coverage_correction == finding.correction
-        ]
-        if len(matches) != 1:
-            return None
-        row = matches[0]
-        subject = COVERAGE_ID.match(row.evidence)
-        if not subject or not row.candidate_reference:
+        if not row or not row.candidate_reference:
             return None
         fields = fields or flow_fields(graph, for_prompt=False)
         pointer = fields.references.get(row.candidate_reference)
-        if not pointer or pointer not in fields.eligible.get(subject[1], ()):
+        if not pointer:
+            return None
+        if finding.location == "ref":
+            subject = COVERAGE_ID.match(row.evidence)
+            if not subject or pointer not in fields.eligible.get(subject[1], ()):
+                return None
+        elif finding.location != pointer:
             return None
         locations.append(pointer)
     return locations
+
+
+def _bind_dimension_findings(
+    review: ArtifactQualityReview, index: ReviewFieldIndex, candidate: DataFlowDesign
+) -> None:
+    """Bind a global coverage gap to a reference offered to that independent check."""
+    locations = None
+    for finding in review.findings:
+        if finding.location != "ref":
+            # Grouped reviewer prompts identify step rows as STEP-id@digest.
+            # Normalize only a group or field actually offered in this index.
+            location, sep, digest = finding.location.partition("@")
+            if sep:
+                field = location if "/" in location else f"{location}/description"
+                pointer = index.references.get(f"{field}@{digest}", "")
+                owner = finding.item_key or ""
+                if pointer.startswith("/steps/") and (
+                    not owner.startswith("REQ-")
+                    or pointer in index.eligible.get(owner, ())
+                ):
+                    row = _coverage_gap(review, finding)
+                    if row:
+                        row.candidate_location = location
+                    finding.location = location
+            continue
+        if finding.item_key:
+            continue
+        row = _coverage_gap(review, finding)
+        if row is None:
+            continue
+        # Step digests can coincide across scoped indexes. Only accept a
+        # supplied global reference, and keep the digest for the repair check.
+        reference = row.candidate_reference
+        pointer = index.references.get(reference or "")
+        subject = COVERAGE_ID.match(row.evidence)
+        if not reference or not pointer or not pointer.startswith("/steps/"):
+            continue
+        if (
+            subject
+            and subject[1].startswith("REQ-")
+            and pointer not in index.eligible.get(subject[1], ())
+        ):
+            continue
+        if row.candidate_quote:
+            if locations is None:
+                locations = _candidate_locations(candidate.model_dump(mode="json"))
+            value = locations.get(pointer)
+            if not isinstance(value, str) or row.candidate_quote not in value:
+                continue
+        row.candidate_location = finding.location = pointer
 
 
 def _repair_owners(
@@ -342,10 +436,10 @@ def _repair_owners(
     ]:
         # One decision may be enforced in several steps. Only scope the
         # repair when every location resolves to an owned field.
-        for pointer in location.split(","):
-            step = _step_at(graph, pointer.strip())
-            if not step or not step.requirement_ids:
-                return set()
+        steps = _located_steps(graph, location)
+        if not steps or any(not step.requirement_ids for step in steps):
+            return set()
+        for step in steps:
             affected.update(step.requirement_ids)
     for finding in review.findings:
         key = finding.item_key
@@ -354,13 +448,47 @@ def _repair_owners(
         # A global review can name a step alongside a scenario finding.
         # Trust its owners only if the field points to that same current step.
         if key.startswith("STEP-"):
-            step = _step_at(graph, finding.location)
-            if not step or step.step_id != key or not step.requirement_ids:
+            steps = _located_steps(graph, finding.location)
+            if key not in {s.step_id for s in steps} or any(
+                not step.requirement_ids for step in steps
+            ):
                 return set()
-            affected.update(step.requirement_ids)
+            affected.update(owner for step in steps for owner in step.requirement_ids)
         else:
-            affected.add(key.partition("-SC-")[0])
+            owner = key.partition("-SC-")[0]
+            if _compound_step_location(finding.location) and not any(
+                owner in s.requirement_ids
+                for s in _located_steps(graph, finding.location)
+            ):
+                return set()
+            affected.add(owner)
     return affected if affected <= owners else set()
+
+
+def _review_targets(
+    graph: DataFlowDesign, review: ArtifactQualityReview
+) -> tuple[set[str], set[str]] | None:
+    """Identify editable steps and paths only when every defect has an exact target."""
+    steps, cases = set(), set()
+    paths = {p.scenario_id for p in graph.scenario_paths}
+    for f in review.findings:
+        located = _located_steps(graph, f.location)
+        if located:
+            steps.update(s.step_id for s in located)
+        elif f.item_key in paths and f.location.strip("/").split("/") == [
+            "scenario_paths",
+            f.item_key,
+        ]:
+            cases.add(f.item_key)
+        else:
+            return None
+    for check in review.decision_checks:
+        if check.status != "consistent":
+            located = _located_steps(graph, check.candidate_location)
+            if not located:
+                return None
+            steps.update(s.step_id for s in located)
+    return steps, cases
 
 
 def _parent_repair(
@@ -368,6 +496,7 @@ def _parent_repair(
     sources: tuple[AISource, ...],
     review: ArtifactQualityReview,
     baseline: AISource,
+    editable_steps: set[str] | None,
 ) -> tuple[set[str], tuple[AISource, ...]]:
     """Keep shared evidence and all cases belonging to affected requirements."""
     owners = set(re.findall(r"^## (REQ-\d+)\b", baseline.content, re.M))
@@ -398,23 +527,14 @@ def _parent_repair(
     # requirement that uses it. Keep every route crossing a cited step
     # below. Expand to all sibling cases for actual repair targets only
     # when every finding has an exact, current location.
-    anchored = all(
-        (_step_at(graph, f.location) is not None)
-        or (
-            f.item_key
-            and f.location.strip("/").split("/")[:2] == ["scenario_paths", f.item_key]
-            and any(p.scenario_id == f.item_key for p in graph.scenario_paths)
-        )
-        for f in findings
-    )
-    if anchored:
-        for finding in findings:
-            if step := _step_at(graph, finding.location):
-                affected.update(step.requirement_ids)
-    else:
-        for step in graph.steps:
-            if step.step_id in touched:
-                affected.update(step.requirement_ids)
+    targets = _review_targets(graph, review)
+    if targets is None and any(_compound_step_location(f.location) for f in findings):
+        # A precise global location cannot vouch for a second, unlocated issue.
+        return set(), sources
+    owner_steps = targets[0] if targets is not None else touched
+    for step in graph.steps:
+        if step.step_id in owner_steps:
+            affected.update(step.requirement_ids)
     if not affected or not affected <= owners:
         return set(), sources
     keys = {
@@ -422,7 +542,17 @@ def _parent_repair(
         for k in re.findall(r"^### (REQ-\d+-SC-\d+)\b", baseline.content, re.M)
         if k.partition("-SC-")[0] in affected
     }
-    keys.update(k for k, steps, _ in _routes(graph) if steps & touched)
+    # Keep all affected cases as evidence. Only explicitly targeted steps
+    # and case routes need to be editable when every finding resolved.
+    anchored_cases = set()
+    if editable_steps is not None and targets and targets[0]:
+        editable_steps.update(targets[0])
+        anchored_cases = targets[1]
+    for key, route, _ in _routes(graph):
+        if route & touched:
+            keys.add(key)
+        if editable_steps is not None and key in anchored_cases:
+            editable_steps.update(route)
     # An unknown source dependency keeps every original document. Even a
     # bounded correction must pass a final review against all approved inputs.
     wanted = {ref for f in findings for ref in f.repair_source_ids or ()}
@@ -467,6 +597,8 @@ def flow_repair_context(
     graph: DataFlowDesign,
     sources: tuple[AISource, ...],
     error: Exception,
+    *,
+    editable_steps: set[str] | None = None,
 ) -> tuple[DataFlowDesign, tuple[AISource, ...]]:
     """Scope a correction only when its approved cases are identifiable."""
     baselines = [s for s in sources if s.category == "requirement_baseline"]
@@ -501,7 +633,9 @@ def flow_repair_context(
         if local_scenario:
             repair_sources += _permission_sections(sources)
     elif isinstance(error, QualityReviewError):
-        keys, repair_sources = _parent_repair(graph, sources, error.review, source)
+        keys, repair_sources = _parent_repair(
+            graph, sources, error.review, source, editable_steps
+        )
         if not keys:
             return graph, sources
         if keys >= {p.scenario_id for p in graph.scenario_paths}:
@@ -536,7 +670,7 @@ def _outline_steps(
     reachable: set[str] | None = None,
 ) -> set[str]:
     """Show unrelated steps only by identity and routing in a local patch."""
-    if candidate is graph:
+    if candidate is graph and reachable is None:
         return set()
     keys = {p.scenario_id for p in candidate.scenario_paths}
     selected = (
@@ -568,6 +702,36 @@ def owner_route_locks(graph: DataFlowDesign, target: str) -> set[str]:
     return _outline_steps(
         graph.model_copy(update={"scenario_paths": selected}), graph, ""
     )
+
+
+def require_editable_flow_rows(
+    graph: DataFlowDesign, edit: FlowViewRevision, read_only: set[str]
+) -> None:
+    """Protect locked steps and existing scenario paths wholly outside the edit."""
+    touched = set(edit.remove_step_ids) | {step.step_id for step in edit.steps}
+    touched.update(row.step_id for row in edit.step_edits)
+    if outside := read_only & touched:
+        raise DataDesignValidationError(
+            f"Keep read-only steps unchanged: {sorted(outside)}."
+        )
+    if not (edit.scenario_paths or edit.non_flow_scenarios):
+        return
+    original = {row.scenario_id: row for row in graph.scenario_paths}
+    changed = {
+        p.scenario_id
+        for p in edit.scenario_paths or ()
+        if p != original.get(p.scenario_id)
+    }
+    changed.update(row.scenario_id for row in edit.non_flow_scenarios or ())
+    outside = {
+        case
+        for case, steps, _ in _routes(graph)
+        if case in changed and steps and steps <= read_only
+    }
+    if outside:
+        raise DataDesignValidationError(
+            f"Keep read-only scenario paths unchanged: {sorted(outside)}."
+        )
 
 
 def flow_patch_prompt(
@@ -743,9 +907,15 @@ class FlowRepairBudget:
         originals: tuple[AISource, ...] = (),
     ) -> tuple[DataFlowDesign, tuple[AISource, ...]]:
         """Select repair evidence and assess whether progress warrants a final edit."""
-        candidate, evidence = flow_repair_context(graph, sources, error)
+        editable: set[str] = set()
+        candidate, evidence = flow_repair_context(
+            graph, sources, error, editable_steps=editable
+        )
         detail = flow_repair_detail(error)
-        self.read_only = _outline_steps(candidate, graph, detail)
+        review = error.review
+        self.read_only = _outline_steps(
+            candidate, graph, detail, reachable=editable or None
+        )
         if self.read_only:
             dependencies = set(re.findall(r"\b(?:REQ|ENT|SRC|MAP)-\d+\b", detail))
             for step in graph.steps:
@@ -772,7 +942,6 @@ class FlowRepairBudget:
                 },
             )
         local = candidate is not graph
-        review = error.review
         count = _remaining_defects(graph, review)
         defects = (
             {f"coverage/{c.evidence}" for c in review.coverage if c.status != "covered"}
@@ -905,6 +1074,7 @@ def flow_fields(
     for_prompt: bool = True,
     scenario: bool = False,
     routes: tuple[_Route, ...] | None = None,
+    generated_write: GeneratedCreationField | None = None,
 ) -> ReviewFieldIndex:
     """Use stable step identity and content, never a guessed array offset."""
     refs = {}
@@ -913,6 +1083,15 @@ def flow_fields(
     for i, step in enumerate(graph.steps):
         digest = _step_digest(step, behavior_only=scenario)[:10]
         paths = {"description": None}
+        if generated_write and generated_write.step_id == step.step_id:
+            for wi, write in enumerate(step.record_writes):
+                if (
+                    write.entity_id == generated_write.entity_id
+                    and write.operation == "create"
+                ):
+                    for fi, field in enumerate(write.fields):
+                        if field == generated_write.field:
+                            paths[f"record_writes/{wi}/fields/{fi}"] = None
         for name in ("rules", "failure_handling"):
             paths.update({f"{name}/{j}": None for j in range(len(getattr(step, name)))})
         paths.update(
@@ -954,14 +1133,19 @@ def flow_fields(
 
 
 def _scenario_fields(
-    excerpt: DataFlowDesign, *, tables: bool = False
+    excerpt: DataFlowDesign,
+    *,
+    tables: bool = False,
+    generated_write: GeneratedCreationField | None = None,
 ) -> ReviewFieldIndex:
     """Keep source citations in the independent graph review."""
     if excerpt.workflows:
-        return flow_fields(excerpt)
+        return flow_fields(excerpt, generated_write=generated_write)
     content = excerpt.model_dump_json(exclude={"steps": {"__all__": {"evidence"}}})
     return replace(
-        flow_fields(excerpt, for_prompt=False, scenario=True),
+        flow_fields(
+            excerpt, for_prompt=False, scenario=True, generated_write=generated_write
+        ),
         prompt_content=flow_table_prompt(content) if tables else content,
     )
 
@@ -1135,9 +1319,55 @@ def _case_signatures(
     }
 
 
-def _passing_flow_key(scope: str, graph: DataFlowDesign) -> str:
+def _passing_flow_key(
+    scope: str, graph: DataFlowDesign, artifact_id: UUID | None = None
+) -> str:
     digest = hashlib.sha256(graph.model_dump_json().encode()).hexdigest()
+    if artifact_id is not None:
+        scope = f"{scope}/{artifact_id}"
     return f"review-cache/passed-flow/{scope}/{digest}.json"
+
+
+def _write_consumers(graph: DataFlowDesign, change: GeneratedCreationField) -> set[str]:
+    """Trace explicit step dependencies across scenarios, including field users."""
+    affected = {change.step_id}
+    dependents: dict[str, set[str]] = {}
+    field = re.compile(
+        r"(?<!\w)"
+        + r"[\W_]+".join(re.escape(part) for part in re.split(r"[\W_]+", change.field))
+        + r"(?!\w)",
+        re.I,
+    )
+    for step in graph.steps:
+        for item in step.input_ids:
+            dependents.setdefault(item, set()).add(step.step_id)
+        uses_record = {change.entity_id, change.source_id}.intersection(
+            (*step.input_ids, *step.output_ids)
+        )
+        writes_field = any(
+            w.entity_id == change.entity_id and change.field in w.fields
+            for w in step.record_writes
+        )
+        if writes_field or (
+            uses_record
+            and any(
+                field.search(text)
+                for text in (
+                    step.name,
+                    step.description,
+                    *step.rules,
+                    *step.failure_handling,
+                    *(edge.condition for edge in step.transitions),
+                )
+            )
+        ):
+            affected.add(step.step_id)
+    pending = list(affected)
+    while pending:
+        new = dependents.get(pending.pop(), set()) - affected
+        affected.update(new)
+        pending.extend(new)
+    return affected
 
 
 def _checkpoint_reviews(
@@ -1381,12 +1611,15 @@ class _GraphChecks:
     storage: ArtifactStorage | None
     options: dict
     instructions: dict[str, str]
+    generated_write: GeneratedCreationField | None = None
 
     @cached_property
     def index(self) -> ReviewFieldIndex:
         """Share the immutable graph projection between state and permission checks."""
         return replace(
-            flow_fields(self.candidate, for_prompt=False),
+            flow_fields(
+                self.candidate, for_prompt=False, generated_write=self.generated_write
+            ),
             prompt_content=indexed_flow_prompt(self.candidate, tables=True),
         )
 
@@ -1433,6 +1666,7 @@ class _GraphChecks:
                 **self.options,
             )
         except QualityReviewError as exc:
+            _bind_dimension_findings(exc.review, self.index, self.candidate)
             return exc
 
 
@@ -1447,12 +1681,307 @@ def _without_views(graph: DataFlowDesign) -> DataFlowDesign:
     )
 
 
+@dataclass(frozen=True)
+class _ScenarioBatch:
+    """All inputs needed to check one case group and translate its citations."""
+
+    keys: set[str]
+    excerpt: DataFlowDesign
+    pointers: dict[str, str]
+    source_request: AIRequest
+    fields: ReviewFieldIndex
+    guidance: dict
+    size: int
+
+    async def check(self, provider, storage, options):
+        """Keep findings in excerpt coordinates until the reviewed graph is bound."""
+        try:
+            return await review_artifact(
+                provider,
+                self.source_request,
+                self.excerpt,
+                required_coverage_ids=self.keys,
+                field_index=self.fields,
+                storage=storage,
+                **self.guidance,
+                **options,
+            )
+        except QualityReviewError as error:
+            return error
+
+
+@dataclass(frozen=True)
+class _ScenarioScope:
+    """Frozen evidence and projection rules for a group of case reviewers."""
+
+    graph: DataFlowDesign
+    request: AIRequest
+    baseline: AISource
+    options: dict
+    split_checks: bool
+    generated_write: GeneratedCreationField | None = None
+
+    @cached_property
+    def separate_questions(self) -> bool:
+        # Only the independent global checks can own a cross-scenario question.
+        return self.split_checks and not any(
+            v.scenario_ids for v in self.graph.workflows or ()
+        )
+
+    @cached_property
+    def candidate(self) -> DataFlowDesign:
+        if self.separate_questions:
+            return self.graph.model_copy(update={"unresolved_questions": []})
+        return self.graph
+
+    @cached_property
+    def instructions(self) -> str:
+        return _scenario_instructions(_write_contract(), self.separate_questions)
+
+    @cached_property
+    def permissions(self) -> tuple[AISource, ...]:
+        return _permission_sections(self.request.sources)
+
+    @property
+    def pack_tables(self) -> bool:
+        return self.split_checks or len(self.graph.steps) > _BATCH_SIZE
+
+
+def _scenario_plan(
+    scope: _ScenarioScope,
+    pending: list[str],
+    paths: tuple[_Route, ...] | None,
+    *,
+    retrying=False,
+    local_retry=False,
+    previously_passed=frozenset(),
+    interrupted=False,
+):
+    """Plan the same review batches before and after named view selection."""
+    graph = scope.graph
+    baseline = scope.baseline.content
+
+    def routine(keys: set[str], excerpt: DataFlowDesign) -> bool:
+        """Check whether this batch and its retry history allow routine reasoning."""
+        return (
+            "thinking_level" not in scope.options
+            and (not retrying or local_retry or keys <= previously_passed)
+            and _routine_batch(graph, excerpt)
+        )
+
+    groups = list(_scenario_groups(pending))
+    routes = _route_index(graph, paths) if pending else None
+    keep_review_level = set()
+    if len(groups) > 1 and not any(v.scenario_ids for v in graph.workflows or ()):
+        clustered = _route_groups(pending, groups, routes)
+        if clustered != groups:
+            # Preserve the original budget for complex cases. Avoid a regrouping
+            # that would spread those cases over more high-budget requests.
+            complex_groups = [
+                group
+                for group in groups
+                if not routine(group, _excerpt(graph, group, routes)[0])
+            ]
+            keep_review_level = set().union(*complex_groups)
+            if sum(
+                not group.isdisjoint(keep_review_level)
+                or not routine(group, _excerpt(graph, group, routes)[0])
+                for group in clustered
+            ) <= len(complex_groups):
+                groups = clustered
+
+    def scenario_inputs(
+        keys: set[str], scoped: str
+    ) -> tuple[DataFlowDesign, dict[str, str], AISource, ReviewFieldIndex]:
+        """Give each reviewer only the evidence for its current group."""
+        excerpt, pointers = _excerpt(scope.candidate, keys, routes)
+        fields = _scenario_fields(
+            excerpt, tables=scope.pack_tables, generated_write=scope.generated_write
+        )
+        source = replace(scope.baseline, content=scoped, cacheable=False)
+        return (
+            excerpt,
+            pointers,
+            _global_baseline(source) if scope.pack_tables else source,
+            fields,
+        )
+
+    def batch(
+        keys, excerpt, pointers, source, fields, size, use_routine, *, child=False
+    ):
+        guidance = dict(
+            review_instruction=scope.instructions + shared_route_focus(excerpt),
+            split_on_truncation=len(keys) > _BATCH_SIZE
+            and scope.options.get("retry_invalid_response", True),
+        )
+        if use_routine:
+            guidance["thinking_level"] = gemini_config.GEMINI_THINKING_LEVEL
+        return _ScenarioBatch(
+            keys,
+            excerpt,
+            pointers,
+            replace(
+                scope.request,
+                sources=(source, *scope.permissions),
+                recovery=scope.request.recovery or child,
+            ),
+            fields,
+            guidance,
+            size,
+        )
+
+    def split_batch(keys, text):
+        return batch(keys, *scenario_inputs(keys, text), 0, False, child=True)
+
+    jobs = []
+    sizes = []
+    packed = (
+        _shared_path_groups(graph, pending, groups, routes)
+        if scope.separate_questions and len(groups) > 1 and not interrupted
+        else []
+    )
+    plans = groups + packed
+    scopes = scope_flow_baselines(baseline, plans)
+    complex_cases = keep_review_level.copy()
+    deep = []
+    for keys, scoped in zip(plans, scopes, strict=True):
+        excerpt, pointers, source, fields = scenario_inputs(keys, scoped)
+        if packed:
+            deep.append(
+                not keys.isdisjoint(complex_cases) or not routine(keys, excerpt)
+            )
+            if len(deep) <= len(groups) and deep[-1]:
+                complex_cases.update(keys)
+        sizes.append(len(source.content.encode()) + fields.batch_bytes(excerpt, keys))
+        jobs.append((keys, excerpt, pointers, source, fields))
+    if packed:
+        # Text length is independent of route count. Keep the smaller plan
+        # only when the actual prompts fit and no deep check is downgraded.
+        n = len(groups)
+        if (
+            max(sizes[n:]) <= max(sizes[:n])
+            and sum(sizes[n:]) < sum(sizes[:n])
+            and sum(deep[n:]) <= sum(deep[:n])
+        ):
+            groups = packed
+            sizes, jobs = sizes[n:], jobs[n:]
+            keep_review_level.update(complex_cases)
+        else:
+            sizes, jobs = sizes[:n], jobs[:n]
+    batches = []
+    for size, (keys, excerpt, pointers, source, fields) in zip(
+        sizes, jobs, strict=True
+    ):
+        routine_reasoning = keys.isdisjoint(keep_review_level) and routine(
+            keys, excerpt
+        )
+        batches.append(
+            batch(keys, excerpt, pointers, source, fields, size, routine_reasoning)
+        )
+    return batches, split_batch
+
+
+def _scenario_checkpoint(
+    scope: _ScenarioScope,
+    provider: AIProvider,
+    required_coverage_ids: set[str],
+    review_evidence: DataDesignEvidence | None,
+    write_scope: dict | None = None,
+) -> tuple[str, dict]:
+    """Use the same evidence and policy scope when looking up prior case checks."""
+    # Older scopes could hide story exclusions whenever the last case
+    # was outside a batch. Only unaffected baselines can reuse them.
+    contract = (
+        "flow-scenarios-v10"
+        if "- **Exclusions:**" in scope.baseline.content
+        else "flow-scenarios-v9"
+    )
+    scenario_sources = (scope.baseline, *scope.permissions)
+    if scope.separate_questions:
+        # Mapping and catalog evidence belong to the global checks. Keep
+        # the full request in draft_id to bind failures to exact inputs.
+        contract = "flow-scenarios-v11"
+        scenario_sources = tuple(
+            source
+            for source in scope.request.sources
+            if source.category
+            not in {"data_source_catalog", "data_mapping_feasibility"}
+        )
+    case_contract = dict(
+        contract=contract,
+        scenario_thinking=gemini_config.GEMINI_THINKING_LEVEL,
+        model=gemini_config.GEMINI_REVIEW_MODEL,
+        thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
+        instruction=scope.instructions,
+        options=scope.options,
+        ids=sorted(required_coverage_ids),
+        review_schema=_schema_contract(ArtifactQualityReview),
+        shared=scope.candidate.model_dump(
+            mode="json",
+            exclude={
+                "steps",
+                "scenario_paths",
+                "non_flow_scenarios",
+                "workflows",
+                "required_views",
+            },
+        ),
+    )
+    if review_evidence is not None:
+        objects = list(review_evidence.inputs)
+        if review_evidence.raw_context is not None:
+            objects.extend(review_evidence.raw_context.object_identities)
+        case_contract.update(
+            system_version=str(review_evidence.system_version_id),
+            approved_objects=sorted(
+                (str(i.artifact_id), str(i.object_id), i.checksum_sha256)
+                for i in objects
+            ),
+            recorded_answers=review_evidence.catalog_answers,
+            review_policy=(
+                ARTIFACT_REVIEW_VERSION,
+                artifact_review_prompt(DataFlowDesign.__name__),
+                render_prompt("shared/quality_review_messages", "candidate_locations"),
+                render_prompt(
+                    "shared/quality_review_messages", "resolve_candidate_sources"
+                ),
+            ),
+        )
+    digest = request_digest(
+        replace(scope.request, sources=scenario_sources),
+        provider,
+        **case_contract,
+        **(write_scope or {}),
+    )
+    checkpoint = f"review-cache/flow-{digest}.json"
+    return checkpoint, case_contract
+
+
+def _scenario_instructions(write_contract: str, separate_questions: bool) -> str:
+    """Keep the case reviewer contract identical across selection."""
+    instructions = (
+        load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
+        + "\n\n"
+        + write_contract
+        + render_prompt("data_design/generation_messages", "flow_scenario_review")
+    )
+
+    if separate_questions:
+        instructions += "\n\n" + render_prompt(
+            "data_design/generation_messages", "flow_scenario_decisions"
+        )
+    return instructions
+
+
 class FlowChecks:
-    """Own the two graph checks that can start when view selection needs a model."""
+    """Own independent reviews started during a real named-view selection."""
 
     def __init__(self) -> None:
         """Keep tasks and results private to a single generation attempt."""
         self.tasks: dict[str, asyncio.Task] = {}
+        self.scenarios: dict[frozenset[str], tuple[_ScenarioBatch, asyncio.Task]] = {}
+        self.preparing: asyncio.Task | None = None
+        self.scenario_scope: str | None = None
         self.inputs: _GraphChecks | None = None
         self.request: AIRequest | None = None
 
@@ -1462,7 +1991,9 @@ class FlowChecks:
         request: AIRequest,
         graph: DataFlowDesign,
         storage: ArtifactStorage,
+        selector_capacity: asyncio.Semaphore | None = None,
         *,
+        review_evidence: DataDesignEvidence | None = None,
         required_coverage_ids: set[str],
         **options: bool,
     ) -> None:
@@ -1472,10 +2003,11 @@ class FlowChecks:
         cases = {key for key in required_coverage_ids if "-SC-" in key}
         if not _split_checks(cases, required_coverage_ids):
             return
-        source, _ = _scenario_baseline(request, cases)
+        source, headings = _scenario_baseline(request, cases)
         if source is None:
             return
         self.request = request
+        change = review_evidence.generated_write if review_evidence else None
         self.inputs = _GraphChecks(
             provider,
             _consistency_request(request, source, True, graph, cases),
@@ -1485,9 +2017,96 @@ class FlowChecks:
             storage,
             options,
             _dimension_instructions(_write_contract()),
+            change,
         )
         for name in self.inputs.instructions:
             self.tasks[name] = asyncio.create_task(self.inputs.check(name))
+
+        if (
+            selector_capacity is not None
+            and options.get("require_candidate_quotes")
+            and graph.scenario_paths
+            and not any(v.scenario_ids for v in graph.workflows or ())
+        ):
+            # Freeze all candidate fields before the selector can mutate its views.
+            self.preparing = asyncio.create_task(
+                self._start_scenarios(
+                    _ScenarioScope(
+                        graph.model_copy(deep=True),
+                        request,
+                        source,
+                        options,
+                        split_checks=True,
+                        generated_write=change,
+                    ),
+                    provider,
+                    headings,
+                    required_coverage_ids,
+                    storage,
+                    selector_capacity,
+                    review_evidence,
+                )
+            )
+
+    async def _start_scenarios(
+        self,
+        scope: _ScenarioScope,
+        provider: AIProvider,
+        headings: list[str],
+        required_ids: set[str],
+        storage: ArtifactStorage,
+        selector_capacity: asyncio.Semaphore,
+        review_evidence: DataDesignEvidence | None,
+    ) -> None:
+        """Start the largest eligible batch if selection still has spare capacity."""
+        checkpoint, _ = _scenario_checkpoint(
+            scope, provider, required_ids, review_evidence
+        )
+        if (
+            await read_json(storage, checkpoint, 5_000_000)
+            or selector_capacity.locked()
+            or getattr(provider, "concurrency_limit", 4) < 4
+        ):
+            # Leave saved verdicts and capacity-constrained work to final review.
+            return
+        batches, _ = _scenario_plan(scope, headings, None)
+        if not batches:
+            return
+        batch = max(batches, key=lambda b: b.size)
+
+        async def check():
+            async with selector_capacity:
+                return await batch.check(provider, storage, scope.options)
+
+        self.scenario_scope = checkpoint
+        self.scenarios[frozenset(batch.keys)] = (batch, asyncio.create_task(check()))
+
+    async def bind_scenarios(
+        self, batches: list[_ScenarioBatch], checkpoint: str | None
+    ) -> None:
+        """Only exact final requests may join speculative per-batch work."""
+        if self.preparing:
+            # The normal plan is ready. A slow lookup must not delay it.
+            if not self.preparing.done():
+                self.preparing.cancel()
+            await asyncio.gather(self.preparing, return_exceptions=True)
+        if not self.scenarios:
+            return
+        actual = {frozenset(batch.keys): batch for batch in batches}
+        stale = []
+        for key, (early, task) in list(self.scenarios.items()):
+            final = actual.get(key)
+            if (
+                self.scenario_scope != checkpoint
+                or final is None
+                or final != early
+                or final.source_request.work_key() != early.source_request.work_key()
+            ):
+                del self.scenarios[key]
+                task.cancel()
+                stale.append(task)
+        if stale:
+            await asyncio.gather(*stale, return_exceptions=True)
 
     def prepared_request(
         self, request: AIRequest, graph: DataFlowDesign
@@ -1505,11 +2124,18 @@ class FlowChecks:
 
     async def close(self) -> None:
         """Drain every task before propagating a failure or retrying."""
-        if self.tasks:
-            for job in self.tasks.values():
-                job.cancel()
-            await asyncio.gather(*self.tasks.values(), return_exceptions=True)
-            self.tasks.clear()
+        if self.preparing:
+            self.preparing.cancel()
+            await asyncio.gather(self.preparing, return_exceptions=True)
+            self.preparing = None
+        jobs = [*self.tasks.values(), *(task for _, task in self.scenarios.values())]
+        for job in jobs:
+            job.cancel()
+        if jobs:
+            await asyncio.gather(*jobs, return_exceptions=True)
+        self.tasks.clear()
+        self.scenarios.clear()
+        self.scenario_scope = None
         self.inputs = None
         self.request = None
 
@@ -1527,6 +2153,7 @@ async def review_flow(
     early_checks: FlowChecks | None = None,
     write_focus: str = "",
     decision_messages: tuple[AIMessage, ...] | None = None,
+    review_evidence: DataDesignEvidence | None = None,
     reviewed_parent: DataFlowDesign | None = None,
     selected_scenario: str | None = None,
     **options: bool,
@@ -1537,7 +2164,14 @@ async def review_flow(
     if write_focus:
         write_focus = "\n\n" + write_focus
     cases = {k for k in required_coverage_ids if "-SC-" in k}
+    change = review_evidence.generated_write if review_evidence else None
     baseline_source, headings = _scenario_baseline(request, cases)
+    if early_checks and (
+        baseline_source is None
+        or not _split_checks(cases, required_coverage_ids)
+        or any(v.scenario_ids for v in graph.workflows or ())
+    ):
+        await early_checks.close()
     if baseline_source is None:
         # An unfamiliar baseline must still get the original complete review.
         return await review_artifact(
@@ -1546,21 +2180,13 @@ async def review_flow(
             graph,
             focus=write_contract + focus + write_focus,
             required_coverage_ids=required_coverage_ids,
-            field_index=flow_fields(graph),
+            field_index=flow_fields(graph, generated_write=change),
             storage=storage,
             **options,
         )
 
     baseline = baseline_source.content
     completed = 0
-    permissions = _permission_sections(request.sources)
-    instructions = (
-        load_agent_prompt(AgentPromptName.SHARED_EVIDENCE_CONTRACT)
-        + "\n\n"
-        + write_contract
-        + render_prompt("data_design/generation_messages", "flow_scenario_review")
-    )
-
     # The case batches own executable plans. Keep external classifications
     # visible to prevent false omissions in the complete design review.
     consistency_focus = render_prompt(
@@ -1573,21 +2199,10 @@ async def review_flow(
             "non_flow_scenarios": graph.non_flow_scenarios if split_checks else [],
         }
     )
-    # Pending questions cannot grant permissions or prove an outcome. A partial
-    # baseline cannot audit a question referring to a sibling batch. Split only
-    # when the independent graph, state and permission checks are mandatory.
-    separate_questions = split_checks and not any(
-        view.scenario_ids for view in graph.workflows or ()
+    scope = _ScenarioScope(
+        graph, request, baseline_source, options, split_checks, change
     )
-    scenario_graph = graph
-    if separate_questions:
-        scenario_graph = graph.model_copy(update={"unresolved_questions": []})
-        instructions += "\n\n" + render_prompt(
-            "data_design/generation_messages", "flow_scenario_decisions"
-        )
-    # A long graph can have few scenarios. Pack the same evidence without
-    # changing the number or scope of independent reviews.
-    pack_tables = split_checks or len(graph.steps) > _BATCH_SIZE
+    pack_tables = scope.pack_tables
     dimensions_by_name = {}
     prepared = (
         early_checks.prepared_request(request, graph)
@@ -1603,7 +2218,7 @@ async def review_flow(
             "data_design/generation_messages", "flow_links_review"
         )
         dimensions_by_name = _dimension_instructions(write_contract)
-    if separate_questions and graph.unresolved_questions:
+    if scope.separate_questions and graph.unresolved_questions:
         consistency_focus += "\n\n" + render_prompt(
             "data_design/generation_messages", "flow_pending_decisions"
         )
@@ -1623,48 +2238,30 @@ async def review_flow(
     proof_scope = None
     force_review = frozenset()
     if storage is not None and options.get("require_candidate_quotes"):
-        # Older scopes could hide story exclusions whenever the last case
-        # was outside a batch. Only unaffected baselines can reuse them.
-        contract = (
-            "flow-scenarios-v10"
-            if "- **Exclusions:**" in baseline
-            else "flow-scenarios-v9"
-        )
-        scenario_sources = (baseline_source, *permissions)
-        if separate_questions:
-            # Mapping and catalog evidence belong to the global checks. Keep
-            # the full request in draft_id to bind failures to exact inputs.
-            contract = "flow-scenarios-v11"
-            scenario_sources = tuple(
-                source
-                for source in request.sources
-                if source.category
-                not in {"data_source_catalog", "data_mapping_feasibility"}
+        write_scope = {}
+        exact_write = False
+        if review_evidence and change is not None:
+            exact_write = (
+                reviewed_parent is not None
+                and review_evidence.prior_reviewed
+                and review_evidence.prior is not None
+                and apply_generated_write(reviewed_parent, change) == graph
             )
-        case_contract = dict(
-            contract=contract,
-            scenario_thinking=gemini_config.GEMINI_THINKING_LEVEL,
-            model=gemini_config.GEMINI_REVIEW_MODEL,
-            thinking=gemini_config.GEMINI_REVIEW_THINKING_LEVEL,
-            instruction=instructions,
-            options=options,
-            ids=sorted(required_coverage_ids),
-            review_schema=_schema_contract(ArtifactQualityReview),
-            shared=scenario_graph.model_dump(
-                mode="json",
-                exclude={
-                    "steps",
-                    "scenario_paths",
-                    "non_flow_scenarios",
-                    "workflows",
-                    "required_views",
-                },
-            ),
+            write_scope["er_write"] = (
+                str(review_evidence.prior.artifact_id)
+                if review_evidence.prior
+                else None,
+                change.model_dump(),
+                exact_write,
+                "field-reference-v1",
+            )
+        checkpoint, case_contract = _scenario_checkpoint(
+            scope,
+            provider,
+            required_coverage_ids,
+            review_evidence,
+            write_scope,
         )
-        scope = request_digest(
-            replace(request, sources=scenario_sources), provider, **case_contract
-        )
-        checkpoint = f"review-cache/flow-{scope}.json"
         saved = await read_json(storage, checkpoint, 5_000_000)
         if saved and saved.pop("checksum", None) != _checksum(saved):
             saved = None
@@ -1675,13 +2272,29 @@ async def review_flow(
             proof_scope = request_digest(
                 replace(request, messages=decision_messages),
                 provider,
-                proof_contract="owner-flow-proof-v1",
-                consistency_prompt=consistency_focus,
+                proof_contract="published-flow-proof-v2",
+                # Write focus is derived from the exact graph and approved mapping.
+                # Global reviewers always receive the current candidate's version.
+                consistency_prompt=consistency_focus.removesuffix(write_focus),
                 dimensions=dimensions_by_name,
                 **case_contract,
             )
-            if not saved and reviewed_parent is not None and selected_scenario in cases:
-                key = _passing_flow_key(proof_scope, reviewed_parent)
+            if not saved and reviewed_parent is not None:
+                if selected_scenario in cases:
+                    force_review = frozenset({selected_scenario})
+                elif exact_write:
+                    affected = _write_consumers(graph, change)
+                    paths = tuple(_routes(graph))
+                    force_review = frozenset(
+                        case for case, steps, _ in paths if steps & affected
+                    )
+            if force_review:
+                prior_id = (
+                    review_evidence.prior.artifact_id
+                    if review_evidence and review_evidence.prior
+                    else None
+                )
+                key = _passing_flow_key(proof_scope, reviewed_parent, prior_id)
                 proof = None
                 with suppress(DomainError, OSError):
                     proof = await read_json(storage, key, 5_000_000)
@@ -1691,7 +2304,6 @@ async def review_flow(
                     and proof.get("passing_key") == key
                 ):
                     saved = proof
-                    force_review = frozenset({selected_scenario})
         draft_id = request_digest(
             request,
             provider,
@@ -1719,7 +2331,8 @@ async def review_flow(
                 raise error(failure)
         # Reachability depends only on this candidate. Reuse the same routes
         # for signatures, coverage validation and the scenario batch plan.
-        paths = tuple(_routes(graph))
+        if paths is None:
+            paths = tuple(_routes(graph))
         signatures = _case_signatures(graph, cases, paths=paths)
         shared = graph.model_copy(
             update={
@@ -1742,6 +2355,7 @@ async def review_flow(
                     routes=paths,
                     scenario=bool(saved.get("scenario_references"))
                     and not any(w.scenario_ids for w in graph.workflows or ()),
+                    generated_write=change,
                 ),
                 step_ids,
                 force_review,
@@ -1811,89 +2425,24 @@ async def review_flow(
         except QualityReviewError as exc:
             return exc
 
-    def routine(keys: set[str], excerpt: DataFlowDesign) -> bool:
-        """Check whether this batch and its retry history allow routine reasoning."""
-        return (
-            "thinking_level" not in options
-            and (not retrying or local_retry or keys <= previously_passed)
-            and _routine_batch(graph, excerpt)
-        )
-
-    consistency_complete = False
-    pending = [k for k in headings if k not in reused]
-    groups = list(_scenario_groups(pending))
-    routes = _route_index(graph, paths) if pending else None
-    keep_review_level = set()
-    if len(groups) > 1 and not any(v.scenario_ids for v in graph.workflows or ()):
-        clustered = _route_groups(pending, groups, routes)
-        if clustered != groups:
-            # Preserve the original budget for complex cases. Avoid a regrouping
-            # that would spread those cases over more high-budget requests.
-            complex_groups = [
-                group
-                for group in groups
-                if not routine(group, _excerpt(graph, group, routes)[0])
-            ]
-            keep_review_level = set().union(*complex_groups)
-            if sum(
-                not group.isdisjoint(keep_review_level)
-                or not routine(group, _excerpt(graph, group, routes)[0])
-                for group in clustered
-            ) <= len(complex_groups):
-                groups = clustered
-
+    pending = [key for key in headings if key not in reused]
     completed_batches = {}
-
-    def scenario_inputs(
-        keys: set[str], scoped: str
-    ) -> tuple[DataFlowDesign, dict[str, str], AISource, ReviewFieldIndex]:
-        """Give each reviewer only the evidence for its current group."""
-        excerpt, pointers = _excerpt(scenario_graph, keys, routes)
-        fields = _scenario_fields(excerpt, tables=pack_tables)
-        source = replace(baseline_source, content=scoped, cacheable=False)
-        return (
-            excerpt,
-            pointers,
-            _global_baseline(source) if pack_tables else source,
-            fields,
-        )
+    consistency_complete = False
 
     async def check_scenarios(
-        keys: set[str],
-        excerpt: DataFlowDesign,
-        pointers: dict[str, str],
-        source: AISource,
-        fields: ReviewFieldIndex,
-        *,
-        split_child: bool = False,
+        batch: _ScenarioBatch,
     ) -> list[tuple[set[str], AIResult[ArtifactQualityReview] | QualityReviewError]]:
-        """Review a batch against its approved cases and restore graph citations."""
+        """Review each batch once and restore its citations on the final graph."""
         nonlocal completed
-        guidance = {}
-        if (
-            not split_child
-            and not keys.intersection(keep_review_level)
-            and routine(keys, excerpt)
-        ):
-            guidance["thinking_level"] = gemini_config.GEMINI_THINKING_LEVEL
-        wide = len(keys) > _BATCH_SIZE and options.get("retry_invalid_response", True)
+        keys = batch.keys
         try:
-            result = await audit(
-                replace(
-                    request,
-                    sources=(source, *permissions),
-                    recovery=request.recovery or split_child,
-                ),
-                excerpt,
-                keys,
-                fields,
-                review_instruction=instructions + shared_route_focus(excerpt),
-                split_on_truncation=wide,
-                **guidance,
+            task = early_checks.scenarios.get(frozenset(keys)) if early_checks else None
+            result = (
+                await task[1] if task else await batch.check(provider, storage, options)
             )
         except ProviderUnavailableError as exc:
             if (
-                not wide
+                not batch.guidance["split_on_truncation"]
                 or exc.retry_stopped
                 or exc.error_code != "provider_output_truncated"
             ):
@@ -1907,16 +2456,12 @@ async def review_flow(
             for half, text in zip(
                 halves, scope_flow_baselines(baseline, halves), strict=True
             ):
-                results.extend(
-                    await check_scenarios(
-                        half, *scenario_inputs(half, text), split_child=True
-                    )
-                )
+                results.extend(await check_scenarios(split_batch(half, text)))
             return results
         review = (
             result.review if isinstance(result, QualityReviewError) else result.output
         )
-        _restore_locations(review, pointers)
+        _restore_locations(review, batch.pointers)
         if checkpoint:
             completed_batches[frozenset(keys)] = result
         completed += len(keys)
@@ -1954,7 +2499,9 @@ async def review_flow(
             consistency_graph,
             required_coverage_ids - cases,
             replace(
-                flow_fields(consistency_graph, for_prompt=False),
+                flow_fields(
+                    consistency_graph, for_prompt=False, generated_write=change
+                ),
                 prompt_content=indexed_flow_prompt(
                     consistency_graph, tables=pack_tables
                 ),
@@ -1970,11 +2517,12 @@ async def review_flow(
             provider,
             consistency_request,
             baseline_source,
-            bool(permissions),
+            bool(scope.permissions),
             _without_views(graph),
             storage,
             options,
             dimensions_by_name,
+            change,
         )
         # A changed graph, prompt or evidence cannot inherit a pending verdict.
         if (
@@ -1999,45 +2547,25 @@ async def review_flow(
         )
     # Keep global checks first. If batches must wait, start the largest
     # excerpts early so smaller checks can fill the remaining slots.
-    jobs = []
-    sizes = []
-    packed = (
-        _shared_path_groups(graph, pending, groups, routes)
-        if separate_questions and len(groups) > 1 and not interrupted
-        else []
+    batches, split_batch = _scenario_plan(
+        scope,
+        pending,
+        paths,
+        retrying=retrying,
+        local_retry=local_retry,
+        previously_passed=previously_passed,
+        interrupted=interrupted,
     )
-    plans = groups + packed
-    scopes = scope_flow_baselines(baseline, plans)
-    complex_cases = keep_review_level.copy()
-    deep = []
-    for keys, scoped in zip(plans, scopes, strict=True):
-        excerpt, pointers, source, fields = scenario_inputs(keys, scoped)
-        if packed:
-            deep.append(
-                not keys.isdisjoint(complex_cases) or not routine(keys, excerpt)
-            )
-            if len(deep) <= len(groups) and deep[-1]:
-                complex_cases.update(keys)
-        sizes.append(len(source.content.encode()) + fields.batch_bytes(excerpt, keys))
-        jobs.append(partial(check_scenarios, keys, excerpt, pointers, source, fields))
-    if packed:
-        # Text length is independent of route count. Keep the smaller plan
-        # only when the actual prompts fit and no deep check is downgraded.
-        n = len(groups)
-        if (
-            max(sizes[n:]) <= max(sizes[:n])
-            and sum(sizes[n:]) < sum(sizes[:n])
-            and sum(deep[n:]) <= sum(deep[:n])
-        ):
-            groups = packed
-            sizes, jobs = sizes[n:], jobs[n:]
-            keep_review_level.update(complex_cases)
-        else:
-            sizes, jobs = sizes[:n], jobs[:n]
-    order = list(range(len(groups)))
+    if early_checks:
+        await early_checks.bind_scenarios(batches, checkpoint)
+    groups = [batch.keys for batch in batches]
+    order = list(range(len(batches)))
     if len(checks) + len(groups) > gemini_config.GEMINI_EVIDENCE_MAX_CONCURRENCY:
-        order.sort(key=sizes.__getitem__, reverse=True)
-    checks.extend(jobs[i] for i in order)
+        order.sort(key=lambda i: batches[i].size, reverse=True)
+    if early_checks and early_checks.scenarios:
+        # Count in-flight jobs as occupied slots even if the size order changed.
+        order.sort(key=lambda i: frozenset(groups[i]) not in early_checks.scenarios)
+    checks.extend(partial(check_scenarios, batches[i]) for i in order)
     previous = [retained] if retained is not None else []
     snapshot = {
         "shared_id": shared_id,
@@ -2139,7 +2667,11 @@ async def review_flow(
         error = QualityReviewError if global_failed else ScenarioReviewError
         raise error(merged)
     if proof_scope and storage is not None:
-        key = _passing_flow_key(proof_scope, graph)
+        key = _passing_flow_key(
+            proof_scope,
+            graph,
+            review_evidence.output_artifact_id if review_evidence else None,
+        )
         proof = {
             "passing_key": key,
             "signatures": signatures,

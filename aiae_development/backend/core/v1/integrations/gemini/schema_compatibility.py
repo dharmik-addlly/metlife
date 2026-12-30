@@ -68,10 +68,15 @@ def compact_schema(
         # A one-character transcription error otherwise invalidates the
         # merged graph. Only constrain new citations. Keep locator checks
         # and the final identity check against the original evidence.
+        source_ids = list(dict.fromkeys(flow_source_ids))
+        indexed = result.get("$defs", {}).get("IndexedCitation")
+        if indexed is not None:
+            indexed["properties"]["source"]["maximum"] = len(source_ids)
+            changed = True
         citation = result.get("$defs", {}).get("DataFlowCitation")
         if citation is not None:
             field = citation["properties"]["artifact_id"]
-            field["enum"] = list(dict.fromkeys(flow_source_ids))
+            field["enum"] = source_ids
             changed = True
     if revision_binding is not None and isinstance(result, dict):
         # Constrain only the base identity. The patch still has to pass local

@@ -23,7 +23,7 @@ from core.v1.services.agents.runtime.state import (
     ContextAgentState,
     create_context_state,
 )
-from core.v1.services.agents.runtime.transitions import Transition
+from core.v1.services.agents.runtime.transitions import Admission, Transition
 from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.context_approval_service import ContextApprovalService
 from core.v1.services.context.context_chat_service import ContextChatService
@@ -43,6 +43,7 @@ from model.api.v1.context import (
 )
 from model.api.v1.context_source import ClarificationQuestionResponse
 from model.api.v1.conversation import MessageResponse
+from model.api.v1.data_design import DecideDataDesignAction
 from model.api.v1.requirements import (
     RequirementsArtifactResponse,
 )
@@ -488,6 +489,48 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
                     ):
                         await self.manager.prepare_stream(state, self._runtime())
                 updates.assert_not_called()
+
+    async def test_reclaimed_change_cannot_take_over_another_retry(self):
+        store = MemoryStore()
+        manager = AgentGraphManager(native_store=store)
+        await manager.connect()
+        self.addAsyncCleanup(manager.disconnect)
+        state = self._state("lifecycle")
+        runtime = replace(self._runtime(), agent_run_id=uuid4())
+        request = DecideDataDesignAction(
+            action="decide_data_design",
+            conversation_id=self.conversation_id,
+            artifact_id=uuid4(),
+            step="flow",
+            decision="request_changes",
+            comment="Correct the audit write.",
+            revise_after_request=True,
+        )
+        await store.save(
+            Transition(
+                thread=graph_config(state)["configurable"]["thread_id"],
+                command=str(uuid4()),
+                kind="started",
+                node="data_flow_agent",
+                admission=Admission(
+                    id=str(uuid4()),
+                    command=str(runtime.correlation_id),
+                    error="CancelledError",
+                ),
+                values={
+                    **state,
+                    "data_design_artifact_id": str(request.artifact_id),
+                    "phase": "data_design_revising",
+                    "data_design_step": "flow",
+                    "approval_id": str(uuid4()),
+                },
+            ),
+            None,
+        )
+        with self.assertRaisesRegex(ConflictError, "superseded"):
+            await manager.prepare_data_design_decision_stream(
+                state, request, runtime, reclaim_revision=True
+            )
 
     async def test_retry_resumes_only_a_failed_pending_agent_task(self) -> None:
         failed_state = self._state("lifecycle")

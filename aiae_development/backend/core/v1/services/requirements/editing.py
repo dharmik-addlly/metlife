@@ -17,6 +17,7 @@ from core.v1.services.agents.runtime.contracts import AIResult
 from core.v1.services.conversation.scope_service import ConversationScopeService
 from core.v1.services.lifecycle.decision_records import latest_artifact
 from core.v1.services.lifecycle.deliverable import RenderedDeliverable, WorkItemDraft
+from core.v1.services.lifecycle.evidence_queries import requirement_titles
 from core.v1.services.lifecycle.evidence_service import ArtifactEvidenceService
 from core.v1.services.lifecycle.execution_service import ExecutionService
 from core.v1.services.lifecycle.generated_artifact_service import (
@@ -26,10 +27,15 @@ from core.v1.services.lifecycle.generation_failures import fail_staging
 from core.v1.services.lifecycle.persistence import ArtifactPersistence
 from core.v1.services.lifecycle.review_draft import require_editable_requirements
 from core.v1.services.requirements.generation_specs import REQUIREMENTS_SPEC
+from core.v1.services.requirements.title_edits import rename_requirement
+from core.v1.services.system.version_lock_service import SystemVersionLockService
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.conversation import StrictRequest
-from model.api.v1.requirements import RequirementsArtifactResponse
+from model.api.v1.requirements import (
+    RequirementsArtifactResponse,
+    RequirementTitlesResponse,
+)
 from model.database.v1 import AgentRun, Approval, Execution, WorkItem
 from utils.v1.constant import DEFAULT_MAX_ARTIFACT_SIZE_BYTES
 from utils.v1.enum import ApprovalStatus
@@ -54,6 +60,7 @@ class RequirementEdit(StrictRequest):
     """Revise one requirement and retain its identity and evidence."""
 
     title: str = Field(min_length=1, max_length=240, pattern=r"^[^\r\n]+$")
+    original_title: str | None = Field(default=None, max_length=240)
     priority: Literal["must", "should", "could", "wont", "decision_required"]
     description: str = Field(min_length=1, max_length=2000, pattern=r"^[^\r\n]+$")
     scenarios: list[ScenarioEdit] = Field(default_factory=list, max_length=100)
@@ -94,13 +101,10 @@ def _edit_scenarios(criteria: str, edits: list[ScenarioEdit]) -> str:
     return criteria
 
 
-def _render_edit(
-    markdown: str,
-    drafts: tuple[WorkItemDraft, ...],
-    target: WorkItemDraft,
-    edit: RequirementEdit,
-) -> RenderedDeliverable:
-    """Replace the selected story and regenerate its structured review item."""
+def _edited_item(target: WorkItemDraft, edit: RequirementEdit) -> WorkItemDraft:
+    """Compare the complete edited item, including any scenario replacements."""
+    if edit.original_title is not None and edit.original_title != target.title:
+        raise ConflictError("This requirement was renamed. Reopen it before editing.")
     before, separator, after = target.description.partition(
         "\nImplementation details:\n"
     )
@@ -118,6 +122,18 @@ def _render_edit(
     )
     if updated == target:
         raise BadRequestError("Change at least one field before saving.")
+    return updated
+
+
+def _render_edit(
+    markdown: str,
+    drafts: tuple[WorkItemDraft, ...],
+    target: WorkItemDraft,
+    edit: RequirementEdit,
+) -> RenderedDeliverable:
+    """Replace the selected story and regenerate its structured review item."""
+    updated = _edited_item(target, edit)
+    criteria = updated.acceptance_criteria
 
     def update_section(match: re.Match[str]) -> str:
         """Render the selected requirement with the edited story and scenarios."""
@@ -131,7 +147,7 @@ def _render_edit(
         if count != 1 or target.acceptance_criteria not in section:
             raise ConflictError("The saved requirement and acceptance criteria differ.")
         section = section.replace(target.acceptance_criteria, criteria, 1)
-        if before.splitlines()[1] != f"Priority: {edit.priority}":
+        if target.description.splitlines()[1] != f"Priority: {edit.priority}":
             section = re.sub(r"(?m)^- \*\*AIAE recommendation:\*\* .*\n", "", section)
         section = re.sub(
             r"(?m)^- \*\*Priority:\*\* [^\n]+",
@@ -171,8 +187,8 @@ async def edit_requirement(
     edit: RequirementEdit,
     storage: ArtifactStorage,
     correlation_id: UUID,
-) -> RequirementsArtifactResponse:
-    """Save a fresh version using the existing requirement review and lineage rules."""
+) -> RequirementsArtifactResponse | RequirementTitlesResponse:
+    """Save a title edit or create a reviewable version for substantive changes."""
     spec = REQUIREMENTS_SPEC
     scope = await ConversationScopeService.load_visible(session, principal, system_id)
     require_section_editor(scope, principal, spec.kind)
@@ -184,6 +200,51 @@ async def edit_requirement(
         )
     await require_editable_requirements(session, artifact_id)
     revision = artifact.artifact_revision
+    rows = await session.scalars(
+        select(WorkItem)
+        .where(
+            WorkItem.system_version_id == version_id,
+            WorkItem.item_type == "requirement",
+            WorkItem.item_revision == revision,
+        )
+        .order_by(WorkItem.item_key)
+    )
+    drafts = tuple(
+        WorkItemDraft(
+            item_type=row.item_type,
+            item_key=row.item_key,
+            title=row.title,
+            description=row.description,
+            acceptance_criteria=row.acceptance_criteria,
+            references=(),
+        )
+        for row in rows
+    )
+    target = next((item for item in drafts if item.item_key == requirement_id), None)
+    if target is None:
+        raise NotFoundError("Requirement not found in this version.")
+    if _edited_item(target, edit) == replace(target, title=edit.title):
+        await SystemVersionLockService.lock_exact(session, system_id, version_id)
+        current = await ConversationScopeService.load_visible(
+            session, principal, system_id, for_update=True
+        )
+        require_section_editor(current, principal, spec.kind)
+        if current.system.working_version_id != version_id:
+            raise ConflictError("The project version changed. Reopen Requirements.")
+        if await rename_requirement(
+            session,
+            principal,
+            artifact,
+            requirement_id,
+            target.title,
+            edit.title,
+            correlation_id,
+        ):
+            await session.commit()
+            return RequirementTitlesResponse(
+                artifact_id=artifact_id, renamed=[requirement_id]
+            )
+
     conversation_id = await session.scalar(
         select(Execution.thread_id)
         .where(Execution.output_artifact_id == artifact_id)
@@ -206,31 +267,9 @@ async def edit_requirement(
         raise ConflictError(
             "Requirements have a newer version. Open it before editing."
         )
-
-    rows = await session.scalars(
-        select(WorkItem)
-        .where(
-            WorkItem.system_version_id == version_id,
-            WorkItem.item_type == "requirement",
-            WorkItem.item_revision == revision,
-        )
-        .order_by(WorkItem.item_key)
-    )
     reference = f"[{evidence.source.display_name} | {evidence.artifact_id}]"
-    drafts = tuple(
-        WorkItemDraft(
-            item_type=row.item_type,
-            item_key=row.item_key,
-            title=row.title,
-            description=row.description,
-            acceptance_criteria=row.acceptance_criteria,
-            references=(reference,),
-        )
-        for row in rows
-    )
-    target = next((item for item in drafts if item.item_key == requirement_id), None)
-    if target is None:
-        raise NotFoundError("Requirement not found in this version.")
+    drafts = tuple(replace(item, references=(reference,)) for item in drafts)
+    target = replace(target, references=(reference,))
     rendered = _render_edit(evidence.prior.source.content, drafts, target, edit)
     handle = await ExecutionService.start(
         session,
@@ -264,6 +303,9 @@ async def edit_requirement(
             session, principal, system_id
         )
         require_section_editor(current, principal, spec.kind)
+        titles = await requirement_titles(session, version_id, {revision})
+        if titles.get(revision) != {item.item_key: item.title for item in drafts}:
+            raise ConflictError("A requirement was renamed. Reopen Requirements.")
         statuses = set(
             await session.scalars(
                 select(Approval.status).where(

@@ -6,7 +6,7 @@ import re
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import UUID
 
 from config.v1.agent_run_config import agent_run_config
@@ -16,21 +16,27 @@ from core.v1.services.agents.runtime.quality_review import (
     ArtifactQualityReview,
     QualityReviewError,
 )
+from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
 from core.v1.services.data_design.flow_review import (
     FlowChecks,
     ScenarioReviewError,
     _global_baseline,
     review_flow,
 )
-from core.v1.services.data_design.flow_views import FlowSelections
+from core.v1.services.data_design.flow_views import FlowSelections, select_views
 from core.v1.services.data_design.generation import (
     DataDesignGenerationService,
     _DesignInputs,
     _FlowReviewRecovery,
 )
+from core.v1.services.data_design.model_integrity import (
+    GeneratedCreationField,
+    apply_generated_write,
+)
 from core.v1.services.data_design.schemas import (
     DataFlowDesign,
     DataFlowScenarioExclusion,
+    RecordWrite,
     ScenarioRun,
 )
 from core.v1.services.data_design.specs import FLOW_SPEC
@@ -39,6 +45,7 @@ from tests import test_flow_views as fixtures
 from tests.agent_stream_fakes import MemoryArtifactStorage
 from tests.agent_stream_results import _agent_result
 from tests.test_data_design_lifecycle import flow_result
+from utils.v1.enum import ArtifactClassification
 from utils.v1.errors import ProviderUnavailableError
 
 
@@ -243,6 +250,141 @@ class FlowReviewSchedulingTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertCountEqual(
             [k for batch in self.calls[3:] for k in batch], self.cases[:8]
+        )
+
+    async def reviewed_creation(self):
+        self.shared_paths()
+        writer = self.graph.steps[-1]
+        writer.record_writes = [
+            RecordWrite(entity_id="ENT-001", operation="create", fields=["consent"])
+        ]
+        # Four additional paths start on a different step consuming the writer.
+        consumer = self.graph.steps[0].model_copy(deep=True)
+        consumer.step_id = "STEP-015"
+        consumer.input_ids = [writer.step_id]
+        consumer.transitions[0].to_step_id = "STEP-001"
+        self.graph.steps.append(consumer)
+        for path in self.graph.scenario_paths[8:12]:
+            path.trigger_step_id = consumer.step_id
+        for index, (step_id, inputs, description) in enumerate(
+            [
+                ("STEP-016", [consumer.step_id], "Check the downstream result."),
+                ("STEP-017", ["ENT-001"], "Display the generated ID."),
+            ],
+            start=12,
+        ):
+            step = consumer.model_copy(
+                update={
+                    "step_id": step_id,
+                    "input_ids": inputs,
+                    "description": description,
+                }
+            )
+            self.graph.steps.append(step)
+            self.graph.scenario_paths[index].trigger_step_id = step_id
+        source = AISource(
+            UUID(int=7), "mapping", "data_mapping_feasibility", "application/json", "{}"
+        )
+        item = EvidenceItem(source.artifact_id, UUID(int=8), "approved", source)
+        evidence = DataDesignEvidence(
+            UUID(int=2),
+            ArtifactClassification.INTERNAL,
+            "initial",
+            (item,),
+            None,
+            (),
+            None,
+            output_artifact_id=UUID(int=3),
+        )
+        await self.review(6, decision_messages=(), review_evidence=evidence)
+        self.calls.clear()
+        prior = self.graph
+        change = GeneratedCreationField(
+            step_id=writer.step_id,
+            entity_id="ENT-001",
+            field="generated_id",
+            source_id="SRC-001",
+        )
+        self.graph = apply_generated_write(prior, change)
+        return prior, replace(
+            evidence,
+            generated_write=change,
+            prior_reviewed=True,
+            prior=replace(item, artifact_id=evidence.output_artifact_id),
+            output_artifact_id=UUID(int=4),
+        )
+
+    async def test_er_write_reviews_consuming_routes_and_all_global_checks(self):
+        prior, evidence = await self.reviewed_creation()
+        result = await self.review(
+            6,
+            (AIMessage("user", "Repair generated write."),),
+            decision_messages=(),
+            review_evidence=evidence,
+            reviewed_parent=prior,
+            write_focus="Review the added field.",
+        )
+        self.assertEqual(
+            self.calls[:3], [["REQ-001", "REQ-002"], *[["shared control"]] * 2]
+        )
+        self.assertCountEqual(
+            [key for group in self.calls[3:] for key in group], self.cases[:14]
+        )
+        self.assertTrue(set(self.cases) <= {c.evidence for c in result.output.coverage})
+
+    async def test_er_write_cannot_inherit_stale_or_missing_parent_verdicts(self):
+        prior, evidence = await self.reviewed_creation()
+        for label, candidate in (
+            (
+                "parent",
+                replace(
+                    evidence, prior=replace(evidence.prior, artifact_id=UUID(int=91))
+                ),
+            ),
+            ("unchecked", replace(evidence, prior_reviewed=False)),
+            (
+                "objects",
+                replace(
+                    evidence,
+                    inputs=(replace(evidence.inputs[0], object_id=UUID(int=99)),),
+                ),
+            ),
+            (
+                "answers",
+                replace(evidence, catalog_answers=(("permission", "withdrawn"),)),
+            ),
+            ("unrelated edit", evidence),
+        ):
+            with self.subTest(label=label):
+                if label == "unrelated edit":
+                    self.graph.steps[0].rules.append("Apply a second change.")
+                self.calls.clear()
+                await self.review(
+                    6,
+                    (AIMessage("user", f"Repair {label}."),),
+                    decision_messages=(),
+                    review_evidence=candidate,
+                    reviewed_parent=prior,
+                )
+                self.assertCountEqual(
+                    [key for group in self.calls[3:] for key in group], self.cases
+                )
+
+    async def test_er_write_rechecks_every_case_after_review_policy_changes(self):
+        prior, evidence = await self.reviewed_creation()
+        with patch(
+            "core.v1.services.data_design.flow_review.ARTIFACT_REVIEW_VERSION",
+            "updated",
+        ):
+            await self.review(
+                6,
+                (AIMessage("user", "Repair generated write."),),
+                decision_messages=(),
+                review_evidence=evidence,
+                reviewed_parent=prior,
+            )
+        self.assertCountEqual(
+            [key for group in self.calls[3:] for key in group], self.cases
         )
 
     async def test_queued_batches_keep_global_priority_ties_and_verdict_order(self):
@@ -625,6 +767,11 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
         self.cases = set(self.fixture.cases)
         self.ready = asyncio.Event()
         self.started = []
+        self.scenario_started = asyncio.Event()
+        self.scenario_drained = asyncio.Event()
+        self.scenario_groups = []
+        self.wait_for_scenario = True
+        self.hold_early_scenario = False
         self.completed = set()
         self.selected = False
         self.fail_selection = False
@@ -636,6 +783,8 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
         try:
             if request.response_schema is FlowSelections:
                 await asyncio.wait_for(self.ready.wait(), timeout=2)
+                if self.wait_for_scenario:
+                    await asyncio.wait_for(self.scenario_started.wait(), timeout=2)
                 if self.fail_selection:
                     raise ProviderUnavailableError("provider_timeout")
                 result = await self.fixture.generate(request)
@@ -653,8 +802,24 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
                         await asyncio.Event().wait()
                 finally:
                     self.completed.add(request.system_instruction)
+            elif all("-SC-" in key for key in keys):
+                self.scenario_groups.append((tuple(keys), self.selected))
+                if not self.selected:
+                    self.scenario_started.set()
+                    try:
+                        if self.fail_selection or self.hold_early_scenario:
+                            await asyncio.Event().wait()
+                    finally:
+                        self.scenario_drained.set()
             else:
+                # The whole-flow review must see the actual selected workflows.
                 self.assertTrue(self.selected)
+                candidate = next(
+                    s for s in request.sources if s.category == "candidate_for_review"
+                )
+                body = json.loads(candidate.content)
+                workflows = body.get("evidence", body)["workflows"]
+                self.assertIn("Contact decision", json.dumps(workflows))
             return _agent_result(
                 dict(
                     coverage=[
@@ -745,6 +910,7 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
             return _agent_result(updated, "p")
 
         self.ready.set()
+        self.wait_for_scenario = False
         with (
             patch.object(_DesignInputs, "selection_callback", record),
             patch(
@@ -778,16 +944,60 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.completed), 2)
         self.assertTrue(self.selected)
         self.assertLessEqual(self.peak, 4)
+        self.assertEqual([seen for _, seen in self.scenario_groups].count(False), 1)
+        self.assertCountEqual(
+            [key for group, _ in self.scenario_groups for key in group], self.cases
+        )
         # One selection, three graph reviews and seven case groups.
         self.assertEqual(result.input_token_count, 11 * 12)
         self.assertEqual(result.output_token_count, 11 * 8)
 
-    async def test_selector_timeout_drains_both_checks(self):
+    async def test_changed_case_coordinates_discard_pending_batch(self):
+        self.hold_early_scenario = True
+        select = self.fixture.generate
+
+        async def reorder(request):
+            result = await select(request)
+            # Same cases and shared graph, different absolute finding locations.
+            self.fixture.graph.scenario_paths.reverse()
+            return result
+
+        with patch.object(self.fixture, "generate", reorder):
+            await asyncio.wait_for(self.draft(), timeout=4)
+        self.assertTrue(self.scenario_drained.is_set())
+        self.assertCountEqual(
+            [
+                key
+                for group, selected in self.scenario_groups
+                if selected
+                for key in group
+            ],
+            self.cases,
+        )
+
+    async def test_degraded_provider_leaves_capacity_for_selector(self):
+        provider = SimpleNamespace(generate=self.fixture.generate, concurrency_limit=3)
+        started = Mock()
+        with patch.object(gemini_config, "GEMINI_EVIDENCE_MAX_CONCURRENCY", 8):
+            result = await select_views(
+                provider,
+                self.fixture.request,
+                _agent_result(self.fixture.graph, "g"),
+                None,
+                self.fixture.storage,
+                str(self.fixture.scope),
+                on_selection=started,
+            )
+        self.assertTrue(result.output.workflows)
+        started.assert_not_called()
+
+    async def test_selector_timeout_drains_all_started_reviews(self):
         self.fail_selection = True
         with self.assertRaises(ProviderUnavailableError) as failure:
             await self.draft()
         self.assertEqual(failure.exception.error_code, "provider_timeout")
         self.assertEqual(len(self.completed), 2)
+        self.assertTrue(self.scenario_drained.is_set())
         self.assertEqual(self.active, 0)
 
     async def test_first_structural_repair_still_overlaps_independent_checks(self):
@@ -820,6 +1030,7 @@ class SelectionOverlapTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_resumed_selector_timeout_spends_no_early_review_calls(self):
         self.ready.set()
+        self.wait_for_scenario = False
         self.fail_selection = True
         with (
             patch(

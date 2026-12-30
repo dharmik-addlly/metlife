@@ -107,6 +107,7 @@ class ContextAgentState(TypedDict, total=False):
     correlation_id: str
     artifact_ids: list[str]
     data_design_source_ids: list[str] | None
+    generated_write_reference: dict | None
     flow_write_blocker: str | None
     flow_write_repair_sha256: str
     data_mapping_blocker: str | None

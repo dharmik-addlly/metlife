@@ -26,7 +26,11 @@ from core.v1.storage.artifact_storage import ArtifactStorage
 from core.v1.storage.dependencies import get_artifact_storage
 from model.api.v1.agent_run import AgentRunSubmissionResponse
 from model.api.v1.auth import CurrentPrincipal
-from model.api.v1.requirements import RequirementsArtifactResponse, SubmitWorkingDraft
+from model.api.v1.requirements import (
+    RequirementsArtifactResponse,
+    RequirementTitlesResponse,
+    SubmitWorkingDraft,
+)
 from utils.v1.connections import get_db
 from utils.v1.request_context import get_request_correlation_id
 
@@ -159,7 +163,7 @@ async def submit_requirement_working_draft(
     principal: Principal,
     session: Session,
     payload: SubmitWorkingDraft | None = None,
-) -> AgentRunSubmissionResponse:
+) -> AgentRunSubmissionResponse | RequirementTitlesResponse:
     """Queue review of the current requirements working draft."""
     return await queue_working_draft_review(
         session,
@@ -173,7 +177,7 @@ async def submit_requirement_working_draft(
 
 @router.post(
     "/{system_id}/requirements/{artifact_id}/items/{requirement_id}/revisions",
-    response_model=RequirementsArtifactResponse,
+    response_model=RequirementsArtifactResponse | RequirementTitlesResponse,
     status_code=201,
 )
 async def revise_requirement_item(
@@ -185,7 +189,7 @@ async def revise_requirement_item(
     session: Session,
     storage: Storage,
     request: Request,
-) -> RequirementsArtifactResponse:
+) -> RequirementsArtifactResponse | RequirementTitlesResponse:
     """Save a reviewer's changes as a new draft requirements baseline."""
     return await edit_requirement(
         session,

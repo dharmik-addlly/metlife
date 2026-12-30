@@ -1,12 +1,13 @@
 """Prevent ambiguous field lineage from being mistaken for confirmed imports."""
 
+from dataclasses import replace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from pydantic import ValidationError
 
-from core.v1.services.agents.runtime.contracts import AIRequest, AISource
+from core.v1.services.agents.runtime.contracts import AIMessage, AIRequest, AISource
 from core.v1.services.data_design.evidence import DataDesignEvidence, EvidenceItem
 from core.v1.services.data_design.generation import (
     DataDesignGenerationService,
@@ -22,6 +23,7 @@ from core.v1.services.data_design.mapping_batches import (
     can_plan_entities,
     prepare_plan,
 )
+from core.v1.services.data_design.model_integrity import GeneratedCreationField
 from core.v1.services.data_design.model_inventory import MappingInventory
 from core.v1.services.data_design.rendering import DataDesignValidationError
 from core.v1.services.data_design.schemas import DataSourceCatalog, RecordWrite
@@ -176,6 +178,78 @@ class ModelInventoryTests(IsolatedAsyncioTestCase):
         self.assertEqual(
             self.inventory().missing_roles(self.flow), ["ENT-001 (review)"]
         )
+
+    def test_generated_write_only_explains_its_own_field_and_step(self):
+        self.mapping.mappings[0].status = "confirmed"
+        change = GeneratedCreationField(
+            step_id="STEP-001",
+            entity_id="ENT-001",
+            field="event_id",
+            source_id="SRC-001",
+        )
+        contract = self.inventory()
+        self.write.fields.append("event_id")
+        contract.check_required(self.flow, change)
+        self.assertEqual(contract.review_focus(self.flow, change), "")
+        self.write.fields.append("unknown_value")
+        other = self.write.model_copy(update={"fields": ["consent_status", "event_id"]})
+        self.flow.steps[1].record_writes = [other]
+        guidance = contract.review_focus(self.flow, change)
+        self.assertIn('["STEP-001","ENT-001",0,["unknown_value"],', guidance)
+        self.assertIn('["STEP-002","ENT-001",0,["event_id"],', guidance)
+        self.write.fields.remove("event_id")
+        with self.assertRaises(DataDesignValidationError) as missing:
+            contract.check_required(self.flow, change)
+        self.assertIn("STEP-001", missing.exception.detail)
+        self.assertIn("event_id", missing.exception.detail)
+
+    async def test_owner_route_and_generated_write_need_fresh_reviews(self):
+        graph = self.flow.business_flow()
+        key = graph.scenario_paths[0].scenario_id
+        source = AISource(
+            uuid4(),
+            "prior",
+            "data_flow_design",
+            "application/json",
+            graph.model_dump_json(),
+        )
+        evidence = replace(
+            self.evidence(),
+            prior=EvidenceItem(source.artifact_id, uuid4(), "hash", source),
+            prior_reviewed=True,
+            review_messages=(
+                AIMessage("user", "Clarify the outcome.", revision_target=key),
+            ),
+            generated_write=GeneratedCreationField(
+                step_id="STEP-001",
+                entity_id="ENT-001",
+                field="event_id",
+                source_id="SRC-001",
+            ),
+        )
+        request = _design_request(FLOW_SPEC, evidence, (), None)
+        cases = {key, *(f"REQ-001-SC-{n:02}" for n in range(50))}
+        inputs = _DesignInputs(request, FLOW_SPEC, evidence, {"REQ-001"}, cases)
+        self.assertIn(key, inputs.requested_paths)
+        with patch(
+            "core.v1.services.data_design.generation.review_flow",
+            new_callable=AsyncMock,
+            return_value=flow_result(),
+        ) as reviewer:
+            await inputs.review(
+                _DesignUsage(AsyncMock()),
+                graph,
+                attempt=0,
+                recovery=False,
+                repair=None,
+                model_repair=None,
+                retrying_flow=False,
+                validation_error=None,
+                progress=None,
+                storage=None,
+            )
+        self.assertNotIn("reviewed_parent", reviewer.await_args.kwargs)
+        self.assertNotIn("selected_scenario", reviewer.await_args.kwargs)
 
     def test_route_selection_cannot_change_or_duplicate_a_binding(self):
         routes = [

@@ -5,6 +5,7 @@ Keep case IDs and dependencies fixed when independent writers return step detail
 
 import hashlib
 import json
+import re
 from dataclasses import replace
 from functools import partial
 from typing import Literal
@@ -37,7 +38,28 @@ from core.v1.services.data_design.evidence import (
     scope_flow_baseline,
     scope_flow_baselines,
 )
+from core.v1.services.data_design.flow_outline import (
+    AuthorityCheck as AuthorityCheck,
+)
+from core.v1.services.data_design.flow_outline import (
+    CompactFlowOutline,
+    FlowOutline,
+    FlowSection,
+    PlannedStep,
+)
+from core.v1.services.data_design.flow_outline import (
+    PlannedCreation as PlannedCreation,
+)
+from core.v1.services.data_design.flow_outline import (
+    WriteGuard as WriteGuard,
+)
 from core.v1.services.data_design.flow_outline_sources import compact_outline_sources
+from core.v1.services.data_design.flow_part import (
+    CompactFlowPart,
+    FlowPart,
+    ScenarioLink,
+)
+from core.v1.services.data_design.flow_part import StepDetails as StepDetails
 from core.v1.services.data_design.flow_scope import flow_section_evidence
 from core.v1.services.data_design.flow_views import _save, draft_graph, scenario_regions
 from core.v1.services.data_design.model_inventory import MappingInventory
@@ -47,13 +69,9 @@ from core.v1.services.data_design.rendering import (
 )
 from core.v1.services.data_design.schemas import (
     DataFlowBranchReference,
-    DataFlowCitation,
     DataFlowDesign,
-    DataFlowScenarioExclusion,
     DataFlowStep,
     DataFlowTransition,
-    FlowViewTarget,
-    NonDataRequirement,
     RecordWrite,
     ScenarioPath,
 )
@@ -91,98 +109,10 @@ class OutlineRepair(StructuredOutput):
     selections: list[JourneySelection] = Field(default_factory=list)
 
 
-class PlannedStep(StructuredOutput):
-    """Fix a step's identity, requirements and outgoing transitions."""
-
-    step_id: str = Field(pattern=r"^STEP-[0-9]{3}$")
-    name: str
-    kind: Literal["router", "action", "decision", "outcome"]
-    requirement_ids: list[str]
-    transitions: list[DataFlowTransition]
-
-
-class FlowSection(StructuredOutput):
-    """Assign a set of steps and scenarios to one writer."""
-
-    step_ids: list[str] = Field(min_length=1)
-    scenario_ids: list[str]
-
-
-class WriteGuard(StructuredOutput):
-    """Every route to a protected write must cross an explicit grant."""
-
-    decision_step_id: str
-    allowed_condition: str
-    other_allowed_conditions: list[str] = Field(default_factory=list)
-    write_step_id: str
-
-
-class AuthorityCheck(StructuredOutput):
-    """Record a comparison, never a new grant, for one flagged case."""
-
-    scenario_id: str
-    resolution: Literal["approved_role", "denial", "different_operation", "conflict"]
-    grant: int | None = None
-
-
-class PlannedCreation(StructuredOutput):
-    """Bind a new record to the step where it must be created."""
-
-    step_id: str = Field(pattern=r"^STEP-[0-9]{3}$")
-    entity_id: str = Field(pattern=r"^ENT-[0-9]{3}$")
-
-
-class FlowOutline(StructuredOutput):
-    """Define the shared workflow graph, write guards and section assignments."""
-
-    start_step_id: str
-    steps: list[PlannedStep]
-    sections: list[FlowSection]
-    write_guards: list[WriteGuard] = Field(default_factory=list)
-    creations: list[PlannedCreation] = Field(default_factory=list)
-    authority_checks: list[AuthorityCheck] = Field(default_factory=list)
-    required_views: list[FlowViewTarget]
-    non_flow_scenarios: list[DataFlowScenarioExclusion]
-    non_data_requirements: list[NonDataRequirement]
-    unresolved_questions: list[str]
-
-
-class StepDetails(StructuredOutput):
-    """Describe how one planned step handles data, rules and failures."""
-
-    step_id: str
-    actor: str | None
-    description: str
-    input_ids: list[str]
-    output_ids: list[str]
-    record_writes: list[RecordWrite] = Field(default_factory=list)
-    rules: list[str]
-    failure_handling: list[str]
-    evidence: list[DataFlowCitation]
-
-
-class ScenarioLink(StructuredOutput):
-    """A writer's explicit attribution of its case to a shared operation."""
-
-    scenario_id: str
-    step_id: str
-
-
 class ScenarioLinks(StructuredOutput):
     """Only explicit shared action citations, never a new operation or grant."""
 
     scenario_links: list[ScenarioLink]
-
-
-class FlowPart(StructuredOutput):
-    """Collect a section's step details, scenario paths and open questions."""
-
-    steps: list[StepDetails]
-    scenario_paths: list[ScenarioPath]
-    unresolved_questions: list[str]
-    scenario_links: list[ScenarioLink] = Field(
-        default_factory=list, exclude_if=lambda links: not links
-    )
 
 
 def _check_authority(
@@ -950,6 +880,83 @@ def _outline_request(planner: AIRequest) -> AIRequest:
     return replace(planner, first_frame_retry=FirstFrameRetry(sources, level))
 
 
+def _compact_flow(request: AIRequest, scenarios: set[str]) -> bool:
+    """Limit indexed references to large, fresh workflows with encodable IDs."""
+    return (
+        len(scenarios) >= 64
+        and not request.recovery
+        and not request.revision_binding
+        and all(re.fullmatch(r"REQ-[0-9]{3,}-SC-[0-9]{2,}", key) for key in scenarios)
+    )
+
+
+async def _generate_outline(
+    provider: AIProvider, planner: AIRequest, scenarios: set[str]
+) -> FlowOutline:
+    """Use shorter references for the first draft of a large, indexed workflow."""
+    current = _outline_request(planner)
+    if not _compact_flow(planner, scenarios):
+        return FlowOutline.model_validate((await provider.generate(current)).output)
+    current = replace(
+        current,
+        response_schema=CompactFlowOutline,
+        prompt_version=current.prompt_version + "-compact-v1",
+        messages=(
+            *current.messages,
+            AIMessage(
+                "user",
+                render_prompt("data_design/generation_messages", "compact_outline"),
+            ),
+        ),
+    )
+    try:
+        response = await provider.generate(current)
+    except ProviderUnavailableError as error:
+        if error.retry_stopped or error.error_code not in {
+            "provider_invalid_response",
+            "provider_output_truncated",
+        }:
+            raise
+        # The existing outline correction slot uses the canonical wire format.
+        # Preserve timeout/cancellation policy and never expose a partial plan.
+        raise DataDesignValidationError(
+            "Return the plan using the full outline schema."
+        ) from error
+    return FlowOutline.model_validate(response.output.model_dump())
+
+
+async def _generate_part(provider: AIProvider, request: AIRequest) -> FlowPart:
+    """Use a short, request-local reference for each supplied citation source."""
+    sources = tuple(
+        dict.fromkeys(
+            s.artifact_id for s in request.sources if s.category != "data_flow_design"
+        )
+    )
+    legend = json.dumps(
+        {i: str(source) for i, source in enumerate(sources, start=1)},
+        separators=(",", ":"),
+    )
+    response = await provider.generate(
+        replace(
+            request,
+            response_schema=CompactFlowPart,
+            prompt_version=request.prompt_version + "-compact-v1",
+            messages=(
+                *request.messages,
+                AIMessage(
+                    "user",
+                    render_prompt(
+                        "data_design/generation_messages",
+                        "compact_part",
+                        sources=legend,
+                    ),
+                ),
+            ),
+        )
+    )
+    return CompactFlowPart.model_validate(response.output).expand(sources)
+
+
 async def draft_sections(
     provider: AIProvider,
     request: AIRequest,
@@ -1019,9 +1026,7 @@ async def draft_sections(
         if saved:
             outline = FlowOutline.model_validate(saved.get("pending_routes", saved))
         else:
-            outline = FlowOutline.model_validate(
-                (await provider.generate(_outline_request(planner))).output
-            )
+            outline = await _generate_outline(provider, planner, scenarios)
         check_plan(outline)
         _schedule_siblings(outline, scenarios)
         outline = await _repair_topology(
@@ -1096,8 +1101,11 @@ async def draft_sections(
         request, thinking_level=gemini_config.GEMINI_DESIGN_THINKING_LEVEL
     )
     evidence_groups = _section_sources(outline, steps, sources)
+    compact_parts = _compact_flow(request, scenarios) and not any(
+        s.category.startswith("prior_") for s in request.sources
+    )
 
-    async def write(position: int, section: FlowSection) -> FlowPart:
+    async def write(position: int, section: FlowSection) -> tuple[int, FlowPart]:
         """Load or draft one section and verify its assignments and references."""
         owned = set(section.step_ids)
         cases = set(section.scenario_ids)
@@ -1178,20 +1186,27 @@ async def draft_sections(
         part_key = None
         cached = None
         if storage and scope:
-            part_key = f"evidence/flow/{request_digest(part_request, provider, scope=scope)}.json"
+            digest = request_digest(part_request, provider, scope=scope)
+            part_key = f"evidence/flow/{digest}.json"
             cached = await read_json(storage, part_key, DEFAULT_MAX_ARTIFACT_SIZE_BYTES)
             if cached is None and original_request != part_request:
                 # Revalidate sections saved under the complete Data Flow prompt.
-                previous_key = f"evidence/flow/{request_digest(original_request, provider, scope=scope)}.json"
+                digest = request_digest(original_request, provider, scope=scope)
+                previous_key = f"evidence/flow/{digest}.json"
                 cached = await read_json(
                     storage, previous_key, DEFAULT_MAX_ARTIFACT_SIZE_BYTES
                 )
         for attempt in range(2):
             try:
-                raw = (
-                    cached if cached else (await provider.generate(part_request)).output
-                )
-                part = FlowPart.model_validate(raw)
+                if cached:
+                    part = FlowPart.model_validate(cached)
+                elif compact_parts and len(owned) > 1 and not attempt:
+                    # A source legend pays for itself across a multi-step section.
+                    part = await _generate_part(provider, part_request)
+                else:
+                    part = FlowPart.model_validate(
+                        (await provider.generate(part_request)).output
+                    )
                 if (
                     len(part.steps) != len(owned)
                     or {s.step_id for s in part.steps} != owned
@@ -1236,7 +1251,7 @@ async def draft_sections(
                     raise DataDesignValidationError(str(invalid))
                 if part_key and not cached:
                     await _save(storage, part_key, part.model_dump(mode="json"))
-                return part
+                return position, part
             except (ValidationError, ProviderUnavailableError) as error:
                 failure = (
                     schema_error(FlowPart, error, None, "section_validation")
@@ -1272,9 +1287,16 @@ async def draft_sections(
                 )
         raise AssertionError("Unreachable workflow retry")
 
-    parts = await run_independent(
-        partial(write, i, section) for i, section in enumerate(outline.sections)
+    # Start the largest assignments first when writers compete for provider slots.
+    dispatch = sorted(
+        enumerate(outline.sections),
+        key=lambda item: len(item[1].step_ids) + len(item[1].scenario_ids),
+        reverse=True,
     )
+    completed = await run_independent(
+        partial(write, i, section) for i, section in dispatch
+    )
+    parts = [part for _, part in sorted(completed, key=lambda item: item[0])]
     graph = _merge(outline, parts)
     await _repair_links(provider, request, graph, outline, parts, storage, scope)
     return AIResult(

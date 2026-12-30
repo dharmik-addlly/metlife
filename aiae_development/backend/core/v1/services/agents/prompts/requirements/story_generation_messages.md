@@ -294,6 +294,9 @@ source need IDs and unresolved decisions. Only Context open items affecting
 scope, behavior or acceptance require owner decisions. Cite the Context UUID
 in source_references. Bracketed numbers are register aliases. Use only saved
 answers in answer_ids, otherwise [].
+If Context contains no Open item, set unresolved_decisions to [] on every
+story and omit open_questions. Correct the evidenced outcome directly. Do not
+introduce dependencies on new policy decisions or unspecified design choices.
 Unassigned headings reach all writers. Correct missing outcome details
 without targeting visible headings. Preserve access for every reader.
 Keep context_statement_ids for unchanged routing. On changed headings retain

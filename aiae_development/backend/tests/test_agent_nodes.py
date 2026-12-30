@@ -15,6 +15,7 @@ from core.v1.services.agents.nodes import (
     clarification_agent,
     context_chat_agent,
     context_package_agent,
+    data_flow_agent,
     data_mapping_agent,
     data_model_agent,
 )
@@ -29,6 +30,7 @@ from core.v1.services.agents.runtime.state import (
 from core.v1.services.context.clarification_service import ClarificationService
 from core.v1.services.context.context_chat_service import ContextChatService
 from core.v1.services.context.context_package_service import ContextPackageService
+from core.v1.services.data_design.model_integrity import FlowRevisionRequired
 from core.v1.storage.artifact_storage import ArtifactStorage
 from model.api.v1.auth import CurrentPrincipal
 from model.api.v1.context import (
@@ -97,6 +99,35 @@ class AgentNodeTests(unittest.IsolatedAsyncioTestCase):
             update["data_mapping_repair_sha256"] = "different-step-set"
             with self.assertRaises(MappingRevisionRequired):
                 await data_model_agent({**state, **update}, runtime)
+
+    async def test_flow_worker_receives_and_consumes_er_creation_reference(self):
+        state = self._state("data_sources")
+        error = FlowRevisionRequired("STEP-001 needs its generated field.")
+        error.generated_write_reference = {"binding": "test"}
+        service = (
+            "core.v1.services.agents.nodes.data_design."
+            "DataDesignGenerationService.generate"
+        )
+        with patch(service, new_callable=AsyncMock, side_effect=error):
+            repair = await data_model_agent(state, self.runtime)
+        self.assertEqual(repair["phase"], "data_flow_repair")
+        self.assertEqual(
+            repair["generated_write_reference"], error.generated_write_reference
+        )
+        with patch(service, new_callable=AsyncMock) as generate:
+            generate.return_value.artifact_id = uuid4()
+            generate.return_value.approval_ids = []
+            finished = await data_flow_agent({**state, **repair}, self.runtime)
+            self.assertEqual(
+                generate.await_args.kwargs["mapping_blocker"], error.message
+            )
+            self.assertEqual(
+                generate.await_args.kwargs["generated_write_reference"],
+                error.generated_write_reference,
+            )
+        self.assertIsNone(finished["generated_write_reference"])
+        self.assertIsNone(finished["flow_write_blocker"])
+        self.assertEqual(finished["phase"], "waiting_for_data_flow_approval")
 
     async def test_legacy_mapping_repair_rechecks_model_once_before_revising(self):
         blocker = "STEP-001 needs an activity timestamp."

@@ -304,8 +304,8 @@ export default function ConversationPanel({
       if (run.status === "completed" && reviewResult?.intent !== "suggest") {
         dispatch(contextApi.util.invalidateTags([
           { type: "Artifact", id: `review-answers-project:${systemId}` },
+          { type: "Lifecycle", id: systemId },
           ...(reviewResult?.intent === "answer" ? [
-            { type: "Lifecycle", id: systemId },
             { type: "AgentRun", id: "LIST:" + systemId },
             { type: "Conversation", id: "LIST:" + systemId },
           ] : []),

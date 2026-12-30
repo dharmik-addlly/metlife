@@ -55,6 +55,13 @@ class RequirementsArtifactResponse(StrictResponse):
     approval_ids: list[UUID]
 
 
+class RequirementTitlesResponse(StrictResponse):
+    """Report title edits saved against the current baseline without a review run."""
+
+    artifact_id: UUID
+    renamed: list[str]
+
+
 class RequirementsDecisionRequest(RevisionSelection):
     """Validate the API input for requirements decision."""
 

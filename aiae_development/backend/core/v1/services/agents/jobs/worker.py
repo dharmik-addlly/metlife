@@ -328,8 +328,15 @@ class AgentRunWorker(AgentRunWorkerState):
         build_replay = run.attempt_count > 1 and is_build_execution(run)
         reclaim_handoff = (
             run.attempt_count > 1
-            and run.action
-            in {"decide_context_package", "decide_requirements", "start_data_design"}
+            and (
+                run.action
+                in {
+                    "decide_context_package",
+                    "decide_requirements",
+                    "start_data_design",
+                }
+                or (run.action == "decide_data_design" and request.revise_after_request)
+            )
             and recovery_checkpoint_id is None
         )
         reclaim_generation = (
